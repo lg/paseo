@@ -1421,6 +1421,7 @@ export const ptBR: TranslationResources = {
       local: "Local",
       worktree: "Novo worktree",
       label: "Isolamento",
+      choose: "Escolha o isolamento",
     },
     fields: {
       project: "Projeto",
@@ -1432,6 +1433,7 @@ export const ptBR: TranslationResources = {
     errors: {
       hostDisconnected: "Host não está conectado",
       createWorktreeFailed: "Falha ao criar worktree",
+      chooseIsolation: "Escolha Local ou Novo worktree",
       composerStateRequired: "O estado do composer é obrigatório",
       selectModel: "Selecione um modelo",
     },

@@ -194,34 +194,31 @@ const PROJECT_PICK_ACTIONS: readonly KeyboardActionId[] = [
 ];
 
 interface WorkspaceIsolationState {
-  isolation: "local" | "worktree";
   setIsolation: (value: "local" | "worktree") => void;
   effectiveIsolation: "local" | "worktree";
   canCreateWorktree: boolean;
+  // Null while the user still has to choose; creation is blocked until then.
+  selectedIsolation: "local" | "worktree" | null;
   showRefPicker: boolean;
 }
 
-// Preserve the user's worktree choice while route metadata is provisional. Once
-// the authoritative placement arrives, unsupported projects fall back to local.
+// Isolation has no default: when a worktree is possible, the user picks Local or
+// New worktree explicitly on every new workspace before it can be created.
+// Unsupported projects skip the choice and use local.
 function useWorkspaceIsolation(input: {
   setup: NewWorkspaceSetup;
   supportsMultiplicity: boolean;
   canCreateWorktree: boolean;
 }): WorkspaceIsolationState {
   const { setup, supportsMultiplicity, canCreateWorktree } = input;
-  // The last isolation choice is remembered alongside the other New Workspace
-  // form preferences (provider, model, mode). A manual in-screen pick overrides
-  // the remembered default until the screen remounts.
-  const { preferences } = useFormPreferences();
-  const { manualIsolation } = useNewWorkspaceSetupState(setup);
-  const isolation = manualIsolation ?? preferences.isolation ?? "local";
+  const { manualIsolation: isolation } = useNewWorkspaceSetupState(setup);
   const isWorktree = isolation === "worktree" && canCreateWorktree;
 
   return {
-    isolation,
     setIsolation: setup.chooseIsolation,
     effectiveIsolation: isWorktree ? "worktree" : "local",
     canCreateWorktree,
+    selectedIsolation: canCreateWorktree ? isolation : "local",
     showRefPicker: !supportsMultiplicity || isWorktree,
   };
 }
@@ -1048,11 +1045,12 @@ export function NewWorkspaceScreen({
     cwd: selectedSourceDirectory ?? "",
   });
 
-  const { effectiveIsolation, setIsolation, showRefPicker } = useWorkspaceIsolation({
-    setup,
-    supportsMultiplicity: supportsWorkspaceMultiplicity,
-    canCreateWorktree,
-  });
+  const { effectiveIsolation, setIsolation, selectedIsolation, showRefPicker } =
+    useWorkspaceIsolation({
+      setup,
+      supportsMultiplicity: supportsWorkspaceMultiplicity,
+      canCreateWorktree,
+    });
 
   const branchSuggestionsQuery = useQuery({
     queryKey: [
@@ -1208,6 +1206,15 @@ export function NewWorkspaceScreen({
     setIsolationPickerOpen(nextOpen);
   }, []);
 
+  const handleSelectIsolation = useCallback(
+    (value: "local" | "worktree") => {
+      setIsolation(value);
+      // Clears the "choose isolation" error left by a blocked Create.
+      setErrorMessage(null);
+    },
+    [setIsolation],
+  );
+
   const handleClearDraft = useCallback(() => {
     // No-op: screen navigates away on success, text should stay for retry on error
   }, []);
@@ -1295,10 +1302,18 @@ export function NewWorkspaceScreen({
     ],
   );
 
+  // Blocks creation until isolation is chosen, and opens the picker so the user can choose.
+  const assertIsolationChosen = useCallback(() => {
+    if (selectedIsolation) return;
+    setIsolationPickerOpen(true);
+    throw new Error(t("newWorkspace.errors.chooseIsolation"));
+  }, [selectedIsolation, t]);
+
   const handleSubmitNewWorkspace = useCallback(
     async (payload: MessagePayload) => {
       try {
         setErrorMessage(null);
+        assertIsolationChosen();
         await composerState?.persistFormPreferences();
         await updateFormPreferences({ launchTarget });
         if (isEmptyWorkspaceSubmission(payload)) {
@@ -1355,6 +1370,7 @@ export function NewWorkspaceScreen({
       }
     },
     [
+      assertIsolationChosen,
       composerState,
       draftContextScopeKey,
       creationIdentity,
@@ -1377,6 +1393,7 @@ export function NewWorkspaceScreen({
   const handleSubmitTerminalLaunch = useCallback(async () => {
     try {
       setErrorMessage(null);
+      assertIsolationChosen();
       await updateFormPreferences({ launchTarget });
       setPendingAction("terminal");
       let outcome: SubmitOutcome = "background";
@@ -1435,6 +1452,7 @@ export function NewWorkspaceScreen({
       toast.error(message);
     }
   }, [
+    assertIsolationChosen,
     ensureWorkspace,
     isStillOnCreateScreen,
     launchTarget,
@@ -1503,9 +1521,9 @@ export function NewWorkspaceScreen({
       open: openIsolationPicker,
       openState: isolationPickerOpen,
       onOpenChange: handleIsolationPickerOpenChange,
-      effectiveIsolation,
+      selectedIsolation,
       canCreateWorktree,
-      onSelect: setIsolation,
+      onSelect: handleSelectIsolation,
     },
     base: {
       anchorRef: pickerAnchorRef,
