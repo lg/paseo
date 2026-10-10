@@ -1,5 +1,12 @@
 import { Component, type ReactNode } from "react";
-import { isSidebarFlipRow, planSidebarRowFlip } from "@/components/sidebar/sidebar-row-flip";
+import {
+  isSidebarFlipRow,
+  planSidebarRowFlip,
+  RemovedRowMemory,
+  sidebarFlipKey,
+} from "@/components/sidebar/sidebar-row-flip";
+
+export const SIDEBAR_ROWS_FLIP = true;
 
 const MOVE_ANIMATION_ID = "sidebar-row-flip-move";
 const TIMING: KeyframeAnimationOptions = { duration: 200, easing: "cubic-bezier(0.2, 0, 0, 1)" };
@@ -8,7 +15,7 @@ function findRows(): Map<string, HTMLElement> {
   const rows = new Map<string, HTMLElement>();
   for (const element of document.querySelectorAll<HTMLElement>('[data-testid^="sidebar-"]')) {
     const testID = element.dataset.testid;
-    if (testID && isSidebarFlipRow(testID)) rows.set(testID, element);
+    if (testID && isSidebarFlipRow(testID)) rows.set(sidebarFlipKey(testID), element);
   }
   return rows;
 }
@@ -35,6 +42,8 @@ interface SidebarRowFlipperProps {
  * already mid-animation starts its next slide from where it is drawn.
  */
 export class SidebarRowFlipper extends Component<SidebarRowFlipperProps> {
+  private readonly removedRows = new RemovedRowMemory();
+
   getSnapshotBeforeUpdate(previous: SidebarRowFlipperProps): Map<string, number> | null {
     if (previous.resetKey !== this.props.resetKey || prefersReducedMotion()) return null;
     return measureTops(findRows());
@@ -52,7 +61,10 @@ export class SidebarRowFlipper extends Component<SidebarRowFlipperProps> {
         if (animation.id === MOVE_ANIMATION_ID) animation.cancel();
       }
     }
-    const plan = planSidebarRowFlip(before, measureTops(rows));
+    const now = performance.now();
+    const after = measureTops(rows);
+    const plan = planSidebarRowFlip(this.removedRows.withRemembered(before, now), after);
+    this.removedRows.update(before, after, now);
     for (const { key, offsetY } of plan.moves) {
       rows
         .get(key)
