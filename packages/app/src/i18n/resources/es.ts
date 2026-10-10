@@ -1961,6 +1961,10 @@ export const es: TranslationResources = {
     archiveFinishedAction: "Archivar subagentes finalizados",
     archiveFinishedRetry: "Reintentar ({{failed}}/{{total}})",
   },
+  backgroundTasks: {
+    title: "Tareas en segundo plano",
+    pillLabel: "{{count}} en segundo plano",
+  },
   panels: {
     draft: {
       newAgent: "Nuevo agente",

@@ -34,6 +34,7 @@ import type {
   AgentPersistenceHandle,
 } from "@getpaseo/protocol/agent-types";
 import type {
+  AgentBackgroundTask,
   ServerInfoStatusPayload,
   ProjectPlacementPayload,
   ServerCapabilities,
@@ -99,6 +100,8 @@ export interface Agent {
   archivedAt?: Date | null;
   /** Work the agent started in the background is still running after its turn ended. */
   hasBackgroundTasks?: boolean;
+  /** The background tasks themselves, listed above the composer. */
+  backgroundTasks?: AgentBackgroundTask[];
   parentAgentId: string | null;
   labels: Record<string, string>;
   projectPlacement?: ProjectPlacementPayload | null;

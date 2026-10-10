@@ -18,6 +18,7 @@ import {
 } from "@getpaseo/protocol/agent-labels";
 import type { Logger } from "pino";
 import type { ToolPolicy } from "@getpaseo/protocol/agent-types";
+import type { AgentBackgroundTask } from "@getpaseo/protocol/messages";
 import type { ProviderPaseoToolsPolicy } from "@getpaseo/protocol/provider-config";
 import { z } from "zod";
 import type { TerminalManager } from "../../terminal/terminal-manager.js";
@@ -431,8 +432,8 @@ interface ManagedAgentBase {
   activeTurnStartedAt: Date | null;
   lastUsage?: AgentUsage;
   lastError?: string;
-  /** Work started in the background is still running after its turn ended. */
-  hasBackgroundTasks?: boolean;
+  /** Work started in the background that is still running after its turn ended. */
+  backgroundTasks?: AgentBackgroundTask[];
   attention: AttentionState;
   foregroundTurnWaiters: Set<ForegroundTurnWaiter>;
   finalizedForegroundTurnIds: Set<string>;
@@ -4470,7 +4471,7 @@ export class AgentManager {
         this.emitState(agent);
         return undefined;
       case "background_tasks_changed":
-        agent.hasBackgroundTasks = event.running;
+        agent.backgroundTasks = event.tasks;
         flags.shouldDispatchEvent = false;
         this.emitState(agent);
         return undefined;
