@@ -1376,6 +1376,7 @@ export const fr: TranslationResources = {
       local: "Local",
       worktree: "Nouveau worktree",
       label: "Isolation",
+      choose: "Choisir l’isolation",
     },
     fields: {
       project: "Projet",
@@ -1387,6 +1388,7 @@ export const fr: TranslationResources = {
     errors: {
       hostDisconnected: "L’hôte n’est pas connecté",
       createWorktreeFailed: "Impossible de créer le worktree",
+      chooseIsolation: "Choisissez Local ou Nouveau worktree",
       composerStateRequired: "L’état de la zone de saisie est requis",
       selectModel: "Sélectionnez un modèle",
     },
