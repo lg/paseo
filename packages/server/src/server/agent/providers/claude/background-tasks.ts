@@ -1,4 +1,5 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { AgentBackgroundTask } from "@getpaseo/protocol/messages";
 
 const TERMINAL_TASK_STATUSES = new Set(["completed", "failed", "killed", "stopped"]);
 
@@ -10,40 +11,62 @@ const TERMINAL_TASK_STATUSES = new Set(["completed", "failed", "killed", "stoppe
  * Ambient housekeeping tasks (`skip_transcript`) are ignored.
  */
 export class ClaudeBackgroundTasks {
-  private readonly started = new Set<string>();
+  private readonly started = new Map<string, AgentBackgroundTask>();
   private readonly running = new Set<string>();
 
   get hasRunning(): boolean {
     return this.running.size > 0;
   }
 
-  /** Returns true when the message changed `hasRunning`. */
+  /** The running background tasks, oldest first. */
+  list(): AgentBackgroundTask[] {
+    return [...this.running].flatMap((taskId) => {
+      const task = this.started.get(taskId);
+      return task ? [{ ...task }] : [];
+    });
+  }
+
+  /** Returns true when the message changed the running tasks. */
   observe(message: SDKMessage): boolean {
     if (message.type !== "system") return false;
-    const before = this.hasRunning;
     switch (message.subtype) {
-      case "task_started":
-        if (message.skip_transcript === true) break;
-        this.started.add(message.task_id);
-        if (message.is_backgrounded === true) this.running.add(message.task_id);
-        break;
-      case "task_updated":
-        if (message.patch.status && TERMINAL_TASK_STATUSES.has(message.patch.status)) {
-          this.forget(message.task_id);
-        } else if (message.patch.is_backgrounded === true && this.started.has(message.task_id)) {
-          this.running.add(message.task_id);
+      case "task_started": {
+        if (message.skip_transcript === true) return false;
+        this.started.set(message.task_id, {
+          id: message.task_id,
+          type: message.task_type ?? "unknown",
+          description: message.description,
+        });
+        if (message.is_backgrounded !== true) return false;
+        this.running.add(message.task_id);
+        return true;
+      }
+      case "task_updated": {
+        const { patch } = message;
+        if (patch.status && TERMINAL_TASK_STATUSES.has(patch.status)) {
+          return this.forget(message.task_id);
         }
-        break;
+        const task = this.started.get(message.task_id);
+        if (!task) return false;
+        let changed = false;
+        if (patch.description !== undefined && patch.description !== task.description) {
+          task.description = patch.description;
+          changed = this.running.has(message.task_id);
+        }
+        if (patch.is_backgrounded === true && !this.running.has(message.task_id)) {
+          this.running.add(message.task_id);
+          changed = true;
+        }
+        return changed;
+      }
       case "task_notification":
-        this.forget(message.task_id);
-        break;
+        return this.forget(message.task_id);
       default:
         return false;
     }
-    return before !== this.hasRunning;
   }
 
-  /** Forgets every task. Returns true when that changed `hasRunning`. */
+  /** Forgets every task. Returns true when that changed the running tasks. */
   reset(): boolean {
     const before = this.hasRunning;
     this.started.clear();
@@ -51,8 +74,8 @@ export class ClaudeBackgroundTasks {
     return before;
   }
 
-  private forget(taskId: string): void {
+  private forget(taskId: string): boolean {
     this.started.delete(taskId);
-    this.running.delete(taskId);
+    return this.running.delete(taskId);
   }
 }

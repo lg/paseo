@@ -1944,6 +1944,10 @@ export const ko: TranslationResources = {
     archiveFinishedAction: "완료된 하위 에이전트 보관",
     archiveFinishedRetry: "다시 시도 ({{failed}}/{{total}})",
   },
+  backgroundTasks: {
+    title: "백그라운드 작업",
+    pillLabel: "백그라운드 {{count}}개",
+  },
   panels: {
     draft: {
       newAgent: "새 에이전트",

@@ -1934,6 +1934,10 @@ export const ar: TranslationResources = {
     archiveFinishedAction: "أرشفة الوكلاء الفرعيين المكتملين",
     archiveFinishedRetry: "إعادة المحاولة ({{failed}}/{{total}})",
   },
+  backgroundTasks: {
+    title: "المهام في الخلفية",
+    pillLabel: "{{count}} في الخلفية",
+  },
   panels: {
     draft: {
       newAgent: "وكيل جديد",

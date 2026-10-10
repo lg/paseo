@@ -1966,6 +1966,10 @@ export const ru: TranslationResources = {
     archiveFinishedAction: "Архивировать завершенные субагенты",
     archiveFinishedRetry: "Повторить ({{failed}}/{{total}})",
   },
+  backgroundTasks: {
+    title: "Фоновые задачи",
+    pillLabel: "В фоне: {{count}}",
+  },
   panels: {
     draft: {
       newAgent: "Новый агент",

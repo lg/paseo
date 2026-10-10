@@ -1953,6 +1953,10 @@ export const ja: TranslationResources = {
     archiveFinishedAction: "完了したサブエージェントをアーカイブ",
     archiveFinishedRetry: "再試行 ({{failed}}/{{total}})",
   },
+  backgroundTasks: {
+    title: "バックグラウンドタスク",
+    pillLabel: "バックグラウンドで{{count}}件",
+  },
   panels: {
     draft: {
       newAgent: "新しいエージェント",

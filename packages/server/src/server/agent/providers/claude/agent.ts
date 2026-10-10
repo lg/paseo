@@ -4154,7 +4154,7 @@ class ClaudeAgentSession implements AgentSession {
       (event): AgentStreamEvent => ({ type: "provider_subagent", provider: "claude", event }),
     );
     if (this.backgroundTasks.reset()) {
-      events.push({ type: "background_tasks_changed", provider: "claude", running: false });
+      events.push({ type: "background_tasks_changed", provider: "claude", tasks: [] });
     }
     this.dispatchEvents(events);
   }
@@ -4685,7 +4685,7 @@ class ClaudeAgentSession implements AgentSession {
     events.push({
       type: "background_tasks_changed",
       provider: "claude",
-      running: this.backgroundTasks.hasRunning,
+      tasks: this.backgroundTasks.list(),
     });
   }
 

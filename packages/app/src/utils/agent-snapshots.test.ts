@@ -78,6 +78,18 @@ describe("normalizeAgentSnapshot", () => {
     });
   });
 
+  it("round-trips the background tasks an agent left running", () => {
+    const backgroundTasks = [{ id: "bash-1", type: "local_bash", description: "swift test" }];
+    const snapshot = { ...createSnapshot(), hasBackgroundTasks: true, backgroundTasks };
+
+    const agent = normalizeAgentSnapshot(snapshot, "server-1");
+    expect(agent.backgroundTasks).toEqual(backgroundTasks);
+    expect(projectAgentSnapshot(agent)).toMatchObject({
+      hasBackgroundTasks: true,
+      backgroundTasks,
+    });
+  });
+
   it("derives parentAgentId from the parent label while preserving labels", () => {
     const labels = {
       [PARENT_AGENT_ID_LABEL]: "parent-1",
