@@ -444,6 +444,8 @@ interface ManagedAgentBase {
   activeTurnStartedAt: Date | null;
   lastUsage?: AgentUsage;
   lastError?: string;
+  /** Work started in the background is still running after its turn ended. */
+  hasBackgroundTasks?: boolean;
   attention: AttentionState;
   foregroundTurnWaiters: Set<ForegroundTurnWaiter>;
   finalizedForegroundTurnIds: Set<string>;
@@ -4687,6 +4689,11 @@ export class AgentManager {
             thinkingOptionId: event.thinkingOptionId,
           };
         }
+        flags.shouldDispatchEvent = false;
+        this.emitState(agent);
+        return undefined;
+      case "background_tasks_changed":
+        agent.hasBackgroundTasks = event.running;
         flags.shouldDispatchEvent = false;
         this.emitState(agent);
         return undefined;

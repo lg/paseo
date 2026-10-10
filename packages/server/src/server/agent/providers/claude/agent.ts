@@ -53,6 +53,7 @@ import { parsePartialJsonObject } from "./partial-json.js";
 import { withClaudeReplayHistory, type ClaudeReplayHistory } from "./transcript-history.js";
 import { ClaudeSidechainTracker } from "./sidechain-tracker.js";
 import { readClaudeSubagentHandback } from "./subagent-handback.js";
+import { ClaudeBackgroundTasks } from "./background-tasks.js";
 import { ClaudeTaskState } from "./task-state.js";
 import {
   ClaudeTaskProtocolSource,
@@ -2346,6 +2347,7 @@ class ClaudeAgentSession implements AgentSession {
   private readonly subscribers = new Set<(event: AgentStreamEvent) => void>();
   private readonly timelineAssembler = new TimelineAssembler();
   private readonly taskState = new ClaudeTaskState();
+  private readonly backgroundTasks = new ClaudeBackgroundTasks();
   private readonly taskProtocolSource = new ClaudeTaskProtocolSource({
     getToolInput: (toolUseId) => this.toolUseCache.get(toolUseId)?.input ?? null,
     readWorkflowResult: readClaudeWorkflowResultFile,
@@ -3065,6 +3067,7 @@ class ClaudeAgentSession implements AgentSession {
     this.sidechainTracker.clear();
     this.settledSubagentToolCalls.clear();
     this.taskProtocolSource.reset();
+    this.backgroundTasks.reset();
     this.input?.end();
     this.query?.close?.();
     // close() already terminates the SDK query. Its control plane is no longer
@@ -4147,11 +4150,13 @@ class ClaudeAgentSession implements AgentSession {
   }
 
   private failRunningRuntimeTasks(): void {
-    this.dispatchEvents(
-      foldSubagentObservations(this.taskProtocolSource.failRunningTasks()).map(
-        (event): AgentStreamEvent => ({ type: "provider_subagent", provider: "claude", event }),
-      ),
+    const events = foldSubagentObservations(this.taskProtocolSource.failRunningTasks()).map(
+      (event): AgentStreamEvent => ({ type: "provider_subagent", provider: "claude", event }),
     );
+    if (this.backgroundTasks.reset()) {
+      events.push({ type: "background_tasks_changed", provider: "claude", running: false });
+    }
+    this.dispatchEvents(events);
   }
 
   private startQueryPump(): void {
@@ -4591,6 +4596,7 @@ class ClaudeAgentSession implements AgentSession {
 
     const events: AgentStreamEvent[] = [];
     this.appendTaskStateEvent(message, events);
+    this.appendBackgroundTasksEvent(message, events);
 
     // Subagent identity and lifecycle are announced by Claude Code's task protocol, so they are
     // read rather than inferred from sidechain frames. `task_started` precedes the child's first
@@ -4672,6 +4678,15 @@ class ClaudeAgentSession implements AgentSession {
   private appendTaskStateEvent(message: SDKMessage, events: AgentStreamEvent[]): void {
     const item = this.taskState.observe(message);
     if (item) events.push({ type: "timeline", provider: "claude", item });
+  }
+
+  private appendBackgroundTasksEvent(message: SDKMessage, events: AgentStreamEvent[]): void {
+    if (!this.backgroundTasks.observe(message)) return;
+    events.push({
+      type: "background_tasks_changed",
+      provider: "claude",
+      running: this.backgroundTasks.hasRunning,
+    });
   }
 
   /**

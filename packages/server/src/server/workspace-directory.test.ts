@@ -262,6 +262,7 @@ interface AgentState {
   pendingPermissionCount?: number;
   requiresAttention?: boolean;
   attentionReason?: AgentSnapshotPayload["attentionReason"];
+  hasBackgroundTasks?: boolean;
 }
 
 function createAgent(
@@ -307,6 +308,7 @@ function createAgent(
     attentionReason: input.attentionReason ?? null,
     attentionTimestamp: null,
     archivedAt: input.archivedAt ?? null,
+    ...(input.hasBackgroundTasks ? { hasBackgroundTasks: true } : {}),
   } satisfies AgentSnapshotPayload;
 }
 
@@ -398,6 +400,20 @@ describe("WorkspaceDirectory", () => {
       "workspace-1": "done",
       "workspace-1-sibling": "running",
     });
+  });
+
+  test("idle root agent with background tasks still running reads as running", async () => {
+    const workspace = new WorkspaceStatus();
+
+    workspace.hasRootAgent({
+      id: "root-agent",
+      status: "idle",
+      requiresAttention: true,
+      attentionReason: "finished",
+      hasBackgroundTasks: true,
+    });
+
+    await expect(workspace.workspaceStatus()).resolves.toBe("running");
   });
 
   test("running same-workspace subagent contributes running to its parent workspace", async () => {
