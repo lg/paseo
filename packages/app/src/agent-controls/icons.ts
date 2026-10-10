@@ -20,6 +20,7 @@ export interface AgentControlIconProps {
   size: number;
   color: string;
   strokeWidth?: number;
+  fill?: string;
 }
 
 export type AgentControlIcon = ComponentType<AgentControlIconProps>;
@@ -60,6 +61,13 @@ export function getAgentModeOptionIcon(
 ): AgentControlIcon | undefined {
   const icon = getModeVisuals(provider, modeId, providerDefinitions)?.icon;
   return icon ? MODE_ICONS[icon] : undefined;
+}
+
+// Feature icons that read well filled in, which their toggle uses for its on state.
+const FILLED_FEATURE_ICONS = new Set(["zap"]);
+
+export function isFilledFeatureIcon(icon?: string): boolean {
+  return icon !== undefined && FILLED_FEATURE_ICONS.has(icon);
 }
 
 /** A built-in control names its icon in kebab case; a plugin provider names a Lucide icon. */
