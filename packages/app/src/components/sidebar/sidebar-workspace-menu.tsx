@@ -1,6 +1,6 @@
 import { useMemo, type ComponentProps, type PropsWithChildren, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { type PressableStateCallbackType } from "react-native";
+import { Pressable, View, type PressableStateCallbackType } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
   Archive,
@@ -13,7 +13,8 @@ import {
   PinOff,
   Tag,
 } from "lucide-react-native";
-import { isWeb } from "@/constants/platform";
+import { useIsCompactFormFactor } from "@/constants/layout";
+import { isNative, isWeb } from "@/constants/platform";
 import { getForgePresentation, normalizeForge } from "@/git/forge";
 import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
 import { useAppSettings } from "@/hooks/use-settings";
@@ -69,6 +70,15 @@ const markAsUnreadLeadingIcon = <ThemedCircle size={14} uniProps={foregroundMute
 const archiveLeadingIcon = <ThemedArchive size={14} uniProps={foregroundMutedColorMapping} />;
 const pinLeadingIcon = <ThemedPin size={14} uniProps={foregroundMutedColorMapping} />;
 const unpinLeadingIcon = <ThemedPinOff size={14} uniProps={foregroundMutedColorMapping} />;
+
+function renderArchiveButtonIcon({ hovered }: { hovered?: boolean }) {
+  return (
+    <ThemedArchive
+      size={14}
+      uniProps={hovered ? foregroundColorMapping : foregroundMutedColorMapping}
+    />
+  );
+}
 
 function renderTriggerIcon({ hovered }: { hovered?: boolean }) {
   return (
@@ -277,7 +287,8 @@ export function SidebarWorkspaceMenu({
     [serverId, workspaceId, workspaceLabels],
   );
   const pages = useWorkspaceLabelMenuPages(workspaceTarget);
-  return (
+  const isCompact = useIsCompactFormFactor();
+  const menu = (
     <DropdownMenu compactMode="sheet" open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger
         hitSlop={8}
@@ -316,6 +327,23 @@ export function SidebarWorkspaceMenu({
         />
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+  // Touch rows show the kebab permanently, so a one-tap archive there would be too easy to hit.
+  if (isNative || isCompact) return menu;
+  return (
+    <View style={styles.actions}>
+      <Pressable
+        hitSlop={4}
+        style={archiveButtonStyle}
+        disabled={archiveStatus === "pending"}
+        onPress={onArchive}
+        accessibilityLabel={archiveLabel ?? t("sidebar.workspace.actions.archive")}
+        testID={`sidebar-workspace-archive-${workspaceKey}`}
+      >
+        {renderArchiveButtonIcon}
+      </Pressable>
+      {menu}
+    </View>
   );
 }
 
@@ -437,7 +465,21 @@ function triggerStyle({ hovered = false }: PressableStateCallbackType & { hovere
   return [styles.trigger, hovered && styles.triggerHovered];
 }
 
+function archiveButtonStyle({
+  hovered = false,
+}: PressableStateCallbackType & { hovered?: boolean }) {
+  return [styles.archiveButton, hovered && styles.triggerHovered];
+}
+
 const styles = StyleSheet.create((theme) => ({
+  actions: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  archiveButton: {
+    padding: 2,
+    borderRadius: 4,
+  },
   trigger: {
     padding: 2,
     borderRadius: 4,
