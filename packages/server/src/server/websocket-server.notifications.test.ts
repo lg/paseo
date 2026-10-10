@@ -12,6 +12,7 @@ import { asInternals, createStub } from "./test-utils/class-mocks.js";
 import { createProviderSnapshotManagerStub } from "./test-utils/session-stubs.js";
 import type { PushNotificationSender, PushPayload } from "./push/index.js";
 import type { WorkspaceAutoName } from "./workspace-auto-name.js";
+import type { TerminalManager } from "../terminal/terminal-manager.js";
 
 const WORKSPACE_ID = "workspace-1";
 
@@ -82,7 +83,10 @@ class RecordingPushNotificationSender implements PushNotificationSender {
   }
 }
 
-function createServer(agentManagerOverrides?: Record<string, unknown>) {
+function createServer(
+  agentManagerOverrides?: Record<string, unknown>,
+  options: { terminalManager?: TerminalManager } = {},
+) {
   const pushNotifications = new RecordingPushNotificationSender();
   const agentManager = {
     subscribe: vi.fn(() => () => {}),
@@ -119,7 +123,7 @@ function createServer(agentManagerOverrides?: Record<string, unknown>) {
     createWorkspaceAutoNameStub(),
     undefined,
     undefined,
-    undefined,
+    options.terminalManager,
     undefined,
     "1.2.3-test",
     undefined,
@@ -361,5 +365,117 @@ describe("VoiceAssistantWebSocketServer notification payloads", () => {
 
     expect(readAttentionRequiredMessage(ws).shouldNotify).toBe(false);
     expect(pushNotifications.sent).toEqual([]);
+  });
+
+  it("holds a finished notification until the rest of the workspace is done", async () => {
+    const finishedAgent = {
+      id: "agent-a",
+      provider: "claude",
+      workspaceId: WORKSPACE_ID,
+      lifecycle: "idle",
+      hasBackgroundTasks: false,
+      internal: false,
+      attention: { requiresAttention: true, attentionReason: "finished" },
+      pendingPermissions: new Map(),
+    };
+    const busyAgent = { ...finishedAgent, id: "agent-b", lifecycle: "running" };
+    const agents = [finishedAgent, busyAgent];
+    const findAgent = (agentId: string) => agents.find((agent) => agent.id === agentId);
+    const { agentManager, pushNotifications } = createServer({
+      getAgent: vi.fn(findAgent),
+      listAgents: vi.fn(() => agents),
+      listProviderSubagentActivity: vi.fn(() => []),
+    });
+    const [onAttention] = agentManager.setAgentAttentionCallback.mock.calls[0] as unknown as [
+      (params: { agentId: string; provider: string; reason: string }) => void,
+    ];
+
+    onAttention({ agentId: "agent-a", provider: "claude", reason: "finished" });
+    await vi.waitFor(() =>
+      expect(agentManager.subscribe).toHaveBeenCalledWith(expect.any(Function), {
+        replayState: false,
+      }),
+    );
+    expect(pushNotifications.sent).toEqual([]);
+
+    busyAgent.lifecycle = "idle";
+    const onActivity = agentManager.subscribe.mock.calls.at(-1)?.[0] as unknown as (event: {
+      type: string;
+    }) => void;
+    onActivity({ type: "agent_state" });
+
+    await vi.waitFor(() => expect(pushNotifications.sent).toHaveLength(1));
+    expect(pushNotifications.sent[0]?.data).toMatchObject({ agentId: "agent-a" });
+  });
+
+  it("a terminal that closes while working releases a held finished notification", async () => {
+    const finishedAgent = {
+      id: "agent-a",
+      provider: "claude",
+      workspaceId: WORKSPACE_ID,
+      lifecycle: "idle",
+      hasBackgroundTasks: false,
+      internal: false,
+      attention: { requiresAttention: true, attentionReason: "finished" },
+      pendingPermissions: new Map(),
+    };
+    let terminals = [{ workspaceId: WORKSPACE_ID, getActivity: () => ({ state: "working" }) }];
+    let onTerminalsChanged: () => void = () => {};
+    const terminalManager = createStub<TerminalManager>({
+      subscribeTerminalActivity: vi.fn(() => () => {}),
+      subscribeTerminalsChanged: vi.fn((listener: () => void) => {
+        onTerminalsChanged = listener;
+        return () => {};
+      }),
+      listDirectories: vi.fn(() => ["/tmp/project"]),
+      getTerminals: vi.fn(async () => terminals),
+    });
+    const { agentManager, pushNotifications } = createServer(
+      {
+        getAgent: vi.fn(() => finishedAgent),
+        listAgents: vi.fn(() => [finishedAgent]),
+        listProviderSubagentActivity: vi.fn(() => []),
+      },
+      { terminalManager },
+    );
+    const [onAttention] = agentManager.setAgentAttentionCallback.mock.calls[0] as unknown as [
+      (params: { agentId: string; provider: string; reason: string }) => void,
+    ];
+
+    onAttention({ agentId: "agent-a", provider: "claude", reason: "finished" });
+    await vi.waitFor(() => expect(terminalManager.subscribeTerminalsChanged).toHaveBeenCalled());
+    expect(pushNotifications.sent).toEqual([]);
+
+    // The terminal exits without reporting idle first, so only the list changes.
+    terminals = [];
+    onTerminalsChanged();
+
+    await vi.waitFor(() => expect(pushNotifications.sent).toHaveLength(1));
+    expect(pushNotifications.sent[0]?.data).toMatchObject({ agentId: "agent-a" });
+  });
+
+  it("a Claude subagent left running by a missed end event does not hold the notification", async () => {
+    const finishedAgent = {
+      id: "agent-a",
+      provider: "claude",
+      workspaceId: WORKSPACE_ID,
+      lifecycle: "idle",
+      hasBackgroundTasks: false,
+      internal: false,
+      attention: { requiresAttention: true, attentionReason: "finished" },
+      pendingPermissions: new Map(),
+    };
+    const { agentManager, pushNotifications } = createServer({
+      getAgent: vi.fn(() => finishedAgent),
+      listAgents: vi.fn(() => [finishedAgent]),
+      listProviderSubagentActivity: vi.fn(() => [{ parentAgentId: "agent-a", status: "running" }]),
+    });
+    const [onAttention] = agentManager.setAgentAttentionCallback.mock.calls[0] as unknown as [
+      (params: { agentId: string; provider: string; reason: string }) => void,
+    ];
+
+    onAttention({ agentId: "agent-a", provider: "claude", reason: "finished" });
+
+    await vi.waitFor(() => expect(pushNotifications.sent).toHaveLength(1));
   });
 });

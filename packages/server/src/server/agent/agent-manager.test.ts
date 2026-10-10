@@ -8174,6 +8174,55 @@ test("onAgentAttention is not called for delegated child agents", async () => {
   expect(attentionCalls).toEqual([]);
 });
 
+test("an agent finishes when its background tasks end, not when the turn that started them ends", async () => {
+  class BackgroundTaskSession extends TestAgentSession {
+    override async startTurn(): Promise<{ turnId: string }> {
+      setTimeout(() => {
+        this.pushEvent({ type: "turn_started", provider: this.provider, turnId: "turn-1" });
+        this.pushEvent({
+          type: "background_tasks_changed",
+          provider: this.provider,
+          running: true,
+        });
+        this.pushEvent({ type: "turn_completed", provider: this.provider, turnId: "turn-1" });
+      }, 0);
+      return { turnId: "turn-1" };
+    }
+  }
+  const session = new BackgroundTaskSession({ provider: "codex", cwd: process.cwd() });
+  const attentionCalls: string[] = [];
+  const manager = new AgentManager({
+    clients: {
+      codex: new (class extends TestAgentClient {
+        override async createSession(): Promise<AgentSession> {
+          return session;
+        }
+      })(),
+    },
+    logger,
+    onAgentAttention: ({ reason }) => {
+      attentionCalls.push(reason);
+    },
+  });
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-background-attention-"));
+  const agent = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+    workspaceId: undefined,
+  });
+
+  await manager.runAgent(agent.id, "run the tests in the background");
+  await vi.waitFor(() => expect(manager.getAgent(agent.id)?.lifecycle).toBe("idle"));
+  expect(attentionCalls).toEqual([]);
+
+  // Claude starts a turn to read the finished task's result.
+  session.pushEvent({ type: "turn_started", provider: "codex" });
+  session.pushEvent({ type: "background_tasks_changed", provider: "codex", running: false });
+  await vi.waitFor(() => expect(manager.getAgent(agent.id)?.lifecycle).toBe("running"));
+  expect(attentionCalls).toEqual([]);
+
+  session.pushEvent({ type: "turn_completed", provider: "codex" });
+  await vi.waitFor(() => expect(attentionCalls).toEqual(["finished"]));
+});
+
 test("clearAgentAttention on errored agent stays cleared until a new error transition", async () => {
   const workdir = mkdtempSync(join(tmpdir(), "agent-manager-attention-error-"));
   const storagePath = join(workdir, "agents");

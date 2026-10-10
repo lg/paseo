@@ -434,6 +434,8 @@ interface ManagedAgentBase {
   lastError?: string;
   /** Work started in the background that is still running after its turn ended. */
   backgroundTasks?: AgentBackgroundTask[];
+  /** Background work is running, or Claude is about to start a turn of its own. */
+  hasBackgroundTasks?: boolean;
   attention: AttentionState;
   foregroundTurnWaiters: Set<ForegroundTurnWaiter>;
   finalizedForegroundTurnIds: Set<string>;
@@ -4470,6 +4472,7 @@ export class AgentManager {
         return undefined;
       case "background_tasks_changed":
         agent.backgroundTasks = event.tasks;
+        agent.hasBackgroundTasks = event.running;
         flags.shouldDispatchEvent = false;
         this.emitState(agent);
         return undefined;
@@ -4987,7 +4990,9 @@ export class AgentManager {
 
   private checkAndSetAttention(agent: ManagedAgent): void {
     const previousStatus = this.previousStatuses.get(agent.id);
-    const currentStatus = agent.lifecycle;
+    // Background tasks keep the agent working after its turn ends, so it isn't finished yet.
+    const currentStatus =
+      agent.lifecycle === "idle" && agent.hasBackgroundTasks ? "running" : agent.lifecycle;
 
     // Track the new status
     this.previousStatuses.set(agent.id, currentStatus);
