@@ -80,6 +80,7 @@ import {
 } from "@/composer/agent-controls/layout";
 import { ComposerControlLayoutProvider } from "@/composer/agent-controls/layout-context";
 import { ComposerToolbarGlyph } from "@/composer/agent-controls/glyph";
+import { useFeatureErrorTooltip } from "./use-feature-error-tooltip";
 import { AgentControlTrigger } from "@/composer/agent-controls/control";
 import { CompactModelSheet } from "@/composer/agent-controls/model-sheet";
 import {
@@ -102,6 +103,13 @@ type AgentControlSelector = "provider" | "mode" | "model" | "thinking" | `featur
 
 const EMPTY_AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [];
 
+// A caller that passes onError shows the failure itself. Otherwise it goes to a toast.
+type SetFeatureHandler = (
+  featureId: string,
+  value: unknown,
+  onError?: (message: string) => void,
+) => void;
+
 interface ControlledAgentControlsProps {
   provider: string;
   providerOptions?: AgentControlOption[];
@@ -123,7 +131,7 @@ interface ControlledAgentControlsProps {
   onCreateAgentProfile?: (seed: AgentProfileSeed) => void;
   onEditAgentProfile?: (profileId: string) => void;
   features?: AgentFeature[];
-  onSetFeature?: (featureId: string, value: unknown) => void;
+  onSetFeature?: SetFeatureHandler;
   onDropdownClose?: () => void;
   onModelSelectorOpen?: () => void;
   onRetryModelProvider?: (provider: AgentProvider) => void;
@@ -151,7 +159,7 @@ export interface DraftAgentControlsProps {
   onSelectThinkingOption: (thinkingOptionId: string) => void;
   onApplyAgentProfile: DraftAgentProfileControls["applyProfile"];
   features?: AgentFeature[];
-  onSetFeature?: (featureId: string, value: unknown) => void;
+  onSetFeature?: SetFeatureHandler;
   onDropdownClose?: () => void;
   onModelSelectorOpen?: () => void;
   onRetryModelProvider?: (provider: AgentProvider) => void;
@@ -839,7 +847,7 @@ interface DesktopAgentControlsContentProps {
   thinkingOptions?: AgentControlOption[];
   selectedThinkingOptionId?: string;
   features?: AgentFeature[];
-  onSetFeature?: (featureId: string, value: unknown) => void;
+  onSetFeature?: SetFeatureHandler;
   onApplyAgentProfile?: (profileId: string) => void;
   onEditAgentProfiles?: () => void;
   onCreateAgentProfile?: (seed: AgentProfileSeed) => void;
@@ -1111,7 +1119,7 @@ interface SheetAgentControlsContentProps {
   selectedModelId?: string;
   selectedThinkingOptionId?: string;
   features?: AgentFeature[];
-  onSetFeature?: (featureId: string, value: unknown) => void;
+  onSetFeature?: SetFeatureHandler;
   onApplyAgentProfile?: (profileId: string) => void;
   onEditAgentProfiles?: () => void;
   onCreateAgentProfile?: (seed: AgentProfileSeed) => void;
@@ -1290,12 +1298,13 @@ function DesktopFeatureItem({
   disabled: boolean;
   openSelector: AgentControlSelector | null;
   handleOpenChange: (selector: AgentControlSelector) => (nextOpen: boolean) => void;
-  onSetFeature?: (featureId: string, value: unknown) => void;
+  onSetFeature?: SetFeatureHandler;
   onActionComplete?: () => void;
 }) {
   const { theme } = useUnistyles();
   const featureSelector: AgentControlSelector = `feature-${feature.id}`;
   const featureAnchorRef = useRef<View>(null);
+  const { message: errorMessage, show: showError, clear: clearError } = useFeatureErrorTooltip();
 
   const handleFeatureOpenChange = useMemo(
     () => handleOpenChange(featureSelector),
@@ -1308,10 +1317,11 @@ function DesktopFeatureItem({
 
   const handleTogglePress = useCallback(() => {
     if (feature.type === "toggle") {
-      onSetFeature?.(feature.id, !feature.value);
+      clearError();
+      onSetFeature?.(feature.id, !feature.value, showError);
       onActionComplete?.();
     }
-  }, [feature, onActionComplete, onSetFeature]);
+  }, [clearError, feature, onActionComplete, onSetFeature, showError]);
 
   const handleSelectOption = useCallback(
     (optionId: string) => {
@@ -1330,7 +1340,12 @@ function DesktopFeatureItem({
   if (feature.type === "toggle") {
     const FeatureIcon = getAgentFeatureIcon(feature.icon);
     return (
-      <Tooltip delayDuration={0} enabledOnDesktop enabledOnMobile={false}>
+      <Tooltip
+        open={errorMessage === null ? undefined : true}
+        delayDuration={0}
+        enabledOnDesktop
+        enabledOnMobile={false}
+      >
         <TooltipTrigger asChild triggerRefProp="ref">
           <AgentControlTrigger
             icon={FeatureIcon}
@@ -1348,8 +1363,8 @@ function DesktopFeatureItem({
             testID={`agent-feature-${feature.id}`}
           />
         </TooltipTrigger>
-        <TooltipContent side="top" align="center" offset={8}>
-          <Text style={styles.tooltipText}>{getFeatureTooltip(feature)}</Text>
+        <TooltipContent side="top" align="center" offset={8} arrow={errorMessage !== null}>
+          <Text style={styles.tooltipText}>{errorMessage ?? getFeatureTooltip(feature)}</Text>
         </TooltipContent>
       </Tooltip>
     );
@@ -1416,7 +1431,7 @@ function SheetFeatureItem({
   disabled: boolean;
   openSelector: AgentControlSelector | null;
   handleOpenChange: (selector: AgentControlSelector) => (nextOpen: boolean) => void;
-  onSetFeature?: (featureId: string, value: unknown) => void;
+  onSetFeature?: SetFeatureHandler;
 }) {
   const { theme } = useUnistyles();
   const { t } = useTranslation();
@@ -1700,30 +1715,40 @@ export const AgentControls = memo(function AgentControls({
     [activeModelId, agentId, agentProvider, client, toast, updatePreferences],
   );
 
-  const handleSetFeature = useCallback(
-    (featureId: string, value: unknown) => {
+  const agentFeatures = agent?.features;
+  const handleSetFeature = useCallback<SetFeatureHandler>(
+    (featureId, value, onError) => {
       if (!client || !agentProvider) {
         return;
       }
-      void updatePreferences((current) =>
-        mergeProviderPreferences({
-          preferences: current,
-          provider: agentProvider,
-          updates: {
-            featureValues: {
-              [featureId]: value,
+      const persistFeaturePreference = (nextValue: unknown) =>
+        void updatePreferences((current) =>
+          mergeProviderPreferences({
+            preferences: current,
+            provider: agentProvider,
+            updates: {
+              featureValues: {
+                [featureId]: nextValue,
+              },
             },
-          },
-        }),
-      ).catch((error) => {
-        console.warn("[AgentControls] persist feature preference failed", error);
-      });
+          }),
+        ).catch((error) => {
+          console.warn("[AgentControls] persist feature preference failed", error);
+        });
+      const previousValue = agentFeatures?.find((feature) => feature.id === featureId)?.value;
+      persistFeaturePreference(value);
       void client.setAgentFeature(agentId, featureId, value).catch((error) => {
         console.warn("[AgentControls] setAgentFeature failed", error);
-        toast.error(toErrorMessage(error));
+        // The daemon kept the old value, so new agents shouldn't start with the rejected one.
+        persistFeaturePreference(previousValue);
+        if (onError) {
+          onError(toErrorMessage(error));
+        } else {
+          toast.error(toErrorMessage(error));
+        }
       });
     },
-    [agentId, agentProvider, client, toast, updatePreferences],
+    [agentFeatures, agentId, agentProvider, client, toast, updatePreferences],
   );
 
   const commandCenterControls = useMemo<AgentControlCommandCenterSource>(
@@ -1745,13 +1770,13 @@ export const AgentControls = memo(function AgentControls({
       },
       modes: commandCenterModes,
       features: {
-        list: agent?.features,
+        list: agentFeatures,
         set: handleSetFeature,
       },
     }),
     [
       activeModelId,
-      agent?.features,
+      agentFeatures,
       agentId,
       agentModelSelectorProviders,
       agentProvider,
