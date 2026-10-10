@@ -73,6 +73,15 @@ export function useHasHydratedWorkspaces(serverId: string | null): boolean {
   );
 }
 
+// True once the host's workspace list is known, from the local cache or the daemon.
+export function useHasWorkspaceDirectory(serverId: string | null): boolean {
+  return useStoreWithEqualityFn(
+    useSessionStore,
+    (state) => serverId !== null && selectWorkspaceDirectoryServerIds(state, [serverId]).length > 0,
+    workspaceEqualityFns.identity,
+  );
+}
+
 export function useHydratedWorkspaceServerIds(serverIds: string[]): string[] {
   return useStoreWithEqualityFn(
     useSessionStore,
