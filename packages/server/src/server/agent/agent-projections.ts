@@ -151,6 +151,10 @@ export function toAgentPayload(
     payload.lastError = agent.lastError;
   }
 
+  if (agent.hasBackgroundTasks && agent.lifecycle === "idle") {
+    payload.hasBackgroundTasks = true;
+  }
+
   // Handle attention state
   payload.requiresAttention = agent.attention.requiresAttention;
   if (agent.attention.requiresAttention) {

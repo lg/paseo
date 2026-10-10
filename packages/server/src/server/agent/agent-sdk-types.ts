@@ -458,6 +458,12 @@ export type AgentStreamEvent =
       type: "provider_subagent";
       provider: AgentProvider;
       event: import("./provider-subagents/store.js").ProviderSubagentInputEvent;
+    }
+  | {
+      /** Whether work the agent started in the background (shells, subagents) is still running. */
+      type: "background_tasks_changed";
+      provider: AgentProvider;
+      running: boolean;
     };
 
 export function getAgentStreamEventTurnId(event: AgentStreamEvent): string | undefined {

@@ -10,7 +10,9 @@ export interface WorkspaceAgentActivity {
 
 function workspaceAgentStatus(agent: Agent): Agent["status"] {
   if (agent.turn.phase === "open") return "running";
-  return agent.status === "running" ? "idle" : agent.status;
+  if (agent.status === "running") return "idle";
+  // Background work the agent started outside a turn is still running.
+  return agent.status === "idle" && agent.hasBackgroundTasks ? "running" : agent.status;
 }
 
 export function buildWorkspaceAgentActivityIndex(

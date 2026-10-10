@@ -374,12 +374,12 @@ export class WorkspaceDirectory {
         continue;
       }
       const isWorkspaceRoot = workspaceAgent.id === agent.id;
-      if (!isWorkspaceRoot && agent.status !== "running") {
+      if (!isWorkspaceRoot && workspaceAgentStatus(agent) !== "running") {
         continue;
       }
       const bucket = isWorkspaceRoot
         ? deriveAgentStateBucket({
-            status: agent.status,
+            status: workspaceAgentStatus(agent),
             pendingPermissionCount: agent.pendingPermissions?.length ?? 0,
             requiresAttention: agent.requiresAttention,
             attentionReason: agent.attentionReason ?? null,
@@ -528,7 +528,7 @@ export class WorkspaceDirectory {
     const agentTimestamps = contributingAgents
       .filter((agent) => {
         const derived = deriveAgentStateBucket({
-          status: agent.status,
+          status: workspaceAgentStatus(agent),
           pendingPermissionCount: agent.pendingPermissions?.length ?? 0,
           requiresAttention: agent.requiresAttention,
           attentionReason: agent.attentionReason ?? null,
@@ -710,6 +710,11 @@ export class WorkspaceDirectory {
       },
     };
   }
+}
+
+// An idle agent whose background work (shells, subagents) is still running reads as running.
+function workspaceAgentStatus(agent: AgentSnapshotPayload): AgentSnapshotPayload["status"] {
+  return agent.status === "idle" && agent.hasBackgroundTasks ? "running" : agent.status;
 }
 
 function groupAgentsByWorkspaceId(
