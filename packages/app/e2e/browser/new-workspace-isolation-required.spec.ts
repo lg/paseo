@@ -6,6 +6,7 @@ import {
   assertNewWorkspaceSidebarAndHeader,
   connectNewWorkspaceDaemonClient,
   expectWorkspaceIsolationSelected,
+  expectWorkspaceIsolationUnchosen,
   openNewWorkspaceComposer,
   openProjectViaDaemon,
   openStartingRefPicker,
@@ -16,12 +17,10 @@ import { createTempGitRepo } from "../support/helpers/workspace";
 import { getServerId } from "../support/helpers/server-id";
 import { waitForSidebarHydration } from "../support/helpers/workspace-ui";
 
-// Regression for "the local / worktree selection in the new workspace is not
-// remembered." The isolation choice persists in the create-form preferences
-// (FormPreferences.isolation), so it must survive the create→reopen remount:
-// creating a worktree workspace navigates away from /new and unmounts it, and
-// reopening New Workspace has to still show "New worktree".
-test.describe("New workspace isolation memory", () => {
+// Isolation has no default. Every visit to New Workspace starts unchosen, Create
+// is blocked (and opens the picker) until the user picks Local or New worktree,
+// and the previous choice is not carried into the next visit.
+test.describe("New workspace isolation choice", () => {
   let client: Awaited<ReturnType<typeof connectNewWorkspaceDaemonClient>>;
   const localWorkspaceIds = new Set<string>();
   const createdWorktreeDirectories = new Set<string>();
@@ -46,9 +45,9 @@ test.describe("New workspace isolation memory", () => {
     await client?.close().catch(() => undefined);
   });
 
-  test("remembers the worktree isolation choice after creating a workspace", async ({ page }) => {
+  test("requires an explicit isolation choice on every new workspace", async ({ page }) => {
     const serverId = getServerId();
-    const tempRepo = await createTempGitRepo("isolation-memory-", { branches: ["main", "dev"] });
+    const tempRepo = await createTempGitRepo("isolation-required-", { branches: ["main", "dev"] });
 
     try {
       const openedProject = await openProjectViaDaemon(client, tempRepo.path);
@@ -57,13 +56,18 @@ test.describe("New workspace isolation memory", () => {
       await gotoAppShell(page);
       await waitForSidebarHydration(page);
 
-      // First visit: the screen opens on Local, switch it to New worktree and create.
       await openNewWorkspaceComposer(page, {
         projectKey: openedProject.projectKey,
         projectDisplayName: openedProject.projectDisplayName,
       });
-      await expectWorkspaceIsolationSelected(page, "local");
-      await page.getByTestId("workspace-create-isolation-trigger").click();
+      await expectWorkspaceIsolationUnchosen(page);
+
+      // Create without a choice opens the isolation picker instead of creating.
+      const createButton = page
+        .getByTestId("message-input-root")
+        .getByRole("button", { name: "Create" });
+      await expect(createButton).toBeVisible({ timeout: 30_000 });
+      await createButton.click();
       const isolationPopup = page.getByTestId("combobox-desktop-container").last();
       await expect(isolationPopup).toBeVisible({ timeout: 30_000 });
       await expectNoTruncation(isolationPopup);
@@ -72,11 +76,6 @@ test.describe("New workspace isolation memory", () => {
 
       await openStartingRefPicker(page);
       await selectBranchInPicker(page, "dev");
-
-      const createButton = page
-        .getByTestId("message-input-root")
-        .getByRole("button", { name: "Create" });
-      await expect(createButton).toBeVisible({ timeout: 30_000 });
       await createButton.click();
 
       const createdWorkspace = await assertNewWorkspaceSidebarAndHeader(page, {
@@ -87,12 +86,12 @@ test.describe("New workspace isolation memory", () => {
       });
       createdWorktreeDirectories.add(createdWorkspace.workspaceDirectory);
 
-      // Second visit (fresh mount of /new): the worktree choice must stick.
+      // Second visit (fresh mount of /new) starts unchosen again.
       await openNewWorkspaceComposer(page, {
         projectKey: openedProject.projectKey,
         projectDisplayName: openedProject.projectDisplayName,
       });
-      await expectWorkspaceIsolationSelected(page, "worktree");
+      await expectWorkspaceIsolationUnchosen(page);
     } finally {
       await tempRepo.cleanup();
     }

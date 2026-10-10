@@ -1447,6 +1447,7 @@ export const en = {
       worktree: "New worktree",
       existing: "Existing worktree",
       label: "Isolation",
+      choose: "Choose isolation",
     },
     fields: {
       project: "Project",
@@ -1458,6 +1459,7 @@ export const en = {
     errors: {
       hostDisconnected: "Host is not connected",
       createWorktreeFailed: "Failed to create worktree",
+      chooseIsolation: "Choose Local or New worktree",
       composerStateRequired: "Composer state is required",
       selectModel: "Select a model",
       branchInProjectDirectory:

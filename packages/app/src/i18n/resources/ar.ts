@@ -1436,6 +1436,7 @@ export const ar: TranslationResources = {
       worktree: "شجرة عمل جديدة",
       existing: "شجرة عمل موجودة",
       label: "العزل",
+      choose: "اختر العزل",
     },
     fields: {
       project: "المشروع",
@@ -1447,6 +1448,7 @@ export const ar: TranslationResources = {
     errors: {
       hostDisconnected: "Host غير متصل",
       createWorktreeFailed: "فشل في إنشاء شجرة العمل",
+      chooseIsolation: "اختر محلي أو شجرة عمل جديدة",
       composerStateRequired: "حالة الملحن مطلوبة",
       selectModel: "اختر نموذجا",
       branchInProjectDirectory:
