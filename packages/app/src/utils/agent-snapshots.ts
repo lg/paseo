@@ -86,6 +86,7 @@ export function projectAgentSnapshot(agent: Agent): AgentSnapshotPayload {
     attentionTimestamp: agent.attentionTimestamp?.toISOString() ?? null,
     archivedAt: agent.archivedAt?.toISOString() ?? null,
     ...(agent.hasBackgroundTasks ? { hasBackgroundTasks: true } : {}),
+    ...(agent.backgroundTasks?.length ? { backgroundTasks: agent.backgroundTasks } : {}),
   };
 }
 
@@ -134,6 +135,7 @@ export function normalizeAgentSnapshot(snapshot: AgentSnapshotPayload, serverId:
     attentionTimestamp,
     archivedAt,
     hasBackgroundTasks: snapshot.hasBackgroundTasks ?? false,
+    backgroundTasks: snapshot.backgroundTasks,
     parentAgentId,
     labels: snapshot.labels,
   };
