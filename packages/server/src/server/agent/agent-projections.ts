@@ -161,10 +161,7 @@ export function toAgentPayload(
     payload.lastError = agent.lastError;
   }
 
-  if (agent.backgroundTasks?.length) {
-    payload.backgroundTasks = agent.backgroundTasks.map((task) => ({ ...task }));
-    if (agent.lifecycle === "idle") payload.hasBackgroundTasks = true;
-  }
+  assignBackgroundTasks(payload, agent);
 
   // Handle attention state
   payload.requiresAttention = agent.attention.requiresAttention;
@@ -177,6 +174,15 @@ export function toAgentPayload(
   }
 
   return payload;
+}
+
+function assignBackgroundTasks(payload: AgentSnapshotPayload, agent: ManagedAgent): void {
+  if (agent.backgroundTasks?.length) {
+    payload.backgroundTasks = agent.backgroundTasks.map((task) => ({ ...task }));
+  }
+  if (agent.hasBackgroundTasks && agent.lifecycle === "idle") {
+    payload.hasBackgroundTasks = true;
+  }
 }
 
 function buildStoredRuntimeInfo(record: StoredAgentRecord): AgentRuntimeInfo | undefined {

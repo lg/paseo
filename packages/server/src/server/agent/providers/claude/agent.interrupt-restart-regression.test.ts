@@ -937,6 +937,12 @@ test("steers an autonomous turn through its existing query without restarting it
           return;
         }
         if (promptRecord.text === "steer prompt") {
+          // Folded into the running turn, as Claude reports it.
+          query.emit({
+            type: "command_lifecycle",
+            command_uuid: promptRecord.uuid,
+            state: "started",
+          });
           query.emit({
             type: "assistant",
             message: { content: "STEERED_RESPONSE" },
