@@ -1,0 +1,178 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { i18n as testI18n } from "@/i18n/i18next";
+import React from "react";
+import { act, fireEvent } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createRoot, type Root } from "react-dom/client";
+import { SidebarArchivedWorkspaces } from "@/components/sidebar/sidebar-archived-workspaces";
+import type { ArchivedWorkspace } from "@/workspace/archived-workspaces";
+
+void testI18n;
+
+const { unarchiveState, navigateToAgent } = vi.hoisted(() => ({
+  unarchiveState: { unarchive: vi.fn(), pending: false },
+  navigateToAgent: vi.fn(),
+}));
+
+await vi.hoisted(async () => {
+  (globalThis as unknown as { React: unknown }).React = await import("react");
+});
+
+vi.mock("react-native-unistyles", async () => {
+  const { darkTheme: theme } =
+    await vi.importActual<typeof import("@/styles/theme")>("@/styles/theme");
+  return {
+    StyleSheet: {
+      create: (factory: unknown) => (typeof factory === "function" ? factory(theme) : factory),
+    },
+    useUnistyles: () => ({ theme, rt: { breakpoint: "lg" } }),
+    withUnistyles:
+      (Component: React.ComponentType<Record<string, unknown>>) =>
+      ({
+        uniProps,
+        ...rest
+      }: {
+        uniProps?: (theme: unknown) => Record<string, unknown>;
+      } & Record<string, unknown>) => {
+        const themed = uniProps ? uniProps(theme) : {};
+        return React.createElement(Component, { ...rest, ...themed });
+      },
+  };
+});
+
+vi.mock("@/workspace/use-workspace-unarchive", () => ({
+  useWorkspaceUnarchive: () => unarchiveState,
+}));
+vi.mock("@/utils/navigate-to-agent", () => ({ navigateToAgent }));
+vi.mock("@/projects/icons", () => ({ useProjectIcons: () => new Map() }));
+vi.mock("@/hooks/use-settings", () => ({
+  useAppSettings: () => ({ settings: { workspaceTitleSource: "title" } }),
+}));
+vi.mock("@/components/sidebar/sidebar-archived-end", () => ({ SidebarArchivedEnd: () => null }));
+
+const WORKSPACE: ArchivedWorkspace = {
+  key: "server-1:workspace-1",
+  serverId: "server-1",
+  workspaceId: "workspace-1",
+  agentId: "agent-1",
+  name: "fix-login",
+  branch: "fix-login",
+  projectId: "project-1",
+  projectName: "Project",
+  iconWorkingDir: "/repo/project",
+  archivedAt: new Date(),
+};
+const ROW_TEST_ID = `sidebar-archived-row-${WORKSPACE.key}`;
+const UNARCHIVE_TEST_ID = `sidebar-archived-unarchive-${WORKSPACE.key}`;
+
+let root: Root | null = null;
+let container: HTMLElement | null = null;
+
+function render(): void {
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  act(() => {
+    root?.render(
+      <SidebarArchivedWorkspaces
+        workspaces={[WORKSPACE]}
+        projectIconTargets={[]}
+        onEndVisibleChange={vi.fn()}
+      />,
+    );
+  });
+}
+
+function query(testID: string): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`[data-testid="${testID}"]`);
+}
+
+function requireElement(testID: string): HTMLElement {
+  const element = query(testID);
+  if (!element) {
+    throw new Error(`Missing element ${testID}`);
+  }
+  return element;
+}
+
+/** The plain View around the row Pressable, which tracks hover. */
+function hoverTarget(): HTMLElement {
+  const target = requireElement(ROW_TEST_ID).parentElement;
+  if (!target) throw new Error("Missing hover target");
+  return target;
+}
+
+describe("SidebarArchivedWorkspaces unarchive button", () => {
+  beforeEach(() => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    document.body.innerHTML = "";
+    unarchiveState.unarchive = vi.fn();
+    unarchiveState.pending = false;
+    navigateToAgent.mockReset();
+  });
+
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
+    container?.remove();
+    container = null;
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the unarchive button only while the row is hovered", () => {
+    render();
+    expect(query(UNARCHIVE_TEST_ID)).toBeNull();
+
+    act(() => {
+      fireEvent.pointerEnter(hoverTarget());
+    });
+    expect(requireElement(UNARCHIVE_TEST_ID).getAttribute("aria-label")).toBe("Unarchive");
+
+    act(() => {
+      fireEvent.pointerLeave(hoverTarget());
+    });
+    expect(query(UNARCHIVE_TEST_ID)).toBeNull();
+  });
+
+  it("unarchives without opening the workspace when pressed", () => {
+    render();
+    act(() => {
+      fireEvent.pointerEnter(hoverTarget());
+    });
+
+    act(() => {
+      fireEvent.click(requireElement(UNARCHIVE_TEST_ID));
+    });
+
+    expect(unarchiveState.unarchive).toHaveBeenCalledTimes(1);
+    expect(navigateToAgent).not.toHaveBeenCalled();
+  });
+
+  it("still opens the workspace when the row itself is pressed", () => {
+    render();
+
+    act(() => {
+      fireEvent.click(requireElement(ROW_TEST_ID));
+    });
+
+    expect(navigateToAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ serverId: "server-1", agentId: "agent-1" }),
+    );
+  });
+
+  it("keeps the button up and disabled while unarchiving, even without hover", () => {
+    unarchiveState.pending = true;
+    render();
+
+    const button = requireElement(UNARCHIVE_TEST_ID);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    act(() => {
+      fireEvent.click(button);
+    });
+    expect(unarchiveState.unarchive).not.toHaveBeenCalled();
+  });
+});
