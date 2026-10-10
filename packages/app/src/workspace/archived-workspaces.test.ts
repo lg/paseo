@@ -13,6 +13,7 @@ import {
   archivedDayLabel,
   archivedWorkspacesFromHistory,
   markWorkspaceArchivedInHistoryCache,
+  removeWorkspaceFromHistoryCache,
 } from "@/workspace/archived-workspaces";
 import { archiveWorkspaceOptimistically } from "@/workspace/workspace-archive";
 
@@ -129,6 +130,31 @@ describe("markWorkspaceArchivedInHistoryCache", () => {
     const agents = client.getQueryData<{ pages: { agents: AggregatedAgent[] }[] }>(key)?.pages[0]
       ?.agents;
     expect(agents?.map((entry) => entry.archivedAt)).toEqual([archivedAt, new Date(earlier), null]);
+  });
+});
+
+describe("removeWorkspaceFromHistoryCache", () => {
+  it("drops only that workspace's agents", () => {
+    const client = new QueryClient();
+    const key = [...allAgentHistoryQueryKey([SERVER_ID]), ""];
+    const archivedAt = "2026-10-01T10:00:00Z";
+    client.setQueryData(key, {
+      pages: [
+        {
+          agents: [
+            agent({ id: "a1", workspaceId: "w1", archivedAt }),
+            agent({ id: "a2", workspaceId: "w2", archivedAt }),
+            agent({ id: "a3", workspaceId: "w1", archivedAt }),
+          ],
+        },
+      ],
+    });
+
+    removeWorkspaceFromHistoryCache(client, { serverId: SERVER_ID, workspaceId: "w1" });
+
+    const agents = client.getQueryData<{ pages: { agents: AggregatedAgent[] }[] }>(key)?.pages[0]
+      ?.agents;
+    expect(agents?.map((entry) => entry.id)).toEqual(["a2"]);
   });
 });
 
