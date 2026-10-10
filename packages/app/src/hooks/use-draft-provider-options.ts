@@ -120,14 +120,14 @@ export function useDraftProviderOptions(input: {
   );
 
   // A caller that passes onError shows a rejected value itself, so only it gets the daemon check.
-  // The toggle turns on right away and goes back off if the daemon rejects it.
+  // The toggle turns on right away and goes back off if the daemon rejects it. Returns the check.
   const setOption = useCallback<ComposerOptionControls["onSetOption"]>(
     (key, value, onError) => {
       storeOption(key, value);
       if (value !== true || !onError || !client || !draftConfig) {
-        return;
+        return undefined;
       }
-      void (async () => {
+      return (async () => {
         const error = await checkDraftFeatureValue({ client, draftConfig, key, value });
         if (error !== null) {
           storeOption(key, false);
