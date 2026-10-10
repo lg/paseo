@@ -47,15 +47,18 @@ export function useAgentDescriptor(
         requiresAttention: agent?.requiresAttention ?? false,
         attentionReason: agent?.attentionReason ?? null,
         isTurnActive: selectAgentTurnPresentation(session, target.agentId).isActive,
+        hasBackgroundTasks: agent?.hasBackgroundTasks === true,
       };
     }),
   );
   const hasRunningSubagents = useHasRunningSubagents(context.serverId, target.agentId);
   const icon = useProviderIcon(descriptorState.provider, context.serverId);
+  const { hasBackgroundTasks, ...agentState } = descriptorState;
   return buildAgentDescriptor({
-    ...descriptorState,
+    ...agentState,
     isTurnActive:
-      descriptorState.isTurnActive || (hasRunningSubagents && descriptorState.status === "idle"),
+      agentState.isTurnActive ||
+      ((hasBackgroundTasks || hasRunningSubagents) && agentState.status === "idle"),
     icon,
   });
 }
