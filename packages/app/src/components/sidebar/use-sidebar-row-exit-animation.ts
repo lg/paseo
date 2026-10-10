@@ -7,6 +7,7 @@ import {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { SIDEBAR_ROWS_FLIP } from "@/components/sidebar/sidebar-row-flipper";
 
 const EXIT_TIMING = { duration: 180, easing: Easing.inOut(Easing.quad) };
 
@@ -33,15 +34,15 @@ export function useSidebarRowExitAnimation() {
       : { height: height.value * progress.value, opacity: progress.value, overflow: "hidden" },
   );
 
-  const collapse = useCallback(
-    () =>
-      new Promise<void>((resolve) => {
-        progress.value = withTiming(0, EXIT_TIMING, () => {
-          runOnJS(resolve)();
-        });
-      }),
-    [progress],
-  );
+  const collapse = useCallback(() => {
+    // Where rows flip, the archived row slides into the sidebar's archived stack instead.
+    if (SIDEBAR_ROWS_FLIP) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      progress.value = withTiming(0, EXIT_TIMING, () => {
+        runOnJS(resolve)();
+      });
+    });
+  }, [progress]);
 
   return { style, onLayout, collapse };
 }
