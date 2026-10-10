@@ -36,6 +36,7 @@ import {
   branchIcon,
   existingWorktreeIcon,
   folderIcon,
+  missingIcon,
   ProjectIcon,
   pullRequestIcon,
 } from "./icons";
@@ -87,7 +88,8 @@ export interface NewWorkspaceFormProps {
     onAddHost: () => void;
   };
   isolation: PickerControl & {
-    choice: IsolationChoice;
+    /** Null until the user picks one, which blocks Create. */
+    choice: IsolationChoice | null;
     canCreateWorktree: boolean;
     onSelect: (isolation: Isolation) => void;
     /** The project's worktrees other than its own directory, newest first. */
@@ -215,12 +217,18 @@ function useIsolationPicker(input: {
     (row) => <IsolationOption {...row} disabled={isPending} />,
     [isPending],
   );
-  const value = {
-    local: t("newWorkspace.isolation.local"),
-    worktree: t("newWorkspace.isolation.worktree"),
-    existing: t("newWorkspace.isolation.existing"),
-  }[choice];
-  const icon = { local: folderIcon, worktree: branchIcon, existing: existingWorktreeIcon }[choice];
+  const value =
+    choice === null
+      ? t("newWorkspace.isolation.choose")
+      : {
+          local: t("newWorkspace.isolation.local"),
+          worktree: t("newWorkspace.isolation.worktree"),
+          existing: t("newWorkspace.isolation.existing"),
+        }[choice];
+  const icon =
+    choice === null
+      ? missingIcon
+      : { local: folderIcon, worktree: branchIcon, existing: existingWorktreeIcon }[choice];
   return { value, icon, options, onSelect: handleSelect, renderOption };
 }
 
@@ -463,6 +471,7 @@ export function useNewWorkspaceForm(props: NewWorkspaceFormProps): ReactElement 
       tooltip={t("newWorkspace.tooltips.isolation")}
       icon={isolationPicker.icon}
       value={isolationPicker.value}
+      missing={choice === null}
       onPress={isolation.open}
       disabled={isPending}
       testID="workspace-create-isolation-trigger"
@@ -531,7 +540,7 @@ export function useNewWorkspaceForm(props: NewWorkspaceFormProps): ReactElement 
       />
       <Combobox
         options={isolationPicker.options}
-        value={choice}
+        value={choice ?? ""}
         onSelect={isolationPicker.onSelect}
         title={t("newWorkspace.isolation.label")}
         open={isolation.openState}
