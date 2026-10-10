@@ -544,6 +544,11 @@ describe("background Claude tasks", () => {
         { type: "system", subtype: "init", session_id: "bg-session", permissionMode: "default" },
         {
           type: "system",
+          subtype: "background_tasks_changed",
+          tasks: [{ task_id: "bash-1", task_type: "local_bash", description: "swift test" }],
+        },
+        {
+          type: "system",
           subtype: "task_started",
           task_id: "bash-1",
           tool_use_id: "toolu_bash",
@@ -551,6 +556,7 @@ describe("background Claude tasks", () => {
           description: "swift test",
           is_backgrounded: true,
         },
+        { type: "system", subtype: "background_tasks_changed", tasks: [] },
         {
           type: "system",
           subtype: "task_notification",
@@ -582,6 +588,85 @@ describe("background Claude tasks", () => {
     expect(changes).toEqual([
       [{ id: "bash-1", type: "local_bash", description: "swift test" }],
       [],
+    ]);
+  });
+
+  test("keeps background work running until the turn Claude starts to read its result", async () => {
+    // The order Claude Code 2.1 emits when a background command ends after its turn.
+    queryFactory.mockImplementation(() =>
+      buildQueryMock([
+        { type: "system", subtype: "init", session_id: "bg-session", permissionMode: "default" },
+        {
+          type: "system",
+          subtype: "background_tasks_changed",
+          tasks: [{ task_id: "bash-1", task_type: "local_bash", description: "swift test" }],
+        },
+        {
+          type: "system",
+          subtype: "task_started",
+          task_id: "bash-1",
+          tool_use_id: "toolu_bash",
+          task_type: "local_bash",
+          description: "swift test",
+          is_backgrounded: true,
+        },
+        {
+          type: "result",
+          subtype: "success",
+          usage: { input_tokens: 1, cache_read_input_tokens: 0, output_tokens: 1 },
+          total_cost_usd: 0,
+        },
+        { type: "system", subtype: "session_state_changed", state: "idle" },
+        { type: "system", subtype: "background_tasks_changed", tasks: [] },
+        {
+          type: "system",
+          subtype: "task_updated",
+          task_id: "bash-1",
+          patch: { status: "completed" },
+        },
+        {
+          type: "system",
+          subtype: "task_notification",
+          task_id: "bash-1",
+          tool_use_id: "toolu_bash",
+          status: "completed",
+          output_file: "/tmp/bash-1.output",
+          summary: "swift test",
+        },
+        { type: "system", subtype: "session_state_changed", state: "running" },
+        { type: "system", subtype: "init", session_id: "bg-session", permissionMode: "default" },
+        {
+          type: "result",
+          subtype: "success",
+          usage: { input_tokens: 1, cache_read_input_tokens: 0, output_tokens: 1 },
+          total_cost_usd: 0,
+        },
+      ]),
+    );
+    const session = await new ClaudeAgentClient({
+      logger: createTestLogger(),
+      queryFactory,
+      resolveBinary: async () => "/test/claude/bin",
+    }).createSession({ provider: "claude", cwd: process.cwd() });
+    const order: string[] = [];
+    session.subscribe((event) => {
+      if (event.type === "background_tasks_changed") {
+        order.push(`background ${event.tasks.length} ${event.running}`);
+      }
+      if (event.type === "turn_started" || event.type === "turn_completed") order.push(event.type);
+    });
+    await collectUntilTerminal(streamSession(session, "run the tests in the background"));
+    await vi.waitFor(() => expect(order).toHaveLength(7));
+    await session.close();
+
+    expect(order).toEqual([
+      "turn_started",
+      "background 1 true",
+      "turn_completed",
+      "background 0 true",
+      "turn_started",
+      "background 0 false",
+      "turn_completed",
     ]);
   });
 });

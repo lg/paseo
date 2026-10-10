@@ -464,6 +464,8 @@ export type AgentStreamEvent =
       type: "background_tasks_changed";
       provider: AgentProvider;
       tasks: AgentBackgroundTask[];
+      /** Whether the agent is still working after its turn: a task runs or Claude owes a turn. */
+      running: boolean;
     };
 
 export function getAgentStreamEventTurnId(event: AgentStreamEvent): string | undefined {
