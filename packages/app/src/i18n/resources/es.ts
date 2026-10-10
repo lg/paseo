@@ -1496,6 +1496,7 @@ export const es: TranslationResources = {
       worktree: "Nuevo worktree",
       existing: "Worktree existente",
       label: "Aislamiento",
+      choose: "Elige el aislamiento",
     },
     fields: {
       project: "Proyecto",
@@ -1507,6 +1508,7 @@ export const es: TranslationResources = {
     errors: {
       hostDisconnected: "Hostno está conectado",
       createWorktreeFailed: "No se pudo crear el árbol de trabajo",
+      chooseIsolation: "Elige Local o Nuevo worktree",
       composerStateRequired: "Se requiere el estado del compositor",
       selectModel: "Selecciona un modelo",
       branchInProjectDirectory:

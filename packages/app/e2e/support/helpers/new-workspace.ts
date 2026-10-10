@@ -344,8 +344,8 @@ export async function selectNewWorkspaceProject(
 
 type IsolationChoice = "local" | "worktree" | "existing";
 
-// The isolation trigger renders the active isolation's label ("Project directory" / "New
-// worktree" / "Existing worktree"), so asserting its text proves what the screen remembers.
+// The isolation trigger renders the chosen isolation's label ("Project directory" / "New
+// worktree" / "Existing worktree"), or "Choose isolation" until the user picks one.
 const ISOLATION_TRIGGER_LABEL: Record<IsolationChoice, string> = {
   local: "Project directory",
   worktree: "New worktree",
@@ -359,6 +359,12 @@ export async function expectWorkspaceIsolationSelected(
   const trigger = page.getByRole("button", { name: "Workspace isolation" });
   await expect(trigger).toBeVisible({ timeout: 30_000 });
   await expect(trigger).toContainText(ISOLATION_TRIGGER_LABEL[isolation]);
+}
+
+export async function expectWorkspaceIsolationUnchosen(page: Page): Promise<void> {
+  const trigger = page.getByRole("button", { name: "Workspace isolation" });
+  await expect(trigger).toBeVisible({ timeout: 30_000 });
+  await expect(trigger).toContainText("Choose isolation");
 }
 
 export async function selectWorkspaceIsolation(

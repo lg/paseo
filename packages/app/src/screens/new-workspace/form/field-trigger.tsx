@@ -39,6 +39,8 @@ export interface FieldTriggerContentProps {
   qualifier?: string;
   /** Secondary text after the value, such as a terminal profile's name. */
   detail?: string;
+  /** The user still has to choose a value. Shown in the danger color until they do. */
+  missing?: boolean;
 }
 
 export function FieldTriggerContent({
@@ -48,11 +50,18 @@ export function FieldTriggerContent({
   value,
   qualifier,
   detail,
+  missing = false,
 }: FieldTriggerContentProps): ReactElement {
   const valueLine = (
     <>
       <View style={styles.iconBox}>{icon}</View>
-      <Text style={variant === "field" ? styles.fieldValue : styles.value} numberOfLines={1}>
+      <Text
+        style={[
+          variant === "field" ? styles.fieldValue : styles.value,
+          missing && styles.missingValue,
+        ]}
+        numberOfLines={1}
+      >
         {qualifier && variant === "badge" ? <Text style={styles.detail}>{qualifier} </Text> : null}
         {value}
         {detail ? <Text style={styles.detail}> {detail}</Text> : null}
@@ -81,7 +90,11 @@ export function FieldTriggerContent({
 }
 
 /** Pressable style for a field trigger, for triggers that bring their own Pressable. */
-export function useFieldTriggerStyle(variant: FieldTriggerVariant, disabled: boolean) {
+export function useFieldTriggerStyle(
+  variant: FieldTriggerVariant,
+  disabled: boolean,
+  missing = false,
+) {
   return useCallback(
     (state: PressableStateCallbackType & { hovered?: boolean }) => [
       variant === "field" ? styles.field : styles.badge,
@@ -90,8 +103,9 @@ export function useFieldTriggerStyle(variant: FieldTriggerVariant, disabled: boo
         state.pressed &&
         (variant === "field" ? styles.highlighted : styles.badgePressed),
       disabled && styles.disabled,
+      missing && styles.missing,
     ],
-    [disabled, variant],
+    [disabled, missing, variant],
   );
 }
 
@@ -111,7 +125,7 @@ export const FieldTrigger = forwardRef<View, FieldTriggerProps>(function FieldTr
   { accessibilityLabel, onPress, disabled = false, tooltip, shortcutAction, testID, ...content },
   ref,
 ): ReactElement {
-  const style = useFieldTriggerStyle(content.variant, disabled);
+  const style = useFieldTriggerStyle(content.variant, disabled, content.missing);
   const shortcutKeys = useShortcutKeys(shortcutAction ?? null);
   const tooltipContent = useMemo(
     () =>
@@ -176,6 +190,9 @@ const styles = StyleSheet.create((theme) => ({
   disabled: {
     opacity: 0.6,
   },
+  missing: {
+    backgroundColor: theme.colors.statusDangerTint,
+  },
   // Optical: the chevron's ink sits high in its box.
   chevron: {
     flexShrink: 0,
@@ -216,6 +233,9 @@ const styles = StyleSheet.create((theme) => ({
   },
   detail: {
     color: theme.colors.foregroundExtraMuted,
+  },
+  missingValue: {
+    color: theme.colors.statusDanger,
   },
   tooltipRow: {
     flexDirection: "row",

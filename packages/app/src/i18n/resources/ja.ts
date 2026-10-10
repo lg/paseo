@@ -1474,6 +1474,7 @@ export const ja: TranslationResources = {
       worktree: "新しいワークツリー",
       existing: "既存のワークツリー",
       label: "分離方法",
+      choose: "分離方法を選択",
     },
     fields: {
       project: "プロジェクト",
@@ -1485,6 +1486,7 @@ export const ja: TranslationResources = {
     errors: {
       hostDisconnected: "ホストが接続されていません",
       createWorktreeFailed: "ワークツリーの作成に失敗しました",
+      chooseIsolation: "ローカルか新しいワークツリーを選択してください",
       composerStateRequired: "コンポーザーの状態が必要です",
       selectModel: "モデルを選択してください",
       branchInProjectDirectory:

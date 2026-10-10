@@ -1448,6 +1448,7 @@ export const zhCN: TranslationResources = {
       worktree: "新建 worktree",
       existing: "已有 worktree",
       label: "隔离",
+      choose: "选择隔离方式",
     },
     fields: {
       project: "项目",
@@ -1459,6 +1460,7 @@ export const zhCN: TranslationResources = {
     errors: {
       hostDisconnected: "Host 未连接",
       createWorktreeFailed: "创建 worktree 失败",
+      chooseIsolation: "请选择本地或新建 worktree",
       composerStateRequired: "Composer 状态必填",
       selectModel: "请选择模型",
       branchInProjectDirectory:

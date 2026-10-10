@@ -1,22 +1,32 @@
 import type { ReactElement } from "react";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { Folder, FolderGit2, FolderPlus, GitBranch, GitPullRequest } from "lucide-react-native";
+import {
+  CircleAlert,
+  Folder,
+  FolderGit2,
+  FolderPlus,
+  GitBranch,
+  GitPullRequest,
+} from "lucide-react-native";
 import { ProjectIconView } from "@/components/project-icon-view";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { projectIconPlaceholderLabelFromDisplayName } from "@/utils/project-display-name";
 
+const ThemedCircleAlert = withUnistyles(CircleAlert);
 const ThemedFolder = withUnistyles(Folder);
 const ThemedFolderPlus = withUnistyles(FolderPlus);
 const ThemedFolderGit = withUnistyles(FolderGit2);
 const ThemedGitBranch = withUnistyles(GitBranch);
 const ThemedGitPullRequest = withUnistyles(GitPullRequest);
 const mutedColor = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
+const dangerColor = (theme: Theme) => ({ color: theme.colors.statusDanger });
 
 export const folderIcon = <ThemedFolder size={ICON_SIZE.sm} uniProps={mutedColor} />;
 export const existingWorktreeIcon = <ThemedFolderGit size={ICON_SIZE.sm} uniProps={mutedColor} />;
 export const addProjectIcon = <ThemedFolderPlus size={ICON_SIZE.sm} uniProps={mutedColor} />;
 export const branchIcon = <ThemedGitBranch size={ICON_SIZE.sm} uniProps={mutedColor} />;
 export const pullRequestIcon = <ThemedGitPullRequest size={ICON_SIZE.sm} uniProps={mutedColor} />;
+export const missingIcon = <ThemedCircleAlert size={ICON_SIZE.sm} uniProps={dangerColor} />;
 
 // Single uppercase initial inside an iconSize.md (16px) square — below the smallest font-size
 // token, so it stays a literal sized to the box.
