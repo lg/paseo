@@ -1971,6 +1971,10 @@ export const fr: TranslationResources = {
     archiveFinishedAction: "Archiver les sous-agents terminés",
     archiveFinishedRetry: "Réessayer ({{failed}}/{{total}})",
   },
+  backgroundTasks: {
+    title: "Tâches en arrière-plan",
+    pillLabel: "{{count}} en arrière-plan",
+  },
   panels: {
     draft: {
       newAgent: "Nouvel agent",
