@@ -860,6 +860,16 @@ const AgentActiveTurnPayloadSchema = z.object({
   startedAt: z.string().nullable(),
 });
 
+/** Work the agent started in the background that keeps running after its turn ends. */
+export const AgentBackgroundTaskSchema = z.object({
+  id: z.string(),
+  /** Provider task kind, for example Claude's `local_bash` or `local_agent`. */
+  type: z.string(),
+  description: z.string(),
+});
+
+export type AgentBackgroundTask = z.infer<typeof AgentBackgroundTaskSchema>;
+
 export const AgentSnapshotPayloadSchema = z.object({
   id: z.string(),
   provider: AgentProviderSchema,
@@ -892,6 +902,7 @@ export const AgentSnapshotPayloadSchema = z.object({
   // Private helper marker, retained for exact-ID snapshots and older wire messages.
   internal: z.boolean().optional(),
   hasBackgroundTasks: z.boolean().optional(),
+  backgroundTasks: z.array(AgentBackgroundTaskSchema).optional(),
 });
 
 export type AgentSnapshotPayload = z.infer<typeof AgentSnapshotPayloadSchema>;

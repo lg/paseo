@@ -1960,6 +1960,10 @@ export const en = {
     archiveFinishedAction: "Archive finished subagents",
     archiveFinishedRetry: "Retry ({{failed}}/{{total}})",
   },
+  backgroundTasks: {
+    title: "Background tasks",
+    pillLabel: "{{count}} in background",
+  },
   panels: {
     draft: {
       newAgent: "New Agent",
