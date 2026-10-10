@@ -1157,30 +1157,40 @@ export const AgentControls = memo(function AgentControls({
     [activeModelId, agentId, agentProvider, client, toast, updatePreferences],
   );
 
-  const handleSetOption = useCallback(
-    (key: string, value: unknown) => {
+  const agentOptions = agent?.options;
+  const handleSetOption = useCallback<ComposerOptionControls["onSetOption"]>(
+    (key, value, onError) => {
       if (!client || !agentProvider) {
         return;
       }
-      void updatePreferences((current) =>
-        mergeProviderPreferences({
-          preferences: current,
-          provider: agentProvider,
-          updates: {
-            options: {
-              [key]: value,
+      const persistOptionPreference = (nextValue: unknown) =>
+        void updatePreferences((current) =>
+          mergeProviderPreferences({
+            preferences: current,
+            provider: agentProvider,
+            updates: {
+              options: {
+                [key]: nextValue,
+              },
             },
-          },
-        }),
-      ).catch((error) => {
-        console.warn("[AgentControls] persist option preference failed", error);
-      });
+          }),
+        ).catch((error) => {
+          console.warn("[AgentControls] persist option preference failed", error);
+        });
+      const previousValue = agentOptions?.[key];
+      persistOptionPreference(value);
       void client.setAgentOptions(agentId, { [key]: value }).catch((error) => {
         console.warn("[AgentControls] setAgentOptions failed", error);
-        toast.error(toErrorMessage(error));
+        // The daemon kept the old value, so new agents shouldn't start with the rejected one.
+        persistOptionPreference(previousValue);
+        if (onError) {
+          onError(toErrorMessage(error));
+        } else {
+          toast.error(toErrorMessage(error));
+        }
       });
     },
-    [agentId, agentProvider, client, toast, updatePreferences],
+    [agentId, agentOptions, agentProvider, client, toast, updatePreferences],
   );
 
   const agentOptionControls = useAgentOptionControls(agent, handleSetOption);

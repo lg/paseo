@@ -12,7 +12,8 @@ import type {
 export interface ComposerOptionControls {
   controls: AgentOptionControl[];
   options: ProviderOptions;
-  onSetOption: (key: string, value: unknown) => void;
+  /** A caller that passes onError shows the failure itself. Otherwise it goes to a toast. */
+  onSetOption: (key: string, value: unknown, onError?: (message: string) => void) => void;
 }
 
 export function readToggleOption(
