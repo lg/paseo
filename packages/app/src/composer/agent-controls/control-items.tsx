@@ -60,7 +60,7 @@ function toFeatureItem(
         control.tooltip ??
         (surface === "toolbar" ? `${control.label}: ${stateLabel}` : control.label),
       value: enabled,
-      onChange: (value) => onSetOption(control.key, value),
+      onChange: (value, onError) => onSetOption(control.key, value, onError),
     };
   }
   const iconOnly = control.desktopTrigger === "icon";
