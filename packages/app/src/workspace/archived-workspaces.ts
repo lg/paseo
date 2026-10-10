@@ -108,22 +108,44 @@ export function markWorkspaceArchivedInHistoryCache(
   input: { serverId: string; workspaceId: string; archivedAt: Date },
 ): void {
   const workspaceId = normalizeWorkspaceOpaqueId(input.workspaceId) ?? input.workspaceId;
+  updateHistoryCacheAgents(queryClient, input.serverId, (agents) =>
+    agents.map((agent) =>
+      agent.serverId === input.serverId &&
+      !agent.archivedAt &&
+      normalizeWorkspaceOpaqueId(agent.workspaceId) === workspaceId
+        ? { ...agent, archivedAt: input.archivedAt }
+        : agent,
+    ),
+  );
+}
+
+/** Drops a deleted workspace's agents from the cached History pages, which takes its row away. */
+export function removeWorkspaceFromHistoryCache(
+  queryClient: QueryClient,
+  input: { serverId: string; workspaceId: string },
+): void {
+  const workspaceId = normalizeWorkspaceOpaqueId(input.workspaceId) ?? input.workspaceId;
+  updateHistoryCacheAgents(queryClient, input.serverId, (agents) =>
+    agents.filter(
+      (agent) =>
+        agent.serverId !== input.serverId ||
+        normalizeWorkspaceOpaqueId(agent.workspaceId) !== workspaceId,
+    ),
+  );
+}
+
+function updateHistoryCacheAgents(
+  queryClient: QueryClient,
+  serverId: string,
+  updateAgents: (agents: AggregatedAgent[]) => AggregatedAgent[],
+): void {
   const update = (current: AgentHistoryCache | undefined) =>
     current && {
       ...current,
-      pages: current.pages.map((page) => ({
-        ...page,
-        agents: page.agents.map((agent) =>
-          agent.serverId === input.serverId &&
-          !agent.archivedAt &&
-          normalizeWorkspaceOpaqueId(agent.workspaceId) === workspaceId
-            ? { ...agent, archivedAt: input.archivedAt }
-            : agent,
-        ),
-      })),
+      pages: current.pages.map((page) => ({ ...page, agents: updateAgents(page.agents) })),
     };
   queryClient.setQueriesData<AgentHistoryCache>(
-    { queryKey: agentHistoryQueryKey(input.serverId) },
+    { queryKey: agentHistoryQueryKey(serverId) },
     update,
   );
   queryClient.setQueriesData<AgentHistoryCache>(
