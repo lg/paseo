@@ -5,7 +5,7 @@ import {
   resolveWorkspaceSelectionStatus,
 } from "@/navigation/host-runtime-bootstrap";
 import { StartupSplashScreen } from "@/screens/startup-splash-screen";
-import { useHasHydratedWorkspaces, useWorkspaceExists } from "@/stores/session-store-hooks";
+import { useHasWorkspaceDirectory, useWorkspaceExists } from "@/stores/session-store-hooks";
 import {
   useIsLastWorkspaceSelectionHydrated,
   useLastWorkspaceSelection,
@@ -17,10 +17,22 @@ export default function HostIndexRoute() {
   const isWorkspaceSelectionLoaded = useIsLastWorkspaceSelectionHydrated();
   const workspaceSelectionWorkspaceId =
     workspaceSelection?.serverId === serverId ? workspaceSelection.workspaceId : null;
-  const hasHydratedWorkspaces = useHasHydratedWorkspaces(serverId);
+  const hasWorkspaceDirectory = useHasWorkspaceDirectory(serverId);
   const workspaceSelectionExists = useWorkspaceExists(serverId, workspaceSelectionWorkspaceId);
 
-  if (!serverId || !isWorkspaceSelectionLoaded) {
+  const href =
+    serverId && isWorkspaceSelectionLoaded
+      ? resolveHostIndexRoute({
+          serverId,
+          workspaceSelection,
+          workspaceSelectionStatus: resolveWorkspaceSelectionStatus({
+            hasWorkspaceDirectory,
+            workspaceExists: workspaceSelectionExists,
+          }),
+        })
+      : null;
+
+  if (!href) {
     return <StartupSplashScreen />;
   }
 
@@ -28,16 +40,7 @@ export default function HostIndexRoute() {
   return (
     <>
       <StartupSplashScreen />
-      <Redirect
-        href={resolveHostIndexRoute({
-          serverId,
-          workspaceSelection,
-          workspaceSelectionStatus: resolveWorkspaceSelectionStatus({
-            hasHydratedWorkspaces,
-            workspaceExists: workspaceSelectionExists,
-          }),
-        })}
-      />
+      <Redirect href={href} />
     </>
   );
 }

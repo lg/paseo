@@ -4,6 +4,7 @@ import {
   resolveStartupNavigationReady,
   resolveHostIndexRoute,
   resolveStartupRoute,
+  resolveWorkspaceSelectionStatus,
   startHostRuntimeBootstrap,
   bindHostRuntimeAppState,
 } from "./host-runtime-bootstrap";
@@ -389,6 +390,26 @@ describe("resolveStartupRoute", () => {
   });
 });
 
+describe("resolveWorkspaceSelectionStatus", () => {
+  it("is unknown until the host's workspace list is known", () => {
+    expect(
+      resolveWorkspaceSelectionStatus({ hasWorkspaceDirectory: false, workspaceExists: false }),
+    ).toBe("unknown");
+  });
+
+  it("is missing once the workspace list is known without it", () => {
+    expect(
+      resolveWorkspaceSelectionStatus({ hasWorkspaceDirectory: true, workspaceExists: false }),
+    ).toBe("missing");
+  });
+
+  it("exists as soon as the workspace is in the list", () => {
+    expect(
+      resolveWorkspaceSelectionStatus({ hasWorkspaceDirectory: false, workspaceExists: true }),
+    ).toBe("exists");
+  });
+});
+
 describe("resolveHostIndexRoute", () => {
   it("restores the remembered workspace when the host index opens for the same host", () => {
     expect(
@@ -400,14 +421,14 @@ describe("resolveHostIndexRoute", () => {
     ).toEqual("/h/server-saved/workspace/workspace-a");
   });
 
-  it("keeps restoring a remembered workspace before the host workspace list hydrates", () => {
+  it("waits before the host workspace list is known, so an archived workspace isn't opened", () => {
     expect(
       resolveHostIndexRoute({
         serverId: "server-saved",
         workspaceSelection: { serverId: "server-saved", workspaceId: "workspace-a" },
         workspaceSelectionStatus: "unknown",
       }),
-    ).toEqual("/h/server-saved/workspace/workspace-a");
+    ).toBeNull();
   });
 
   it("opens global project selection when the remembered workspace is proven missing", () => {
