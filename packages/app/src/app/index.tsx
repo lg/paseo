@@ -7,7 +7,7 @@ import {
   resolveWorkspaceSelectionStatus,
 } from "@/navigation/host-runtime-bootstrap";
 import { useHostRegistryStatus, useHosts } from "@/runtime/host-runtime";
-import { useHasHydratedWorkspaces, useWorkspaceExists } from "@/stores/session-store-hooks";
+import { useHasWorkspaceDirectory, useWorkspaceExists } from "@/stores/session-store-hooks";
 import {
   useIsLastWorkspaceSelectionHydrated,
   useLastWorkspaceSelection,
@@ -26,7 +26,7 @@ export default function Index() {
   const isWorkspaceSelectionLoaded = useIsLastWorkspaceSelectionHydrated();
   const workspaceSelectionServerId = workspaceSelection?.serverId ?? null;
   const workspaceSelectionWorkspaceId = workspaceSelection?.workspaceId ?? null;
-  const hasHydratedWorkspaceSelectionHost = useHasHydratedWorkspaces(workspaceSelectionServerId);
+  const hasWorkspaceSelectionHostDirectory = useHasWorkspaceDirectory(workspaceSelectionServerId);
   const workspaceSelectionExists = useWorkspaceExists(
     workspaceSelectionServerId,
     workspaceSelectionWorkspaceId,
@@ -40,7 +40,7 @@ export default function Index() {
     anyOnlineHostServerId,
     workspaceSelection,
     workspaceSelectionStatus: resolveWorkspaceSelectionStatus({
-      hasHydratedWorkspaces: hasHydratedWorkspaceSelectionHost,
+      hasWorkspaceDirectory: hasWorkspaceSelectionHostDirectory,
       workspaceExists: workspaceSelectionExists,
     }),
     isWorkspaceSelectionLoaded,
