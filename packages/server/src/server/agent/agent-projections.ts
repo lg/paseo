@@ -153,7 +153,9 @@ export function toAgentPayload(
 
   if (agent.backgroundTasks?.length) {
     payload.backgroundTasks = agent.backgroundTasks.map((task) => ({ ...task }));
-    if (agent.lifecycle === "idle") payload.hasBackgroundTasks = true;
+  }
+  if (agent.hasBackgroundTasks && agent.lifecycle === "idle") {
+    payload.hasBackgroundTasks = true;
   }
 
   // Handle attention state
