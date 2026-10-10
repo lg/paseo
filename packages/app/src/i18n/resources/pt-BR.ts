@@ -2027,6 +2027,10 @@ export const ptBR: TranslationResources = {
     archiveFinishedAction: "Arquivar subagentes concluídos",
     archiveFinishedRetry: "Tentar novamente ({{failed}}/{{total}})",
   },
+  backgroundTasks: {
+    title: "Tarefas em segundo plano",
+    pillLabel: "{{count}} em segundo plano",
+  },
   panels: {
     draft: {
       newAgent: "Novo Agente",

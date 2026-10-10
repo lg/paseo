@@ -1,5 +1,7 @@
 import type { AgentAddress } from "@getpaseo/protocol/addresses";
 import { memo, useCallback, type ReactElement } from "react";
+import type { AgentBackgroundTask } from "@getpaseo/protocol/messages";
+import { AgentBackgroundTasks } from "@/composer/background-tasks";
 import { WorkspaceDiffStatPill } from "@/composer/diff-stat-pill";
 import { useWorkspaceHasDiffStat } from "@/composer/workspace-diff-stat";
 import { AgentTaskList } from "@/composer/task-list";
@@ -25,8 +27,8 @@ import { openPreferredWorkspaceTarget } from "@/workspace-tabs/open-beside";
 import { openComposerChanges } from "@/workspace-tabs/open-supporting-view";
 
 /**
- * The pane's ambient context — workspace changes, subagents, and tasks — as a row of pills above
- * the composer.
+ * The pane's ambient context — workspace changes, subagents, tasks, and background work — as a
+ * row of pills above the composer.
  *
  * The row shares the composer's keyboard transform and owns the space between itself and the
  * transcript. Each pill owns its action while tab placement stays behind the workspace boundary.
@@ -38,6 +40,7 @@ export const AgentTracks = memo(function AgentTracks({
   parentAgentId,
   subagentRows,
   tasks,
+  backgroundTasks,
   archiveFinishedStatus,
   onArchiveFinished,
   hasPluginComposerPills,
@@ -48,6 +51,7 @@ export const AgentTracks = memo(function AgentTracks({
   parentAgentId: string | null;
   subagentRows: SubagentRow[];
   tasks: TodoEntry[] | undefined;
+  backgroundTasks: AgentBackgroundTask[] | undefined;
   archiveFinishedStatus: ArchiveFinishedStatus;
   onArchiveFinished: () => void;
   hasPluginComposerPills: boolean;
@@ -118,6 +122,7 @@ export const AgentTracks = memo(function AgentTracks({
       parentAgentId,
       subagentRows,
       tasks,
+      backgroundTasks,
       archiveFinishedStatus,
       hasPluginComposerPills,
     })
@@ -129,6 +134,7 @@ export const AgentTracks = memo(function AgentTracks({
     <ComposerTrackBar>
       {parentAgentId ? <ParentAgentPill serverId={serverId} parentAgentId={parentAgentId} /> : null}
       <AgentTaskList tasks={tasks} />
+      <AgentBackgroundTasks tasks={backgroundTasks} />
       <SubagentsTrack
         serverId={serverId}
         rows={subagentRows}
@@ -159,12 +165,14 @@ export function hasAgentTracks({
   parentAgentId,
   subagentRows,
   tasks,
+  backgroundTasks,
   archiveFinishedStatus,
   hasPluginComposerPills = false,
 }: {
   parentAgentId: string | null;
   subagentRows: readonly SubagentRow[];
   tasks: readonly TodoEntry[] | undefined;
+  backgroundTasks?: readonly AgentBackgroundTask[];
   archiveFinishedStatus: ArchiveFinishedStatus;
   hasPluginComposerPills?: boolean;
 }): boolean {
@@ -172,6 +180,7 @@ export function hasAgentTracks({
     parentAgentId !== null ||
     subagentRows.length > 0 ||
     Boolean(tasks?.length) ||
+    Boolean(backgroundTasks?.length) ||
     archiveFinishedStatus.kind !== "idle" ||
     hasPluginComposerPills
   );

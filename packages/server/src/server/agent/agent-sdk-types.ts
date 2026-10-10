@@ -9,7 +9,7 @@ import type {
   ToolPolicy,
 } from "@getpaseo/protocol/agent-types";
 import type { AgentMessage } from "@getpaseo/protocol/agent-message";
-import type { AgentAttachment } from "@getpaseo/protocol/messages";
+import type { AgentAttachment, AgentBackgroundTask } from "@getpaseo/protocol/messages";
 import type { PaseoToolCatalog } from "./tools/types.js";
 
 export type {
@@ -470,10 +470,10 @@ export type AgentStreamEvent =
       event: import("./provider-subagents/store.js").ProviderSubagentInputEvent;
     }
   | {
-      /** Whether work the agent started in the background (shells, subagents) is still running. */
+      /** Work the agent started in the background (shells, subagents) that is still running. */
       type: "background_tasks_changed";
       provider: AgentProvider;
-      running: boolean;
+      tasks: AgentBackgroundTask[];
     };
 
 export function getAgentStreamEventTurnId(event: AgentStreamEvent): string | undefined {
