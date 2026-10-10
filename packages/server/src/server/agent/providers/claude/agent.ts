@@ -2293,6 +2293,8 @@ class ClaudeAgentSession implements AgentSession {
   private readonly unstartedMessageUuids = new Set<string>();
   /** Human steers whose text has not reached Claude yet and therefore supersede blocking cards. */
   private readonly permissionClearingSteerUuids = new Set<string>();
+  /** Steers Claude has not started. One still queued at a result starts a turn of its own. */
+  private readonly unstartedSteerUuids = new Set<string>();
   private claudeSessionId: string | null;
   private persistence: AgentPersistenceHandle | null;
   private currentMode: PermissionMode;
@@ -2611,7 +2613,10 @@ class ClaudeAgentSession implements AgentSession {
     clearPendingPermissions: boolean,
   ): void {
     const uuid = message.uuid;
-    if (uuid) this.unstartedMessageUuids.add(uuid);
+    if (uuid) {
+      this.unstartedMessageUuids.add(uuid);
+      this.unstartedSteerUuids.add(uuid);
+    }
     if (uuid && clearPendingPermissions) {
       this.permissionClearingSteerUuids.add(uuid);
     }
@@ -2623,6 +2628,7 @@ class ClaudeAgentSession implements AgentSession {
     } catch (error) {
       if (uuid) {
         this.unstartedMessageUuids.delete(uuid);
+        this.unstartedSteerUuids.delete(uuid);
         this.permissionClearingSteerUuids.delete(uuid);
       }
       throw error;
@@ -4037,8 +4043,8 @@ class ClaudeAgentSession implements AgentSession {
       { agentId: this.agentId, pid: child.pid, code, signal },
       "Claude runtime exited unexpectedly",
     );
-    this.failRunningRuntimeTasks();
     if (this.activeForegroundTurnId || this.autonomousTurn) {
+      this.failRunningRuntimeTasks();
       // The pump is about to throw. It waits for stderr to flush and reports the
       // real cause; reporting here first would replace that with a bare exit code
       // and detach this.query, which is how the pump recognizes its own stream.
@@ -4053,15 +4059,15 @@ class ClaudeAgentSession implements AgentSession {
         `Claude stopped unexpectedly (${signal ? `signal ${signal}` : `exit code ${code ?? "unknown"}`}). Any background shells, monitors or other work it had running were terminated with it.`,
       ),
     ]);
+    // After the failure: clearing background work first would read as the agent finishing.
+    this.failRunningRuntimeTasks();
   }
 
   private failRunningRuntimeTasks(): void {
     const events = foldSubagentObservations(this.taskProtocolSource.failRunningTasks()).map(
       (event): AgentStreamEvent => ({ type: "provider_subagent", provider: "claude", event }),
     );
-    if (this.backgroundTasks.reset()) {
-      events.push({ type: "background_tasks_changed", provider: "claude", tasks: [] });
-    }
+    if (this.backgroundTasks.reset()) events.push(this.backgroundTasksEvent());
     this.dispatchEvents(events);
   }
 
@@ -4215,6 +4221,9 @@ class ClaudeAgentSession implements AgentSession {
     if (message.type !== "system" || message.subtype !== "session_state_changed") {
       return false;
     }
+    const events: AgentStreamEvent[] = [];
+    this.appendBackgroundTasksEvent(message, events);
+    this.dispatchEvents(events);
     if (message.state === "idle") {
       this.mainTurnInFlight = false;
       this.completeAutonomousTurn();
@@ -4449,6 +4458,7 @@ class ClaudeAgentSession implements AgentSession {
   private async withdrawUnstartedMessages(query: Query): Promise<boolean> {
     const uuids = [...this.unstartedMessageUuids];
     this.unstartedMessageUuids.clear();
+    this.unstartedSteerUuids.clear();
     this.permissionClearingSteerUuids.clear();
     if (uuids.length === 0) return true;
     // The SDK runtime supports this, but its public Query type has not caught up. Keep the
@@ -4467,6 +4477,9 @@ class ClaudeAgentSession implements AgentSession {
         withdrewAll = false;
         this.logger.warn({ err: error }, "Failed to withdraw a queued Claude message");
       }
+    }
+    if (withdrewAll && this.backgroundTasks.withdrawQueuedInput()) {
+      this.dispatchEvents([this.backgroundTasksEvent()]);
     }
     return withdrewAll;
   }
@@ -4561,6 +4574,7 @@ class ClaudeAgentSession implements AgentSession {
     const lifecycle = readClaudeCommandLifecycle(message);
     if (!lifecycle || lifecycle.state === "queued") return;
     this.unstartedMessageUuids.delete(lifecycle.commandUuid);
+    this.unstartedSteerUuids.delete(lifecycle.commandUuid);
     this.permissionClearingSteerUuids.delete(lifecycle.commandUuid);
   }
 
@@ -4570,12 +4584,23 @@ class ClaudeAgentSession implements AgentSession {
   }
 
   private appendBackgroundTasksEvent(message: SDKMessage, events: AgentStreamEvent[]): void {
-    if (!this.backgroundTasks.observe(message)) return;
-    events.push({
+    const changed = this.backgroundTasks.observe(message, {
+      // Paseo's own turn, not mainTurnInFlight: a suppressed stale result or a late idle clears
+      // that flag while the turn is still open, and the task's result would then wait for a turn
+      // that never comes.
+      turnInFlight: Boolean(this.activeForegroundTurnId || this.autonomousTurn),
+      queuedInput: this.unstartedSteerUuids.size > 0,
+    });
+    if (changed) events.push(this.backgroundTasksEvent());
+  }
+
+  private backgroundTasksEvent(): AgentStreamEvent {
+    return {
       type: "background_tasks_changed",
       provider: "claude",
       tasks: this.backgroundTasks.list(),
-    });
+      running: this.backgroundTasks.hasRunning,
+    };
   }
 
   /**
