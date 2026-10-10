@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import {
+  isSidebarFlipRow,
+  planSidebarRowFlip,
+  RemovedRowMemory,
+  sidebarFlipKey,
+} from "@/components/sidebar/sidebar-row-flip";
+
+describe("archived sidebar rows", () => {
+  it("flip the archived rows and day dividers, not the section around them", () => {
+    expect(isSidebarFlipRow("sidebar-archived-row-srv:wks_1")).toBe(true);
+    expect(isSidebarFlipRow("sidebar-archived-day-2026-10-9")).toBe(true);
+    expect(isSidebarFlipRow("sidebar-archived-section")).toBe(false);
+    expect(isSidebarFlipRow("sidebar-archived-rows-scroll")).toBe(false);
+  });
+
+  it("share the live row's key, so archiving slides the row into the stack", () => {
+    expect(sidebarFlipKey("sidebar-archived-row-srv:wks_1")).toBe(
+      sidebarFlipKey("sidebar-workspace-row-srv:wks_1"),
+    );
+    expect(sidebarFlipKey("sidebar-project-row-proj-a")).toBe("sidebar-project-row-proj-a");
+  });
+});
+
+describe("RemovedRowMemory", () => {
+  it("lets a row that comes back soon after under the same key slide from its old spot", () => {
+    const memory = new RemovedRowMemory();
+    memory.update(
+      new Map([
+        ["sidebar-workspace-row-srv:wks_1", 100],
+        ["sidebar-workspace-row-srv:wks_2", 138],
+      ]),
+      new Map([["sidebar-workspace-row-srv:wks_2", 100]]),
+      0,
+    );
+
+    const before = memory.withRemembered(new Map([["sidebar-workspace-row-srv:wks_2", 100]]), 50);
+    const after = new Map([
+      ["sidebar-workspace-row-srv:wks_2", 100],
+      ["sidebar-workspace-row-srv:wks_1", 400],
+    ]);
+
+    expect(planSidebarRowFlip(before, after)).toEqual({
+      moves: [{ key: "sidebar-workspace-row-srv:wks_1", offsetY: -300 }],
+      enters: [],
+    });
+  });
+
+  it("forgets a removed row after a second", () => {
+    const memory = new RemovedRowMemory();
+    memory.update(new Map([["row", 100]]), new Map(), 0);
+
+    expect(memory.withRemembered(new Map(), 1500)).toEqual(new Map());
+  });
+});
