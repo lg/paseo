@@ -143,24 +143,29 @@ function shouldRestoreWorkspaceSelection(input: {
 }
 
 export function resolveWorkspaceSelectionStatus(input: {
-  hasHydratedWorkspaces: boolean;
+  hasWorkspaceDirectory: boolean;
   workspaceExists: boolean;
 }): WorkspaceSelectionStatus {
   if (input.workspaceExists) {
     return "exists";
   }
-  return input.hasHydratedWorkspaces ? "missing" : "unknown";
+  return input.hasWorkspaceDirectory ? "missing" : "unknown";
 }
 
+// Returns null while the remembered workspace's status is unknown, so the caller keeps the
+// splash up instead of opening a workspace that was archived since the last launch.
 export function resolveHostIndexRoute(input: {
   serverId: string;
   workspaceSelection: ActiveWorkspaceSelection | null;
   workspaceSelectionStatus: WorkspaceSelectionStatus;
-}): Href {
-  if (
-    input.workspaceSelection?.serverId === input.serverId &&
-    shouldRestoreWorkspaceSelection(input)
-  ) {
+}): Href | null {
+  if (input.workspaceSelection?.serverId !== input.serverId) {
+    return buildOpenProjectRoute();
+  }
+  if (input.workspaceSelectionStatus === "unknown") {
+    return null;
+  }
+  if (shouldRestoreWorkspaceSelection(input)) {
     return buildHostWorkspaceRoute(input.serverId, input.workspaceSelection.workspaceId);
   }
   return buildOpenProjectRoute();
