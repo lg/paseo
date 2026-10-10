@@ -48,7 +48,7 @@ function toFeatureItem(
       type: "toggle",
       tooltip: getControlTooltip(control),
       value: readToggleOption(control, options),
-      onChange: (value) => onSetOption(control.key, value),
+      onChange: (value, onError) => onSetOption(control.key, value, onError),
     };
   }
   const iconOnly = control.desktopTrigger === "icon";

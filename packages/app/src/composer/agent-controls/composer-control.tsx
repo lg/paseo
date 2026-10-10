@@ -20,6 +20,7 @@ import { FieldTrigger } from "@/screens/new-workspace/form/field-trigger";
 import { ICON_SIZE } from "@/styles/theme";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { AgentControlTrigger } from "@/composer/agent-controls/control";
+import { useFeatureErrorTooltip } from "@/composer/agent-controls/use-feature-error-tooltip";
 import { useToast } from "@/contexts/toast-api-context";
 import { toErrorMessage } from "@/utils/error-messages";
 
@@ -51,7 +52,8 @@ export type ComposerControlItem =
   | (ComposerControlBase & {
       type: "toggle";
       value: boolean;
-      onChange: (value: boolean) => void | Promise<void>;
+      /** A toolbar toggle passes onError to show a rejected change in its own tooltip. */
+      onChange: (value: boolean, onError?: (message: string) => void) => void | Promise<void>;
     })
   | (ComposerControlBase & {
       type: "select";
@@ -226,11 +228,15 @@ export function ComposerControl({
   const view = useMemo(() => describeControl(item, surface, t), [item, surface, t]);
 
   const { pending, run } = usePendingRun();
+  const { message: errorMessage, show: showError, clear: clearError } = useFeatureErrorTooltip();
   const handlePress = useCallback(() => {
-    if (item.type === "toggle") run(() => item.onChange(!item.value));
-    else if (item.type === "action") run(item.onPress);
+    if (item.type === "toggle") {
+      clearError();
+      // Only the toolbar has a tooltip to show the failure in.
+      run(() => item.onChange(!item.value, isSheet || isField ? undefined : showError));
+    } else if (item.type === "action") run(item.onPress);
     onActionComplete?.();
-  }, [item, onActionComplete, run]);
+  }, [clearError, isField, isSheet, item, onActionComplete, run, showError]);
   const handleOpenPress = useCallback(() => onOpenChange(!open), [onOpenChange, open]);
   const handleSelect = useCallback(
     (value: string) => {
@@ -274,12 +280,17 @@ export function ComposerControl({
       {isSheet || isField ? (
         trigger
       ) : (
-        <Tooltip delayDuration={0} enabledOnDesktop enabledOnMobile={false}>
+        <Tooltip
+          open={errorMessage === null ? undefined : true}
+          delayDuration={0}
+          enabledOnDesktop
+          enabledOnMobile={false}
+        >
           <TooltipTrigger asChild triggerRefProp="ref">
             {trigger}
           </TooltipTrigger>
-          <TooltipContent side="top" align="center" offset={8}>
-            <Text style={styles.tooltipText}>{view.tooltip}</Text>
+          <TooltipContent side="top" align="center" offset={8} arrow={errorMessage !== null}>
+            <Text style={styles.tooltipText}>{errorMessage ?? view.tooltip}</Text>
           </TooltipContent>
         </Tooltip>
       )}
