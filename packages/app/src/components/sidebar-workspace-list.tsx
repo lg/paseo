@@ -44,6 +44,8 @@ import type { DraggableListDragHandleProps } from "./draggable-list.types";
 import Animated from "react-native-reanimated";
 import { useSidebarRowExitAnimation } from "@/components/sidebar/use-sidebar-row-exit-animation";
 import { SidebarRowFlipper } from "@/components/sidebar/sidebar-row-flipper";
+import { SidebarArchivedWorkspaces } from "@/components/sidebar/sidebar-archived-workspaces";
+import { useArchivedWorkspaces } from "@/workspace/use-archived-workspaces";
 import {
   getHostRuntimeStore,
   useHosts,
@@ -2017,6 +2019,20 @@ export function SidebarWorkspaceList({
   // reach the display menu to reveal their work again.
   const sidebarFilterEmpty = hasProjectsBeforeFilter && projects.length === 0;
 
+  // Read here, inside the row flipper's parent, so archiving slides the row into this stack.
+  const archived = useArchivedWorkspaces();
+  const footer = (
+    <>
+      {listFooterComponent}
+      <SidebarArchivedWorkspaces
+        workspaces={archived.workspaces}
+        projectIconTargets={projectIconTargets}
+        onWorkspacePress={onWorkspacePress}
+        onEndVisibleChange={archived.setEndVisible}
+      />
+    </>
+  );
+
   // Project mode is the one that keeps its project headers; every other grouping mode is a flat
   // list of grouped rows, so a new mode lands in the grouped branch rather than silently in this
   // one's `else`.
@@ -2034,6 +2050,7 @@ export function SidebarWorkspaceList({
         onToggleWorkspacePin={onToggleWorkspacePin}
         onPinnedWorkspaceReorder={handlePinnedWorkspaceReorder}
         listHeaderComponent={listHeaderComponent}
+        listFooterComponent={footer}
         sidebarFilterEmpty={sidebarFilterEmpty}
         parentGestureRef={parentGestureRef}
         dragGestureHostActive={dragGestureHostActive}
@@ -2050,7 +2067,7 @@ export function SidebarWorkspaceList({
         onWorkspacePress={onWorkspacePress}
         onAddProject={onAddProject}
         onImportSession={onImportSession}
-        listFooterComponent={listFooterComponent}
+        listFooterComponent={footer}
         listHeaderComponent={listHeaderComponent}
         sidebarFilterEmpty={sidebarFilterEmpty}
         hasActiveProjectFilter={hasActiveProjectFilter}
@@ -2086,6 +2103,7 @@ function SidebarGroupedModeList({
   onToggleWorkspacePin,
   onPinnedWorkspaceReorder,
   listHeaderComponent,
+  listFooterComponent,
   sidebarFilterEmpty,
   parentGestureRef,
   dragGestureHostActive,
@@ -2101,6 +2119,7 @@ function SidebarGroupedModeList({
   onToggleWorkspacePin: ToggleSidebarWorkspacePin;
   onPinnedWorkspaceReorder: (workspaces: SidebarWorkspacePlacement[]) => void;
   listHeaderComponent?: ReactElement | null;
+  listFooterComponent?: ReactElement | null;
   sidebarFilterEmpty: boolean;
   parentGestureRef?: MutableRefObject<GestureType | undefined>;
   dragGestureHostActive?: boolean;
@@ -2128,6 +2147,7 @@ function SidebarGroupedModeList({
       onToggleWorkspacePin={onToggleWorkspacePin}
       onPinnedWorkspaceReorder={onPinnedWorkspaceReorder}
       listHeaderComponent={listHeaderComponent}
+      listFooterComponent={listFooterComponent}
       sidebarFilterEmpty={sidebarFilterEmpty}
       parentGestureRef={parentGestureRef}
       dragGestureHostActive={dragGestureHostActive}
@@ -2591,6 +2611,8 @@ const styles = StyleSheet.create((theme) => ({
     // Schedules icon across the divider; their layout boxes have different insets.
     paddingTop: 2,
     paddingBottom: theme.spacing[4],
+    // Fills a short list, so the archived stack at its end can sit at the bottom.
+    flexGrow: 1,
   },
   projectListContainer: {
     width: "100%",
