@@ -14,6 +14,7 @@ function agent(input: {
   pendingPermissionCount?: number;
   archivedAt?: string | null;
   parentAgentId?: string | null;
+  hasBackgroundTasks?: boolean;
 }): Agent {
   return {
     serverId: "host-a",
@@ -61,11 +62,50 @@ function agent(input: {
     attentionTimestamp: input.attentionTimestamp ? new Date(input.attentionTimestamp) : null,
     archivedAt: input.archivedAt ? new Date(input.archivedAt) : null,
     parentAgentId: input.parentAgentId ?? null,
+    hasBackgroundTasks: input.hasBackgroundTasks,
     labels: {},
   };
 }
 
 describe("workspace agent activity index", () => {
+  it("reads an idle agent with background tasks still running as running", () => {
+    const result = buildWorkspaceAgentActivityIndex(
+      new Map([
+        [
+          "background",
+          agent({
+            id: "background",
+            workspaceId: "workspace-background",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+            hasBackgroundTasks: true,
+          }),
+        ],
+        [
+          "finished",
+          agent({
+            id: "finished",
+            workspaceId: "workspace-finished",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+          }),
+        ],
+        [
+          "failed",
+          agent({
+            id: "failed",
+            workspaceId: "workspace-failed",
+            status: "error",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+            hasBackgroundTasks: true,
+          }),
+        ],
+      ]),
+    );
+
+    expect(result.get("workspace-background")?.status).toBe("running");
+    expect(result.get("workspace-finished")?.status).toBe("done");
+    expect(result.get("workspace-failed")?.status).toBe("failed");
+  });
+
   it("uses turn liveness for running while preserving protocol lifecycle states", () => {
     const result = buildWorkspaceAgentActivityIndex(
       new Map([
