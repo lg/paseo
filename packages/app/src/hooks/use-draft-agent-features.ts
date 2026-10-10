@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { AgentProvider, AgentSessionConfig } from "@getpaseo/protocol/agent-types";
 import { useHostRuntimeClient, useHostRuntimeIsConnected } from "@/runtime/host-runtime";
 import { mergeProviderPreferences, useFormPreferences } from "./use-form-preferences";
+import { checkDraftFeatureValue } from "./check-draft-feature-value";
 import {
   applyFeatureValues,
   pruneFeatureValues,
@@ -116,7 +117,7 @@ export function useDraftAgentFeatures(input: {
   }, [availableFeatures, availableFeaturesRaw, localFeatureValues]);
 
   const effectiveFeatureValues = Object.keys(featureValues).length > 0 ? featureValues : undefined;
-  const setFeatureValue = useCallback(
+  const storeFeatureValue = useCallback(
     (featureId: string, value: unknown) => {
       setLocalFeatureValues((current) => {
         if (Object.is(current[featureId], value)) {
@@ -143,6 +144,25 @@ export function useDraftAgentFeatures(input: {
       });
     },
     [provider, updatePreferences],
+  );
+
+  // A caller that passes onError shows a rejected value itself, so only it gets the daemon check.
+  // The toggle turns on right away and goes back off if the daemon rejects it.
+  const setFeatureValue = useCallback(
+    (featureId: string, value: unknown, onError?: (message: string) => void) => {
+      storeFeatureValue(featureId, value);
+      if (value !== true || !onError || !client || !draftConfig) {
+        return;
+      }
+      void (async () => {
+        const error = await checkDraftFeatureValue({ client, draftConfig, featureId, value });
+        if (error !== null) {
+          storeFeatureValue(featureId, false);
+          onError(error);
+        }
+      })();
+    },
+    [client, draftConfig, storeFeatureValue],
   );
 
   const applyProfileFeatureValues = useCallback((values: Record<string, unknown>) => {
