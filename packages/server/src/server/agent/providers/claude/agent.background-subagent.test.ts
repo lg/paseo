@@ -842,3 +842,53 @@ test("Claude session runtime safety observes pumped background work and autonomo
     await session.close();
   }
 });
+
+describe("background Claude tasks", () => {
+  afterEach(() => {
+    queryFactory.mockReset();
+  });
+
+  test("reports background work while it runs and when it ends", async () => {
+    queryFactory.mockImplementation(() =>
+      buildQueryMock([
+        { type: "system", subtype: "init", session_id: "bg-session", permissionMode: "default" },
+        {
+          type: "system",
+          subtype: "task_started",
+          task_id: "bash-1",
+          tool_use_id: "toolu_bash",
+          task_type: "local_bash",
+          description: "swift test",
+          is_backgrounded: true,
+        },
+        {
+          type: "system",
+          subtype: "task_notification",
+          task_id: "bash-1",
+          tool_use_id: "toolu_bash",
+          status: "completed",
+          output_file: "/tmp/bash-1.output",
+          summary: "swift test",
+        },
+        {
+          type: "result",
+          subtype: "success",
+          usage: { input_tokens: 1, cache_read_input_tokens: 0, output_tokens: 1 },
+          total_cost_usd: 0,
+        },
+      ]),
+    );
+    const session = await new ClaudeAgentClient({
+      logger: createTestLogger(),
+      queryFactory,
+      resolveBinary: async () => "/test/claude/bin",
+    }).createSession({ provider: "claude", cwd: process.cwd() });
+    const events = await collectUntilTerminal(streamSession(session, "run the tests"));
+    await session.close();
+
+    const running = events.flatMap((event) =>
+      event.type === "background_tasks_changed" ? [event.running] : [],
+    );
+    expect(running).toEqual([true, false]);
+  });
+});
