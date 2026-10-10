@@ -45,6 +45,7 @@ import { DraggableList, type DraggableRenderItemInfo } from "./draggable-list";
 import type { DraggableListDragHandleProps } from "./draggable-list.types";
 import Animated from "react-native-reanimated";
 import { useSidebarRowExitAnimation } from "@/components/sidebar/use-sidebar-row-exit-animation";
+import { SidebarRowFlipper } from "@/components/sidebar/sidebar-row-flipper";
 import {
   getHostRuntimeStore,
   useHosts,
@@ -2042,7 +2043,7 @@ export function SidebarWorkspaceList({
       />
     );
 
-  return content;
+  return <SidebarRowFlipper resetKey={groupMode}>{content}</SidebarRowFlipper>;
 }
 
 /**
