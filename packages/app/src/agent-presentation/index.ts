@@ -4,6 +4,7 @@ import { i18n } from "@/i18n/i18next";
 import { useProviderIcon } from "@/components/provider-icons";
 import type { PanelDescriptor } from "@/panels/panel-registry";
 import { useSessionStore, selectAgentTurnPresentation, type Agent } from "@/stores/session-store";
+import { useHasRunningSubagents } from "@/subagents/use-has-running-subagents";
 import { deriveSidebarStateBucket } from "@/utils/sidebar-agent-state";
 
 function formatProviderLabel(provider: Agent["provider"]): string {
@@ -53,8 +54,14 @@ export function useAgentDescriptor(
       };
     }),
   );
+  const hasRunningSubagents = useHasRunningSubagents(context.serverId, target.agentId);
   const icon = useProviderIcon(descriptorState.provider, context.serverId);
-  return buildAgentDescriptor({ ...descriptorState, icon });
+  return buildAgentDescriptor({
+    ...descriptorState,
+    isTurnActive:
+      descriptorState.isTurnActive || (hasRunningSubagents && descriptorState.status === "idle"),
+    icon,
+  });
 }
 
 export function buildAgentDescriptor(input: {
