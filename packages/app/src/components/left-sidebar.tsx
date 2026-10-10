@@ -53,6 +53,7 @@ import {
   mapLayout,
   TOOLBAR_CONTROL_SIZES,
 } from "@/components/ui/control-geometry";
+import { SidebarProjectLauncher } from "@/components/sidebar/sidebar-project-launcher";
 import { SidebarResizeHandle } from "@/components/sidebar-resize-handle";
 import { DensityIcon } from "@/components/ui/density-icon";
 import { SidebarSectionHeader } from "@/components/sidebar/sidebar-section-header";
@@ -408,6 +409,8 @@ function IconTooltipContent({
 }
 
 function SidebarFooter({
+  projects,
+  projectIconTargets,
   handleOpenProject,
   handleSettings,
   labels,
@@ -415,6 +418,8 @@ function SidebarFooter({
   handleOpenHostSettings,
   onBeforeNavigate,
 }: {
+  projects: SidebarProjectEntry[];
+  projectIconTargets: SidebarProjectIconTarget[];
   handleOpenProject: () => void;
   handleSettings: () => void;
   labels: {
@@ -447,12 +452,17 @@ function SidebarFooter({
   );
   const isInline = (action: SidebarFooterAction) => inline.includes(action);
 
-  // One line of icons: Add project, Usage, Hosts, then Help and Settings at the end. Actions that
-  // don't fit move behind a caret before Settings.
+  // Project icons, then one line of icons: Add project, Usage, Hosts, then Help and Settings at
+  // the end. Actions that don't fit move behind a caret before Settings.
   return (
     <UsageSidebarRoot>
       <View style={styles.footerContainer} testID="sidebar-footer">
         <SidebarFooterRows onBeforeNavigate={onBeforeNavigate} />
+        <SidebarProjectLauncher
+          projects={projects}
+          projectIconTargets={projectIconTargets}
+          onBeforeNavigate={onBeforeNavigate}
+        />
         <View
           style={styles.sidebarFooter}
           onLayout={handleRowLayout}
@@ -677,6 +687,8 @@ function MobileSidebar({
         </SidebarViewSlot>
 
         <SidebarFooter
+          projects={projects}
+          projectIconTargets={projectIconTargets}
           handleOpenProject={handleOpenProject}
           handleSettings={handleSettings}
           labels={labels}
@@ -881,6 +893,8 @@ function DesktopSidebar({
           <SidebarCalloutSlot />
 
           <SidebarFooter
+            projects={projects}
+            projectIconTargets={projectIconTargets}
             handleOpenProject={handleOpenProject}
             handleSettings={handleSettings}
             labels={labels}
