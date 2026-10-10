@@ -34,6 +34,7 @@ import { SidebarSeparator } from "@/components/sidebar/sidebar-separator";
 import { SidebarNavRows } from "@/components/sidebar/sidebar-nav-rows";
 import { SidebarFooterIconHighlight } from "@/components/sidebar/sidebar-footer-icon-highlight";
 import { SidebarHelpMenu } from "@/components/sidebar/sidebar-help-menu";
+import { SidebarProjectLauncher } from "@/components/sidebar/sidebar-project-launcher";
 import { SidebarResizeHandle } from "@/components/sidebar-resize-handle";
 import { DensityIcon } from "@/components/ui/density-icon";
 import { SidebarSectionHeader } from "@/components/sidebar/sidebar-section-header";
@@ -405,6 +406,8 @@ function IconTooltipContent({
 }
 
 function SidebarFooter({
+  projects,
+  projectIconTargets,
   handleOpenProject,
   handleSettings,
   labels,
@@ -412,6 +415,8 @@ function SidebarFooter({
   handleOpenHostSettings,
   onBeforeNavigate,
 }: {
+  projects: SidebarProjectEntry[];
+  projectIconTargets: SidebarProjectIconTarget[];
   handleOpenProject: () => void;
   handleSettings: () => void;
   labels: {
@@ -428,11 +433,17 @@ function SidebarFooter({
   const newAgentKeys = useShortcutKeys("new-agent");
   const settingsKeys = useShortcutKeys("toggle-settings");
 
-  // One line of icons: Add project, Usage, Hosts, then Help and Settings at the end.
+  // Project icons, then one line of icons: Add project, Usage, Hosts, then Help and Settings at
+  // the end.
   return (
     <UsageSidebarRoot>
       <View style={styles.footerContainer} testID="sidebar-footer">
         <SidebarFooterRows onBeforeNavigate={onBeforeNavigate} />
+        <SidebarProjectLauncher
+          projects={projects}
+          projectIconTargets={projectIconTargets}
+          onBeforeNavigate={onBeforeNavigate}
+        />
         <View style={styles.sidebarFooter} testID="sidebar-footer-bottom-line">
           <FooterIconButton
             onPress={handleOpenProject}
@@ -606,6 +617,8 @@ function MobileSidebar({
         )}
 
         <SidebarFooter
+          projects={projects}
+          projectIconTargets={projectIconTargets}
           handleOpenProject={handleOpenProject}
           handleSettings={handleSettings}
           labels={labels}
@@ -787,6 +800,8 @@ function DesktopSidebar({
         <SidebarCalloutSlot />
 
         <SidebarFooter
+          projects={projects}
+          projectIconTargets={projectIconTargets}
           handleOpenProject={handleOpenProject}
           handleSettings={handleSettings}
           labels={labels}
