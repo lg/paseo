@@ -30,6 +30,8 @@ export interface ArchiveWorkspaceInput {
   warningLabels?: WorktreeArchiveWarningLabels;
   onArchiveStarted: () => void;
   onSetHiding?: (hiding: boolean) => void;
+  /** Runs after the archive is confirmed and before the workspace is hidden, e.g. an exit animation. */
+  beforeHide?: () => Promise<void>;
 }
 
 export interface WorkspaceArchiveController {
@@ -48,6 +50,7 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
     warningLabels = DEFAULT_WORKTREE_ARCHIVE_WARNING_LABELS,
     onArchiveStarted,
     onSetHiding,
+    beforeHide,
   } = input;
   const { t } = useTranslation();
   const toast = useToast();
@@ -61,6 +64,7 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
     onSetHiding?.(true);
     try {
       onArchiveStarted();
+      await beforeHide?.();
       await archiveWorkspaceOptimistically({
         client,
         workspace: {
@@ -76,7 +80,7 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
     } finally {
       onSetHiding?.(false);
     }
-  }, [onArchiveStarted, onSetHiding, serverId, t, toast, workspaceId]);
+  }, [beforeHide, onArchiveStarted, onSetHiding, serverId, t, toast, workspaceId]);
 
   const archive = useCallback(() => {
     void (async () => {
