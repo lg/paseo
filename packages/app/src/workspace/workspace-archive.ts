@@ -15,6 +15,10 @@ import {
   resolveWorkspaceMapKeyByIdentity,
 } from "@/utils/workspace-identity";
 import { i18n } from "@/i18n/i18next";
+import {
+  markWorkspaceArchivedInHistoryCache,
+  refetchAgentHistory,
+} from "@/workspace/archived-workspaces";
 
 export interface WorkspaceArchiveTarget {
   serverId: string;
@@ -130,6 +134,7 @@ function hideWorkspaceOptimistically(
     serverId: workspace.serverId,
     workspaceId: workspace.workspaceId,
   });
+  markWorkspaceArchivedInHistoryCache(queryClient, { ...workspace, archivedAt: new Date() });
   getHostRuntimeStore().removeWorkspaceSnapshot(workspace.serverId, workspace.workspaceId);
   return { workspace: snapshot, archivedAgentIds, intent };
 }
@@ -193,6 +198,9 @@ export function beginOptimisticWorkspaceArchive(input: {
     } catch (error) {
       restoreOptimisticallyHiddenWorkspace({ serverId: input.workspace.serverId, snapshot });
       throw error;
+    } finally {
+      // History now has the daemon's answer: the archived agents, or none after a failure.
+      refetchAgentHistory(queryClient, input.workspace.serverId);
     }
   })();
   return { hidden: snapshot.workspace, archivedAgentIds: snapshot.archivedAgentIds, done };
@@ -234,6 +242,8 @@ export async function undoWorkspaceArchiveOptimistically(input: {
     throw error;
   } finally {
     settleWorkspaceArchiveIntent(intent);
+    // History marked the workspace archived when it was hidden. Now it has the host's answer.
+    refetchAgentHistory(queryClient, serverId);
   }
 }
 
