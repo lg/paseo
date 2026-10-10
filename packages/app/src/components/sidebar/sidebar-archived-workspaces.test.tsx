@@ -11,8 +11,9 @@ import type { ArchivedWorkspace } from "@/workspace/archived-workspaces";
 
 void testI18n;
 
-const { unarchiveState, navigateToAgent } = vi.hoisted(() => ({
+const { unarchiveState, deleteState, navigateToAgent } = vi.hoisted(() => ({
   unarchiveState: { unarchive: vi.fn(), pending: false },
+  deleteState: { deleteWorkspace: vi.fn(), pending: false },
   navigateToAgent: vi.fn(),
 }));
 
@@ -45,6 +46,9 @@ vi.mock("react-native-unistyles", async () => {
 vi.mock("@/workspace/use-workspace-unarchive", () => ({
   useWorkspaceUnarchive: () => unarchiveState,
 }));
+vi.mock("@/workspace/use-workspace-delete", () => ({
+  useWorkspaceDelete: () => deleteState,
+}));
 vi.mock("@/utils/navigate-to-agent", () => ({ navigateToAgent }));
 vi.mock("@/projects/icons", () => ({ useProjectIcons: () => new Map() }));
 vi.mock("@/hooks/use-settings", () => ({
@@ -66,6 +70,7 @@ const WORKSPACE: ArchivedWorkspace = {
 };
 const ROW_TEST_ID = `sidebar-archived-row-${WORKSPACE.key}`;
 const UNARCHIVE_TEST_ID = `sidebar-archived-unarchive-${WORKSPACE.key}`;
+const DELETE_TEST_ID = `sidebar-archived-delete-${WORKSPACE.key}`;
 
 let root: Root | null = null;
 let container: HTMLElement | null = null;
@@ -110,6 +115,8 @@ describe("SidebarArchivedWorkspaces unarchive button", () => {
     document.body.innerHTML = "";
     unarchiveState.unarchive = vi.fn();
     unarchiveState.pending = false;
+    deleteState.deleteWorkspace = vi.fn();
+    deleteState.pending = false;
     navigateToAgent.mockReset();
   });
 
@@ -174,5 +181,39 @@ describe("SidebarArchivedWorkspaces unarchive button", () => {
       fireEvent.click(button);
     });
     expect(unarchiveState.unarchive).not.toHaveBeenCalled();
+  });
+
+  it("shows a delete button with the unarchive button on hover", () => {
+    render();
+    expect(query(DELETE_TEST_ID)).toBeNull();
+
+    act(() => {
+      fireEvent.pointerEnter(hoverTarget());
+    });
+
+    expect(requireElement(DELETE_TEST_ID).getAttribute("aria-label")).toBe("Delete workspace");
+    expect(query(UNARCHIVE_TEST_ID)).not.toBeNull();
+  });
+
+  it("deletes without opening the workspace when pressed", () => {
+    render();
+    act(() => {
+      fireEvent.pointerEnter(hoverTarget());
+    });
+
+    act(() => {
+      fireEvent.click(requireElement(DELETE_TEST_ID));
+    });
+
+    expect(deleteState.deleteWorkspace).toHaveBeenCalledTimes(1);
+    expect(navigateToAgent).not.toHaveBeenCalled();
+  });
+
+  it("disables both buttons while deleting, even without hover", () => {
+    deleteState.pending = true;
+    render();
+
+    expect(requireElement(DELETE_TEST_ID).getAttribute("aria-disabled")).toBe("true");
+    expect(requireElement(UNARCHIVE_TEST_ID).getAttribute("aria-disabled")).toBe("true");
   });
 });
