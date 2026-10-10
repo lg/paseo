@@ -1880,6 +1880,10 @@ export const zhCN: TranslationResources = {
     archiveFinishedAction: "归档已完成的 subagent",
     archiveFinishedRetry: "重试 ({{failed}}/{{total}})",
   },
+  backgroundTasks: {
+    title: "后台任务",
+    pillLabel: "后台 {{count}} 项",
+  },
   panels: {
     draft: {
       newAgent: "新建 Agent",

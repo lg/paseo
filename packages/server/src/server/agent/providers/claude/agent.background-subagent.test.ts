@@ -576,9 +576,12 @@ describe("background Claude tasks", () => {
     const events = await collectUntilTerminal(streamSession(session, "run the tests"));
     await session.close();
 
-    const running = events.flatMap((event) =>
-      event.type === "background_tasks_changed" ? [event.running] : [],
+    const changes = events.flatMap((event) =>
+      event.type === "background_tasks_changed" ? [event.tasks] : [],
     );
-    expect(running).toEqual([true, false]);
+    expect(changes).toEqual([
+      [{ id: "bash-1", type: "local_bash", description: "swift test" }],
+      [],
+    ]);
   });
 });
