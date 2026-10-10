@@ -21,6 +21,15 @@ const CLAUDE_ULTRACODE_CONTROL: AgentOptionToggleControl = {
   icon: "Workflow",
 };
 
+export class ClaudeFastModeUnavailableError extends Error {
+  constructor(public readonly reason: "extra_usage_disabled") {
+    super(
+      "Fast mode needs extra usage on your Claude account. Turn it on at claude.ai/settings/usage",
+    );
+    this.name = "ClaudeFastModeUnavailableError";
+  }
+}
+
 export function claudeModelSupportsFastMode(modelId: string | null | undefined): boolean {
   return claudeManifestModelSupportsFastMode(modelId);
 }

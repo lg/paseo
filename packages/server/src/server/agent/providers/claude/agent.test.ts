@@ -701,6 +701,12 @@ describe("ClaudeAgentClient binary resolution", () => {
 describe("ClaudeAgentSession features", () => {
   const logger = createTestLogger();
 
+  // Whether the agent itself, not only the CLI, has Fast on.
+  function fastModeOf(session: unknown): boolean {
+    const { config } = session as { config: { providerOptions: { fast_mode?: boolean } } };
+    return config.providerOptions.fast_mode === true;
+  }
+
   function createQueryMock() {
     let endQuery: (() => void) | null = null;
     const queryEnded = new Promise<void>((resolve) => {
@@ -713,6 +719,7 @@ describe("ClaudeAgentSession features", () => {
       close: vi.fn(),
       return: queryReturn,
       applyFlagSettings: vi.fn(async () => undefined),
+      reinitialize: vi.fn(async (): Promise<{ fast_mode_disabled_reason?: string }> => ({})),
       setModel: vi.fn(async () => undefined),
       getContextUsage: vi.fn(async () => undefined),
       [Symbol.asyncIterator](): AsyncIterator<SDKMessage, void> {
@@ -2242,6 +2249,65 @@ describe("ClaudeAgentSession features", () => {
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
+  });
+
+  test("rejects fast mode and turns it back off when the account has no extra usage", async () => {
+    const { queryFactory, queryMock } = createQueryMock();
+    const fastModeDuringCheck: unknown[] = [];
+    queryMock.reinitialize.mockImplementation(async () => {
+      fastModeDuringCheck.push(fastModeOf(session));
+      return { fast_mode_disabled_reason: "extra_usage_disabled" };
+    });
+    const client = new ClaudeAgentClient({
+      logger,
+      queryFactory,
+      resolveBinary: async () => "/test/claude/bin",
+    });
+    const session = await client.createSession({
+      provider: "claude",
+      cwd: process.cwd(),
+      model: "claude-opus-4-8",
+    });
+
+    await (
+      session as unknown as {
+        ensureQuery(): Promise<unknown>;
+      }
+    ).ensureQuery();
+
+    await expect(session.applyOptions?.({ fast_mode: true })).rejects.toThrow(
+      "Fast mode needs extra usage on your Claude account. Turn it on at claude.ai/settings/usage",
+    );
+    expect(queryMock.applyFlagSettings).toHaveBeenLastCalledWith({ fastMode: false });
+    expect(fastModeOf(session)).toBe(false);
+    // The app renders whatever state it sees while the CLI answers, so the bolt must never light.
+    expect(fastModeDuringCheck).toEqual([false]);
+
+    await session.close();
+  });
+
+  test("checks fast mode on an agent that has no Claude process yet", async () => {
+    const { queryFactory, queryMock, launches } = createQueryMock();
+    queryMock.reinitialize.mockResolvedValue({ fast_mode_disabled_reason: "extra_usage_disabled" });
+    const client = new ClaudeAgentClient({
+      logger,
+      queryFactory,
+      resolveBinary: async () => "/test/claude/bin",
+    });
+    const session = await client.createSession({
+      provider: "claude",
+      cwd: process.cwd(),
+      model: "claude-opus-4-8",
+    });
+
+    await expect(session.applyOptions?.({ fast_mode: true })).rejects.toThrow(
+      "Fast mode needs extra usage",
+    );
+    expect(launches).toHaveLength(1);
+    expect(queryMock.applyFlagSettings).toHaveBeenCalledWith({ fastMode: true });
+    expect(fastModeOf(session)).toBe(false);
+
+    await session.close();
   });
 });
 
