@@ -1414,6 +1414,7 @@ export const ru: TranslationResources = {
       local: "Локально",
       worktree: "Новый worktree",
       label: "Изоляция",
+      choose: "Выберите изоляцию",
     },
     fields: {
       project: "Проект",
@@ -1425,6 +1426,7 @@ export const ru: TranslationResources = {
     errors: {
       hostDisconnected: "Хост не подключён",
       createWorktreeFailed: "Не удалось создать worktree.",
+      chooseIsolation: "Выберите «Локально» или «Новый worktree»",
       composerStateRequired: "Редактор сообщения ещё не готов.",
       selectModel: "Выберите модель",
     },
