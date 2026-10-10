@@ -640,6 +640,7 @@ interface ClaudeOptionsLogSummary {
 }
 
 const MAX_RECENT_STDERR_CHARS = 4000;
+const DRAFT_FAST_MODE_CHECK_TTL_MS = 30_000;
 const STDERR_FLUSH_WAIT_MS = 150;
 const STDERR_FLUSH_POLL_INTERVAL_MS = 10;
 
@@ -1679,6 +1680,7 @@ export class ClaudeAgentClient implements AgentClient {
     sizeCalculation: (descriptor, key) =>
       128 + 2 * (JSON.stringify(descriptor).length + key.length),
   });
+  private draftFastModeCheck: { at: number; result: Promise<void> } | null = null;
 
   constructor(options: ClaudeAgentClientOptions) {
     this.discoverModels = options.discoverModels ?? discoverClaudeModels;
@@ -1840,9 +1842,16 @@ export class ClaudeAgentClient implements AgentClient {
   }
 
   async listControls(config: AgentSessionConfig): Promise<AgentDraftControls> {
+    const claudeConfig = this.assertConfig(config);
+    if (
+      claudeConfig.providerOptions?.fast_mode === true &&
+      claudeModelSupportsFastMode(claudeConfig.model)
+    ) {
+      await this.assertDraftFastModeAvailable(claudeConfig);
+    }
     return {
       controls: buildClaudeControls(
-        this.assertConfig(config).model,
+        claudeConfig.model,
         await this.supportsIndependentUltracode(),
       ),
       options: config.providerOptions ?? {},
@@ -1871,6 +1880,31 @@ export class ClaudeAgentClient implements AgentClient {
       "Claude Code is too old or reports no version; MCP server headers go on its command line",
     );
     return "argv";
+  }
+
+  // A draft has no agent to call applyOptions on, so asking for fast mode runs the same check on
+  // a throwaway session and throws when the account can't use it. The app's check and the
+  // draft's own controls request arrive together, and a rejected request is retried, so one
+  // answer serves them all for a while.
+  private assertDraftFastModeAvailable(config: ClaudeAgentConfig): Promise<void> {
+    const now = Date.now();
+    if (this.draftFastModeCheck && now - this.draftFastModeCheck.at < DRAFT_FAST_MODE_CHECK_TTL_MS) {
+      return this.draftFastModeCheck.result;
+    }
+    const result = (async () => {
+      const session = await this.createSession(
+        { ...config, providerOptions: { ...config.providerOptions, fast_mode: false } },
+        undefined,
+        { persistSession: false },
+      );
+      try {
+        await session.applyOptions?.({ fast_mode: true });
+      } finally {
+        await session.close();
+      }
+    })();
+    this.draftFastModeCheck = { at: now, result };
+    return result;
   }
 
   async listImportableSessions(
