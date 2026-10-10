@@ -41,6 +41,8 @@ import { ExternalLink, Settings, MoreVertical, Plus, Trash2 } from "lucide-react
 import { NestableScrollContainer } from "react-native-draggable-flatlist";
 import { DraggableList, type DraggableRenderItemInfo } from "./draggable-list";
 import type { DraggableListDragHandleProps } from "./draggable-list.types";
+import Animated from "react-native-reanimated";
+import { useSidebarRowExitAnimation } from "@/components/sidebar/use-sidebar-row-exit-animation";
 import {
   getHostRuntimeStore,
   useHosts,
@@ -1248,6 +1250,7 @@ function WorkspaceRowWithMenu({
   const [isHidingWorkspace, setIsHidingWorkspace] = useState(false);
   const [isRenameOpen, setIsRenameOpen] = useState(false);
   const isArchiving = workspace.archivingAt !== null || isHidingWorkspace;
+  const exitAnimation = useSidebarRowExitAnimation();
   const redirectAfterArchive = useCallback(() => {
     redirectIfArchivingActiveWorkspace({
       serverId: workspace.serverId,
@@ -1264,6 +1267,7 @@ function WorkspaceRowWithMenu({
     ...toWorktreeArchiveRisk(workspace),
     onArchiveStarted: redirectAfterArchive,
     onSetHiding: setIsHidingWorkspace,
+    beforeHide: exitAnimation.collapse,
   });
 
   const handleArchive = useCallback(() => {
@@ -1325,7 +1329,7 @@ function WorkspaceRowWithMenu({
   });
 
   return (
-    <>
+    <Animated.View style={exitAnimation.style} onLayout={exitAnimation.onLayout}>
       <WorkspaceRowInner
         workspace={workspace}
         hostBadge={hostBadge}
@@ -1361,7 +1365,7 @@ function WorkspaceRowWithMenu({
         onClose={handleCloseRename}
         testID={`sidebar-workspace-rename-modal-${workspace.workspaceKey}`}
       />
-    </>
+    </Animated.View>
   );
 }
 
