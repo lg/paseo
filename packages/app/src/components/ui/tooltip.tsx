@@ -31,6 +31,7 @@ import { useRetainedPanelActive } from "@/components/retained-panel";
 import { isNative, isWeb } from "@/constants/platform";
 import { getOverlayRoot, OVERLAY_Z } from "@/lib/overlay-root";
 import { holdSurfaceEdge, surfaceFrameStyles, type SurfacePosition } from "./anchor";
+import { ARROW_SIZE, getArrowStyle } from "./tooltip-arrow";
 
 type Side = "top" | "bottom" | "left" | "right";
 type Align = "start" | "center" | "end";
@@ -465,6 +466,7 @@ export function TooltipContent({
   style,
   testID,
   maxWidth = 280,
+  arrow = false,
 }: PropsWithChildren<{
   side?: Side;
   align?: Align;
@@ -472,17 +474,22 @@ export function TooltipContent({
   style?: StyleProp<ViewStyle>;
   testID?: string;
   maxWidth?: number;
+  // Draws a speech bubble tail pointing at the trigger's center.
+  arrow?: boolean;
 }>): ReactElement | null {
   const ctx = useTooltipContext("TooltipContent");
   const [triggerRect, setTriggerRect] = useState<Rect | null>(null);
   const [contentSize, setContentSize] = useState<{ width: number; height: number } | null>(null);
   const [position, setPosition] = useState<SurfacePosition | null>(null);
+  // Where the bubble landed, for the arrow. `position` holds it by an edge and drops the side.
+  const [placement, setPlacement] = useState<{ x: number; y: number; actualSide: Side } | null>(null);
 
   useEffect(() => {
     if (!ctx.open || !ctx.enabled || !ctx.triggerRef.current) {
       setTriggerRect(null);
       setContentSize(null);
       setPosition(null);
+      setPlacement(null);
       return () => {};
     }
 
@@ -516,6 +523,7 @@ export function TooltipContent({
         contentSize.height,
       ),
     );
+    setPlacement(result);
   }, [triggerRect, contentSize, side, align, offset]);
 
   const handleLayout = useCallback(
@@ -529,6 +537,16 @@ export function TooltipContent({
   const frame = useMemo(() => surfaceFrameStyles(position), [position]);
   const frameStyle = useMemo(() => [frame.surface, { maxWidth }], [frame.surface, maxWidth]);
   const contentStyle = useMemo(() => [styles.content, style], [style]);
+  const arrowStyle = useMemo(
+    () => (arrow && triggerRect && placement ? getArrowStyle(triggerRect, placement) : null),
+    [arrow, placement, triggerRect],
+  );
+  const content = (
+    <>
+      {children}
+      {arrowStyle ? <View pointerEvents="none" style={[styles.arrow, arrowStyle]} /> : null}
+    </>
+  );
 
   const handleDismiss = useCallback(() => ctx.setOpen(false), [ctx]);
 
@@ -552,7 +570,7 @@ export function TooltipContent({
             style={contentStyle}
             frameStyle={frameStyle}
           >
-            {children}
+            {content}
           </FloatingSurface>
         </View>
       </View>,
@@ -581,7 +599,7 @@ export function TooltipContent({
             style={contentStyle}
             frameStyle={frameStyle}
           >
-            {children}
+            {content}
           </FloatingSurface>
         </View>
       </Pressable>
@@ -608,5 +626,13 @@ const styles = StyleSheet.create((theme) => ({
     borderColor: theme.colors.borderAccent,
     ...theme.shadow.md,
     zIndex: 1000,
+  },
+  arrow: {
+    position: "absolute",
+    width: ARROW_SIZE,
+    height: ARROW_SIZE,
+    backgroundColor: theme.colors.popover,
+    borderColor: theme.colors.borderAccent,
+    transform: [{ rotate: "45deg" }],
   },
 }));

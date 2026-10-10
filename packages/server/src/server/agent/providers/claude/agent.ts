@@ -70,7 +70,11 @@ import { foldSubagentObservations, type SubagentObservation } from "./subagents/
 import { observeReplayWorkflows } from "./subagents/workflow-replay-source.js";
 import { limitAgentTimelineItemContent } from "../../agent-timeline-content.js";
 import { readClaudeWorkflowResultFile } from "./subagents/workflow-output.js";
-import { buildClaudeControls, claudeModelSupportsFastMode } from "./feature-definitions.js";
+import {
+  buildClaudeControls,
+  ClaudeFastModeUnavailableError,
+  claudeModelSupportsFastMode,
+} from "./feature-definitions.js";
 import {
   buildBinaryDiagnosticRows,
   buildCommandResolutionDiagnosticRows,
@@ -2910,11 +2914,37 @@ class ClaudeAgentSession implements AgentSession {
     const fastModeChanged =
       (providerOptions.fast_mode === true) !== (this.config.providerOptions.fast_mode === true);
     if (fastModeChanged) {
+      if (providerOptions.fast_mode === true) {
+        // The check can start the query, which reads the patch's other options. Fast stays off
+        // in the agent's own options until the check passes.
+        this.config.providerOptions = { ...providerOptions, fast_mode: false };
+        await this.assertFastModeAvailable();
+      }
       await this.query?.applyFlagSettings({ fastMode: providerOptions.fast_mode === true });
       this.cachedRuntimeInfo = null;
     }
     // Held until the runtime accepts, so a rejected change is retried instead of skipped.
     this.config.providerOptions = providerOptions;
+  }
+
+  // The CLI takes the fastMode flag even when the account can't use it and quietly answers at
+  // standard speed. Only a fresh initialize response says why, so this starts the CLI if the
+  // agent has none yet and turns the flag on in the CLI alone. The agent's own value stays off
+  // until the check passes, because any state the app sees in the meantime would light the bolt.
+  // Reinitializing re-registers hooks and can deny a tool call waiting on one, so the check only
+  // runs between turns.
+  private async assertFastModeAvailable(): Promise<void> {
+    if (this.activeForegroundTurnId || this.autonomousTurn) {
+      return;
+    }
+    const query = await this.ensureQuery();
+    await query.applyFlagSettings({ fastMode: true });
+    const { fast_mode_disabled_reason: reason } = await query.reinitialize();
+    if (reason !== "extra_usage_disabled") {
+      return;
+    }
+    await query.applyFlagSettings({ fastMode: false });
+    throw new ClaudeFastModeUnavailableError(reason);
   }
 
   getPendingPermissions(): AgentPermissionRequest[] {
