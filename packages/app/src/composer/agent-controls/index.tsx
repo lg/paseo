@@ -24,7 +24,7 @@ import {
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useShallow } from "zustand/shallow";
 import { Settings2 } from "lucide-react-native";
-import { getAgentFeatureIcon, ThinkingIcon } from "@/agent-controls/icons";
+import { getAgentFeatureIcon, isFilledFeatureIcon, ThinkingIcon } from "@/agent-controls/icons";
 import { formatThinkingOptionLabel } from "@/agent-controls/labels";
 import { ComboboxTrigger } from "@/components/ui/combobox-trigger";
 import { CombinedModelSelector } from "@/components/combined-model-selector";
@@ -81,6 +81,7 @@ import {
 import { ComposerControlLayoutProvider } from "@/composer/agent-controls/layout-context";
 import { ComposerToolbarGlyph } from "@/composer/agent-controls/glyph";
 import { useFeatureErrorTooltip } from "./use-feature-error-tooltip";
+import { resolveFeatureToggleGlyphState, useFeatureToggleCheck } from "./use-feature-toggle-check";
 import { AgentControlTrigger } from "@/composer/agent-controls/control";
 import { CompactModelSheet } from "@/composer/agent-controls/model-sheet";
 import {
@@ -103,12 +104,13 @@ type AgentControlSelector = "provider" | "mode" | "model" | "thinking" | `featur
 
 const EMPTY_AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [];
 
-// A caller that passes onError shows the failure itself. Otherwise it goes to a toast.
+// A caller that passes onError shows the failure itself. Otherwise it goes to a toast. A handler
+// that checks the value with the daemon returns the check, which settles once it's done.
 type SetFeatureHandler = (
   featureId: string,
   value: unknown,
   onError?: (message: string) => void,
-) => void;
+) => void | Promise<void>;
 
 interface ControlledAgentControlsProps {
   provider: string;
@@ -1305,6 +1307,7 @@ function DesktopFeatureItem({
   const featureSelector: AgentControlSelector = `feature-${feature.id}`;
   const featureAnchorRef = useRef<View>(null);
   const { message: errorMessage, show: showError, clear: clearError } = useFeatureErrorTooltip();
+  const { isChecking, track: trackCheck } = useFeatureToggleCheck();
 
   const handleFeatureOpenChange = useMemo(
     () => handleOpenChange(featureSelector),
@@ -1318,10 +1321,14 @@ function DesktopFeatureItem({
   const handleTogglePress = useCallback(() => {
     if (feature.type === "toggle") {
       clearError();
-      onSetFeature?.(feature.id, !feature.value, showError);
+      const turningOn = !feature.value;
+      const check = onSetFeature?.(feature.id, turningOn, showError);
+      if (turningOn) {
+        trackCheck(check);
+      }
       onActionComplete?.();
     }
-  }, [clearError, feature, onActionComplete, onSetFeature, showError]);
+  }, [clearError, feature, onActionComplete, onSetFeature, showError, trackCheck]);
 
   const handleSelectOption = useCallback(
     (optionId: string) => {
@@ -1339,6 +1346,11 @@ function DesktopFeatureItem({
 
   if (feature.type === "toggle") {
     const FeatureIcon = getAgentFeatureIcon(feature.icon);
+    // An agent keeps the toggle off until the daemon confirms it, so a check shows it as on.
+    const shownFeature = isChecking ? { ...feature, value: true } : feature;
+    const iconToggleState = isFilledFeatureIcon(feature.icon)
+      ? resolveFeatureToggleGlyphState({ value: feature.value, isChecking })
+      : undefined;
     return (
       <Tooltip
         open={errorMessage === null ? undefined : true}
@@ -1350,10 +1362,11 @@ function DesktopFeatureItem({
           <AgentControlTrigger
             icon={FeatureIcon}
             iconColor={getFeatureIconColor(
-              feature,
+              shownFeature,
               theme.colors.palette,
               theme.colors.foregroundMuted,
             )}
+            iconToggleState={iconToggleState}
             surface="toolbar"
             label={feature.label}
             showToolbarLabel={false}
@@ -1737,16 +1750,20 @@ export const AgentControls = memo(function AgentControls({
         });
       const previousValue = agentFeatures?.find((feature) => feature.id === featureId)?.value;
       persistFeaturePreference(value);
-      void client.setAgentFeature(agentId, featureId, value).catch((error) => {
-        console.warn("[AgentControls] setAgentFeature failed", error);
-        // The daemon kept the old value, so new agents shouldn't start with the rejected one.
-        persistFeaturePreference(previousValue);
-        if (onError) {
-          onError(toErrorMessage(error));
-        } else {
-          toast.error(toErrorMessage(error));
+      return (async () => {
+        try {
+          await client.setAgentFeature(agentId, featureId, value);
+        } catch (error) {
+          console.warn("[AgentControls] setAgentFeature failed", error);
+          // The daemon kept the old value, so new agents shouldn't start with the rejected one.
+          persistFeaturePreference(previousValue);
+          if (onError) {
+            onError(toErrorMessage(error));
+          } else {
+            toast.error(toErrorMessage(error));
+          }
         }
-      });
+      })();
     },
     [agentFeatures, agentId, agentProvider, client, toast, updatePreferences],
   );
