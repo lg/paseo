@@ -1,6 +1,8 @@
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Pressable, type PressableStateCallbackType, ScrollView, Text, View } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
+import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { ArchiveRestore } from "lucide-react-native";
 import { ProjectIconView } from "@/components/project-icon-view";
 import { SidebarArchivedEnd } from "@/components/sidebar/sidebar-archived-end";
 import { resolveSidebarWorkspacePrimaryLabel } from "@/components/sidebar/sidebar-workspace-title";
@@ -9,7 +11,8 @@ import { useCompactTimeAgo } from "@/hooks/use-time-ago";
 import { createProjectIconTarget, type ProjectIconTarget } from "@/projects/icon-target";
 import { useProjectIcons } from "@/projects/icons";
 import { createProjectViewKey } from "@/projects/workspace-structure";
-import { ICON_SIZE } from "@/styles/theme";
+import { ICON_SIZE, type Theme } from "@/styles/theme";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { navigateToAgent } from "@/utils/navigate-to-agent";
 import { projectIconPlaceholderLabelFromDisplayName } from "@/utils/project-display-name";
 import { subscribeToRelativeTimeTick } from "@/utils/relative-time-ticker";
@@ -18,6 +21,7 @@ import {
   archivedDayKey,
   archivedDayLabel,
 } from "@/workspace/archived-workspaces";
+import { useWorkspaceUnarchive } from "@/workspace/use-workspace-unarchive";
 
 /** Rows shown before the stack scrolls on its own. */
 const VISIBLE_ROWS = 10;
@@ -27,6 +31,13 @@ const DAY_LABEL_LINE_HEIGHT = 12;
 const DAY_PILL_INSET_Y = 2;
 /** How far below the top of a day divider its line is: half the pill, which sits on the line. */
 const DAY_LINE_TOP = DAY_LABEL_LINE_HEIGHT / 2 + DAY_PILL_INSET_Y;
+/** The unarchive button's 14px icon plus its padding. */
+const UNARCHIVE_BUTTON_SIZE = 18;
+
+const ThemedArchiveRestore = withUnistyles(ArchiveRestore);
+const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
+const foregroundColorMapping = (theme: Theme) => ({ color: theme.colors.foreground });
+const foregroundMutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
 interface ArchivedRow {
   workspace: ArchivedWorkspace;
@@ -41,7 +52,8 @@ interface ArchivedDay {
 
 /**
  * The archived workspaces as one gray line each at the end of the sidebar list. Pressing one opens
- * its workspace screen, which offers to unarchive it.
+ * its workspace screen, which offers to unarchive it. Hovering one swaps its time for an unarchive
+ * button.
  *
  * A row's testID ends in the same workspace key as its live row, so the web row flipper slides
  * it from where the live row was into the top of this stack. Past 10 rows the stack scrolls on its
@@ -159,41 +171,110 @@ const ArchivedWorkspaceRow = memo(function ArchivedWorkspaceRow({
       pin: true,
     });
   }, [onWorkspacePress, workspace.agentId, workspace.serverId, workspace.workspaceId]);
+  // Hover is tracked on the outer View, since the unarchive button is a Pressable inside the row.
+  const [isHovered, setIsHovered] = useState(false);
+  const handlePointerEnter = useCallback(() => setIsHovered(true), []);
+  const handlePointerLeave = useCallback(() => setIsHovered(false), []);
+  const { unarchive, pending } = useWorkspaceUnarchive({
+    serverId: workspace.serverId,
+    workspaceId: workspace.workspaceId,
+  });
+  const showUnarchive = isHovered || pending;
   const rowStyle = useCallback(
-    ({ hovered = false, pressed }: PressableStateCallbackType & { hovered?: boolean }) => [
+    ({ pressed }: PressableStateCallbackType) => [
       styles.row,
-      hovered && styles.rowHovered,
+      isHovered && styles.rowHovered,
       pressed && styles.rowPressed,
     ],
-    [],
+    [isHovered],
   );
 
   return (
-    <Pressable
-      style={rowStyle}
-      onPress={handlePress}
-      accessibilityRole="button"
-      accessibilityLabel={`${workspace.projectName}, ${label}, archived`}
-      testID={`sidebar-archived-row-${row.workspace.key}`}
+    <View
+      style={styles.rowContainer}
+      onPointerEnter={handlePointerEnter}
+      onPointerLeave={handlePointerLeave}
     >
-      <View style={styles.icon}>
-        <ProjectIconView
-          iconDataUri={iconDataUri}
-          initial={projectIconPlaceholderLabelFromDisplayName(workspace.projectName)
-            .charAt(0)
-            .toUpperCase()}
-          projectViewKey={row.projectViewKey}
-          size={ICON_SIZE.md}
-          textStyle={styles.iconFallbackText}
-        />
-      </View>
-      <Text style={styles.label} numberOfLines={1}>
-        {label}
-      </Text>
-      <ArchivedTimestamp archivedAt={workspace.archivedAt} />
-    </Pressable>
+      <Pressable
+        style={rowStyle}
+        onPress={handlePress}
+        accessibilityRole="button"
+        accessibilityLabel={`${workspace.projectName}, ${label}, archived`}
+        testID={`sidebar-archived-row-${row.workspace.key}`}
+      >
+        <View style={styles.icon}>
+          <ProjectIconView
+            iconDataUri={iconDataUri}
+            initial={projectIconPlaceholderLabelFromDisplayName(workspace.projectName)
+              .charAt(0)
+              .toUpperCase()}
+            projectViewKey={row.projectViewKey}
+            size={ICON_SIZE.md}
+            textStyle={styles.iconFallbackText}
+          />
+        </View>
+        <Text style={styles.label} numberOfLines={1}>
+          {label}
+        </Text>
+        <View style={styles.trailing}>
+          <View style={showUnarchive && styles.hidden}>
+            <ArchivedTimestamp archivedAt={workspace.archivedAt} />
+          </View>
+          {showUnarchive ? (
+            <UnarchiveButton
+              workspaceKey={workspace.key}
+              pending={pending}
+              onUnarchive={unarchive}
+            />
+          ) : null}
+        </View>
+      </Pressable>
+    </View>
   );
 });
+
+function UnarchiveButton({
+  workspaceKey,
+  pending,
+  onUnarchive,
+}: {
+  workspaceKey: string;
+  pending: boolean;
+  onUnarchive: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Pressable
+      hitSlop={4}
+      style={unarchiveButtonStyle}
+      disabled={pending}
+      onPress={onUnarchive}
+      accessibilityLabel={t("workspace.route.recovery.unarchiveAction")}
+      testID={`sidebar-archived-unarchive-${workspaceKey}`}
+    >
+      {pending ? (
+        <ThemedLoadingSpinner size={ICON_SIZE.sm} uniProps={foregroundMutedColorMapping} />
+      ) : (
+        renderUnarchiveIcon
+      )}
+    </Pressable>
+  );
+}
+
+function renderUnarchiveIcon({ hovered }: { hovered?: boolean }) {
+  return (
+    <ThemedArchiveRestore
+      size={ICON_SIZE.sm}
+      uniProps={hovered ? foregroundColorMapping : foregroundMutedColorMapping}
+    />
+  );
+}
+
+function unarchiveButtonStyle({
+  hovered = false,
+}: PressableStateCallbackType & { hovered?: boolean }) {
+  return [styles.unarchiveButton, hovered && styles.unarchiveButtonHovered];
+}
 
 /** The current time, moved along only when the day changes (within the hour after midnight). */
 function useToday(): Date {
@@ -250,6 +331,10 @@ const styles = StyleSheet.create((theme) => ({
     flexGrow: 0,
     maxHeight: VISIBLE_ROWS * (ROW_LINE_HEIGHT + theme.spacing[1] * 2),
   },
+  // Only the hover target. Layout lives on the Pressable inside it.
+  rowContainer: {
+    position: "relative",
+  },
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -268,6 +353,28 @@ const styles = StyleSheet.create((theme) => ({
   },
   icon: {
     opacity: 0.6,
+  },
+  // Holds the time and, on hover, the unarchive button over it, so the row keeps its width.
+  trailing: {
+    minWidth: UNARCHIVE_BUTTON_SIZE,
+    alignItems: "flex-end",
+    justifyContent: "center",
+  },
+  hidden: {
+    opacity: 0,
+  },
+  unarchiveButton: {
+    position: "absolute",
+    right: 0,
+    width: UNARCHIVE_BUTTON_SIZE,
+    height: UNARCHIVE_BUTTON_SIZE,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 4,
+  },
+  // Matches the kebab on live rows.
+  unarchiveButtonHovered: {
+    backgroundColor: theme.colors.surface2,
   },
   // Matches the time on live workspace rows.
   timestamp: {
