@@ -1,6 +1,7 @@
 import { useCallback, useMemo, type ReactElement, type ReactNode, type RefObject } from "react";
 import { View } from "react-native";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { StyleSheet } from "react-native-unistyles";
 import type { TerminalProfile } from "@getpaseo/protocol/messages";
 import { Combobox, type ComboboxOption, type ComboboxProps } from "@/components/ui/combobox";
@@ -16,7 +17,7 @@ import {
   FieldTrigger,
   type FieldTriggerVariant,
 } from "./field-trigger";
-import { branchIcon, folderIcon, ProjectIcon, pullRequestIcon } from "./icons";
+import { branchIcon, folderIcon, missingIcon, ProjectIcon, pullRequestIcon } from "./icons";
 import { LaunchControl } from "./launch-control";
 import { AddProjectOption, IsolationOption, ProjectOption, RefOption } from "./options";
 
@@ -53,7 +54,8 @@ export interface NewWorkspaceFormProps {
     onAddHost: () => void;
   };
   isolation: PickerControl & {
-    effectiveIsolation: Isolation;
+    /** Null until the user picks one, which blocks Create. */
+    selectedIsolation: Isolation | null;
     canCreateWorktree: boolean;
     onSelect: (isolation: Isolation) => void;
   };
@@ -150,6 +152,17 @@ function useIsolationPicker(
   return { options, onSelect: handleSelect, renderOption };
 }
 
+function isolationFieldContent(
+  isolation: Isolation | null,
+  t: TFunction,
+): { icon: ReactElement; value: string } {
+  if (isolation === "worktree") {
+    return { icon: branchIcon, value: t("newWorkspace.isolation.worktree") };
+  }
+  if (isolation === "local") return { icon: folderIcon, value: t("newWorkspace.isolation.local") };
+  return { icon: missingIcon, value: t("newWorkspace.isolation.choose") };
+}
+
 function useRefRenderOption(itemById: Map<string, PickerItem>, isPending: boolean): RenderOption {
   return useCallback<RenderOption>(
     (row) => <RefOption {...row} item={itemById.get(row.option.id)} disabled={isPending} />,
@@ -194,10 +207,7 @@ export function useNewWorkspaceForm(props: NewWorkspaceFormProps): ReactElement 
     () => <HostStatusDot serverId={host.selectedServerId} />,
     [host.selectedServerId],
   );
-  const isWorktree = isolation.effectiveIsolation === "worktree";
-  const isolationValue = isWorktree
-    ? t("newWorkspace.isolation.worktree")
-    : t("newWorkspace.isolation.local");
+  const isolationContent = isolationFieldContent(isolation.selectedIsolation, t);
   const refIcon = base.selectedItem?.kind === "github-pr" ? pullRequestIcon : branchIcon;
 
   const projectField = (
@@ -250,8 +260,9 @@ export function useNewWorkspaceForm(props: NewWorkspaceFormProps): ReactElement 
       label={t("newWorkspace.isolation.label")}
       accessibilityLabel="Workspace isolation"
       tooltip={t("newWorkspace.tooltips.isolation")}
-      icon={isWorktree ? branchIcon : folderIcon}
-      value={isolationValue}
+      icon={isolationContent.icon}
+      value={isolationContent.value}
+      missing={isolation.selectedIsolation === null}
       onPress={isolation.open}
       disabled={isPending}
       testID="workspace-create-isolation-trigger"
@@ -302,7 +313,7 @@ export function useNewWorkspaceForm(props: NewWorkspaceFormProps): ReactElement 
       />
       <Combobox
         options={isolationPicker.options}
-        value={isolation.effectiveIsolation}
+        value={isolation.selectedIsolation ?? ""}
         onSelect={isolationPicker.onSelect}
         title={t("newWorkspace.isolation.label")}
         open={isolation.openState}
