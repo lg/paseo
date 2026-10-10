@@ -84,6 +84,8 @@ import type { ToggleSidebarWorkspacePin } from "@/hooks/use-sidebar-workspace-pi
 import { DraggableList, type DraggableRenderItemInfo } from "@/components/draggable-list";
 import type { DraggableListDragHandleProps } from "@/components/draggable-list.types";
 import { useLongPressDragInteraction } from "@/components/sidebar/use-long-press-drag-interaction";
+import Animated from "react-native-reanimated";
+import { useSidebarRowExitAnimation } from "@/components/sidebar/use-sidebar-row-exit-animation";
 
 // Themed icon wrappers
 const mutedGroupIconProps = densityIconProps("sm", (theme) => ({
@@ -721,6 +723,7 @@ function StatusWorkspaceRowWithMenu({
   const [isHidingWorkspace, setIsHidingWorkspace] = useState(false);
   const rename = useSidebarWorkspaceRename(workspace);
   const isArchiving = workspace.archivingAt !== null || isHidingWorkspace;
+  const exitAnimation = useSidebarRowExitAnimation();
 
   const redirectAfterArchive = useCallback(() => {
     redirectIfArchivingActiveWorkspace({
@@ -741,6 +744,7 @@ function StatusWorkspaceRowWithMenu({
     diffStat: workspace.diffStat,
     onArchiveStarted: redirectAfterArchive,
     onSetHiding: setIsHidingWorkspace,
+    beforeHide: exitAnimation.collapse,
   });
 
   const handleArchive = useCallback(() => {
@@ -785,7 +789,7 @@ function StatusWorkspaceRowWithMenu({
   }, [markUnread, toast]);
 
   return (
-    <>
+    <Animated.View style={exitAnimation.style} onLayout={exitAnimation.onLayout}>
       <StatusWorkspaceRowInner
         workspace={workspace}
         hostBadge={hostBadge}
@@ -817,7 +821,7 @@ function StatusWorkspaceRowWithMenu({
         dragHandleProps={dragHandleProps}
       />
       {rename.modal}
-    </>
+    </Animated.View>
   );
 }
 
