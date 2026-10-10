@@ -37,6 +37,8 @@ export interface ArchiveWorkspaceInput {
   /** Runs once the archive starts, with the workspace being archived. */
   onArchiveStarted: (workspace: WorkspaceArchiveTarget) => void;
   onSetHiding?: (hiding: boolean) => void;
+  /** Runs after the archive is confirmed and before the workspace is hidden, e.g. an exit animation. */
+  beforeHide?: () => Promise<void>;
 }
 
 export interface WorkspaceArchiveController {
@@ -54,6 +56,7 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
     warningLabels = DEFAULT_WORKTREE_ARCHIVE_WARNING_LABELS,
     onArchiveStarted,
     onSetHiding,
+    beforeHide,
   } = input;
   const { t } = useTranslation();
   const toast = useToast();
@@ -72,6 +75,7 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
     onSetHiding?.(true);
     try {
       onArchiveStartedRef.current(workspace);
+      await beforeHide?.();
       if (supportsWorkspaceArchiveUndo(serverId)) {
         await archiveWorkspaceWithUndo({
           client,
@@ -91,7 +95,7 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
     } finally {
       onSetHiding?.(false);
     }
-  }, [onSetHiding, serverId, t, toast, workspaceId]);
+  }, [beforeHide, onSetHiding, serverId, t, toast, workspaceId]);
 
   // The host removes a worktree it archives, uncommitted work included. Ask it what that would
   // lose: the sidebar row's git status is empty until the row receives it.
