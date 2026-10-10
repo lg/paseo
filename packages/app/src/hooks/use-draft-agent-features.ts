@@ -147,14 +147,18 @@ export function useDraftAgentFeatures(input: {
   );
 
   // A caller that passes onError shows a rejected value itself, so only it gets the daemon check.
-  // The toggle turns on right away and goes back off if the daemon rejects it.
+  // The toggle turns on right away and goes back off if the daemon rejects it. Returns the check.
   const setFeatureValue = useCallback(
-    (featureId: string, value: unknown, onError?: (message: string) => void) => {
+    (
+      featureId: string,
+      value: unknown,
+      onError?: (message: string) => void,
+    ): Promise<void> | undefined => {
       storeFeatureValue(featureId, value);
       if (value !== true || !onError || !client || !draftConfig) {
-        return;
+        return undefined;
       }
-      void (async () => {
+      return (async () => {
         const error = await checkDraftFeatureValue({ client, draftConfig, featureId, value });
         if (error !== null) {
           storeFeatureValue(featureId, false);
