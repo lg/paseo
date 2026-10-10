@@ -1179,16 +1179,20 @@ export const AgentControls = memo(function AgentControls({
         });
       const previousValue = agentOptions?.[key];
       persistOptionPreference(value);
-      void client.setAgentOptions(agentId, { [key]: value }).catch((error) => {
-        console.warn("[AgentControls] setAgentOptions failed", error);
-        // The daemon kept the old value, so new agents shouldn't start with the rejected one.
-        persistOptionPreference(previousValue);
-        if (onError) {
-          onError(toErrorMessage(error));
-        } else {
-          toast.error(toErrorMessage(error));
+      return (async () => {
+        try {
+          await client.setAgentOptions(agentId, { [key]: value });
+        } catch (error) {
+          console.warn("[AgentControls] setAgentOptions failed", error);
+          // The daemon kept the old value, so new agents shouldn't start with the rejected one.
+          persistOptionPreference(previousValue);
+          if (onError) {
+            onError(toErrorMessage(error));
+          } else {
+            toast.error(toErrorMessage(error));
+          }
         }
-      });
+      })();
     },
     [agentId, agentOptions, agentProvider, client, toast, updatePreferences],
   );
