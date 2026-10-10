@@ -1757,6 +1757,23 @@ export class ClaudeAgentClient implements AgentClient {
 
   async listFeatures(config: AgentSessionConfig): Promise<AgentFeature[]> {
     const claudeConfig = this.assertConfig(config);
+    // A draft has no agent to call setFeature on, so asking for fast mode runs the same check on
+    // a throwaway session and throws when the account can't use it.
+    if (
+      claudeConfig.featureValues?.fast_mode === true &&
+      claudeModelSupportsFastMode(claudeConfig.model)
+    ) {
+      const session = await this.createSession(
+        { ...claudeConfig, featureValues: { ...claudeConfig.featureValues, fast_mode: false } },
+        undefined,
+        { persistSession: false },
+      );
+      try {
+        await session.setFeature?.("fast_mode", true);
+      } finally {
+        await session.close();
+      }
+    }
     return buildClaudeFeatures({
       modelId: claudeConfig.model,
       fastModeEnabled: claudeConfig.featureValues?.fast_mode === true,
