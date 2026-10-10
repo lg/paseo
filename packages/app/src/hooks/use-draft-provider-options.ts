@@ -11,6 +11,7 @@ import {
 import type { ComposerOptionControls } from "@/agent-controls/option-controls";
 import { useFetchQuery } from "@/data/query";
 import { useHostRuntimeClient, useHostRuntimeIsConnected } from "@/runtime/host-runtime";
+import { checkDraftFeatureValue } from "./check-draft-feature-value";
 import { mergeProviderPreferences, useFormPreferences } from "./use-form-preferences";
 
 /**
@@ -92,7 +93,7 @@ export function useDraftProviderOptions(input: {
   }, [data, model, provider, requestKey]);
 
   // An edit belongs to the provider the form has now, even before the render that shows it.
-  const setOption = useCallback(
+  const storeOption = useCallback(
     (key: string, value: unknown) => {
       model.setOption(key, value);
       const current = getProvider();
@@ -108,6 +109,25 @@ export function useDraftProviderOptions(input: {
       });
     },
     [getProvider, model, updatePreferences],
+  );
+
+  // A caller that passes onError shows a rejected value itself, so only it gets the daemon check.
+  // The toggle turns on right away and goes back off if the daemon rejects it.
+  const setOption = useCallback<ComposerOptionControls["onSetOption"]>(
+    (key, value, onError) => {
+      storeOption(key, value);
+      if (value !== true || !onError || !client || !draftConfig) {
+        return;
+      }
+      void (async () => {
+        const error = await checkDraftFeatureValue({ client, draftConfig, key, value });
+        if (error !== null) {
+          storeOption(key, false);
+          onError(error);
+        }
+      })();
+    },
+    [client, draftConfig, storeOption],
   );
 
   const view = viewDraftOptions(state, { provider, requestKey });
