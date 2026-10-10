@@ -1334,6 +1334,7 @@ export const en = {
       local: "Local",
       worktree: "New worktree",
       label: "Isolation",
+      choose: "Choose isolation",
     },
     fields: {
       project: "Project",
@@ -1344,6 +1345,7 @@ export const en = {
     errors: {
       hostDisconnected: "Host is not connected",
       createWorktreeFailed: "Failed to create worktree",
+      chooseIsolation: "Choose Local or New worktree",
       composerStateRequired: "Composer state is required",
       selectModel: "Select a model",
     },

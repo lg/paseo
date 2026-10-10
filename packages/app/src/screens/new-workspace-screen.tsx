@@ -10,11 +10,18 @@ import type { ReactElement, ReactNode, RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Pressable, Text, View } from "react-native";
-import type { PressableStateCallbackType } from "react-native";
+import type { PressableStateCallbackType, StyleProp, ViewStyle } from "react-native";
 import { StyleSheet, useUnistyles, withUnistyles } from "react-native-unistyles";
 import { createNameId } from "mnemonic-id";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Folder, FolderPlus, GitBranch, GitPullRequest } from "lucide-react-native";
+import {
+  ChevronDown,
+  CircleAlert,
+  Folder,
+  FolderPlus,
+  GitBranch,
+  GitPullRequest,
+} from "lucide-react-native";
 import { Composer } from "@/composer";
 import { ComposerDock } from "@/composer/dock";
 import { FileDropZone } from "@/components/file-drop/file-drop-zone";
@@ -632,27 +639,43 @@ function newWorkspaceHostOptionTestID(serverId: string): string {
   return `new-workspace-host-picker-option-${serverId}`;
 }
 
+const ISOLATION_ICONS = { local: Folder, worktree: GitBranch } as const;
+
+// A null isolation means the user hasn't chosen yet, which blocks creation, so the
+// trigger renders in the danger color until they do.
 function IsolationPickerTrigger({
   pickerAnchorRef,
   onPress,
   disabled,
   badgePressableStyle,
   isolation,
-  label,
   tooltipLabel,
   iconColor,
+  missingColor,
   iconSize,
 }: {
   pickerAnchorRef: React.RefObject<View | null>;
   onPress: () => void;
   disabled: boolean;
-  badgePressableStyle: React.ComponentProps<typeof Pressable>["style"];
-  isolation: "local" | "worktree";
-  label: string;
+  badgePressableStyle: (
+    state: PressableStateCallbackType & { hovered?: boolean },
+  ) => StyleProp<ViewStyle>;
+  isolation: "local" | "worktree" | null;
   tooltipLabel: string;
   iconColor: string;
+  missingColor: string;
   iconSize: number;
 }) {
+  const { t } = useTranslation();
+  const missing = isolation === null;
+  const Icon = isolation ? ISOLATION_ICONS[isolation] : CircleAlert;
+  const style = useCallback(
+    (state: PressableStateCallbackType & { hovered?: boolean }) => [
+      badgePressableStyle(state),
+      missing && styles.badgeMissing,
+    ],
+    [badgePressableStyle, missing],
+  );
   return (
     <Tooltip>
       <TooltipTrigger asChild triggerRefProp="ref">
@@ -662,19 +685,15 @@ function IsolationPickerTrigger({
           testID="workspace-create-isolation-trigger"
           onPress={onPress}
           disabled={disabled}
-          style={badgePressableStyle}
+          style={style}
           accessibilityRole="button"
           accessibilityLabel="Workspace isolation"
         >
           <View style={styles.badgeIconBox}>
-            {isolation === "worktree" ? (
-              <GitBranch size={iconSize} color={iconColor} />
-            ) : (
-              <Folder size={iconSize} color={iconColor} />
-            )}
+            <Icon size={iconSize} color={missing ? missingColor : iconColor} />
           </View>
-          <Text style={styles.badgeText} numberOfLines={1}>
-            {label}
+          <Text style={[styles.badgeText, missing && styles.badgeTextMissing]} numberOfLines={1}>
+            {isolation ? isolationLabel(t, isolation) : t("newWorkspace.isolation.choose")}
           </Text>
         </ComboboxTrigger>
       </TooltipTrigger>
@@ -697,42 +716,31 @@ function FormRow({ children }: { children: React.ReactNode }) {
 }
 
 interface WorkspaceIsolationState {
-  isolation: "local" | "worktree";
   setIsolation: (value: "local" | "worktree") => void;
   effectiveIsolation: "local" | "worktree";
   canCreateWorktree: boolean;
+  // Null while the user still has to choose; creation is blocked until then.
+  selectedIsolation: "local" | "worktree" | null;
   showRefPicker: boolean;
 }
 
-// Preserve the user's worktree choice while route metadata is provisional. Once
-// the authoritative placement arrives, unsupported projects fall back to local.
+// Isolation has no default: when a worktree is possible, the user picks Local or
+// New worktree explicitly on every new workspace before it can be created.
+// Unsupported projects skip the choice and use local.
 function useWorkspaceIsolation(input: {
   supportsMultiplicity: boolean;
   worktreeSupport: "supported" | "unsupported" | "unknown";
 }): WorkspaceIsolationState {
   const { supportsMultiplicity, worktreeSupport } = input;
-  // The last isolation choice is remembered alongside the other New Workspace
-  // form preferences (provider, model, mode). A manual in-screen pick overrides
-  // the remembered default until the screen remounts.
-  const { preferences, updatePreferences } = useFormPreferences();
-  const [manualIsolation, setManualIsolation] = useState<"local" | "worktree" | null>(null);
-  const isolation = manualIsolation ?? preferences.isolation ?? "local";
+  const [isolation, setIsolation] = useState<"local" | "worktree" | null>(null);
   const canCreateWorktree = supportsMultiplicity && worktreeSupport !== "unsupported";
   const isWorktree = isolation === "worktree" && canCreateWorktree;
 
-  const setIsolation = useCallback(
-    (value: "local" | "worktree") => {
-      setManualIsolation(value);
-      void updatePreferences({ isolation: value });
-    },
-    [updatePreferences],
-  );
-
   return {
-    isolation,
     setIsolation,
     effectiveIsolation: isWorktree ? "worktree" : "local",
     canCreateWorktree,
+    selectedIsolation: canCreateWorktree ? isolation : "local",
     showRefPicker: !supportsMultiplicity || isWorktree,
   };
 }
@@ -1394,7 +1402,7 @@ interface NewWorkspaceFormStackInput {
     onSelect: (id: string) => void;
   };
   isolation: FormPickerControl & {
-    effectiveIsolation: "local" | "worktree";
+    selectedIsolation: "local" | "worktree" | null;
     options: ComboboxOptionType[];
     onSelect: (id: string) => void;
     renderOption: RefPickerRenderOption;
@@ -1429,7 +1437,6 @@ function useNewWorkspaceFormStack(input: NewWorkspaceFormStackInput): ReactEleme
   const selectedHostLabel =
     host.allHosts.find((h) => h.serverId === host.selectedServerId)?.label ?? "Host";
   const showHostControl = host.allHosts.length > 1;
-  const isolationTriggerLabel = isolationLabel(t, isolation.effectiveIsolation);
   const addProjectAction = useMemo(
     () => <AddProjectPickerAction onPress={project.onAddProject} />,
     [project.onAddProject],
@@ -1534,15 +1541,15 @@ function useNewWorkspaceFormStack(input: NewWorkspaceFormStackInput): ReactEleme
         onPress={isolation.open}
         disabled={isPending}
         badgePressableStyle={badgePressableStyle}
-        isolation={isolation.effectiveIsolation}
-        label={isolationTriggerLabel}
+        isolation={isolation.selectedIsolation}
         tooltipLabel={t("newWorkspace.tooltips.isolation")}
         iconColor={theme.colors.foregroundMuted}
+        missingColor={theme.colors.statusDanger}
         iconSize={theme.iconSize.sm}
       />
       <Combobox
         options={isolation.options}
-        value={isolation.effectiveIsolation}
+        value={isolation.selectedIsolation ?? ""}
         onSelect={isolation.onSelect}
         title={t("newWorkspace.isolation.label")}
         open={isolation.openState}
@@ -1815,7 +1822,7 @@ export function NewWorkspaceScreen({
     ? getWorktreeSupportForHostProject({ project: selectedProject, serverId: selectedServerId })
     : "unsupported";
   const isPending = isNewWorkspacePending({ pendingAction, isDraftHandoffActive });
-  const { effectiveIsolation, setIsolation, canCreateWorktree, showRefPicker } =
+  const { effectiveIsolation, setIsolation, canCreateWorktree, selectedIsolation, showRefPicker } =
     useWorkspaceIsolation({
       supportsMultiplicity: supportsWorkspaceMultiplicity,
       worktreeSupport,
@@ -1987,6 +1994,8 @@ export function NewWorkspaceScreen({
     (id: string) => {
       setIsolation(id === "worktree" ? "worktree" : "local");
       setIsolationPickerOpen(false);
+      // Clears the "choose isolation" error left by a blocked Create.
+      setErrorMessage(null);
     },
     [setIsolation],
   );
@@ -2103,10 +2112,18 @@ export function NewWorkspaceScreen({
     ],
   );
 
+  // Blocks creation until isolation is chosen, and opens the picker so the user can choose.
+  const assertIsolationChosen = useCallback(() => {
+    if (selectedIsolation) return;
+    setIsolationPickerOpen(true);
+    throw new Error(t("newWorkspace.errors.chooseIsolation"));
+  }, [selectedIsolation, t]);
+
   const handleSubmitNewWorkspace = useCallback(
     async (payload: MessagePayload) => {
       try {
         setErrorMessage(null);
+        assertIsolationChosen();
         await composerState?.persistFormPreferences();
         await updateFormPreferences({ launchTarget });
         if (isEmptyWorkspaceSubmission(payload)) {
@@ -2162,6 +2179,7 @@ export function NewWorkspaceScreen({
       }
     },
     [
+      assertIsolationChosen,
       composerState,
       draftContextScopeKey,
       creationIdentity,
@@ -2183,6 +2201,7 @@ export function NewWorkspaceScreen({
   const handleSubmitTerminalLaunch = useCallback(async () => {
     try {
       setErrorMessage(null);
+      assertIsolationChosen();
       await updateFormPreferences({ launchTarget });
       setPendingAction("terminal");
       let outcome: SubmitOutcome = "background";
@@ -2240,6 +2259,7 @@ export function NewWorkspaceScreen({
       toast.error(message);
     }
   }, [
+    assertIsolationChosen,
     ensureWorkspace,
     isStillOnCreateScreen,
     launchTarget,
@@ -2334,7 +2354,7 @@ export function NewWorkspaceScreen({
     isolation: {
       anchorRef: isolationPickerAnchorRef,
       open: openIsolationPicker,
-      effectiveIsolation,
+      selectedIsolation,
       options: isolationOptions,
       onSelect: handleSelectIsolationOption,
       openState: isolationPickerOpen,
@@ -2570,6 +2590,12 @@ const styles = StyleSheet.create((theme) => ({
   },
   badgeDisabled: {
     opacity: 0.6,
+  },
+  badgeMissing: {
+    backgroundColor: theme.colors.statusDangerTint,
+  },
+  badgeTextMissing: {
+    color: theme.colors.statusDanger,
   },
   badgeText: {
     minWidth: 0,
