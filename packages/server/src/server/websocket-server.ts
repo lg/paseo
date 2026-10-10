@@ -120,6 +120,7 @@ import type { SecurityMode } from "@getpaseo/relay/e2ee";
 import type { BrowserToolsBroker } from "./browser-tools/broker.js";
 import type { DaemonRuntimeConfig } from "./session/daemon/daemon-session.js";
 import { DirectorySyncService } from "./directory-sync/index.js";
+import { WorkspaceFinishedNotifications } from "./workspace-finished-notifications.js";
 import { OWNER_PERMISSIONS, type DaemonPermission } from "./authorization/index.js";
 import type { WorkspaceLabelService } from "./workspace-labels/index.js";
 import {
@@ -618,6 +619,37 @@ export class VoiceAssistantWebSocketServer {
   private unsubscribeSpeechReadiness: (() => void) | null = null;
   private unsubscribeDaemonConfigChange: (() => void) | null = null;
   private unsubscribeTerminalActivity: (() => void) | null = null;
+  private readonly finishedNotifications = new WorkspaceFinishedNotifications({
+    isWorkspaceBusy: (workspaceId) => this.isWorkspaceBusy(workspaceId),
+    isStillFinished: (agentId) => {
+      const agent = this.agentManager.getAgent(agentId);
+      return (
+        agent?.lifecycle === "idle" &&
+        !agent.hasBackgroundTasks &&
+        agent.attention.requiresAttention &&
+        agent.attention.attentionReason === "finished"
+      );
+    },
+    deliver: ({ agentId }) => {
+      const agent = this.agentManager.getAgent(agentId);
+      if (agent)
+        this.deliverAgentAttention({ agentId, provider: agent.provider, reason: "finished" });
+    },
+    subscribeToActivity: (onChange) => {
+      const unsubscribeAgents = this.agentManager.subscribe(
+        (event) => {
+          if (event.type === "agent_state" || event.type === "provider_subagent") onChange();
+        },
+        { replayState: false },
+      );
+      // The terminal list changes when a terminal's activity changes and when one exits or closes.
+      const unsubscribeTerminals = this.terminalManager?.subscribeTerminalsChanged(onChange);
+      return () => {
+        unsubscribeAgents();
+        unsubscribeTerminals?.();
+      };
+    },
+  });
   private readonly browserToolsBroker: BrowserToolsBroker | null;
   private readonly hubRelationships: HubRelationshipManagement | null;
   private connectionLifecycle: "starting" | "accepting" | "stopping" = "accepting";
@@ -808,9 +840,16 @@ export class VoiceAssistantWebSocketServer {
     this.pushNotificationSender = pushNotificationSender ?? this.pushNotifications;
 
     this.agentManager.setAgentAttentionCallback((params) => {
-      void this.broadcastAgentAttention(params).catch((err) => {
-        this.logger.warn({ err, agentId: params.agentId }, "Failed to broadcast agent attention");
-      });
+      const workspaceId = this.agentManager.getAgent(params.agentId)?.workspaceId;
+      if (params.reason !== "finished" || !workspaceId) {
+        this.deliverAgentAttention(params);
+        return;
+      }
+      void this.finishedNotifications
+        .finished({ agentId: params.agentId, workspaceId })
+        .catch((err) => {
+          this.logger.warn({ err, agentId: params.agentId }, "Failed to hold agent attention");
+        });
     });
 
     this.wss = this.createWebSocketServer(server, wsConfig, auth);
@@ -1147,6 +1186,7 @@ export class VoiceAssistantWebSocketServer {
     this.unsubscribeDaemonConfigChange = null;
     this.unsubscribeTerminalActivity?.();
     this.unsubscribeTerminalActivity = null;
+    this.finishedNotifications.dispose();
     if (this.runtimeMetricsInterval) {
       clearInterval(this.runtimeMetricsInterval);
       this.runtimeMetricsInterval = null;
@@ -2850,6 +2890,55 @@ export class VoiceAssistantWebSocketServer {
       focusedTerminalId: activity.focusedTerminalId,
       lastActivityAtMs: activity.lastActivityAt.getTime(),
     };
+  }
+
+  private deliverAgentAttention(params: {
+    agentId: string;
+    provider: AgentProvider;
+    reason: "finished" | "error" | "permission";
+  }): void {
+    void this.broadcastAgentAttention(params).catch((err) => {
+      this.logger.warn({ err, agentId: params.agentId }, "Failed to broadcast agent attention");
+    });
+  }
+
+  /** Whether an agent, its background work, a subagent or a terminal in the workspace is working. */
+  private async isWorkspaceBusy(workspaceId: string): Promise<boolean> {
+    const agents = this.agentManager.listAgents();
+    const working = agents.some(
+      (agent) =>
+        agent.workspaceId === workspaceId &&
+        !agent.internal &&
+        // Waiting on the user, who gets a permission notification for it.
+        agent.pendingPermissions.size === 0 &&
+        (agent.lifecycle === "running" || (agent.lifecycle === "idle" && agent.hasBackgroundTasks)),
+    );
+    if (working) return true;
+
+    const agentsById = new Map(agents.map((agent) => [agent.id, agent] as const));
+    const subagentWorking = this.agentManager.listProviderSubagentActivity().some((subagent) => {
+      const parent = agentsById.get(subagent.parentAgentId);
+      // Claude reports background subagents in hasBackgroundTasks, from its full task set. Its
+      // subagent descriptors pair start and end events, and one missed end would hold forever.
+      return (
+        subagent.status === "running" &&
+        parent?.workspaceId === workspaceId &&
+        parent.provider !== "claude"
+      );
+    });
+    if (subagentWorking) return true;
+
+    const terminalManager = this.terminalManager;
+    if (!terminalManager) return false;
+    const terminals = await Promise.all(
+      terminalManager.listDirectories().map((cwd) => terminalManager.getTerminals(cwd)),
+    );
+    return terminals
+      .flat()
+      .some(
+        (terminal) =>
+          terminal.workspaceId === workspaceId && terminal.getActivity()?.state === "working",
+      );
   }
 
   private async broadcastAgentAttention(params: {

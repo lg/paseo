@@ -2060,3 +2060,179 @@ test("does not use stream_event uuid as assistant message identity when message_
 
   await session.close();
 });
+
+interface BackgroundActivityInternals extends InterruptInternals {
+  childProcess: unknown;
+  handleRuntimeExit: (child: unknown, code: number | null, signal: null) => void;
+}
+
+/** Reads the uuid of each message Paseo pushed into the SDK input, in order. */
+function createPromptUuidReaderAll(): () => Promise<string> {
+  const input = sdkQueryFactory.mock.calls[0]?.[0] as { prompt: AsyncIterable<{ uuid?: string }> };
+  const iterator = input.prompt[Symbol.asyncIterator]();
+  return async () => (await iterator.next()).value?.uuid ?? "";
+}
+
+/** Turn brackets and background activity, the events a finished notification is derived from. */
+function recordActivity(session: { subscribe: (cb: (event: AgentStreamEvent) => void) => void }) {
+  const order: string[] = [];
+  session.subscribe((event) => {
+    if (event.type === "background_tasks_changed") order.push(`background ${event.running}`);
+    if (event.type.startsWith("turn_")) order.push(event.type);
+  });
+  return order;
+}
+
+/** The level signal Claude sends ahead of the task_started and task_notification bookends. */
+function backgroundTasksChanged(...taskIds: string[]) {
+  return {
+    type: "system",
+    subtype: "background_tasks_changed",
+    tasks: taskIds.map((taskId) => ({
+      task_id: taskId,
+      task_type: "local_bash",
+      description: "swift test",
+    })),
+  };
+}
+
+function backgroundBashStarted() {
+  return {
+    type: "system",
+    subtype: "task_started",
+    task_id: "bash-1",
+    tool_use_id: "toolu_bash",
+    task_type: "local_bash",
+    description: "swift test",
+    is_backgrounded: true,
+  };
+}
+
+function backgroundBashCompleted() {
+  return {
+    type: "system",
+    subtype: "task_notification",
+    task_id: "bash-1",
+    tool_use_id: "toolu_bash",
+    status: "completed",
+    output_file: "/tmp/bash-1.output",
+    summary: "swift test",
+  };
+}
+
+test("a message queued past the result keeps the agent working into the turn that answers it", async () => {
+  const queryMock = createPendingQueryMock();
+  sdkQueryFactory.mockImplementation(() => queryMock);
+  const session = await createSession();
+  const internal: SessionStateInternals = asInternals(session);
+  const order = recordActivity(session);
+
+  const { turnId } = await session.startTurn("write a paragraph");
+  const readPromptUuid = createPromptUuidReaderAll();
+  await internal.routeSdkMessageFromPump(
+    commandLifecycle(await readPromptUuid(), "started"),
+    queryMock,
+  );
+  await internal.routeSdkMessageFromPump(claudeTurnInit(), queryMock);
+  // Sent while Claude writes its final answer, so it starts a turn of its own.
+  await session.steerActiveTurn("now say banana", { expectedTurnId: turnId });
+  await internal.routeSdkMessageFromPump(successResult(), queryMock);
+  await internal.routeSdkMessageFromPump(
+    commandLifecycle(await readPromptUuid(), "started"),
+    queryMock,
+  );
+  await internal.routeSdkMessageFromPump(claudeTurnInit(), queryMock);
+  await internal.routeSdkMessageFromPump(successResult(), queryMock);
+  await internal.routeSdkMessageFromPump(sessionState("idle"), queryMock);
+
+  expect(order).toEqual([
+    "turn_started",
+    "background true",
+    "turn_completed",
+    "turn_started",
+    "background false",
+    "turn_completed",
+  ]);
+
+  await session.close();
+});
+
+test("withdrawing a message queued past the result ends the wait for its turn", async () => {
+  const queryMock = createInterruptibleQueryMock();
+  sdkQueryFactory.mockImplementation(() => queryMock);
+  const session = await createSession();
+  const internal: SessionStateInternals = asInternals(session);
+  const order = recordActivity(session);
+
+  const { turnId } = await session.startTurn("write a paragraph");
+  const readPromptUuid = createPromptUuidReaderAll();
+  await internal.routeSdkMessageFromPump(
+    commandLifecycle(await readPromptUuid(), "started"),
+    queryMock,
+  );
+  await internal.routeSdkMessageFromPump(claudeTurnInit(), queryMock);
+  await session.steerActiveTurn("now say banana", { expectedTurnId: turnId });
+  await internal.routeSdkMessageFromPump(successResult(), queryMock);
+  // Stopped before Claude starts the turn that would answer it.
+  await session.interrupt();
+
+  await vi.waitFor(() => expect(queryMock.cancelAsyncMessage).toHaveBeenCalledTimes(1));
+  expect(order).toEqual(["turn_started", "background true", "turn_completed", "background false"]);
+
+  await session.close();
+});
+
+test("a background task that ends after a suppressed stale result ends within its turn", async () => {
+  const queryMock = createPendingQueryMock();
+  sdkQueryFactory.mockImplementation(() => queryMock);
+  const session = await createSession();
+  const internal: InterruptInternals = asInternals(session);
+  const order = recordActivity(session);
+
+  await session.startTurn("run the tests in the background");
+  await internal.routeSdkMessageFromPump(
+    commandLifecycle((await readFirstPromptUuid()) ?? "", "started"),
+    queryMock,
+  );
+  await internal.routeSdkMessageFromPump(claudeTurnInit(), queryMock);
+  await internal.routeSdkMessageFromPump(backgroundTasksChanged("bash-1"), queryMock);
+  await internal.routeSdkMessageFromPump(backgroundBashStarted(), queryMock);
+  // Leftover from an interrupted request: suppressed, so the turn stays open.
+  internal.pendingInterruptAbort = true;
+  await internal.routeSdkMessageFromPump(abortedResult(), queryMock);
+  await internal.routeSdkMessageFromPump(backgroundTasksChanged(), queryMock);
+  await internal.routeSdkMessageFromPump(backgroundBashCompleted(), queryMock);
+  await internal.routeSdkMessageFromPump(successResult(), queryMock);
+
+  expect(order).toEqual(["turn_started", "background true", "background false", "turn_completed"]);
+
+  await session.close();
+});
+
+test("Claude exiting between turns fails the agent before it clears background work", async () => {
+  const queryMock = createPendingQueryMock();
+  sdkQueryFactory.mockImplementation(() => queryMock);
+  const session = await createSession();
+  const internal: BackgroundActivityInternals = asInternals(session);
+  const order = recordActivity(session);
+
+  await session.startTurn("run the tests in the background");
+  await internal.routeSdkMessageFromPump(claudeTurnInit(), queryMock);
+  await internal.routeSdkMessageFromPump(backgroundTasksChanged("bash-1"), queryMock);
+  await internal.routeSdkMessageFromPump(backgroundBashStarted(), queryMock);
+  await internal.routeSdkMessageFromPump(successResult(), queryMock);
+
+  const child = { pid: 1 };
+  internal.childProcess = child;
+  internal.handleRuntimeExit(child, 1, null);
+
+  expect(order).toEqual([
+    "turn_started",
+    "background true",
+    "turn_completed",
+    "turn_failed",
+    "background false",
+  ]);
+
+  await session.close();
+});
