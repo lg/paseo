@@ -21,6 +21,10 @@ import { ICON_SIZE } from "@/styles/theme";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { AgentControlTrigger } from "@/composer/agent-controls/control";
 import { useFeatureErrorTooltip } from "@/composer/agent-controls/use-feature-error-tooltip";
+import {
+  resolveFeatureToggleGlyphState,
+  useFeatureToggleCheck,
+} from "@/composer/agent-controls/use-feature-toggle-check";
 import { useToast } from "@/contexts/toast-api-context";
 import { Shortcut } from "@/components/ui/shortcut";
 import type { ShortcutKey } from "@/utils/format-shortcut";
@@ -56,6 +60,10 @@ export type ComposerControlItem =
       value: boolean;
       /** A toolbar toggle passes onError to show a rejected change in its own tooltip. */
       onChange: (value: boolean, onError?: (message: string) => void) => void | Promise<void>;
+      /** The toolbar icon fills in when on, and pulses while turning on is being checked. */
+      filledIcon?: boolean;
+      /** The tint the toggle has when on, shown while turning on is being checked. */
+      onHighlight?: ComposerControlBase["highlight"];
     })
   | (ComposerControlBase & {
       type: "select";
@@ -233,14 +241,20 @@ export function ComposerControl({
 
   const { pending, run } = usePendingRun();
   const { message: errorMessage, show: showError, clear: clearError } = useFeatureErrorTooltip();
+  const { isChecking, track: trackCheck } = useFeatureToggleCheck();
   const handlePress = useCallback(() => {
     if (item.type === "toggle") {
       clearError();
-      // Only the toolbar has a tooltip to show the failure in.
-      run(() => item.onChange(!item.value, isSheet || isField ? undefined : showError));
+      const turningOn = !item.value;
+      run(() => {
+        // Only the toolbar has a tooltip to show the failure in.
+        const check = item.onChange(turningOn, isSheet || isField ? undefined : showError);
+        if (turningOn) trackCheck(check);
+        return check;
+      });
     } else if (item.type === "action") run(item.onPress);
     onActionComplete?.();
-  }, [clearError, isField, isSheet, item, onActionComplete, run, showError]);
+  }, [clearError, isField, isSheet, item, onActionComplete, run, showError, trackCheck]);
   const handleOpenPress = useCallback(() => onOpenChange(!open), [onOpenChange, open]);
   const handleSelect = useCallback(
     (value: string) => {
@@ -251,6 +265,14 @@ export function ComposerControl({
   );
 
   const select = item.type === "select" ? item : null;
+  const toggle = item.type === "toggle" ? item : null;
+  // An agent keeps the toggle off until the daemon confirms it, so a check shows it as on.
+  const highlight = isChecking ? (toggle?.onHighlight ?? item.highlight) : item.highlight;
+  const iconToggleState = toggle?.filledIcon
+    ? resolveFeatureToggleGlyphState({ value: toggle.value, isChecking })
+    : undefined;
+  // The pulse is the pending state of a toggle being checked, so it is not dimmed as well.
+  const locked = disabled || (pending && !isChecking);
   const accessibilityLabel = item.accessibilityLabel ?? view.tooltip;
   const trigger = isField ? (
     <FieldControlTrigger
@@ -258,21 +280,22 @@ export function ComposerControl({
       item={item}
       view={view}
       accessibilityLabel={accessibilityLabel}
-      disabled={disabled || pending}
+      disabled={locked}
       onPress={view.opensList ? handleOpenPress : handlePress}
     />
   ) : (
     <AgentControlTrigger
       ref={anchorRef}
       icon={item.icon}
-      iconColor={item.highlight ? styles[item.highlight].color : undefined}
+      iconColor={highlight ? styles[highlight].color : undefined}
+      iconToggleState={iconToggleState}
       surface={surface}
       label={item.title}
       value={view.value}
       showToolbarLabel={!view.iconOnly}
       showCaret={select?.showCaret === true && !isSheet}
       open={view.opensList && open}
-      disabled={disabled || pending}
+      disabled={locked}
       onPress={view.opensList ? handleOpenPress : handlePress}
       accessibilityLabel={accessibilityLabel}
       testID={item.testID}

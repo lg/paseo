@@ -6,6 +6,8 @@ import { toolbarContentSlot, toolbarSlot } from "@/components/ui/control-geometr
 import { useComposerControlLayout } from "@/composer/agent-controls/layout-context";
 import { ComposerToolbarGlyph } from "@/composer/agent-controls/glyph";
 import type { AgentControlIcon } from "@/agent-controls/icons";
+import { FeatureToggleGlyph } from "@/composer/agent-controls/feature-toggle-glyph";
+import type { FeatureToggleGlyphState } from "@/composer/agent-controls/use-feature-toggle-check";
 
 type AgentControlTriggerProps = Omit<
   ComponentProps<typeof ComboboxTrigger>,
@@ -13,6 +15,8 @@ type AgentControlTriggerProps = Omit<
 > & {
   icon: AgentControlIcon;
   iconColor?: string;
+  // Draws the icon filled in when on, animating while the toggle is checked.
+  iconToggleState?: FeatureToggleGlyphState;
   surface: "toolbar" | "sheet";
   label: string;
   value?: string;
@@ -28,6 +32,7 @@ export const AgentControlTrigger = forwardRef<View, AgentControlTriggerProps>(
     {
       icon: Icon,
       iconColor,
+      iconToggleState,
       surface,
       label,
       value,
@@ -81,7 +86,17 @@ export const AgentControlTrigger = forwardRef<View, AgentControlTriggerProps>(
           </View>
         ) : (
           <ComposerToolbarGlyph role={glyphRole}>
-            <Icon size={glyph.size} strokeWidth={glyph.strokeWidth} color={resolvedIconColor} />
+            {iconToggleState ? (
+              <FeatureToggleGlyph
+                icon={Icon}
+                size={glyph.size}
+                strokeWidth={glyph.strokeWidth}
+                color={resolvedIconColor}
+                state={iconToggleState}
+              />
+            ) : (
+              <Icon size={glyph.size} strokeWidth={glyph.strokeWidth} color={resolvedIconColor} />
+            )}
           </ComposerToolbarGlyph>
         )}
         {isSheet ? (

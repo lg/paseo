@@ -3,7 +3,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { DensityIcon } from "@/components/ui/density-icon";
 import type { AgentOptionControl, ProviderOptions } from "@getpaseo/protocol/agent-types";
-import { getAgentFeatureIcon, ThinkingIcon } from "@/agent-controls/icons";
+import { getAgentFeatureIcon, isFilledFeatureIcon, ThinkingIcon } from "@/agent-controls/icons";
 import {
   getControlTooltip,
   isControlActive,
@@ -32,7 +32,12 @@ function getFeatureHighlight(
   options: ProviderOptions,
 ): ComposerControlItem["highlight"] {
   if (!isControlActive(control, options)) return undefined;
-  const color = getFeatureHighlightColor(control.key);
+  return toHighlight(getFeatureHighlightColor(control.key));
+}
+
+function toHighlight(
+  color: ReturnType<typeof getFeatureHighlightColor>,
+): ComposerControlItem["highlight"] {
   return color === "default" ? undefined : color;
 }
 
@@ -60,6 +65,8 @@ function toFeatureItem(
         control.tooltip ??
         (surface === "toolbar" ? `${control.label}: ${stateLabel}` : control.label),
       value: enabled,
+      filledIcon: isFilledFeatureIcon(control.icon),
+      onHighlight: toHighlight(getFeatureHighlightColor(control.key)),
       onChange: (value, onError) => onSetOption(control.key, value, onError),
     };
   }
