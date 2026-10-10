@@ -58,7 +58,11 @@ import { foldSubagentObservations, type SubagentObservation } from "./subagents/
 import { observeReplayWorkflows } from "./subagents/workflow-replay-source.js";
 import { limitAgentTimelineItemContent } from "../../agent-timeline-content.js";
 import { readClaudeWorkflowResultFile } from "./subagents/workflow-output.js";
-import { buildClaudeFeatures, claudeModelSupportsFastMode } from "./feature-definitions.js";
+import {
+  buildClaudeFeatures,
+  ClaudeFastModeUnavailableError,
+  claudeModelSupportsFastMode,
+} from "./feature-definitions.js";
 import {
   buildBinaryDiagnosticRows,
   buildCommandResolutionDiagnosticRows,
@@ -2761,7 +2765,30 @@ class ClaudeAgentSession implements AgentSession {
       );
     }
 
+    if (enabled) {
+      await this.assertFastModeAvailable();
+    }
     await this.applyFastModeFeature(enabled);
+  }
+
+  // The CLI takes the fastMode flag even when the account can't use it and quietly answers at
+  // standard speed. Only a fresh initialize response says why, so this starts the CLI if the
+  // agent has none yet and turns the flag on in the CLI alone. The agent's own value stays off
+  // until the check passes, because any state the app sees in the meantime would light the bolt.
+  // Reinitializing re-registers hooks and can deny a tool call waiting on one, so the check only
+  // runs between turns.
+  private async assertFastModeAvailable(): Promise<void> {
+    if (this.activeForegroundTurnId || this.autonomousTurn) {
+      return;
+    }
+    const query = await this.ensureQuery();
+    await query.applyFlagSettings({ fastMode: true });
+    const { fast_mode_disabled_reason: reason } = await query.reinitialize();
+    if (reason !== "extra_usage_disabled") {
+      return;
+    }
+    await query.applyFlagSettings({ fastMode: false });
+    throw new ClaudeFastModeUnavailableError(reason);
   }
 
   private async applyFastModeFeature(enabled: boolean, query?: Query): Promise<void> {
