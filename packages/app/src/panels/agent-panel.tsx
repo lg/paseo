@@ -350,6 +350,12 @@ function useAgentPanelDescriptor(
     }),
   );
   const hasRunningSubagents = useHasRunningSubagents(context.serverId, target.agentId);
+  const hasBackgroundTasks = useSessionStore((state) => {
+    const session = state.sessions[context.serverId];
+    const agent =
+      session?.agents?.get(target.agentId) ?? session?.agentDetails?.get(target.agentId);
+    return agent?.hasBackgroundTasks === true;
+  });
   const provider = descriptorState.provider;
   const label = resolveWorkspaceAgentTabLabel(descriptorState.title);
   const icon = useProviderIcon(provider, context.serverId);
@@ -364,7 +370,7 @@ function useAgentPanelDescriptor(
       ? deriveSidebarStateBucket({
           status:
             descriptorState.isTurnActive ||
-            (hasRunningSubagents && descriptorState.status === "idle")
+            ((hasBackgroundTasks || hasRunningSubagents) && descriptorState.status === "idle")
               ? "running"
               : descriptorState.status,
           pendingPermissionCount: descriptorState.pendingPermissionCount,
