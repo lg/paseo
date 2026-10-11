@@ -428,6 +428,9 @@ const styles = StyleSheet.create((theme) => ({
   },
   dayDivider: {
     height: DAY_LINE_TOP + 1,
+    // Matches the strip above the line, so a day's first row sits as far below the line as the
+    // previous day's last row sits above it. Margin keeps the gap out of the opaque sticky strip.
+    marginBottom: DAY_LINE_TOP,
     justifyContent: "flex-end",
     paddingHorizontal: theme.spacing[2],
     backgroundColor: theme.colors.surfaceSidebar,
