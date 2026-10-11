@@ -13,8 +13,11 @@ const patchedPackages = [
     patchPrefix: "react-native-enriched-markdown+",
     cwd: "packages/app",
   },
-  // Remove after react-native-unistyles ships
+  // registry.js: remove after react-native-unistyles ships
   // https://github.com/jpudysz/react-native-unistyles/pull/1203.
+  // listener.js: listens for color scheme changes on media query lists the runtime
+  // never reads, so a light/dark switch while the window isn't painting still
+  // reaches JS-computed styles.
   {
     nodeModulesPath: "node_modules/react-native-unistyles",
     patchPrefix: "react-native-unistyles+",
