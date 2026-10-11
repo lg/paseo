@@ -1,3 +1,31 @@
+diff --git a/node_modules/react-native-unistyles/lib/commonjs/web/listener.js b/node_modules/react-native-unistyles/lib/commonjs/web/listener.js
+index 46c29daa1..52141b7db 100644
+--- a/node_modules/react-native-unistyles/lib/commonjs/web/listener.js
++++ b/node_modules/react-native-unistyles/lib/commonjs/web/listener.js
+@@ -46,7 +46,12 @@ class UnistylesListener {
+       return;
+     }
+     this.isInitialized = true;
+-    this.services.runtime.darkMedia?.addEventListener('change', event => {
++    // Listen on lists nothing else reads. Chromium skips a list's change event when
++    // its `matches` was read before the next style recalc, and the runtime reads
++    // its own lists on every theme lookup, so a switch while the window is not
++    // painting (asleep, backgrounded) never reached JS-computed styles.
++    this.darkMedia = window.matchMedia('(prefers-color-scheme: dark)');
++    this.darkMedia.addEventListener('change', event => {
+       if (!event.matches) {
+         return;
+       }
+@@ -56,7 +61,8 @@ class UnistylesListener {
+       }
+       this.emitChange(_NativePlatform.UnistyleDependency.ColorScheme);
+     });
+-    this.services.runtime.lightMedia?.addEventListener('change', event => {
++    this.lightMedia = window.matchMedia('(prefers-color-scheme: light)');
++    this.lightMedia.addEventListener('change', event => {
+       if (!event.matches) {
+         return;
+       }
 diff --git a/node_modules/react-native-unistyles/lib/commonjs/web/registry.js b/node_modules/react-native-unistyles/lib/commonjs/web/registry.js
 index 120ff60..d1ff102 100644
 --- a/node_modules/react-native-unistyles/lib/commonjs/web/registry.js
@@ -97,6 +125,34 @@ index 120ff60..d1ff102 100644
      this.stylesCache.clear();
      this.dependenciesMap.clear();
      this.disposeListenersMap.clear();
+diff --git a/node_modules/react-native-unistyles/lib/module/web/listener.js b/node_modules/react-native-unistyles/lib/module/web/listener.js
+index fcf4a2919..c27fc242f 100644
+--- a/node_modules/react-native-unistyles/lib/module/web/listener.js
++++ b/node_modules/react-native-unistyles/lib/module/web/listener.js
+@@ -42,7 +42,12 @@ export class UnistylesListener {
+       return;
+     }
+     this.isInitialized = true;
+-    this.services.runtime.darkMedia?.addEventListener('change', event => {
++    // Listen on lists nothing else reads. Chromium skips a list's change event when
++    // its `matches` was read before the next style recalc, and the runtime reads
++    // its own lists on every theme lookup, so a switch while the window is not
++    // painting (asleep, backgrounded) never reached JS-computed styles.
++    this.darkMedia = window.matchMedia('(prefers-color-scheme: dark)');
++    this.darkMedia.addEventListener('change', event => {
+       if (!event.matches) {
+         return;
+       }
+@@ -52,7 +57,8 @@ export class UnistylesListener {
+       }
+       this.emitChange(UnistyleDependency.ColorScheme);
+     });
+-    this.services.runtime.lightMedia?.addEventListener('change', event => {
++    this.lightMedia = window.matchMedia('(prefers-color-scheme: light)');
++    this.lightMedia.addEventListener('change', event => {
+       if (!event.matches) {
+         return;
+       }
 diff --git a/node_modules/react-native-unistyles/lib/module/web/registry.js b/node_modules/react-native-unistyles/lib/module/web/registry.js
 index 6362f43..8e769f8 100644
 --- a/node_modules/react-native-unistyles/lib/module/web/registry.js
@@ -196,6 +252,43 @@ index 6362f43..8e769f8 100644
      this.stylesCache.clear();
      this.dependenciesMap.clear();
      this.disposeListenersMap.clear();
+diff --git a/node_modules/react-native-unistyles/src/web/listener.ts b/node_modules/react-native-unistyles/src/web/listener.ts
+index 5f2dc6529..61a4a03ef 100644
+--- a/node_modules/react-native-unistyles/src/web/listener.ts
++++ b/node_modules/react-native-unistyles/src/web/listener.ts
+@@ -13,6 +13,8 @@ export class UnistylesListener {
+         () => new Set<Listener>(),
+     )
+     private changeListeners = new Set<PublicListener>()
++    private darkMedia?: MediaQueryList
++    private lightMedia?: MediaQueryList
+ 
+     constructor(private services: UnistylesServices) {}
+ 
+@@ -55,7 +57,12 @@ export class UnistylesListener {
+ 
+         this.isInitialized = true
+ 
+-        this.services.runtime.darkMedia?.addEventListener('change', (event) => {
++        // Listen on lists nothing else reads. Chromium skips a list's change event when
++        // its `matches` was read before the next style recalc, and the runtime reads
++        // its own lists on every theme lookup, so a switch while the window is not
++        // painting (asleep, backgrounded) never reached JS-computed styles.
++        this.darkMedia = window.matchMedia('(prefers-color-scheme: dark)')
++        this.darkMedia.addEventListener('change', (event) => {
+             if (!event.matches) {
+                 return
+             }
+@@ -72,7 +79,8 @@ export class UnistylesListener {
+ 
+             this.emitChange(UnistyleDependency.ColorScheme)
+         })
+-        this.services.runtime.lightMedia?.addEventListener('change', (event) => {
++        this.lightMedia = window.matchMedia('(prefers-color-scheme: light)')
++        this.lightMedia.addEventListener('change', (event) => {
+             if (!event.matches) {
+                 return
+             }
 diff --git a/node_modules/react-native-unistyles/src/web/registry.ts b/node_modules/react-native-unistyles/src/web/registry.ts
 index 39e0d9d..a21ba95 100644
 --- a/node_modules/react-native-unistyles/src/web/registry.ts
