@@ -485,6 +485,10 @@ interface SessionStoreActions {
       head?: StreamItem[];
       acknowledgedClientMessageIds?: readonly string[];
       taskSnapshot?: TodoEntry[];
+      /** Lands in the same store write, so a stream flush notifies subscribers once. */
+      timelineCursor?: (
+        prev: Map<string, AgentTimelineCursorState>,
+      ) => Map<string, AgentTimelineCursorState>;
     },
   ) => void;
   beginAgentMessageSubmission: (
@@ -1028,8 +1032,18 @@ export const useSessionStore = create<SessionStore>()(
           const changedSubmissions = observedSubmissions !== currentSubmissions;
           const agentTasks = updateAgentTasks(session.agentTasks, agentId, state.taskSnapshot);
           const changedTasks = agentTasks !== session.agentTasks;
+          const agentTimelineCursor = state.timelineCursor
+            ? state.timelineCursor(session.agentTimelineCursor)
+            : session.agentTimelineCursor;
+          const changedCursor = agentTimelineCursor !== session.agentTimelineCursor;
 
-          if (!changedTail && !changedHead && !changedSubmissions && !changedTasks) {
+          if (
+            !changedTail &&
+            !changedHead &&
+            !changedSubmissions &&
+            !changedTasks &&
+            !changedCursor
+          ) {
             return prev;
           }
 
@@ -1052,6 +1066,7 @@ export const useSessionStore = create<SessionStore>()(
                 agentStreamTail: nextTail,
                 agentStreamHead: nextHead,
                 agentTasks,
+                agentTimelineCursor,
                 messageSubmissions,
               },
             },
