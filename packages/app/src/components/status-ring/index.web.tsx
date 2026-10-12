@@ -7,14 +7,15 @@ import {
   styles,
 } from "@/components/status-ring/frame";
 import { useStatusRingAnimationRef } from "@/components/status-ring/clock.web";
+import { useRetainedPanelActive } from "@/components/retained-panel";
 
 /**
  * Web running indicator. A sidebar full of agents can hold dozens of these at once, so the browser
  * drives the rotation from one absolute document-timeline epoch rather than from mount time — see
- * `clock.web.ts`.
+ * `utils/shared-timeline-animation.web.ts`.
  */
 export const StatusRing = memo(function StatusRing({ backdrop }: StatusRingProps) {
-  const rotatorRef = useStatusRingAnimationRef();
+  const rotatorRef = useStatusRingAnimationRef(useRetainedPanelActive());
 
   return (
     <StatusRingFrame backdrop={backdrop}>
