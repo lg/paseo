@@ -4450,6 +4450,63 @@ describe("createAgentStreamReducerQueue", () => {
     });
   });
 
+  it("leaves an agent hidden after enqueue for the deferred flush", () => {
+    const frames = createManualScheduler();
+    const deferred = createManualScheduler();
+    const hidden = new Set<string>();
+    const commits: string[] = [];
+    const queue = createAgentStreamReducerQueue({
+      getSnapshot: () => ({ currentTail: [], currentHead: [], currentCursor: undefined }),
+      commit: (agentId) => commits.push(agentId),
+      handleSideEffects: () => {},
+      scheduleFlush: frames.schedule,
+      cancelFlush: frames.cancel,
+      isDeferred: (agentId) => hidden.has(agentId),
+      scheduleDeferredFlush: (callback) => {
+        const id = deferred.schedule(callback);
+        return () => deferred.cancel(id);
+      },
+    });
+
+    queue.enqueue("shown", makeStreamReducerEvent(makeTimelineEvent("a"), 1));
+    queue.enqueue("hiding", makeStreamReducerEvent(makeTimelineEvent("b"), 1));
+    hidden.add("hiding");
+    frames.flushOne();
+
+    expect(commits).toEqual(["shown"]);
+    expect(deferred.size).toBe(1);
+
+    deferred.flushOne();
+    expect(commits).toEqual(["shown", "hiding"]);
+  });
+
+  it("cancels the deferred flush once a revealed agent is flushed directly", () => {
+    const frames = createManualScheduler();
+    const deferred = createManualScheduler();
+    const commits: string[] = [];
+    const queue = createAgentStreamReducerQueue({
+      getSnapshot: () => ({ currentTail: [], currentHead: [], currentCursor: undefined }),
+      commit: (agentId) => commits.push(agentId),
+      handleSideEffects: () => {},
+      scheduleFlush: frames.schedule,
+      cancelFlush: frames.cancel,
+      isDeferred: () => true,
+      scheduleDeferredFlush: (callback) => {
+        const id = deferred.schedule(callback);
+        return () => deferred.cancel(id);
+      },
+    });
+
+    queue.enqueue("agent-1", makeStreamReducerEvent(makeTimelineEvent("queued"), 1));
+    expect(frames.size).toBe(0);
+    expect(deferred.size).toBe(1);
+
+    queue.flushAgent("agent-1");
+
+    expect(commits).toEqual(["agent-1"]);
+    expect(deferred.size).toBe(0);
+  });
+
   it("flushes queued events synchronously before disposal", () => {
     const scheduler = createManualScheduler();
     const commits: string[] = [];
