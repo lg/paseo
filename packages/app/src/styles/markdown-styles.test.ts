@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createCompactMarkdownStyles, createMarkdownStyles } from "./markdown-styles";
-import { darkTheme } from "./theme";
+import {
+  createCompactMarkdownStyles,
+  createMarkdownStyles,
+  getCompactMarkdownStyles,
+  getMarkdownStyles,
+} from "./markdown-styles";
+import { darkTheme, lightTheme } from "./theme";
 
 describe("createMarkdownStyles", () => {
   it("uses the content size for conversation prose and list markers", () => {
@@ -138,5 +143,29 @@ describe("createMarkdownStyles", () => {
     });
     expect(styles.paragraph.marginBottom).toBe(darkTheme.spacing[3]);
     expect(styles.text).not.toHaveProperty("color");
+  });
+});
+
+describe("getMarkdownStyles", () => {
+  it("returns the same styles object while the theme's values are unchanged", () => {
+    // withUnistyles hands the mapping a new proxy on each render.
+    const first = getMarkdownStyles(new Proxy(darkTheme, {}));
+    const second = getMarkdownStyles(new Proxy(darkTheme, {}));
+
+    expect(second).toBe(first);
+    expect(getCompactMarkdownStyles(darkTheme)).toBe(getCompactMarkdownStyles(darkTheme));
+  });
+
+  it("rebuilds the styles when the theme is updated or switched", () => {
+    const before = getMarkdownStyles(darkTheme);
+    const resized = {
+      ...darkTheme,
+      fontSize: { ...darkTheme.fontSize, content: darkTheme.fontSize.content + 2 },
+    };
+    const after = getMarkdownStyles(resized);
+
+    expect(after).not.toBe(before);
+    expect(after.body).toMatchObject({ fontSize: darkTheme.fontSize.content + 2 });
+    expect(getMarkdownStyles(lightTheme)).not.toBe(after);
   });
 });

@@ -29,7 +29,12 @@ import { MarkdownTableCellText } from "@/components/markdown-text-selection";
 import { getMarkdownListMarker, getMarkdownListSpacing } from "@/utils/markdown-list";
 import { markdownNodeContainsType } from "@/utils/markdown-ast";
 import { createMarkdownParser } from "@/utils/markdown-parser";
-import { createCompactMarkdownStyles, createMarkdownStyles } from "@/styles/markdown-styles";
+import {
+  createCompactMarkdownStyles,
+  createMarkdownStyles,
+  getCompactMarkdownStyles,
+  getMarkdownStyles,
+} from "@/styles/markdown-styles";
 import type { Theme } from "@/styles/theme";
 import { openExternalUrl } from "@/utils/open-external-url";
 import { isNative } from "@/constants/platform";
@@ -63,11 +68,11 @@ const MarkdownWithStableRenderer = Markdown as ComponentType<MarkdownWithStableR
 const ThemedMarkdown = withUnistyles(MarkdownWithStableRenderer);
 
 function markdownStyleMapping(theme: Theme): Partial<MarkdownWithStableRendererProps> {
-  return { style: createMarkdownStyles(theme) };
+  return { style: getMarkdownStyles(theme) };
 }
 
 function compactMarkdownStyleMapping(theme: Theme): Partial<MarkdownWithStableRendererProps> {
-  return { style: createCompactMarkdownStyles(theme) };
+  return { style: getCompactMarkdownStyles(theme) };
 }
 
 // Serves PR comment bodies and the markdown file preview; agent chat passes its

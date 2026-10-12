@@ -420,3 +420,28 @@ export function createCompactMarkdownStyles(theme: Theme) {
     },
   };
 }
+
+// `withUnistyles` calls its `uniProps` mapping on every render with a fresh theme proxy, and
+// react-native-markdown-display rebuilds its renderer (flattening every style) whenever `style`
+// changes identity. Returning the same object until the theme changes keeps that memo intact.
+// `updateTheme` replaces the theme's top-level values, so comparing those catches every change.
+function memoizeByTheme<T>(create: (theme: Theme) => T): (theme: Theme) => T {
+  let lastValues: unknown[] | null = null;
+  let lastResult: T | undefined;
+  return (theme) => {
+    const values = Object.keys(theme).map((key) => theme[key as keyof Theme]);
+    if (
+      lastValues &&
+      lastValues.length === values.length &&
+      values.every((value, index) => value === lastValues?.[index])
+    ) {
+      return lastResult as T;
+    }
+    lastValues = values;
+    lastResult = create(theme);
+    return lastResult;
+  };
+}
+
+export const getMarkdownStyles = memoizeByTheme(createMarkdownStyles);
+export const getCompactMarkdownStyles = memoizeByTheme(createCompactMarkdownStyles);
