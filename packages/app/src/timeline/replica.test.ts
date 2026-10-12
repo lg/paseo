@@ -5,7 +5,7 @@ import {
   type ReplicaSqliteConnection,
   type SqliteValue,
 } from "@/runtime/replica-cache/row-store-sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentTimelineItem } from "@getpaseo/protocol/agent-types";
 import type {
   AgentSnapshotPayload,
@@ -1440,6 +1440,92 @@ describe("the turn footer changes together with its messages", () => {
     });
 
     expect(commits.at(-1)?.unsettledTurn).toBeUndefined();
+    owner.dispose();
+  });
+});
+
+describe("live stream cadence", () => {
+  afterEach(() => vi.useRealTimers());
+
+  function enqueueLive(owner: ViewedTimelineOwner, text: string, seq: number): void {
+    owner.enqueueStreamEvent(AGENT_ID, {
+      event: {
+        type: "timeline",
+        provider: "codex",
+        item: { type: "assistant_message", text, messageId: "live" },
+      } as AgentStreamEventPayload,
+      seq,
+      epoch: "epoch-1",
+      timestamp: new Date("2026-08-26T10:00:01.000Z"),
+    });
+  }
+
+  const liveHeadText = () =>
+    useSessionStore
+      .getState()
+      .sessions[SERVER_ID]?.agentStreamHead.get(AGENT_ID)
+      ?.map((entry) => (entry.kind === "assistant_message" ? entry.text : ""))
+      .join("");
+
+  it("commits a visible chat's stream within a frame", () => {
+    vi.useFakeTimers();
+    useSessionStore.getState().initializeSession(SERVER_ID, null);
+    applySynced(AGENT_ID, 8);
+    const owner = createOwner({ readTimeline: async () => undefined, commitTimeline: () => {} });
+    owner.replaceVisibleAgentIds("test", [AGENT_ID]);
+
+    enqueueLive(owner, "live", 9);
+    vi.advanceTimersByTime(100);
+
+    expect(liveHeadText()).toBe("live");
+    owner.dispose();
+  });
+
+  it("defers a hidden chat's stream and lands it before the chat is revealed", () => {
+    vi.useFakeTimers();
+    useSessionStore.getState().initializeSession(SERVER_ID, null);
+    applySynced(AGENT_ID, 8);
+    const owner = createOwner({ readTimeline: async () => undefined, commitTimeline: () => {} });
+
+    enqueueLive(owner, "hidden", 9);
+    vi.advanceTimersByTime(100);
+    expect(liveHeadText()).toBeUndefined();
+
+    owner.replaceVisibleAgentIds("test", [AGENT_ID]);
+    expect(liveHeadText()).toBe("hidden");
+    owner.dispose();
+  });
+
+  it("still commits a hidden chat's stream on the deferred cadence", () => {
+    vi.useFakeTimers();
+    useSessionStore.getState().initializeSession(SERVER_ID, null);
+    applySynced(AGENT_ID, 8);
+    const owner = createOwner({ readTimeline: async () => undefined, commitTimeline: () => {} });
+
+    enqueueLive(owner, "hidden", 9);
+    vi.advanceTimersByTime(500);
+
+    expect(liveHeadText()).toBe("hidden");
+    owner.dispose();
+  });
+
+  it("commits the rows and the timeline cursor in one store write", () => {
+    useSessionStore.getState().initializeSession(SERVER_ID, null);
+    applySynced(AGENT_ID, 8);
+    const owner = createOwner({ readTimeline: async () => undefined, commitTimeline: () => {} });
+    let writes = 0;
+    const unsubscribe = useSessionStore.subscribe(() => {
+      writes += 1;
+    });
+
+    enqueueLive(owner, "live", 9);
+    owner.flushStreamAgent(AGENT_ID);
+
+    unsubscribe();
+    expect(writes).toBe(1);
+    expect(
+      useSessionStore.getState().sessions[SERVER_ID]?.agentTimelineCursor.get(AGENT_ID)?.endSeq,
+    ).toBe(9);
     owner.dispose();
   });
 });

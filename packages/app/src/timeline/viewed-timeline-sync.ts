@@ -453,6 +453,8 @@ export interface ViewedTimelineSync extends ViewedTimelineUiBridge {
    * restored from disk at launch and those tabs are chats the user opened days ago.
    */
   replaceOpenTabAgentIds(agentIds: string[]): void;
+  /** Whether a mounted pane currently shows this chat. */
+  isAgentVisible(agentId: string): boolean;
   setActive(active: boolean): void;
   setConnected(connected: boolean): void;
   recoverGap(agentId: string, cursor: { epoch: string; endSeq: number }): void;
@@ -540,9 +542,9 @@ export function createViewedTimelineOwner(input: {
   const streamQueue = createSessionAgentStreamReducerQueue({
     serverId: input.serverId,
     setAgentStreamState: (...args) => useSessionStore.getState().setAgentStreamState(...args),
-    setAgentTimelineCursor: (...args) => useSessionStore.getState().setAgentTimelineCursor(...args),
     recoverTimelineGap: (agentId, cursor) => sync.recoverGap(agentId, cursor),
     onCommitted: (agentId) => input.replica.timelineUpdated(agentId),
+    isDeferred: (agentId) => !sync.isAgentVisible(agentId),
   });
   const releaseHiddenArchivedTimelines = () => {
     const session = useSessionStore.getState().sessions[input.serverId];
@@ -574,6 +576,8 @@ export function createViewedTimelineOwner(input: {
     replaceVisibleAgentIds(sourceId, agentIds) {
       sync.replaceVisibleAgentIds(sourceId, agentIds);
       releaseHiddenArchivedTimelines();
+      // A revealed chat may hold deferred rows; land them before it paints.
+      for (const agentId of agentIds) streamQueue.flushAgent(agentId);
     },
     applyTimelineResponse(receivedPayload) {
       // A read that answers after its archived chat was released must not bring it back.
@@ -741,6 +745,8 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
   let openedAgentIds: string[] = [];
 
   const visibleAgentIds = () => normalizeAgentIds([...sources.values()].flat());
+  // Read on every stream event, so kept as a set rather than rebuilt from `sources`.
+  let visibleAgentIdSet = new Set<string>();
 
   const rememberOpenedAgentIds = (agentIds: string[]) => {
     if (agentIds.length === 0) return;
@@ -1202,6 +1208,9 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
       if (isDesired(agentId) && !visibilityCatchUpPending.has(agentId)) return "ready";
       return getUnconfirmedStatus(agentId);
     },
+    isAgentVisible(agentId) {
+      return visibleAgentIdSet.has(agentId);
+    },
     getAgentTimelineError(agentId) {
       return visibilityCatchUpErrors.get(agentId) ?? null;
     },
@@ -1217,6 +1226,7 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
       const normalized = normalizeAgentIds(agentIds);
       if (normalized.length === 0) sources.delete(sourceId);
       else sources.set(sourceId, normalized);
+      visibleAgentIdSet = new Set(visibleAgentIds());
       rememberOpenedAgentIds(normalized);
       publishVisibleMembership();
       if (active) {
@@ -1299,6 +1309,7 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
       observation = null;
       membershipNeedsRetry = false;
       sources.clear();
+      visibleAgentIdSet = new Set();
       membershipGeneration += 1;
       for (const agentId of desired) cancelCatchUp(agentId);
       desired = [];

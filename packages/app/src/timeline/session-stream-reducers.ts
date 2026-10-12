@@ -19,6 +19,10 @@ import {
 // Ceiling for a pending commit. A frame callback normally gets there first; this
 // is the fallback for when nothing is painting.
 const AGENT_STREAM_REDUCER_FLUSH_DELAY_MS = 16 * 3;
+// A hidden chat's rows still have to reach the store and the replica cache, but nobody sees
+// them land. Committing at frame rate cost every store subscriber a selector pass per agent per
+// frame for nothing.
+const AGENT_STREAM_DEFERRED_FLUSH_DELAY_MS = 500;
 
 // ---------------------------------------------------------------------------
 // Shared cursor type
@@ -1517,6 +1521,13 @@ export interface CreateAgentStreamReducerQueueInput {
   handleSideEffects: (agentId: string, sideEffects: AgentStreamReducerSideEffect[]) => void;
   scheduleFlush: (callback: () => void) => number;
   cancelFlush: (id: number) => void;
+  /**
+   * Agents nobody is looking at commit on the slower deferred schedule instead of every frame.
+   * Whoever reveals one calls `flushAgent` first, so it never paints behind.
+   */
+  isDeferred?: (agentId: string) => boolean;
+  /** Returns a cancel function. */
+  scheduleDeferredFlush?: (callback: () => void) => () => void;
 }
 
 function processTimelineSequencingGate(input: {
@@ -1759,13 +1770,17 @@ export function createAgentStreamReducerQueue(
 ): AgentStreamReducerQueue {
   const pendingByAgentId = new Map<string, AgentStreamReducerEvent[]>();
   let scheduledFlushId: number | null = null;
+  let cancelDeferredFlush: (() => void) | null = null;
+  const isDeferred = (agentId: string) =>
+    Boolean(input.scheduleDeferredFlush && input.isDeferred?.(agentId));
 
-  const cancelScheduledFlush = () => {
-    if (scheduledFlushId === null) {
-      return;
+  const cancelScheduledFlushes = () => {
+    if (scheduledFlushId !== null) {
+      input.cancelFlush(scheduledFlushId);
+      scheduledFlushId = null;
     }
-    input.cancelFlush(scheduledFlushId);
-    scheduledFlushId = null;
+    cancelDeferredFlush?.();
+    cancelDeferredFlush = null;
   };
 
   const flushAgent = (agentId: string) => {
@@ -1775,7 +1790,7 @@ export function createAgentStreamReducerQueue(
     }
     pendingByAgentId.delete(agentId);
     if (pendingByAgentId.size === 0) {
-      cancelScheduledFlush();
+      cancelScheduledFlushes();
     }
 
     const result = processAgentStreamEvents({
@@ -1796,13 +1811,26 @@ export function createAgentStreamReducerQueue(
     }
   };
 
+  const scheduleDeferredFlush = () => {
+    if (cancelDeferredFlush || !input.scheduleDeferredFlush) {
+      return;
+    }
+    cancelDeferredFlush = input.scheduleDeferredFlush(() => {
+      cancelDeferredFlush = null;
+      flush();
+    });
+  };
+
   const scheduleFlush = () => {
     if (scheduledFlushId !== null) {
       return;
     }
     scheduledFlushId = input.scheduleFlush(() => {
       scheduledFlushId = null;
-      flush();
+      for (const agentId of Array.from(pendingByAgentId.keys())) {
+        if (!isDeferred(agentId)) flushAgent(agentId);
+      }
+      if (pendingByAgentId.size > 0) scheduleDeferredFlush();
     });
   };
 
@@ -1814,12 +1842,16 @@ export function createAgentStreamReducerQueue(
       } else {
         pendingByAgentId.set(agentId, [event]);
       }
-      scheduleFlush();
+      if (isDeferred(agentId)) {
+        scheduleDeferredFlush();
+      } else {
+        scheduleFlush();
+      }
     },
     flush,
     flushAgent,
     dispose(options) {
-      cancelScheduledFlush();
+      cancelScheduledFlushes();
       if (options?.flush) {
         flush();
       } else {
@@ -1834,6 +1866,7 @@ interface StreamStatePatch {
   head?: StreamItem[];
   acknowledgedClientMessageIds?: readonly string[];
   taskSnapshot?: TodoEntry[];
+  timelineCursor?: (prev: Map<string, TimelineCursor>) => Map<string, TimelineCursor>;
 }
 
 export function deriveAgentStreamTurnLiveness(
@@ -1860,12 +1893,10 @@ export function deriveAgentStreamTurnLiveness(
 export interface CreateSessionAgentStreamReducerQueueInput {
   serverId: string;
   setAgentStreamState: (serverId: string, agentId: string, state: StreamStatePatch) => void;
-  setAgentTimelineCursor: (
-    serverId: string,
-    state: (prev: Map<string, TimelineCursor>) => Map<string, TimelineCursor>,
-  ) => void;
   recoverTimelineGap: (agentId: string, cursor: { epoch: string; endSeq: number }) => void;
   onCommitted?: (agentId: string) => void;
+  /** Agents not on screen; they commit every `AGENT_STREAM_DEFERRED_FLUSH_DELAY_MS`. */
+  isDeferred?: (agentId: string) => boolean;
 }
 
 interface ScheduledReducerFlush {
@@ -1919,8 +1950,7 @@ function cancelAgentStreamReducerFlush(id: number) {
 export function createSessionAgentStreamReducerQueue(
   input: CreateSessionAgentStreamReducerQueueInput,
 ): AgentStreamReducerQueue {
-  const { serverId, setAgentStreamState, setAgentTimelineCursor, recoverTimelineGap, onCommitted } =
-    input;
+  const { serverId, setAgentStreamState, recoverTimelineGap, onCommitted, isDeferred } = input;
 
   return createAgentStreamReducerQueue({
     getSnapshot: (agentId) => {
@@ -1935,11 +1965,14 @@ export function createSessionAgentStreamReducerQueue(
       };
     },
     commit: (agentId, result, events) => {
+      const nextCursor = result.cursorChanged ? result.cursor : null;
+      const lastEvent = events.at(-1);
       if (
         result.changedTail ||
         result.changedHead ||
         result.acknowledgedClientMessageIds.length > 0 ||
-        result.taskSnapshot !== undefined
+        result.taskSnapshot !== undefined ||
+        nextCursor
       ) {
         setAgentStreamState(serverId, agentId, {
           ...(result.changedTail ? { tail: result.tail } : {}),
@@ -1948,35 +1981,35 @@ export function createSessionAgentStreamReducerQueue(
             ? { acknowledgedClientMessageIds: result.acknowledgedClientMessageIds }
             : {}),
           ...(result.taskSnapshot !== undefined ? { taskSnapshot: result.taskSnapshot } : {}),
-        });
-      }
-      if (result.cursorChanged && result.cursor) {
-        const nextCursor = result.cursor;
-        const lastEvent = events.at(-1);
-        setAgentTimelineCursor(serverId, (prev) => {
-          const current = prev.get(agentId);
-          if (
-            current &&
-            lastEvent &&
-            typeof lastEvent.seq === "number" &&
-            typeof lastEvent.epoch === "string" &&
-            current.epoch === lastEvent.epoch &&
-            lastEvent.seq >= current.startSeq &&
-            lastEvent.seq <= current.endSeq
-          ) {
-            return prev;
-          }
-          if (
-            current &&
-            current.epoch === nextCursor.epoch &&
-            current.startSeq === nextCursor.startSeq &&
-            current.endSeq === nextCursor.endSeq
-          ) {
-            return prev;
-          }
-          const next = new Map(prev);
-          next.set(agentId, nextCursor);
-          return next;
+          ...(nextCursor
+            ? {
+                timelineCursor: (prev: Map<string, TimelineCursor>) => {
+                  const current = prev.get(agentId);
+                  if (
+                    current &&
+                    lastEvent &&
+                    typeof lastEvent.seq === "number" &&
+                    typeof lastEvent.epoch === "string" &&
+                    current.epoch === lastEvent.epoch &&
+                    lastEvent.seq >= current.startSeq &&
+                    lastEvent.seq <= current.endSeq
+                  ) {
+                    return prev;
+                  }
+                  if (
+                    current &&
+                    current.epoch === nextCursor.epoch &&
+                    current.startSeq === nextCursor.startSeq &&
+                    current.endSeq === nextCursor.endSeq
+                  ) {
+                    return prev;
+                  }
+                  const next = new Map(prev);
+                  next.set(agentId, nextCursor);
+                  return next;
+                },
+              }
+            : {}),
         });
       }
       onCommitted?.(agentId);
@@ -1990,5 +2023,10 @@ export function createSessionAgentStreamReducerQueue(
     },
     scheduleFlush: scheduleAgentStreamReducerFlush,
     cancelFlush: cancelAgentStreamReducerFlush,
+    isDeferred,
+    scheduleDeferredFlush: (callback) => {
+      const timerId = setTimeout(callback, AGENT_STREAM_DEFERRED_FLUSH_DELAY_MS);
+      return () => clearTimeout(timerId);
+    },
   });
 }

@@ -203,6 +203,8 @@ function SessionProviderInternal({ children, serverId, client }: SessionProvider
       timestamp: string;
       notification?: AgentAttentionNotificationPayload;
     }) => {
+      // A chat that isn't on screen commits on a slower cadence; land its last words first.
+      viewedTimelineSyncRef.current?.flushStreamAgent(params.agentId);
       deliverAgentAttentionOsNotification({
         serverId,
         params,
