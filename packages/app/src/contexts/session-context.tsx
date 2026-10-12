@@ -290,8 +290,11 @@ function SessionProviderInternal({ children, serverId, client }: SessionProvider
       }
       attentionNotifiedRef.current.set(params.agentId, timestampMs);
 
-      const head = session?.agentStreamHead.get(params.agentId) ?? [];
-      const tail = session?.agentStreamTail.get(params.agentId) ?? [];
+      // A chat that isn't on screen commits on a slower cadence; land its last words first.
+      viewedTimelineSyncRef.current?.flushStreamAgent(params.agentId);
+      const streamSession = useSessionStore.getState().sessions[serverId];
+      const head = streamSession?.agentStreamHead.get(params.agentId) ?? [];
+      const tail = streamSession?.agentStreamTail.get(params.agentId) ?? [];
       const assistantMessage =
         findLatestAssistantMessageText(head) ?? findLatestAssistantMessageText(tail);
       const permissionRequest = getLatestPermissionRequest(session, params.agentId);
