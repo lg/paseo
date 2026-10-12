@@ -155,11 +155,13 @@ definition, no longer eligible to begin.
 - `useIsMobilePanelActive` follows the settled target, not the requested target. Position at the
   canonical target's anchor is the settlement signal; animation duration and completion callbacks
   do not own activity. Cancellation publishes nothing.
-- Do not suspend retained native subtrees with `Suspense`/`react-freeze`. Suspension changes native
-  ownership and can detach descendants. Keep the tree mounted, stabilize its subscriptions/selectors,
-  and use the retained-panel active signal to stop timers, polling, and other genuine background work.
-  Hidden chat content is suspended on web only, through `retained-chat-content.web.tsx`, where DOM
-  nodes carry no Fabric ownership; the native file keeps the chat live.
+- Do not suspend retained subtrees with `Suspense`/`react-freeze`, on any platform. On native,
+  suspension changes ownership and can detach descendants. On web, React 19.1 answers every update
+  inside a suspended subtree with a prerender retry that suspends again, so a few hidden chats
+  receiving stream commits kept the renderer committing thousands of times a second. Keep the tree
+  mounted, stabilize its subscriptions/selectors, and use the retained-panel active signal to stop
+  timers, polling, and other genuine background work. Hidden chats already commit their stream on a
+  slow cadence ([agent stream performance](agent-stream-performance.md#invariants)).
 
 ## Tests
 
