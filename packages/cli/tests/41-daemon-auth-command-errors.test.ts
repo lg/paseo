@@ -1,4 +1,4 @@
-#!/usr/bin/env npx tsx
+#!/usr/bin/env bunx tsx
 
 import assert from "node:assert";
 import { runLocalPaseo } from "./helpers/local-cli.ts";

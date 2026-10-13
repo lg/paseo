@@ -22,6 +22,11 @@ const patchedPackages = [
     patchPrefix: "react-native-enriched-markdown+",
     cwd: "packages/app",
   },
+  // Where bun's hoisted linker puts it.
+  {
+    nodeModulesPath: "node_modules/react-native-enriched-markdown",
+    patchPrefix: "react-native-enriched-markdown+",
+  },
   // Registry cleanup: remove after react-native-unistyles ships
   // https://github.com/jpudysz/react-native-unistyles/pull/1203.
   // Adaptive themes: keep until colorScheme reads no longer consume listener-owned media changes.
@@ -82,6 +87,11 @@ const patchedPackages = [
     patchPrefix: "react-native-svg+",
     cwd: "packages/app",
   },
+  // Where bun's hoisted linker puts it.
+  {
+    nodeModulesPath: "node_modules/react-native-svg",
+    patchPrefix: "react-native-svg+",
+  },
   // Reconcile ResponderEventPlugin trackedTouchCount and ResponderTouchHistoryStore touchBank with
   // nativeEvent.touches.length so an unmatched touch start or single-pointer synthetic cancel
   // (e.g. Modal dismiss while touching, RNGH pinch takeover, or double ACTION_DOWN in
@@ -107,6 +117,11 @@ const patchedPackages = [
     nodeModulesPath: "packages/server/node_modules/@opencode-ai/sdk",
     patchPrefix: "@opencode-ai+sdk+",
     cwd: "packages/server",
+  },
+  // Where bun's hoisted linker puts it.
+  {
+    nodeModulesPath: "node_modules/@opencode-ai/sdk",
+    patchPrefix: "@opencode-ai+sdk+",
   },
 ];
 
