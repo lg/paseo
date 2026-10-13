@@ -58,5 +58,5 @@ $env:BROWSER = "none"
 concurrently `
     --names "daemon,metro" `
     --prefix-colors "cyan,magenta" `
-    "npm run dev:server:watch" `
-    "cd packages/app && npx expo start"
+    "bun run dev:server:watch" `
+    "cd packages/app && bunx expo start"

@@ -100,6 +100,11 @@ const patchedPackages = [
     patchPrefix: "react-native-svg+",
     cwd: "packages/app",
   },
+  // Where bun's hoisted linker puts it.
+  {
+    nodeModulesPath: "node_modules/react-native-svg",
+    patchPrefix: "react-native-svg+",
+  },
   // Reconcile ResponderEventPlugin trackedTouchCount and ResponderTouchHistoryStore touchBank with
   // nativeEvent.touches.length so an unmatched touch start or single-pointer synthetic cancel
   // (e.g. Modal dismiss while touching, RNGH pinch takeover, or double ACTION_DOWN in
@@ -126,6 +131,11 @@ const patchedPackages = [
     patchPrefix: "@opencode-ai+sdk+",
     cwd: "packages/server",
   },
+  // Where bun's hoisted linker puts it.
+  {
+    nodeModulesPath: "node_modules/@opencode-ai/sdk",
+    patchPrefix: "@opencode-ai+sdk+",
+  },
   // Windows: wait 30 s instead of 5 s for the ConPTY output worker to report ready. A loaded
   // machine delays that message past 5 s, and the program then exits with code -1 before it
   // starts. Upstream keeps 5 s through 1.2.0-beta.18; keep while the server uses node-pty.
@@ -133,6 +143,11 @@ const patchedPackages = [
     nodeModulesPath: "packages/server/node_modules/node-pty",
     patchPrefix: "node-pty+",
     cwd: "packages/server",
+  },
+  // Where bun's hoisted linker puts it.
+  {
+    nodeModulesPath: "node_modules/node-pty",
+    patchPrefix: "node-pty+",
   },
 ];
 
