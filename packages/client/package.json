@@ -48,7 +48,7 @@
   },
   "scripts": {
     "clean": "node ../../scripts/clean-package-dist.mjs",
-    "build": "bun run --cwd ../protocol build && bun run --cwd ../relay build && tsc -p tsconfig.json --incremental false",
+    "build": "bun run --cwd ../protocol build && bun run --cwd ../relay build && tsc-rs -p tsconfig.json --incremental false",
     "build:clean": "bun run clean && bun run build",
     "prepack": "npm run build:clean",
     "typecheck": "bun check",
