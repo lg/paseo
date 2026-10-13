@@ -31,7 +31,7 @@ function forwardSignal(signal: NodeJS.Signals): void {
 }
 
 // The supervisor handles SIGINT/SIGTERM itself and needs time to drain the
-// worker gracefully. Keep this wrapper alive until the supervisor exits so npm
+// worker gracefully. Keep this wrapper alive until the supervisor exits so bun
 // does not release the shell while the daemon is still logging final shutdown.
 process.on("SIGINT", () => forwardSignal("SIGINT"));
 process.on("SIGTERM", () => forwardSignal("SIGTERM"));

@@ -1,4 +1,4 @@
-#!/usr/bin/env npx tsx
+#!/usr/bin/env bunx tsx
 
 /**
  * Regression: a reboot reassigns the supervisor's PID to an unrelated process. The lock

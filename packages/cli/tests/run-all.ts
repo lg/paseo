@@ -1,4 +1,4 @@
-#!/usr/bin/env npx zx
+#!/usr/bin/env bunx zx
 
 /**
  * Test runner for Paseo CLI E2E tests
@@ -18,8 +18,8 @@ import { fileURLToPath } from "url";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(__dirname, "..", "..", "..");
 
-// npm workspace scripts only add the local node_modules/.bin to PATH; hoisted
-// packages live in the root. Prepend it so `npx paseo` resolves locally.
+// Workspace scripts only add the local node_modules/.bin to PATH; hoisted
+// packages live in the root. Prepend it so `bunx paseo` resolves locally.
 const rootNodeModulesBin = join(repoRoot, "node_modules", ".bin");
 const args = process.argv.slice(2);
 const testEnvDefaults = {
@@ -104,7 +104,7 @@ async function writeJsonSummary({
     JSON.stringify(
       {
         suite: "cli-local",
-        command: "npm run test:local --workspace=@getpaseo/cli",
+        command: "bun run --cwd packages/cli test:local",
         counts: {
           passed,
           failed,
@@ -177,10 +177,7 @@ let passed = 0;
 let failed = 0;
 const failures: Failure[] = [];
 
-await runCommand(
-  "Building server stack",
-  `npm --prefix ${JSON.stringify(repoRoot)} run build:server`,
-);
+await runCommand("Building server stack", `bun run --cwd ${JSON.stringify(repoRoot)} build:server`);
 
 type TestOutcome =
   | { status: "passed"; durationMs: number }
@@ -200,7 +197,7 @@ async function runSingleTest(testFile: string): Promise<TestOutcome> {
 
   try {
     return await new Promise<TestOutcome>((resolve) => {
-      const proc = spawn("npx", ["tsx", testPath], {
+      const proc = spawn("bunx", ["tsx", testPath], {
         env: {
           ...Object.fromEntries(
             Object.entries(process.env).filter(([key]) => !key.startsWith("PASEO_")),
