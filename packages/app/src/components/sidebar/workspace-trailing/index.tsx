@@ -90,8 +90,8 @@ const styles = StyleSheet.create((theme) => ({
   // you never came looking for, so it sits at the bottom of the muted ramp rather than tying
   // with the label naming the group.
   timestamp: {
-    height: 20,
-    lineHeight: 20,
+    height: 18,
+    lineHeight: 18,
     color: theme.colors.foregroundExtraMuted,
     fontSize: theme.fontSize.sm,
     fontWeight: theme.fontWeight.normal,
