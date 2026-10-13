@@ -486,7 +486,7 @@ const styles = StyleSheet.create((theme) => ({
   workspaceStatusDot: {
     position: "relative",
     width: densityIconBox("md"),
-    height: density.rowLineHeight,
+    height: { ...density.rowLineHeight, md: 18 },
     borderRadius: theme.borderRadius.full,
     flexShrink: 0,
     alignItems: "center",
@@ -520,7 +520,7 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.foreground,
     fontSize: densityFontSize(theme, "base"),
     fontWeight: "400",
-    lineHeight: density.rowLineHeight,
+    lineHeight: { ...density.rowLineHeight, md: 18 },
     opacity: 0.76,
     flex: 1,
     minWidth: 0,
