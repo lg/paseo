@@ -1,9 +1,9 @@
 import { EventEmitter } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { UUID } from "builder-util-runtime";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const { autoUpdaterMock, getAllWindowsMock, desktopSettingsMock } = vi.hoisted(() => {
   const handlers = new Map<string, Set<(value: unknown) => void>>();
@@ -88,6 +88,33 @@ import {
 } from "./auto-updater";
 
 describe("checkForAppUpdate", () => {
+  let resourcesPath: string;
+
+  beforeAll(async () => {
+    resourcesPath = await mkdtemp(path.join(os.tmpdir(), "paseo-resources-"));
+    await writeFile(path.join(resourcesPath, "app-update.yml"), "provider: github\n");
+    Object.defineProperty(process, "resourcesPath", { value: resourcesPath, configurable: true });
+  });
+
+  afterAll(async () => {
+    await rm(resourcesPath, { recursive: true, force: true });
+  });
+
+  it("skips the check in builds without an update feed", async () => {
+    await rm(path.join(resourcesPath, "app-update.yml"));
+    autoUpdaterMock.checkForUpdates.mockClear();
+
+    const result = await checkForAppUpdate({
+      currentVersion: "1.2.3",
+      releaseChannel: "stable",
+      intent: "manual",
+    });
+
+    await writeFile(path.join(resourcesPath, "app-update.yml"), "provider: github\n");
+    expect(result.hasUpdate).toBe(false);
+    expect(autoUpdaterMock.checkForUpdates).not.toHaveBeenCalled();
+  });
+
   it("treats an unpublished channel manifest as an unavailable update", async () => {
     const error = Object.assign(new Error("Cannot find latest-mac.yml"), {
       code: "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND",

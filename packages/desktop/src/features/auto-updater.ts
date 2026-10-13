@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { app, autoUpdater as electronAutoUpdater, BrowserWindow } from "electron";
@@ -390,9 +391,15 @@ const appUpdatePacing = createAppUpdatePacing({
   },
 });
 
+// electron-builder writes app-update.yml from the publish config. Builds made without one, like
+// local builds, have no update feed and must not replace themselves with an official release.
+function hasUpdateFeed(): boolean {
+  return existsSync(path.join(process.resourcesPath, "app-update.yml"));
+}
+
 const appUpdateService = createAppUpdateService({
   runtime: new ElectronAppUpdateRuntime(),
-  isPackaged: () => app.isPackaged,
+  isPackaged: () => app.isPackaged && hasUpdateFeed(),
   now: () => Date.now(),
   bucket: async (version) => rolloutBucket(await getStagingUserId(), version),
   pacing: appUpdatePacing,
