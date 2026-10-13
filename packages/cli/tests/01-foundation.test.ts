@@ -1,4 +1,4 @@
-#!/usr/bin/env npx zx
+#!/usr/bin/env bunx zx
 
 /**
  * Phase 1: Foundation Tests
