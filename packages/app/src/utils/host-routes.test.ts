@@ -22,6 +22,7 @@ import {
   parseHostWorkspaceOpenIntentFromPathname,
   parseHostWorkspaceRouteFromPathname,
   parseWorkspaceOpenIntent,
+  resolveOwnWorkspaceOpenValue,
   stripHostWorkspaceRouteEchoSearch,
 } from "./host-routes";
 
@@ -31,6 +32,36 @@ describe("parseHostAgentRouteFromPathname", () => {
       serverId: "local",
       agentId: "abc123",
     });
+  });
+});
+
+describe("resolveOwnWorkspaceOpenValue", () => {
+  const route = { serverId: "local", workspaceId: "ws-a" };
+
+  it("hands the intent to the route it was addressed to", () => {
+    expect(
+      resolveOwnWorkspaceOpenValue({
+        route,
+        focused: { serverId: "local", workspaceId: "ws-a", open: "agent:agent-a" },
+      }),
+    ).toBe("agent:agent-a");
+  });
+
+  // A workspace route kept mounted behind the focused one used to pin the focused workspace's
+  // agent into its own layout.
+  it("keeps another workspace's intent away from a background route", () => {
+    expect(
+      resolveOwnWorkspaceOpenValue({
+        route,
+        focused: { serverId: "local", workspaceId: "ws-b", open: "agent:agent-b" },
+      }),
+    ).toBe("");
+    expect(
+      resolveOwnWorkspaceOpenValue({
+        route,
+        focused: { serverId: "other", workspaceId: "ws-a", open: "agent:agent-b" },
+      }),
+    ).toBe("");
   });
 });
 
