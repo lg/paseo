@@ -151,7 +151,7 @@ cleanup
 mkdir -p "${STATE_DIR}" "${ARTIFACTS_DIR}"
 
 workspaces_json="$(env -u PASEO_CALLER_AGENT_ID -u PASEO_AGENT_ID -u PASEO_WORKSPACE_ID \
-  npm run --silent cli -- workspace ls --json --host "${DAEMON_HOST}")"
+  bun run --silent cli workspace ls --json --host "${DAEMON_HOST}")"
 workspace_id="$(node -e '
   const workspaces = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
   const cwd = process.argv[1];
@@ -174,7 +174,7 @@ sleep 3
 # Create the fixture while the client is connected so its directory replica observes the insert.
 ad wait 'id="message-input-root"' 90000
 run_json="$(env -u PASEO_CALLER_AGENT_ID -u PASEO_AGENT_ID -u PASEO_WORKSPACE_ID \
-  npm run --silent cli -- run "Exercise the composer keyboard invariant flow" \
+  bun run --silent cli run "Exercise the composer keyboard invariant flow" \
   --background \
   --title "${AGENT_TITLE}" \
   --provider mock \

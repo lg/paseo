@@ -1,4 +1,4 @@
-#!/usr/bin/env npx tsx
+#!/usr/bin/env bunx tsx
 
 import assert from "node:assert";
 import { getErrorMessage } from "../src/utils/errors.js";

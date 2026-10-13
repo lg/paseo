@@ -26,7 +26,7 @@ export PASEO_CORS_ORIGINS="${PASEO_CORS_ORIGINS:-*}"
 export PASEO_NODE_INSPECT="${PASEO_NODE_INSPECT:---inspect=0}"
 
 if [ "${PASEO_SKIP_DEV_SERVER_BUILD:-0}" = "1" ]; then
-  exec npm run dev:server:watch
+  exec bun run dev:server:watch
 fi
 
-exec sh -c 'npm run build:server-deps && npm run dev:server:watch'
+exec sh -c 'bun run build:server-deps && bun run dev:server:watch'
