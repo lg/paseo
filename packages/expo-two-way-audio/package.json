@@ -18,7 +18,7 @@
   "main": "build/index.js",
   "types": "build/index.d.ts",
   "scripts": {
-    "build": "tsc",
+    "build": "tsc-rs",
     "clean": "expo-module clean",
     "dev": "expo-module build",
     "lint": "expo-module lint",
