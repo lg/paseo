@@ -3,7 +3,8 @@ import { router, type Href } from "expo-router";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, type PressableStateCallbackType, Text, View } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
+import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { Folder, Server } from "lucide-react-native";
 import { z } from "zod";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
@@ -19,8 +20,9 @@ import { useProjectIcons } from "@/projects/icons";
 import { useHostFeatureMap } from "@/runtime/host-features";
 import { useHosts } from "@/runtime/host-runtime";
 import { createValidatedPersistStorage } from "@/storage/validated-persist-storage";
-import { ICON_SIZE } from "@/styles/theme";
+import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { projectIconPlaceholderLabelFromDisplayName } from "@/utils/project-display-name";
+import { shortenPath } from "@/utils/shorten-path";
 import {
   buildSidebarProjectRowModel,
   type SidebarProjectHostTarget,
@@ -71,6 +73,10 @@ export function SidebarProjectLauncher({
 }) {
   const hosts = useHosts();
   const serverIds = useMemo(() => hosts.map((host) => host.serverId), [hosts]);
+  const hostLabelByServerId = useMemo(
+    () => new Map(hosts.map((host) => [host.serverId, host.label?.trim() || host.serverId])),
+    [hosts],
+  );
   const supportsMultiplicityByServerId = useHostFeatureMap(serverIds, "workspaceMultiplicity");
   const iconByProjectViewKey = useProjectIcons({ projects: projectIconTargets });
   const storedOrder = useLauncherOrderStore((state) => state.order);
@@ -106,10 +112,11 @@ export function SidebarProjectLauncher({
         project={item.project}
         target={item.target}
         iconDataUri={iconByProjectViewKey.get(item.project.viewKey) ?? null}
+        hostLabel={hostLabelByServerId.get(item.target.serverId) ?? item.target.serverId}
         onBeforeNavigate={onBeforeNavigate}
       />
     ),
-    [iconByProjectViewKey, onBeforeNavigate],
+    [hostLabelByServerId, iconByProjectViewKey, onBeforeNavigate],
   );
 
   if (launchable.length === 0) return null;
@@ -131,11 +138,13 @@ function ProjectLauncherButton({
   project,
   target,
   iconDataUri,
+  hostLabel,
   onBeforeNavigate,
 }: {
   project: SidebarProjectEntry;
   target: SidebarProjectHostTarget;
   iconDataUri: string | null;
+  hostLabel: string;
   onBeforeNavigate?: () => void;
 }) {
   const { t } = useTranslation();
@@ -185,12 +194,40 @@ function ProjectLauncherButton({
           />
         </Pressable>
       </TooltipTrigger>
-      <TooltipContent side="top" align="center" offset={8} testID={`${testID}-tooltip`}>
-        <Text style={styles.tooltipText}>{displayName}</Text>
+      <TooltipContent
+        side="top"
+        align="start"
+        offset={8}
+        maxWidth={TOOLTIP_WIDTH}
+        style={styles.tooltip}
+        testID={`${testID}-tooltip`}
+      >
+        <Text style={styles.tooltipTitle} numberOfLines={1}>
+          {displayName}
+        </Text>
+        <View style={styles.tooltipRow}>
+          <ThemedServer size={12} uniProps={foregroundMutedColorMapping} />
+          <Text style={styles.tooltipRowText} numberOfLines={1}>
+            {hostLabel}
+          </Text>
+        </View>
+        <View style={styles.tooltipRow}>
+          <ThemedFolder size={12} uniProps={foregroundMutedColorMapping} />
+          <Text style={styles.tooltipRowText} numberOfLines={1}>
+            {shortenPath(target.iconWorkingDir)}
+          </Text>
+        </View>
       </TooltipContent>
     </Tooltip>
   );
 }
+
+const TOOLTIP_WIDTH = 260;
+
+const ThemedServer = withUnistyles(Server);
+const ThemedFolder = withUnistyles(Folder);
+
+const foregroundMutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
 const styles = StyleSheet.create((theme) => ({
   // Same inset as the footer icon line below it, so the first icon sits on its rail.
@@ -213,8 +250,25 @@ const styles = StyleSheet.create((theme) => ({
   fallbackText: (isCompact: boolean) => ({
     fontSize: isCompact ? 11 : 9,
   }),
-  tooltipText: {
+  // Matches the workspace hover card in components/workspace-hover-card.tsx.
+  tooltip: {
+    gap: theme.spacing[2],
+    paddingVertical: theme.spacing[2],
+    paddingHorizontal: theme.spacing[3],
+    borderRadius: theme.borderRadius.lg,
+  },
+  tooltipTitle: {
     fontSize: theme.fontSize.base,
     color: theme.colors.popoverForeground,
+  },
+  tooltipRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1.5],
+  },
+  tooltipRowText: {
+    flexShrink: 1,
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundMuted,
   },
 }));
