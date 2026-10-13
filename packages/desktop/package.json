@@ -16,7 +16,7 @@
   "main": "dist/main.js",
   "scripts": {
     "build": "bun run --cwd ../.. build:server:clean && bun run build:main && electron-builder --config electron-builder.yml",
-    "build:main": "tsc -p tsconfig.json",
+    "build:main": "tsc-rs -p tsconfig.json",
     "capture-harness": "bun run build:main && ./capture-harness/run.sh",
     "dev": "./scripts/dev.sh",
     "dev:win": "powershell ./scripts/dev.ps1",
