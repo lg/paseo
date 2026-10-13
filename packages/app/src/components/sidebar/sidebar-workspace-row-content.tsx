@@ -541,8 +541,9 @@ export function SidebarWorkspaceTrailingActionOverlay({
   );
 }
 
-// The status dot centres on the title's first line, so both share its line height.
-const TITLE_LINE_HEIGHT = 20;
+// The status dot centres on the title's first line, so both share its line height. Compressed
+// desktop rows tighten it.
+const TITLE_LINE_HEIGHT = { xs: 20, md: 18 };
 
 const styles = StyleSheet.create((theme) => ({
   workspaceRowContent: {
