@@ -1,0 +1,3 @@
+[install]
+# npm-style node_modules. Expo, Metro and the workspace builds expect it.
+linker = "hoisted"

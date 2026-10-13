@@ -1,7 +1,7 @@
 {
   "worktree": {
     "setup": [
-      "bun install --linker hoisted",
+      "bun install",
       "ln -sfn \"$PASEO_SOURCE_CHECKOUT_PATH/.lg\" .lg",
       "ln -sfn \"$PASEO_SOURCE_CHECKOUT_PATH/CLAUDE.local.md\" CLAUDE.local.md",
       "bun ./scripts/seed-ios-native-cache.mjs",
@@ -27,7 +27,7 @@
       "command": "PASEO_DEV_MANAGED_HOME=1 PASEO_DEV_ROOT=\"$PWD\" PASEO_HOME=\"$PWD/.dev/paseo-home\" PASEO_LISTEN=0.0.0.0:${PASEO_SERVICE_DAEMON_PORT} PASEO_DEV_DAEMON_ENDPOINT=localhost:${PASEO_SERVICE_DAEMON_PORT} ./scripts/paseo-ios-simulator-service.sh"
     },
     "typecheck": {
-      "command": "npm run typecheck"
+      "command": "bun run typecheck"
     }
   }
 }

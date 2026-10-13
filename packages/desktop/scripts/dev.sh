@@ -31,7 +31,7 @@ export PASEO_DAEMON_ENDPOINT="$DAEMON_ENDPOINT"
 
 export PASEO_CORS_ORIGINS="${PASEO_CORS_ORIGINS:-*}"
 
-npm --prefix "$DESKTOP_DIR" run build:main
+bun run --cwd "$DESKTOP_DIR" build:main
 
 echo "══════════════════════════════════════════════════════"
 echo "  Paseo Desktop Dev"
