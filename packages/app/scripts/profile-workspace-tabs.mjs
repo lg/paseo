@@ -24,11 +24,10 @@ function requiredEnv(name) {
 
 function createTerminal() {
   const output = execFileSync(
-    "npm",
+    "bun",
     [
       "run",
       "cli",
-      "--",
       "terminal",
       "create",
       "--cwd",
@@ -47,7 +46,7 @@ function createTerminal() {
 }
 
 function killTerminal(terminalId) {
-  execFileSync("npm", ["run", "cli", "--", "terminal", "kill", terminalId], {
+  execFileSync("bun", ["run", "cli", "terminal", "kill", terminalId], {
     cwd: repoRoot,
     encoding: "utf8",
   });

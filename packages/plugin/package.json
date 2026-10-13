@@ -60,9 +60,9 @@
   "scripts": {
     "clean": "node ../../scripts/clean-package-dist.mjs",
     "build": "tsc -p tsconfig.json --incremental false",
-    "build:clean": "npm run clean && npm run build",
+    "build:clean": "bun run clean && bun run build",
     "prepack": "npm run build:clean",
-    "typecheck": "tsgo --noEmit && tsgo -p tsconfig.examples.json --noEmit",
+    "typecheck": "bun check && bun check -p tsconfig.examples.json",
     "test": "vitest run"
   },
   "dependencies": {

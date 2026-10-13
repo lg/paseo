@@ -17,14 +17,14 @@
   "scripts": {
     "clean": "node ../../scripts/clean-package-dist.mjs",
     "build": "tsc -p tsconfig.json --incremental false",
-    "build:clean": "npm run clean && npm run build",
+    "build:clean": "bun run clean && bun run build",
     "prepack": "npm run build:clean",
-    "typecheck": "tsgo --noEmit",
-    "test": "npm run test:unit && npm run test:local",
+    "typecheck": "bun check",
+    "test": "bun run test:unit && bun run test:local",
     "test:unit": "vitest run src",
     "test:local": "tsx tests/run-all.ts",
-    "test:e2e": "npm run test:local",
-    "test:e2e:lifecycle": "npx tsx tests/e2e/agent-lifecycle.test.ts"
+    "test:e2e": "bun run test:local",
+    "test:e2e:lifecycle": "bunx tsx tests/e2e/agent-lifecycle.test.ts"
   },
   "dependencies": {
     "@clack/prompts": "^1.0.0",
