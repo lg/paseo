@@ -65,7 +65,7 @@
     "build:app-deps": "bun run build:highlight && bun run build:client && bun run build:plugin && bun run --cwd packages/expo-two-way-audio build",
     "build:app-deps:clean": "bun run build:highlight:clean && bun run build:client:clean && bun run build:plugin:clean && bun run --cwd packages/expo-two-way-audio build",
     "watch:protocol": "bun run --cwd packages/protocol watch",
-    "watch:client": "tsc -p packages/client/tsconfig.json --watch --preserveWatchOutput",
+    "watch:client": "tsc-rs -p packages/client/tsconfig.json --watch --preserveWatchOutput",
     "typecheck": "bun run --workspaces --if-present typecheck",
     "typecheck:server": "bun run --cwd packages/relay typecheck && bun run --cwd packages/protocol typecheck && bun run --cwd packages/client typecheck && bun run --cwd plugins typecheck && bun run --cwd packages/server typecheck && bun run --cwd packages/cli typecheck",
     "test": "bun run --workspaces --if-present test",
@@ -136,6 +136,7 @@
     "oxlint-tsgolint": "^0.22.1",
     "patch-package": "^8.0.1",
     "playwright": "^1.56.1",
+    "tsc-rs": "0.5.0",
     "typescript": "^5.9.3",
     "ws": "^8.20.0"
   },

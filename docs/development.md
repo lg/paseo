@@ -4,6 +4,7 @@
 
 - Node.js (see `.tool-versions` for exact version)
 - [Bun](https://bun.sh) 1.4 or later for installs, scripts and typechecking (`bun check`). Run `bun install` at the root.
+- Build scripts compile with [`tsc-rs`](https://github.com/pingdotgg/ts-rust), a Rust port of TypeScript 7 that takes `tsc`'s options. `bun install` provides it.
 
 ## Running the dev server
 
