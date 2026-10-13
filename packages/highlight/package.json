@@ -21,7 +21,7 @@
   },
   "scripts": {
     "clean": "node ../../scripts/clean-package-dist.mjs",
-    "build": "tsc -p tsconfig.json --incremental false",
+    "build": "tsc-rs -p tsconfig.json --incremental false",
     "build:clean": "bun run clean && bun run build",
     "prepack": "npm run build:clean",
     "test": "vitest run",
