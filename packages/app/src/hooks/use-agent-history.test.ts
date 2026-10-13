@@ -1,4 +1,8 @@
-import { describe, expect, it } from "vitest";
+/** @vitest-environment jsdom */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { renderHook, waitFor } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
+import { describe, expect, it, vi } from "vitest";
 import type {
   DaemonClient,
   FetchAgentHistoryEntry,
@@ -7,14 +11,42 @@ import type {
 import type { AgentHistoryClient, AgentHistoryHost } from "./use-agent-history";
 import { allAgentHistoryQueryKey } from "./agent-history-query-key";
 
+const { runtime } = vi.hoisted(() => ({
+  runtime: {
+    status: "online",
+    hosts: [{ serverId: "srv", label: "Host" }],
+    client: null as AgentHistoryClient | null,
+  },
+}));
+
+vi.mock("@/runtime/host-runtime", () => ({
+  useHosts: () => runtime.hosts,
+  getHostRuntimeStore: () => ({ getClient: () => runtime.client }),
+  useHostRuntimeConnectionStatuses: (serverIds: readonly string[]) =>
+    new Map(serverIds.map((serverId) => [serverId, runtime.status])),
+}));
+
+vi.mock("@/stores/session-store", () => ({
+  useSessionStore: (selector: (state: { sessions: object }) => unknown) =>
+    selector({ sessions: {} }),
+}));
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
+
 (
   globalThis as unknown as {
     __DEV__: boolean;
   }
 ).__DEV__ = false;
 
-const { fetchAgentHistoryBatch, fetchAgentHistoryPage, collectAgentHistoryHostErrors } =
-  await import("./use-agent-history");
+const {
+  fetchAgentHistoryBatch,
+  fetchAgentHistoryPage,
+  collectAgentHistoryHostErrors,
+  useAgentHistory,
+} = await import("./use-agent-history");
 
 type FetchAgentHistory = DaemonClient["fetchAgentHistory"];
 type FetchAgentHistoryResult = Awaited<ReturnType<FetchAgentHistory>>;
@@ -633,5 +665,35 @@ describe("fetchAgentHistoryPage", () => {
         cursorByServerId: null,
       }),
     ).rejects.toThrow("No connected hosts could load agent history");
+  });
+});
+
+function agentIds(result: { current: { agents: { id: string }[] } }): string[] {
+  return result.current.agents.map((agent) => agent.id);
+}
+
+describe("useAgentHistory", () => {
+  it("keeps the list on screen while a host reconnects", async () => {
+    runtime.status = "online";
+    runtime.client = createClient([
+      historyPayload({
+        entries: [
+          historyEntry({ id: "agent-1", cwd: "/repo", updatedAt: "2026-01-01T00:00:00.000Z" }),
+        ],
+      }),
+    ]);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: queryClient }, children);
+    const { result, rerender } = renderHook(() => useAgentHistory({}), { wrapper });
+    await waitFor(() => expect(agentIds(result)).toEqual(["agent-1"]));
+
+    runtime.status = "connecting";
+    rerender();
+    expect(agentIds(result)).toEqual(["agent-1"]);
+
+    runtime.status = "online";
+    rerender();
+    expect(agentIds(result)).toEqual(["agent-1"]);
   });
 });
