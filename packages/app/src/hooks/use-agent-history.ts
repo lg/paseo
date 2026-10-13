@@ -316,9 +316,10 @@ export function useAgentHistory(options: {
     queryKey,
     enabled: queryEnabled,
     staleTime: 30_000,
-    // Previous results stand in only until the next query's arrive. With no host to search,
-    // nothing will arrive, so they would stand in, and read as still loading, indefinitely.
-    ...(options.keepPreviousResults && queryEnabled ? { placeholderData: keepPreviousData } : {}),
+    // The key follows which hosts are online, so a host reconnecting swaps in an empty query for
+    // a moment. Keeping the last list on screen stops History and the sidebar's archived stack
+    // from blanking and fading back in.
+    placeholderData: keepPreviousData,
     initialPageParam: null,
     getNextPageParam: getNextAgentHistoryPageParam,
     queryFn: async ({ pageParam }) => {
