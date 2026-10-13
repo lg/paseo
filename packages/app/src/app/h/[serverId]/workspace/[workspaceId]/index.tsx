@@ -27,6 +27,7 @@ import {
 import {
   decodeWorkspaceIdFromPathSegment,
   parseWorkspaceOpenIntent,
+  resolveOwnWorkspaceOpenValue,
   type WorkspaceOpenIntent,
 } from "@/utils/host-routes";
 import {
@@ -104,6 +105,8 @@ function HostWorkspaceRouteContent() {
     workspaceId?: string | string[];
   }>();
   const globalParams = useGlobalSearchParams<{
+    serverId?: string | string[];
+    workspaceId?: string | string[];
     open?: string | string[];
   }>();
   const serverId = getParamValue(params.serverId);
@@ -111,7 +114,14 @@ function HostWorkspaceRouteContent() {
   const workspaceId = workspaceValue
     ? (decodeWorkspaceIdFromPathSegment(workspaceValue) ?? "")
     : "";
-  const openValue = getParamValue(globalParams.open);
+  const openValue = resolveOwnWorkspaceOpenValue({
+    route: { serverId, workspaceId: workspaceValue },
+    focused: {
+      serverId: getParamValue(globalParams.serverId),
+      workspaceId: getParamValue(globalParams.workspaceId),
+      open: getParamValue(globalParams.open),
+    },
+  });
   const hasHydratedWorkspaces = useHasHydratedWorkspaces(serverId);
   const workspaceExists = useWorkspaceExists(serverId, workspaceId);
   const openIntent = useMemo(() => parseWorkspaceOpenIntent(openValue), [openValue]);

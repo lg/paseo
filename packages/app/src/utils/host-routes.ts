@@ -126,6 +126,22 @@ export type WorkspaceOpenIntent =
   | { kind: "draft"; draftId: string }
   | { kind: "setup"; workspaceId: string };
 
+/**
+ * The `?open=` intent a workspace route may consume. The intent is read from the focused route's
+ * params, which a workspace route kept mounted behind the focused one also sees. Only the route the
+ * intent was addressed to may act on it, or it pins another workspace's agent into its own layout.
+ */
+export function resolveOwnWorkspaceOpenValue(input: {
+  route: { serverId: string; workspaceId: string };
+  focused: { serverId: string; workspaceId: string; open: string };
+}): string {
+  const { route, focused } = input;
+  if (focused.serverId !== route.serverId || focused.workspaceId !== route.workspaceId) {
+    return "";
+  }
+  return focused.open;
+}
+
 export function parseWorkspaceOpenIntent(
   value: string | null | undefined,
 ): WorkspaceOpenIntent | null {
