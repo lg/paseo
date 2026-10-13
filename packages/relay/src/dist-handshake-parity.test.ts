@@ -10,7 +10,7 @@ const RELAY_PACKAGE_ROOT = path.resolve(THIS_DIR, "..");
 
 function readBuiltEncryptedChannel(): string {
   if (!existsSync(DIST_ENCRYPTED_CHANNEL_PATH)) {
-    execFileSync("npm", ["run", "build"], {
+    execFileSync("bun", ["run", "build"], {
       cwd: RELAY_PACKAGE_ROOT,
       stdio: "inherit",
     });
