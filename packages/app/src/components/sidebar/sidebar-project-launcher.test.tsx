@@ -190,7 +190,7 @@ describe("SidebarProjectLauncher", () => {
     ]);
   });
 
-  it("labels each icon with its project name", () => {
+  it("labels each icon with its project name, host, and folder", () => {
     renderLauncher([gitProject, multiplicityDirectoryProject]);
 
     expect(requireButton("alpha").getAttribute("aria-label")).toBe(
@@ -198,7 +198,7 @@ describe("SidebarProjectLauncher", () => {
     );
     expect(
       document.querySelector('[data-testid="sidebar-project-launcher-gamma-tooltip"]')?.textContent,
-    ).toBe("Gamma");
+    ).toBe("Gammasrv-2/repo/gamma");
   });
 
   it("calls onBeforeNavigate and opens the new workspace route for the pressed project", () => {
