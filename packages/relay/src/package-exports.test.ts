@@ -17,14 +17,16 @@ function readManifest(): PackageManifest {
 
 function listPublishedFiles(): Set<string> {
   if (!existsSync(path.join(RELAY_PACKAGE_ROOT, "dist/index.js"))) {
-    execFileSync("npm", ["run", "build"], { cwd: RELAY_PACKAGE_ROOT, stdio: "inherit" });
+    execFileSync("bun", ["run", "build"], { cwd: RELAY_PACKAGE_ROOT, stdio: "inherit" });
   }
-  const output = execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
+  const output = execFileSync("bun", ["pm", "pack", "--dry-run", "--ignore-scripts"], {
     cwd: RELAY_PACKAGE_ROOT,
     encoding: "utf8",
   });
-  const [pack] = JSON.parse(output) as Array<{ files: Array<{ path: string }> }>;
-  return new Set(pack.files.map((file) => file.path));
+  // One "packed <size> <path>" line per file.
+  return new Set(
+    output.match(/^packed \S+ .+$/gm)?.map((line) => line.split(" ").slice(2).join(" ")),
+  );
 }
 
 function listExportTargets(manifest: PackageManifest): Array<{ label: string; file: string }> {

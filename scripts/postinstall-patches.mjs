@@ -19,6 +19,11 @@ const patchedPackages = [
     patchPrefix: "react-native-enriched-markdown+",
     cwd: "packages/app",
   },
+  // Where bun's hoisted linker puts it.
+  {
+    nodeModulesPath: "node_modules/react-native-enriched-markdown",
+    patchPrefix: "react-native-enriched-markdown+",
+  },
   // registry.js: remove after react-native-unistyles ships
   // https://github.com/jpudysz/react-native-unistyles/pull/1203.
   // listener.js: listens for color scheme changes on media query lists the runtime
@@ -49,6 +54,11 @@ const patchedPackages = [
     patchPrefix: "react-native-svg+",
     cwd: "packages/app",
   },
+  // Where bun's hoisted linker puts it.
+  {
+    nodeModulesPath: "node_modules/react-native-svg",
+    patchPrefix: "react-native-svg+",
+  },
   {
     nodeModulesPath: "node_modules/@mattermost/react-native-paste-input",
     patchPrefix: "@mattermost+react-native-paste-input+",
@@ -57,6 +67,11 @@ const patchedPackages = [
     nodeModulesPath: "packages/server/node_modules/@opencode-ai/sdk",
     patchPrefix: "@opencode-ai+sdk+",
     cwd: "packages/server",
+  },
+  // Where bun's hoisted linker puts it.
+  {
+    nodeModulesPath: "node_modules/@opencode-ai/sdk",
+    patchPrefix: "@opencode-ai+sdk+",
   },
 ];
 
