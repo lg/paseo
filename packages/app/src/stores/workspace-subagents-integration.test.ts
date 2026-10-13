@@ -258,6 +258,33 @@ describe("workspace subagents integration", () => {
     ).toEqual([child.id]);
   });
 
+  // A workspace route kept mounted behind the focused one once consumed the focused route's
+  // `?open=agent:` intent and pinned another workspace's agent into its own layout.
+  it("drops a pinned tab for an agent that belongs to another workspace", () => {
+    const workspaceKey = buildWorkspaceTabPersistenceKey({
+      serverId: SERVER_ID,
+      workspaceId: WORKSPACE_ID,
+    });
+    expect(workspaceKey).toBeTruthy();
+
+    const own = makeAgent({ id: "own-agent" });
+    const foreign = makeAgent({ id: "foreign-agent", workspaceId: "ws-other" });
+    initializeAgents([own, foreign]);
+
+    useWorkspaceLayoutStore.getState().openTab({
+      workspaceKey: workspaceKey!,
+      target: { kind: "agent", agentId: foreign.id },
+      intent: "reveal",
+      pin: true,
+    });
+    reconcileWorkspaceTabs(workspaceKey!, deriveVisibilityFromSession());
+
+    expect(getWorkspaceAgentTabIds(workspaceKey!)).toEqual(["agent_own-agent"]);
+    expect(
+      useWorkspaceLayoutStore.getState().pinnedAgentIdsByWorkspace[workspaceKey!]?.has(foreign.id),
+    ).toBeFalsy();
+  });
+
   it("opens a subagent in Explorer when Explorer is preferred", () => {
     const workspaceKey = buildWorkspaceTabPersistenceKey({
       serverId: SERVER_ID,
