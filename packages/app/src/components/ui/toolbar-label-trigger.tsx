@@ -4,7 +4,6 @@ import {
   Text,
   View,
   type PressableProps,
-  type PressableStateCallbackType,
   type StyleProp,
   type TextStyle,
   type ViewStyle,
@@ -13,10 +12,11 @@ import { ChevronDown } from "lucide-react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { extraMutedIconColorMapping } from "@/components/ui/icon-button-chrome";
 
-export type ToolbarLabelTriggerState = PressableStateCallbackType & {
+export interface ToolbarLabelTriggerState {
+  pressed: boolean;
   hovered?: boolean;
   open?: boolean;
-};
+}
 
 export function isToolbarLabelTriggerHighlighted(state: ToolbarLabelTriggerState): boolean {
   return Boolean(state.hovered) || state.pressed || Boolean(state.open);

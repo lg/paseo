@@ -25,15 +25,15 @@
   "scripts": {
     "clean": "node ../../scripts/clean-package-dist.mjs",
     "build": "tsc -p tsconfig.json --incremental false",
-    "build:clean": "npm run clean && npm run build",
+    "build:clean": "bun run clean && bun run build",
     "prepack": "npm run build:clean",
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "bun check",
     "test": "vitest run",
     "generate:validators": "node scripts/generate-validation-aot.mjs",
     "watch": "concurrently --kill-others --names validation,tsc --prefix-colors green,yellow \"node scripts/watch-validation-aot.mjs\" \"tsc -p tsconfig.json --watch --preserveWatchOutput\"",
-    "prebuild": "npm run generate:validators",
-    "pretypecheck": "npm run generate:validators",
-    "pretest": "npm run generate:validators"
+    "prebuild": "bun run generate:validators",
+    "pretypecheck": "bun run generate:validators",
+    "pretest": "bun run generate:validators"
   },
   "dependencies": {
     "semver": "^7.8.5",
