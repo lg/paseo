@@ -11,7 +11,6 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCallback, useMemo, useState, type ReactElement } from "react";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
-import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { useTimeAgo } from "@/hooks/use-time-ago";
@@ -25,6 +24,7 @@ import { HighlightedText } from "@/components/ui/highlighted-text";
 import { ArchivedBadge } from "@/components/archived-badge";
 import { StatusBadge, type StatusBadgeVariant } from "@/components/ui/status-badge";
 import { findHighlightRanges } from "@/components/ui/highlighted-text-segments";
+import { archivedDayKey, archivedDayLabel } from "@/workspace/archived-workspaces";
 
 interface AgentListProps {
   agents: AggregatedAgent[];
@@ -39,64 +39,11 @@ interface AgentListProps {
   search?: string;
 }
 
-type DateSectionKey = "today" | "yesterday" | "thisWeek" | "thisMonth" | "older";
-
-const DATE_SECTION_ORDER = [
-  "today",
-  "yesterday",
-  "thisWeek",
-  "thisMonth",
-  "older",
-] as const satisfies readonly DateSectionKey[];
-
 const HISTORY_MATCH_OPTIONS = { typoTolerant: true } as const;
 
 type FlatListItem =
-  | { type: "header"; key: string; section: DateSectionKey }
+  | { type: "header"; key: string; label: string }
   | { type: "agent"; key: string; agent: AggregatedAgent };
-
-function deriveDateSectionKey(lastActivityAt: Date): DateSectionKey {
-  const now = new Date();
-  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const yesterdayStart = new Date(todayStart.getTime() - 24 * 60 * 60 * 1000);
-  const activityStart = new Date(
-    lastActivityAt.getFullYear(),
-    lastActivityAt.getMonth(),
-    lastActivityAt.getDate(),
-  );
-
-  if (activityStart.getTime() >= todayStart.getTime()) {
-    return "today";
-  }
-  if (activityStart.getTime() >= yesterdayStart.getTime()) {
-    return "yesterday";
-  }
-
-  const diffTime = todayStart.getTime() - activityStart.getTime();
-  const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-  if (diffDays <= 7) {
-    return "thisWeek";
-  }
-  if (diffDays <= 30) {
-    return "thisMonth";
-  }
-  return "older";
-}
-
-function formatDateSectionLabel(t: TFunction, section: DateSectionKey): string {
-  switch (section) {
-    case "today":
-      return t("agentList.dateSections.today");
-    case "yesterday":
-      return t("agentList.dateSections.yesterday");
-    case "thisWeek":
-      return t("agentList.dateSections.thisWeek");
-    case "thisMonth":
-      return t("agentList.dateSections.thisMonth");
-    case "older":
-      return t("agentList.dateSections.older");
-  }
-}
 
 function SessionBadge({
   label,
@@ -405,35 +352,40 @@ export function AgentList({
     setActionAgent(null);
   }, [actionAgent, actionClient, archiveAgent]);
 
+  // One section per local day, labeled like the sidebar's History: "Today", "Yesterday", the date.
   const flatItems = useMemo((): FlatListItem[] => {
-    const buckets = new Map<DateSectionKey, AggregatedAgent[]>();
+    const now = new Date();
+    const names = {
+      today: t("agentList.dateSections.today"),
+      yesterday: t("agentList.dateSections.yesterday"),
+    };
+    const days = new Map<string, { label: string; agents: AggregatedAgent[] }>();
     for (const agent of agents) {
-      const section = deriveDateSectionKey(agent.lastActivityAt);
-      const existing = buckets.get(section) ?? [];
-      existing.push(agent);
-      buckets.set(section, existing);
+      const dayKey = archivedDayKey(agent.lastActivityAt);
+      let day = days.get(dayKey);
+      if (!day) {
+        day = { label: archivedDayLabel(agent.lastActivityAt, now, names), agents: [] };
+        days.set(dayKey, day);
+      }
+      day.agents.push(agent);
     }
 
     const result: FlatListItem[] = [];
-    for (const section of DATE_SECTION_ORDER) {
-      const data = buckets.get(section);
-      if (!data || data.length === 0) {
-        continue;
-      }
-      result.push({ type: "header", key: `header:${section}`, section });
-      for (const agent of data) {
+    for (const [dayKey, day] of days) {
+      result.push({ type: "header", key: `header:${dayKey}`, label: day.label });
+      for (const agent of day.agents) {
         result.push({ type: "agent", key: `${agent.serverId}:${agent.id}`, agent });
       }
     }
     return result;
-  }, [agents]);
+  }, [agents, t]);
 
   const renderItem: ListRenderItem<FlatListItem> = useCallback(
     ({ item }) => {
       if (item.type === "header") {
         return (
           <View style={styles.sectionHeading}>
-            <Text style={styles.sectionTitle}>{formatDateSectionLabel(t, item.section)}</Text>
+            <Text style={styles.sectionTitle}>{item.label}</Text>
           </View>
         );
       }
@@ -458,7 +410,6 @@ export function AgentList({
       selectedAgentId,
       showAttentionIndicator,
       showHostColumn,
-      t,
     ],
   );
 
