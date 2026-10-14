@@ -12572,6 +12572,108 @@ test("reads the last durable assistant response without loading a stored-only ch
   expect(manager.getAgent("stored-child")).toBeNull();
 });
 
+test("keeps turn and session costs across a session reload and a daemon restart", async () => {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-session-cost-"));
+  const storage = new AgentStorage(join(workdir, "agents"), logger);
+  const sessions: TestAgentSession[] = [];
+
+  class CostClient extends TestAgentClient {
+    override async createSession(config: AgentSessionConfig): Promise<AgentSession> {
+      const session = new TestAgentSession(config);
+      sessions.push(session);
+      return session;
+    }
+
+    override async resumeSession(
+      _handle: AgentPersistenceHandle,
+      config?: Partial<AgentSessionConfig>,
+    ): Promise<AgentSession> {
+      const session = new TestAgentSession({ provider: "codex", cwd: config?.cwd ?? workdir });
+      sessions.push(session);
+      return session;
+    }
+  }
+
+  const manager = new AgentManager({
+    clients: { codex: new CostClient() },
+    registry: storage,
+    logger,
+  });
+  const agent = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+    workspaceId: undefined,
+  });
+  try {
+    sessions.at(-1)!.pushEvent({
+      type: "usage_updated",
+      provider: "codex",
+      usage: { turnCostUsd: 1, sessionCostUsd: 3 },
+    });
+    await vi.waitFor(() => {
+      expect(manager.getAgent(agent.id)?.lastUsage).toEqual({ turnCostUsd: 1, sessionCostUsd: 3 });
+    });
+
+    // A fresh provider session counts from zero; the manager adds what the agent already spent.
+    await manager.reloadAgentSession(agent.id);
+    sessions.at(-1)!.pushEvent({
+      type: "usage_updated",
+      provider: "codex",
+      usage: { contextWindowUsedTokens: 10 },
+    });
+    await vi.waitFor(() => {
+      expect(manager.getAgent(agent.id)?.lastUsage).toEqual({
+        contextWindowUsedTokens: 10,
+        turnCostUsd: 1,
+        sessionCostUsd: 3,
+      });
+    });
+    sessions.at(-1)!.pushEvent({
+      type: "usage_updated",
+      provider: "codex",
+      usage: { turnCostUsd: 0.5, sessionCostUsd: 0.5 },
+    });
+    await vi.waitFor(() => {
+      expect(manager.getAgent(agent.id)?.lastUsage).toEqual({
+        turnCostUsd: 0.5,
+        sessionCostUsd: 3.5,
+      });
+    });
+    await manager.flush();
+    expect((await storage.get(agent.id))?.cost).toEqual({ turnUsd: 0.5, sessionUsd: 3.5 });
+  } finally {
+    await manager.closeAgent(agent.id).catch(() => undefined);
+  }
+
+  const restartedStorage = new AgentStorage(join(workdir, "agents"), logger);
+  const restarted = new AgentManager({
+    clients: { codex: new CostClient() },
+    registry: restartedStorage,
+    logger,
+  });
+  try {
+    const record = await restartedStorage.get(agent.id);
+    const resumed = await restarted.resumeAgentFromPersistence(
+      record!.persistence!,
+      { cwd: workdir },
+      agent.id,
+    );
+    expect(resumed.lastUsage).toEqual({ turnCostUsd: 0.5, sessionCostUsd: 3.5 });
+    sessions.at(-1)!.pushEvent({
+      type: "usage_updated",
+      provider: "codex",
+      usage: { turnCostUsd: 0.25, sessionCostUsd: 0.25 },
+    });
+    await vi.waitFor(() => {
+      expect(restarted.getAgent(agent.id)?.lastUsage).toEqual({
+        turnCostUsd: 0.25,
+        sessionCostUsd: 3.75,
+      });
+    });
+  } finally {
+    await restarted.closeAgent(agent.id).catch(() => undefined);
+    rmSync(workdir, { recursive: true, force: true });
+  }
+});
+
 function runtimeCleanup(manager: AgentManager) {
   let now = Date.now();
   let protectedCaller = (_agentId: string) => false;
