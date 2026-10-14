@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ReactElement,
+  type ReactNode,
   type RefObject,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -85,6 +86,7 @@ import { useFeatureErrorTooltip } from "./use-feature-error-tooltip";
 import { resolveFeatureToggleGlyphState, useFeatureToggleCheck } from "./use-feature-toggle-check";
 import { AgentControlTrigger } from "@/composer/agent-controls/control";
 import { CompactModelSheet } from "@/composer/agent-controls/model-sheet";
+import { TurnCostLabel } from "@/composer/agent-controls/turn-cost-label";
 import {
   useAgentProfileEditor,
   useAgentProfilePicker,
@@ -142,6 +144,8 @@ interface ControlledAgentControlsProps {
   modeControl?: AgentModeControlValue | null;
   modelSelectorServerId?: string | null;
   isCompactLayout?: boolean;
+  /** Rendered at the end of the toolbar row, after the feature toggles. */
+  trailing?: ReactNode;
 }
 
 export interface DraftAgentControlsProps {
@@ -515,6 +519,7 @@ function ControlledAgentControls({
   modeControl,
   modelSelectorServerId = null,
   isCompactLayout,
+  trailing,
 }: ControlledAgentControlsProps) {
   const { theme } = useUnistyles();
   const { t } = useTranslation();
@@ -838,6 +843,7 @@ function ControlledAgentControls({
             canSwitchProvider={Boolean(onSelectProviderAndModel)}
           />
         )}
+        {trailing}
       </View>
     </ComposerControlLayoutProvider>
   );
@@ -1830,6 +1836,11 @@ export const AgentControls = memo(function AgentControls({
     [refreshSnapshot],
   );
 
+  const turnCostLabel = useMemo(
+    () => <TurnCostLabel serverId={serverId} agentId={agentId} />,
+    [agentId, serverId],
+  );
+
   if (!agent) {
     return null;
   }
@@ -1863,6 +1874,7 @@ export const AgentControls = memo(function AgentControls({
         modeControl={modeControl}
         modelSelectorServerId={serverId}
         isCompactLayout={isCompactLayout}
+        trailing={turnCostLabel}
       />
     </>
   );
