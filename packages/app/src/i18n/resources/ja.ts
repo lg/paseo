@@ -224,6 +224,16 @@ export const ja: TranslationResources = {
       on: "オン",
       off: "オフ",
     },
+    cost: {
+      turn: "ターン",
+      session: "セッション",
+      apiRates: "API料金で計算",
+      fast: "高速",
+      standard: "標準",
+      input: "入力 {{price}}",
+      output: "出力 {{price}}",
+      ratesCaption: "{{model}} · 100万トークンあたり",
+    },
     mode: {
       title: "モード",
       searchPlaceholder: "モードを検索...",
