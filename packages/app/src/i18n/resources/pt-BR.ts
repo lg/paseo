@@ -2203,6 +2203,18 @@ export const ptBR: TranslationResources = {
         description:
           "Mostrar os blocos de pensamento e raciocínio do agente totalmente expandidos por padrão",
       },
+      composer: {
+        title: "Compositor",
+      },
+      modeControlVisibility: {
+        label: "Seletor de modo",
+        description: "Onde o compositor mostra o seletor de modo",
+        options: {
+          show: "Mostrar",
+          hideOnNewWorkspaces: "Ocultar em novos espaços de trabalho",
+          hide: "Ocultar em todos os lugares",
+        },
+      },
       toolCallDetail: {
         label: "Exibição de chamadas de ferramentas",
         description: "Como as chamadas de ferramentas aparecem na linha do tempo",

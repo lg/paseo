@@ -41,6 +41,7 @@ import { mergeProviderPreferences, useFormPreferences } from "@/hooks/use-form-p
 import { Combobox, ComboboxItem, type ComboboxOption } from "@/components/ui/combobox";
 import {
   AgentModeControl,
+  useIsModeControlVisible,
   useLiveAgentModeControl,
   type AgentModeControlValue,
 } from "@/composer/agent-controls/mode-control";
@@ -169,6 +170,8 @@ export interface DraftAgentControlsProps {
   disabled?: boolean;
   modelSelectorServerId?: string | null;
   isCompactLayout?: boolean;
+  /** Set by the new workspace surfaces so the mode selector can be hidden there. */
+  isNewWorkspace?: boolean;
 }
 
 interface AgentControlsProps {
@@ -1891,6 +1894,7 @@ export function DraftAgentControls({
   disabled = false,
   modelSelectorServerId = null,
   isCompactLayout,
+  isNewWorkspace = false,
 }: DraftAgentControlsProps) {
   const mappedThinkingOptions = useMemo<AgentControlOption[]>(() => {
     return toThinkingControlOptions(thinkingOptions);
@@ -1935,9 +1939,10 @@ export function DraftAgentControls({
   const profileEditor = useAgentProfileEditor(modelSelectorServerId);
   const profileActions = resolveAgentProfileEditorActions(agentProfiles !== null, profileEditor);
 
+  const isModeControlVisible = useIsModeControlVisible(isNewWorkspace);
   const modeControl = useMemo<AgentModeControlValue | null>(
     () =>
-      selectedProvider && modeOptions.length > 0
+      isModeControlVisible && selectedProvider && modeOptions.length > 0
         ? {
             provider: selectedProvider,
             providerDefinitions,
@@ -1947,7 +1952,15 @@ export function DraftAgentControls({
             disabled,
           }
         : null,
-    [selectedProvider, providerDefinitions, modeOptions, selectedMode, onSelectMode, disabled],
+    [
+      isModeControlVisible,
+      selectedProvider,
+      providerDefinitions,
+      modeOptions,
+      selectedMode,
+      onSelectMode,
+      disabled,
+    ],
   );
 
   return (

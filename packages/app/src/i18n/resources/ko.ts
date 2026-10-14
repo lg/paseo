@@ -2179,6 +2179,18 @@ export const ko: TranslationResources = {
         label: "추론 항상 펼치기",
         description: "에이전트의 사고 및 추론 블록을 기본적으로 모두 펼쳐 표시합니다.",
       },
+      composer: {
+        title: "작성기",
+      },
+      modeControlVisibility: {
+        label: "모드 선택기",
+        description: "작성기에 모드 선택기를 표시할 위치",
+        options: {
+          show: "표시",
+          hideOnNewWorkspaces: "새 워크스페이스에서 숨기기",
+          hide: "모든 곳에서 숨기기",
+        },
+      },
       toolCallDetail: {
         label: "도구 호출 표시",
         description: "타임라인에 도구 호출이 표시되는 방식",

@@ -20,6 +20,7 @@ import { AgentControlTrigger } from "@/composer/agent-controls/control";
 import { useSessionStore } from "@/stores/session-store";
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
 import { mergeProviderPreferences, useFormPreferences } from "@/hooks/use-form-preferences";
+import { useSettings } from "@/hooks/use-settings";
 import { resolveProviderDefinition } from "@/utils/provider-definitions";
 import { useToast } from "@/contexts/toast-context";
 import { toErrorMessage } from "@/utils/error-messages";
@@ -236,6 +237,12 @@ export function AgentModeControl({
   );
 }
 
+export function useIsModeControlVisible(isNewWorkspace: boolean): boolean {
+  const visibility = useSettings((settings) => settings.modeControlVisibility);
+  if (visibility === "hide") return false;
+  return !(visibility === "hideOnNewWorkspaces" && isNewWorkspace);
+}
+
 const EMPTY_MODES: AgentMode[] = [];
 
 function compareAvailableModes(a: AgentMode[], b: AgentMode[]): boolean {
@@ -265,6 +272,7 @@ export function useLiveAgentModeControl(
   const client = useSessionStore((state) => state.sessions[serverId]?.client ?? null);
   const { updatePreferences } = useFormPreferences();
   const toast = useToast();
+  const isVisible = useIsModeControlVisible(false);
   const { entries: snapshotEntries } = useProvidersSnapshot(serverId, { cwd: slice?.cwd });
 
   const providerDefinitions = useMemo<AgentProviderDefinition[]>(() => {
@@ -297,7 +305,7 @@ export function useLiveAgentModeControl(
   );
 
   return useMemo(() => {
-    if (!slice || availableModes.length === 0) return null;
+    if (!isVisible || !slice || availableModes.length === 0) return null;
     return {
       provider: slice.provider,
       providerDefinitions,
@@ -306,7 +314,7 @@ export function useLiveAgentModeControl(
       onSelectMode: handleSelectMode,
       disabled: !client,
     };
-  }, [availableModes, client, handleSelectMode, providerDefinitions, slice]);
+  }, [availableModes, client, handleSelectMode, isVisible, providerDefinitions, slice]);
 }
 
 const styles = StyleSheet.create((theme) => ({

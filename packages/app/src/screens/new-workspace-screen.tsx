@@ -2315,6 +2315,7 @@ export function NewWorkspaceScreen({
         ? {
             ...composerState.agentControls,
             disabled: isPending,
+            isNewWorkspace: true,
           }
         : undefined,
     [composerState, isPending],

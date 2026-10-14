@@ -2216,6 +2216,18 @@ export const fr: TranslationResources = {
         label: "Toujours afficher le raisonnement",
         description: "Afficher par défaut le raisonnement de l’agent entièrement déplié",
       },
+      composer: {
+        title: "Zone de saisie",
+      },
+      modeControlVisibility: {
+        label: "Sélecteur de mode",
+        description: "Où la zone de saisie affiche le sélecteur de mode",
+        options: {
+          show: "Afficher",
+          hideOnNewWorkspaces: "Masquer sur les nouveaux espaces de travail",
+          hide: "Masquer partout",
+        },
+      },
       toolCallDetail: {
         label: "Affichage des appels d’outils",
         description: "Comment les appels d’outils apparaissent dans la chronologie",

@@ -198,6 +198,34 @@ describe("loadAppSettingsFromStorage", () => {
     expect(result.chatOutlineEnabled).toBe(false);
   });
 
+  it("shows the mode selector by default", async () => {
+    const deps = makeDeps();
+
+    const result = await loadAppSettingsFromStorage(deps);
+
+    expect(result.modeControlVisibility).toBe("show");
+  });
+
+  it("loads a stored mode selector visibility and drops unknown values back to show", async () => {
+    const stored = await loadAppSettingsFromStorage(
+      makeDeps({
+        storage: createInMemoryKeyValueStorage({
+          [APP_SETTINGS_KEY]: JSON.stringify({ modeControlVisibility: "hideOnNewWorkspaces" }),
+        }),
+      }),
+    );
+    const unknown = await loadAppSettingsFromStorage(
+      makeDeps({
+        storage: createInMemoryKeyValueStorage({
+          [APP_SETTINGS_KEY]: JSON.stringify({ modeControlVisibility: "sometimes" }),
+        }),
+      }),
+    );
+
+    expect(stored.modeControlVisibility).toBe("hideOnNewWorkspaces");
+    expect(unknown.modeControlVisibility).toBe("show");
+  });
+
   it("defaults sidebar navigation items to an empty preference list", async () => {
     const deps = makeDeps();
 
