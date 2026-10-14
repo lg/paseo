@@ -238,6 +238,16 @@ export const es: TranslationResources = {
       on: "En",
       off: "Apagado",
     },
+    cost: {
+      turn: "Turno",
+      session: "Sesión",
+      apiRates: "Calculado con precios de API",
+      fast: "Rápido",
+      standard: "Estándar",
+      input: "{{price}} entrada",
+      output: "{{price}} salida",
+      ratesCaption: "{{model}} · por MTok",
+    },
     mode: {
       title: "Modo",
       searchPlaceholder: "Modos de búsqueda...",

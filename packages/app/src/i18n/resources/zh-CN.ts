@@ -236,6 +236,16 @@ export const zhCN: TranslationResources = {
       on: "开启",
       off: "关闭",
     },
+    cost: {
+      turn: "本轮",
+      session: "会话",
+      apiRates: "按 API 价格计算",
+      fast: "快速",
+      standard: "标准",
+      input: "输入 {{price}}",
+      output: "输出 {{price}}",
+      ratesCaption: "{{model}} · 每百万 token",
+    },
     mode: {
       title: "Mode",
       searchPlaceholder: "搜索 modes...",

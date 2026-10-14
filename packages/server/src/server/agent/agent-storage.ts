@@ -78,6 +78,8 @@ const RAW_STORED_AGENT_SCHEMA = z.object({
   features: z.array(AgentFeatureSchema).optional(),
   persistence: PERSISTENCE_HANDLE_SCHEMA,
   lastError: z.string().nullable().optional(),
+  /** API-price cost of the last turn and the whole session, kept across daemon restarts. */
+  cost: z.object({ turnUsd: z.number(), sessionUsd: z.number() }).optional(),
   requiresAttention: z.boolean().optional(),
   attentionReason: z.enum(["finished", "error", "permission"]).nullable().optional(),
   attentionTimestamp: z.string().nullable().optional(),
@@ -411,6 +413,10 @@ export class AgentStorage {
       if (existing?.background) record.background = true;
       record.resumeOnStartup =
         existing?.resumeOnStartup && agent.lifecycle !== "idle" && agent.lifecycle !== "error";
+      // An agent loaded without usage yet must not erase the cost it ran up before.
+      if (!record.cost && existing?.cost) {
+        record.cost = existing.cost;
+      }
       return record;
     });
   }

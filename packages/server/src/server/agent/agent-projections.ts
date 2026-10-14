@@ -74,6 +74,21 @@ export function resolveEffectiveThinkingOptionId(options: {
   return normalizeThinkingOptionId(options.configuredThinkingOptionId);
 }
 
+function toStoredCost(usage: AgentUsage | undefined): StoredAgentRecord["cost"] {
+  if (usage?.sessionCostUsd === undefined) {
+    return undefined;
+  }
+  return { turnUsd: usage.turnCostUsd ?? 0, sessionUsd: usage.sessionCostUsd };
+}
+
+/** The cost fields of `lastUsage` as they were stored, for an agent loaded from disk. */
+export function usageFromStoredCost(record: StoredAgentRecord | null): AgentUsage | undefined {
+  if (!record?.cost) {
+    return undefined;
+  }
+  return { turnCostUsd: record.cost.turnUsd, sessionCostUsd: record.cost.sessionUsd };
+}
+
 export function toStoredAgentRecord(
   agent: ManagedAgent,
   options?: ProjectionOptions,
@@ -103,6 +118,7 @@ export function toStoredAgentRecord(
     controls: normalizeControls(agent.controls),
     persistence,
     lastError: agent.lastError ?? undefined,
+    cost: toStoredCost(agent.lastUsage),
     requiresAttention: agent.attention.requiresAttention,
     attentionReason: agent.attention.requiresAttention ? agent.attention.attentionReason : null,
     attentionTimestamp: agent.attention.requiresAttention
@@ -319,6 +335,7 @@ export function buildStoredAgentPayload(
     labels: normalizeLabels(record.labels),
     metadata: record.metadata,
     ...(typeof record.lastError === "string" ? { lastError: record.lastError } : {}),
+    lastUsage: usageFromStoredCost(record),
     ...(providerAvailable ? {} : { providerUnavailable: true }),
   };
 }
@@ -600,6 +617,8 @@ function sanitizeUsage(value: unknown): AgentUsage | undefined {
     "cachedInputTokens",
     "outputTokens",
     "totalCostUsd",
+    "turnCostUsd",
+    "sessionCostUsd",
     "contextWindowMaxTokens",
     "contextWindowUsedTokens",
   ];
