@@ -239,6 +239,16 @@ export const ar: TranslationResources = {
       on: "على",
       off: "عن",
     },
+    cost: {
+      turn: "الدور",
+      session: "الجلسة",
+      apiRates: "محسوبة بأسعار API",
+      fast: "السريع",
+      standard: "العادي",
+      input: "{{price}} إدخال",
+      output: "{{price}} إخراج",
+      ratesCaption: "{{model}} · لكل مليون رمز",
+    },
     mode: {
       title: "وضع",
       searchPlaceholder: "أوضاع البحث...",
