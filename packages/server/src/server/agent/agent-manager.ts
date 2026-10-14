@@ -60,7 +60,7 @@ import {
   type ListImportableSessionsOptions,
 } from "./agent-sdk-types.js";
 import { buildArchivedAgentRecord, type ArchivedStoredAgentRecord } from "./agent-archive.js";
-import { toStoredAgentRecord } from "./agent-projections.js";
+import { toStoredAgentRecord, usageFromStoredCost } from "./agent-projections.js";
 import type { StoredAgentRecord, AgentStorage } from "./agent-storage.js";
 import type { AgentOwner } from "./agent-owner.js";
 import {
@@ -790,6 +790,11 @@ export class AgentManager {
   private paseoToolsEnabled = true;
   private paseoToolCatalogFactory: PaseoToolCatalogFactory | null = null;
   private readonly paseoToolPolicies = new Map<string, ProviderPaseoToolsPolicy | undefined>();
+  /**
+   * Session cost an agent had run up when its current provider session attached. Providers count
+   * from zero per session, so a resumed or reloaded agent adds this to keep its running total.
+   */
+  private readonly sessionCostBaseUsd = new Map<string, number>();
   private readonly resolvePaseoToolPolicy: (
     provider: AgentProvider,
   ) => ProviderPaseoToolsPolicy | undefined;
@@ -1534,6 +1539,7 @@ export class AgentManager {
     await this.requireExternalMcpSupport(session, providerLaunchConfig, launchContext);
     return this.registerSession(session, storedConfig, resolvedAgentId, {
       ...options,
+      lastUsage: usageFromStoredCost(record),
       launchEnv,
       persistence: handle,
       restoring: true,
@@ -2181,7 +2187,7 @@ export class AgentManager {
         persistence: record.persistence ?? null,
         historyPrimed: true,
         lastUserMessageAt: record.lastUserMessageAt ? new Date(record.lastUserMessageAt) : null,
-        lastUsage: undefined,
+        lastUsage: usageFromStoredCost(record),
         lastError: record.lastError ?? undefined,
         attention,
         internal: record.internal,
@@ -3808,6 +3814,7 @@ export class AgentManager {
         options?.initialTitle ?? null,
       );
 
+      this.setSessionCostBase(resolvedAgentId, options?.lastUsage);
       const now = new Date();
       const { durableTimelineHasRows } = await this.initializeAgentTimelineForRegister({
         agentId: resolvedAgentId,
@@ -4043,6 +4050,7 @@ export class AgentManager {
     this.agentStreamCoalescer.flushAndDiscard(agent.id);
     this.agents.delete(agent.id);
     this.previousStatuses.delete(agent.id);
+    this.sessionCostBaseUsd.delete(agent.id);
     if (agent.unsubscribeSession) {
       agent.unsubscribeSession();
       agent.unsubscribeSession = null;
@@ -4644,6 +4652,27 @@ export class AgentManager {
     );
   }
 
+  private setSessionCostBase(agentId: string, lastUsage: AgentUsage | undefined): void {
+    this.sessionCostBaseUsd.set(agentId, lastUsage?.sessionCostUsd ?? 0);
+  }
+
+  /**
+   * Adds the cost the agent ran up before its provider session attached, and keeps the last known
+   * costs on updates that carry none, so a usage update never drops them.
+   */
+  private withSessionCost(agent: ManagedAgent, usage: AgentUsage): AgentUsage {
+    const result = { ...usage };
+    if (usage.sessionCostUsd !== undefined) {
+      result.sessionCostUsd = (this.sessionCostBaseUsd.get(agent.id) ?? 0) + usage.sessionCostUsd;
+    } else if (agent.lastUsage?.sessionCostUsd !== undefined) {
+      result.sessionCostUsd = agent.lastUsage.sessionCostUsd;
+    }
+    if (result.turnCostUsd === undefined && agent.lastUsage?.turnCostUsd !== undefined) {
+      result.turnCostUsd = agent.lastUsage.turnCostUsd;
+    }
+    return result;
+  }
+
   private dispatchStreamEventByType(params: {
     agent: ActiveManagedAgent;
     event: AgentStreamEvent;
@@ -4660,7 +4689,7 @@ export class AgentManager {
         this.onStreamThreadStarted(agent);
         return undefined;
       case "usage_updated":
-        agent.lastUsage = event.usage;
+        agent.lastUsage = this.withSessionCost(agent, event.usage);
         this.emitState(agent);
         return undefined;
       case "mode_changed":
@@ -4818,7 +4847,7 @@ export class AgentManager {
     );
     if (terminalDisposition === "stale") return;
     if (event.usage) {
-      agent.lastUsage = { ...agent.lastUsage, ...event.usage };
+      agent.lastUsage = { ...agent.lastUsage, ...this.withSessionCost(agent, event.usage) };
     }
     // If no usage on turn_completed, keep lastUsage as-is so context window
     // data accumulated during streaming isn't lost when the provider omits
