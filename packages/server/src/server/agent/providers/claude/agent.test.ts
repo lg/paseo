@@ -3033,6 +3033,8 @@ describe("ClaudeAgentSession context window usage", () => {
         cachedInputTokens: 700,
         outputTokens: 400,
         totalCostUsd: 0.25,
+        turnCostUsd: expect.closeTo(0.000759, 10),
+        sessionCostUsd: expect.closeTo(0.000759, 10),
         contextWindowMaxTokens: 200_000,
         contextWindowUsedTokens: 175,
       });
@@ -3076,6 +3078,8 @@ describe("ClaudeAgentSession context window usage", () => {
         totalCostUsd: 0.25,
         contextWindowMaxTokens: 200_000,
         contextWindowUsedTokens: 175,
+        turnCostUsd: expect.closeTo(0.000759, 10),
+        sessionCostUsd: expect.closeTo(0.000759, 10),
       });
     } finally {
       await session.close();
@@ -3191,6 +3195,8 @@ describe("ClaudeAgentSession context window usage", () => {
         totalCostUsd: 0.25,
         contextWindowMaxTokens: 200_000,
         contextWindowUsedTokens: 17_261,
+        turnCostUsd: expect.closeTo(0.0723717, 10),
+        sessionCostUsd: expect.closeTo(0.0723717, 10),
       });
     } finally {
       await session.close();
@@ -3274,12 +3280,15 @@ describe("ClaudeAgentSession context window usage", () => {
         totalCostUsd: 0.25,
         contextWindowMaxTokens: 200_000,
         contextWindowUsedTokens: 175,
+        turnCostUsd: expect.closeTo(0.000759, 10),
+        sessionCostUsd: expect.closeTo(0.000759, 10),
       });
       expect(secondTurn.usage).toEqual({
         inputTokens: 1_000,
         cachedInputTokens: 200,
         outputTokens: 300,
         totalCostUsd: 0.1,
+        sessionCostUsd: expect.closeTo(0.000759, 10),
         contextWindowMaxTokens: 200_000,
       });
     } finally {
@@ -3302,6 +3311,8 @@ describe("ClaudeAgentSession context window usage", () => {
           usage: {
             contextWindowMaxTokens: 200_000,
             contextWindowUsedTokens: 150,
+            turnCostUsd: expect.closeTo(0.000384, 10),
+            sessionCostUsd: expect.closeTo(0.000384, 10),
           },
         }),
       );
@@ -3326,6 +3337,8 @@ describe("ClaudeAgentSession context window usage", () => {
           usage: {
             contextWindowMaxTokens: 200_000,
             contextWindowUsedTokens: 150,
+            turnCostUsd: expect.closeTo(0.000384, 10),
+            sessionCostUsd: expect.closeTo(0.000384, 10),
           },
         }),
       );
@@ -3356,6 +3369,8 @@ describe("ClaudeAgentSession context window usage", () => {
           usage: {
             contextWindowMaxTokens: 1_000_000,
             contextWindowUsedTokens: 150,
+            turnCostUsd: expect.closeTo(0.000256, 10),
+            sessionCostUsd: expect.closeTo(0.000256, 10),
           },
         }),
       );
@@ -3384,6 +3399,8 @@ describe("ClaudeAgentSession context window usage", () => {
           usage: {
             contextWindowMaxTokens: 200_000,
             contextWindowUsedTokens: 175,
+            turnCostUsd: expect.closeTo(0.000759, 10),
+            sessionCostUsd: expect.closeTo(0.000759, 10),
           },
         }),
       );
@@ -3427,6 +3444,8 @@ describe("ClaudeAgentSession context window usage", () => {
           usage: {
             contextWindowMaxTokens: 200_000,
             contextWindowUsedTokens: 20_300,
+            turnCostUsd: expect.closeTo(0.061668, 10),
+            sessionCostUsd: expect.closeTo(0.061668, 10),
           },
         }),
       );
@@ -3469,6 +3488,8 @@ describe("ClaudeAgentSession context window usage", () => {
           usage: {
             contextWindowMaxTokens: 200_000,
             contextWindowUsedTokens: 1_069,
+            turnCostUsd: expect.closeTo(0.001275, 10),
+            sessionCostUsd: expect.closeTo(0.001275, 10),
           },
         }),
       );
@@ -3533,6 +3554,8 @@ describe("ClaudeAgentSession context window usage", () => {
           usage: {
             contextWindowMaxTokens: 200_000,
             contextWindowUsedTokens: 55,
+            turnCostUsd: expect.closeTo(0.00090075, 10),
+            sessionCostUsd: expect.closeTo(0.00090075, 10),
           },
         }),
       );
@@ -3543,6 +3566,8 @@ describe("ClaudeAgentSession context window usage", () => {
           usage: {
             contextWindowMaxTokens: 200_000,
             contextWindowUsedTokens: 62,
+            turnCostUsd: expect.closeTo(0.00100575, 10),
+            sessionCostUsd: expect.closeTo(0.00100575, 10),
           },
         }),
       );
@@ -3581,6 +3606,8 @@ describe("ClaudeAgentSession context window usage", () => {
           usage: {
             contextWindowMaxTokens: 200_000,
             contextWindowUsedTokens: 704,
+            turnCostUsd: expect.closeTo(0.000759, 10),
+            sessionCostUsd: expect.closeTo(0.000759, 10),
           },
         }),
       );
@@ -3595,6 +3622,8 @@ describe("ClaudeAgentSession context window usage", () => {
             totalCostUsd: 0.04,
             contextWindowMaxTokens: 200_000,
             contextWindowUsedTokens: 704,
+            turnCostUsd: expect.closeTo(0.000759, 10),
+            sessionCostUsd: expect.closeTo(0.000759, 10),
           },
         }),
       );
@@ -3648,6 +3677,8 @@ describe("ClaudeAgentSession context window usage", () => {
             totalCostUsd: 0.04,
             contextWindowMaxTokens: 200_000,
             contextWindowUsedTokens: 704,
+            turnCostUsd: expect.closeTo(0.000759, 10),
+            sessionCostUsd: expect.closeTo(0.000759, 10),
           },
         }),
       );
