@@ -8,14 +8,20 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SidebarProjectEntry } from "@/hooks/use-sidebar-workspaces-list";
 import { SidebarProjectLauncher } from "@/components/sidebar/sidebar-project-launcher";
+import type { HostBadgeModel } from "@/hosts/appearance";
+import { createProjectIconTarget, type ProjectIconTarget } from "@/projects/icon-target";
 
 void testI18n;
 
-const { navigateMock, hostsState, multiplicityServerIds } = vi.hoisted(() => ({
-  navigateMock: vi.fn(),
-  hostsState: { value: [] as Array<{ serverId: string }> },
-  multiplicityServerIds: new Set<string>(),
-}));
+const { navigateMock, hostsState, multiplicityServerIds, iconByPlacement, hostBadges } = vi.hoisted(
+  () => ({
+    navigateMock: vi.fn(),
+    hostBadges: new Map<string, HostBadgeModel>(),
+    iconByPlacement: new Map<string, string>(),
+    hostsState: { value: [] as Array<{ serverId: string; label?: string }> },
+    multiplicityServerIds: new Set<string>(),
+  }),
+);
 
 vi.mock("expo-router", () => ({
   router: { navigate: navigateMock },
@@ -35,8 +41,18 @@ vi.mock("@/runtime/host-features", () => ({
     ),
 }));
 
+vi.mock("@/hosts/use-host-badges", () => ({
+  useHostBadges: () => hostBadges,
+}));
+
 vi.mock("@/projects/icons", () => ({
-  useProjectIcons: () => new Map<string, string | null>(),
+  useProjectIcons: ({ projects }: { projects: readonly ProjectIconTarget[] }) =>
+    new Map(
+      projects.map((target) => [
+        target.projectViewKey,
+        iconByPlacement.get(`${target.serverId}:${target.projectId}`) ?? null,
+      ]),
+    ),
 }));
 
 vi.mock("@/components/ui/tooltip", () => ({
@@ -125,12 +141,16 @@ const secondHostProject = project({
 let root: Root | null = null;
 let container: HTMLElement | null = null;
 
-function renderLauncher(projects: SidebarProjectEntry[], onBeforeNavigate?: () => void): void {
+function renderLauncher(
+  projects: SidebarProjectEntry[],
+  onBeforeNavigate?: () => void,
+  projectIconTargets: ProjectIconTarget[] = [],
+): void {
   act(() => {
     root?.render(
       <SidebarProjectLauncher
         projects={projects}
-        projectIconTargets={[]}
+        projectIconTargets={projectIconTargets}
         onBeforeNavigate={onBeforeNavigate}
       />,
     );
@@ -142,11 +162,17 @@ function launcherButtonIds(): string[] {
     document.querySelectorAll<HTMLElement>('[data-testid^="sidebar-project-launcher-"]'),
   )
     .map((element) => element.getAttribute("data-testid") ?? "")
-    .filter((testId) => !testId.endsWith("-tooltip"));
+    .filter((testId) => !testId.endsWith("-tooltip") && !testId.endsWith("-host-badge"));
+}
+
+function byTestId(testId: string): Element | undefined {
+  return Array.from(document.querySelectorAll("[data-testid]")).find(
+    (element) => element.getAttribute("data-testid") === testId,
+  );
 }
 
 function requireButton(viewKey: string): HTMLElement {
-  const button = document.querySelector(`[data-testid="sidebar-project-launcher-${viewKey}"]`);
+  const button = byTestId(`sidebar-project-launcher-${viewKey}`);
   if (!(button instanceof HTMLElement)) {
     throw new Error(`Missing launcher button for ${viewKey}`);
   }
@@ -160,6 +186,8 @@ beforeEach(() => {
   hostsState.value = [{ serverId: "srv-1" }, { serverId: "srv-2" }, { serverId: "srv-3" }];
   multiplicityServerIds.clear();
   multiplicityServerIds.add("srv-2");
+  iconByPlacement.clear();
+  hostBadges.clear();
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -239,6 +267,78 @@ describe("SidebarProjectLauncher", () => {
     expect(navigateMock.mock.calls).toEqual([
       ["/new?serverId=srv-2&dir=%2Frepo%2Fgamma&name=Gamma&projectId=proj-gamma"],
     ]);
+  });
+
+  it("shows one icon per host and badges icons that share a name per host appearance", () => {
+    // srv-1 is a host whose badge is hidden, so it is absent from the map.
+    hostBadges.set("srv-2", {
+      serverId: "srv-2",
+      label: "studio",
+      color: "violet",
+      showLabel: false,
+    });
+    hostBadges.set("srv-3", { serverId: "srv-3", label: "mini", color: "none", showLabel: true });
+    const clawsOnTwoHosts = project({
+      viewKey: "claws",
+      projectName: "claws",
+      projectKind: "git",
+      hosts: [
+        { serverId: "srv-1", iconWorkingDir: "/repo/claws", worktreeSupport: "supported" },
+        { serverId: "srv-2", iconWorkingDir: "/studio/claws", worktreeSupport: "supported" },
+        { serverId: "srv-3", iconWorkingDir: "/remote/claws", worktreeSupport: "supported" },
+      ],
+    });
+    renderLauncher([gitProject, clawsOnTwoHosts]);
+
+    const laptopKey = JSON.stringify(["claws", "srv-1"]);
+    const studioKey = JSON.stringify(["claws", "srv-2"]);
+    const miniKey = JSON.stringify(["claws", "srv-3"]);
+    expect(launcherButtonIds()).toEqual([
+      "sidebar-project-launcher-alpha",
+      `sidebar-project-launcher-${laptopKey}`,
+      `sidebar-project-launcher-${studioKey}`,
+      `sidebar-project-launcher-${miniKey}`,
+    ]);
+    const badge = (key: string) => byTestId(`sidebar-project-launcher-${key}-host-badge`);
+    expect(badge(laptopKey)).toBeUndefined();
+    expect(badge(studioKey)?.textContent).toBe("");
+    expect(badge(miniKey)?.textContent).toBe("M");
+    expect(badge("alpha")).toBeUndefined();
+
+    act(() => {
+      fireEvent.click(requireButton(miniKey));
+    });
+    expect(navigateMock.mock.calls).toEqual([
+      ["/new?serverId=srv-3&dir=%2Fremote%2Fclaws&name=claws&projectId=claws"],
+    ]);
+  });
+
+  it("shows each host's own icon and falls back to the project icon", () => {
+    const clawsOnThreeHosts = project({
+      viewKey: "claws",
+      projectName: "claws",
+      projectKind: "git",
+      hosts: [
+        { serverId: "srv-1", iconWorkingDir: "/repo/claws", worktreeSupport: "supported" },
+        { serverId: "srv-2", iconWorkingDir: "/other/claws", worktreeSupport: "supported" },
+        { serverId: "srv-3", iconWorkingDir: "/remote/claws", worktreeSupport: "supported" },
+      ],
+    });
+    iconByPlacement.set("srv-1:claws", "data:image/png;base64,TE9DQUw=");
+    iconByPlacement.set("srv-3:claws", "data:image/png;base64,UkVNT1RF");
+    const projectIconTarget = createProjectIconTarget({
+      projectViewKey: "claws",
+      placement: clawsOnThreeHosts.hosts[0],
+    });
+    renderLauncher([clawsOnThreeHosts], undefined, projectIconTarget ? [projectIconTarget] : []);
+
+    const iconSrc = (serverId: string) =>
+      requireButton(JSON.stringify(["claws", serverId]))
+        .querySelector("img")
+        ?.getAttribute("src");
+    expect(iconSrc("srv-1")).toBe("data:image/png;base64,TE9DQUw=");
+    expect(iconSrc("srv-2")).toBe("data:image/png;base64,TE9DQUw=");
+    expect(iconSrc("srv-3")).toBe("data:image/png;base64,UkVNT1RF");
   });
 
   it("renders nothing when no project can start a workspace", () => {
