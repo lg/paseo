@@ -2216,6 +2216,10 @@ export const fr: TranslationResources = {
         label: "Toujours afficher le raisonnement",
         description: "Afficher par défaut le raisonnement de l’agent entièrement déplié",
       },
+      defaultModes: {
+        title: "Modes par défaut",
+        description: "Le mode de départ des nouveaux agents pour chaque fournisseur.",
+      },
       composer: {
         title: "Zone de saisie",
       },

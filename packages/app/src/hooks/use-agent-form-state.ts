@@ -13,7 +13,11 @@ import {
 } from "@/provider-selection/provider-selection";
 import { filterSelectableModels } from "@/provider-selection/model-catalog";
 import { OptimisticFormPreferences } from "@/create-agent-preferences/optimistic-preferences";
-import { applyAgentProfilePreferences } from "@/create-agent-preferences/preferences";
+import {
+  applyAgentProfilePreferences,
+  applyDefaultModes,
+} from "@/create-agent-preferences/preferences";
+import { useAppSettings } from "@/hooks/use-settings";
 import { useProvidersSnapshot } from "./use-providers-snapshot";
 import {
   useFormPreferences,
@@ -147,7 +151,17 @@ async function persistProviderPreferences(input: {
 export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFormStateResult {
   const { serverId, initialValues, workingDir, isVisible = true, isCreateFlow = true } = options;
 
-  const { preferences, isLoading: isPreferencesLoading, updatePreferences } = useFormPreferences();
+  const {
+    preferences: storedPreferences,
+    isLoading: isFormPreferencesLoading,
+    updatePreferences,
+  } = useFormPreferences();
+  const { settings, isLoading: isSettingsLoading } = useAppSettings();
+  const preferences = useMemo(
+    () => applyDefaultModes(storedPreferences, settings.defaultModes),
+    [settings.defaultModes, storedPreferences],
+  );
+  const isPreferencesLoading = isFormPreferencesLoading || isSettingsLoading;
   const preferenceOverlayRef = useRef(new OptimisticFormPreferences(preferences));
 
   useEffect(() => {

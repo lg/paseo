@@ -155,6 +155,20 @@ export function mergeProviderPreferences(args: {
   };
 }
 
+/** Replaces each provider's last used mode with the default mode set in settings. */
+export function applyDefaultModes(
+  preferences: FormPreferences,
+  defaultModes: Record<string, string>,
+): FormPreferences {
+  const entries = Object.entries(defaultModes);
+  if (entries.length === 0) return preferences;
+  const providerPreferences = { ...preferences.providerPreferences };
+  for (const [provider, mode] of entries) {
+    providerPreferences[provider] = { ...providerPreferences[provider], mode };
+  }
+  return { ...preferences, providerPreferences };
+}
+
 export function mergeCreateAgentSelectionPreferences(args: {
   preferences: FormPreferences;
   provider: AgentProvider | null;

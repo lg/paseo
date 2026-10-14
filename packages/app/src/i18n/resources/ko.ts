@@ -2179,6 +2179,10 @@ export const ko: TranslationResources = {
         label: "추론 항상 펼치기",
         description: "에이전트의 사고 및 추론 블록을 기본적으로 모두 펼쳐 표시합니다.",
       },
+      defaultModes: {
+        title: "기본 모드",
+        description: "공급자별로 새 에이전트가 시작하는 모드입니다.",
+      },
       composer: {
         title: "작성기",
       },

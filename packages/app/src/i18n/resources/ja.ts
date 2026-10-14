@@ -2188,6 +2188,10 @@ export const ja: TranslationResources = {
         label: "常に思考プロセスを展開",
         description: "デフォルトでAIのエージェント思考・推論ブロックを完全に展開して表示します",
       },
+      defaultModes: {
+        title: "デフォルトモード",
+        description: "プロバイダーごとに新しいエージェントが開始するモード。",
+      },
       composer: {
         title: "コンポーザー",
       },

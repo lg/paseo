@@ -9,6 +9,7 @@ import {
 } from "@/components/settings";
 import { isNative } from "@/constants/platform";
 import { useAppSettings, type AppSettings } from "@/hooks/use-settings";
+import { DefaultModesSection } from "@/screens/settings/chat/default-modes-section";
 
 const TOOL_CALL_DETAIL_LEVELS: readonly AppSettings["toolCallDetailLevel"][] = [
   "detailed",
@@ -101,6 +102,7 @@ export function ChatSection() {
           />
         </SettingsCard>
       </SettingsSection>
+      <DefaultModesSection />
     </View>
   );
 }
