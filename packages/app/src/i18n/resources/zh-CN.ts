@@ -2155,7 +2155,7 @@ export const zhCN: TranslationResources = {
         description: "输入框中显示模式选择器的位置",
         options: {
           show: "显示",
-          hideOnNewWorkspaces: "在新工作区中隐藏",
+          newWorkspacesOnly: "仅在新工作区中",
           hide: "全部隐藏",
         },
       },

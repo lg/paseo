@@ -2216,7 +2216,7 @@ export const ru: TranslationResources = {
         description: "Где поле ввода показывает выбор режима",
         options: {
           show: "Показывать",
-          hideOnNewWorkspaces: "Скрывать в новых рабочих пространствах",
+          newWorkspacesOnly: "Только в новых рабочих пространствах",
           hide: "Скрывать везде",
         },
       },

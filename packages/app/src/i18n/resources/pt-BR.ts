@@ -2215,7 +2215,7 @@ export const ptBR: TranslationResources = {
         description: "Onde o compositor mostra o seletor de modo",
         options: {
           show: "Mostrar",
-          hideOnNewWorkspaces: "Ocultar em novos espaços de trabalho",
+          newWorkspacesOnly: "Somente em novos espaços de trabalho",
           hide: "Ocultar em todos os lugares",
         },
       },

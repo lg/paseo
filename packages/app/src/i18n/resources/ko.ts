@@ -2191,7 +2191,7 @@ export const ko: TranslationResources = {
         description: "작성기에 모드 선택기를 표시할 위치",
         options: {
           show: "표시",
-          hideOnNewWorkspaces: "새 워크스페이스에서 숨기기",
+          newWorkspacesOnly: "새 워크스페이스에서만",
           hide: "모든 곳에서 숨기기",
         },
       },

@@ -2232,7 +2232,7 @@ export const es: TranslationResources = {
         description: "Dónde muestra el compositor el selector de modo",
         options: {
           show: "Mostrar",
-          hideOnNewWorkspaces: "Ocultar en espacios de trabajo nuevos",
+          newWorkspacesOnly: "Solo en espacios de trabajo nuevos",
           hide: "Ocultar en todas partes",
         },
       },

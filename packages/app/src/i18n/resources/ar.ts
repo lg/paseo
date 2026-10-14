@@ -2180,7 +2180,7 @@ export const ar: TranslationResources = {
         description: "مكان عرض محدد الوضع في محرر الرسائل",
         options: {
           show: "إظهار",
-          hideOnNewWorkspaces: "إخفاء في مساحات العمل الجديدة",
+          newWorkspacesOnly: "في مساحات العمل الجديدة فقط",
           hide: "إخفاء في كل مكان",
         },
       },

@@ -42,7 +42,7 @@ export type PullRequestOpenLocation = "main" | "side" | "explorer";
 export type SidebarWorkspaceTrailing = "diff" | "timestamp" | "none";
 export type ToolCallDetailLevel = "overview" | "detailed";
 /** Where the composer shows the mode selector (the one holding bypass/full access). */
-export type ModeControlVisibility = "show" | "hideOnNewWorkspaces" | "hide";
+export type ModeControlVisibility = "show" | "newWorkspacesOnly" | "hide";
 
 const ThemePreferenceSchema = z.enum([
   ...THEME_OPTIONS.map((option) => option.name),
@@ -267,7 +267,7 @@ const StoredAppSettingsSchema = z
     // COMPAT(compactToolCalls): migrated in v0.1.105, remove after 2027-01-12.
     compactToolCalls: z.boolean().optional().catch(undefined),
     chatOutlineEnabled: z.boolean().catch(true),
-    modeControlVisibility: z.enum(["show", "hideOnNewWorkspaces", "hide"]).catch("show"),
+    modeControlVisibility: z.enum(["show", "newWorkspacesOnly", "hide"]).catch("show"),
     defaultModes: z.record(z.string(), z.string()).catch({}),
     vimKeybindings: z.boolean().catch(false),
     openInSidePane: z

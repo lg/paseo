@@ -18,7 +18,7 @@ const TOOL_CALL_DETAIL_LEVELS: readonly AppSettings["toolCallDetailLevel"][] = [
 
 const MODE_CONTROL_VISIBILITIES: readonly AppSettings["modeControlVisibility"][] = [
   "show",
-  "hideOnNewWorkspaces",
+  "newWorkspacesOnly",
   "hide",
 ];
 

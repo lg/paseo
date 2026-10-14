@@ -2200,7 +2200,7 @@ export const ja: TranslationResources = {
         description: "コンポーザーでモード選択を表示する場所",
         options: {
           show: "表示",
-          hideOnNewWorkspaces: "新しいワークスペースでは非表示",
+          newWorkspacesOnly: "新しいワークスペースのみ",
           hide: "すべて非表示",
         },
       },

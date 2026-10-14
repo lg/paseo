@@ -210,7 +210,7 @@ describe("loadAppSettingsFromStorage", () => {
     const stored = await loadAppSettingsFromStorage(
       makeDeps({
         storage: createInMemoryKeyValueStorage({
-          [APP_SETTINGS_KEY]: JSON.stringify({ modeControlVisibility: "hideOnNewWorkspaces" }),
+          [APP_SETTINGS_KEY]: JSON.stringify({ modeControlVisibility: "newWorkspacesOnly" }),
         }),
       }),
     );
@@ -222,7 +222,7 @@ describe("loadAppSettingsFromStorage", () => {
       }),
     );
 
-    expect(stored.modeControlVisibility).toBe("hideOnNewWorkspaces");
+    expect(stored.modeControlVisibility).toBe("newWorkspacesOnly");
     expect(unknown.modeControlVisibility).toBe("show");
   });
 
