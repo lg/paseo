@@ -195,6 +195,7 @@ import type { PushNotifications } from "./push/index.js";
 import {
   archivePersistedWorkspaceRecord,
   archiveWorkspaceContents,
+  unarchiveWorkspaceContents,
 } from "./workspace-archive-service.js";
 import type { ServiceProxySubsystem } from "./service-proxy.js";
 import { renameCurrentBranch as renameCurrentBranchDefault } from "../utils/checkout-git.js";
@@ -927,6 +928,10 @@ export class Session {
       isDirectory: (path) => this.filesystem.isDirectory(path),
       unarchiveWorkspace: async (workspace) => {
         await this.workspaceProvisioning.ensureWorkspaceRecordUnarchived(workspace);
+        await unarchiveWorkspaceContents(
+          { agentManager, agentStorage, sessionLogger: this.sessionLogger },
+          workspace,
+        );
       },
     });
     this.checkoutSession = new CheckoutSession({
