@@ -17,6 +17,7 @@ import {
   type ArchiveDependencies,
   type ArchiveResult,
   resolveWorkspaceIdAtPath,
+  unarchiveWorkspaceContents,
 } from "./workspace-archive-service.js";
 import { WorkspaceAutomationBlockedError } from "./workspace-automation-gate.js";
 
@@ -886,5 +887,35 @@ describe("resolveWorkspaceIdAtPath", () => {
     );
 
     expect(result).toBe("ws-nested");
+  });
+});
+
+describe("unarchiveWorkspaceContents", () => {
+  test("restores the agents archived with the workspace and keeps earlier closed tabs archived", async () => {
+    const workspaceId = "ws-unarchive";
+    const unarchived: string[] = [];
+
+    await unarchiveWorkspaceContents(
+      {
+        agentManager: {
+          unarchiveSnapshot: vi.fn(async (agentId: string) => {
+            unarchived.push(agentId);
+            return true;
+          }),
+          notifyAgentState: vi.fn(),
+        },
+        agentStorage: {
+          listByWorkspace: async () =>
+            [
+              { id: "agent-open", workspaceId, archivedAt: "2026-10-14T16:14:41.919Z" },
+              { id: "agent-closed-tab", workspaceId, archivedAt: "2026-10-14T15:00:00.000Z" },
+              { id: "agent-active", workspaceId, archivedAt: null },
+            ] as StoredAgentRecord[],
+        },
+      },
+      { workspaceId, archivedAt: "2026-10-14T16:14:42.100Z" },
+    );
+
+    expect(unarchived).toEqual(["agent-open"]);
   });
 });
