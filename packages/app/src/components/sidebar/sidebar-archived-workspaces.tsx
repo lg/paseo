@@ -8,6 +8,13 @@ import { SidebarArchivedEnd } from "@/components/sidebar/sidebar-archived-end";
 import { resolveSidebarWorkspacePrimaryLabel } from "@/components/sidebar/sidebar-workspace-title";
 import { useAppSettings } from "@/hooks/use-settings";
 import { useCompactTimeAgo } from "@/hooks/use-time-ago";
+import type { SidebarProjectEntry } from "@/hooks/use-sidebar-workspaces-list";
+import type { HostBadgeModel } from "@/hosts/appearance";
+import { HostCornerBadge } from "@/hosts/host-corner-badge";
+import {
+  resolveProjectIconHostBadge,
+  useProjectIconHostBadges,
+} from "@/hosts/use-project-icon-host-badges";
 import { createProjectIconTarget, type ProjectIconTarget } from "@/projects/icon-target";
 import { useProjectIcons } from "@/projects/icons";
 import { createProjectViewKey } from "@/projects/workspace-structure";
@@ -35,6 +42,7 @@ const DAY_LINE_TOP = DAY_LABEL_LINE_HEIGHT / 2 + DAY_PILL_INSET_Y;
 /** A row action button's 14px icon plus its padding. */
 const ACTION_BUTTON_SIZE = 18;
 const ACTION_BUTTON_GAP = 2;
+const HOST_BADGE_SIZE = 10;
 
 const ThemedArchiveRestore = withUnistyles(ArchiveRestore);
 const ThemedTrash2 = withUnistyles(Trash2);
@@ -45,6 +53,8 @@ const foregroundMutedColorMapping = (theme: Theme) => ({ color: theme.colors.for
 interface ArchivedRow {
   workspace: ArchivedWorkspace;
   projectViewKey: string;
+  /** `serverId:projectId`. A project on two hosts has one view key but an icon per host. */
+  placementKey: string;
 }
 
 interface ArchivedDay {
@@ -65,11 +75,13 @@ interface ArchivedDay {
  */
 export function SidebarArchivedWorkspaces({
   workspaces,
+  projects,
   projectIconTargets,
   onWorkspacePress,
   onEndVisibleChange,
 }: {
   workspaces: readonly ArchivedWorkspace[];
+  projects: readonly SidebarProjectEntry[];
   projectIconTargets: readonly ProjectIconTarget[];
   onWorkspacePress?: () => void;
   onEndVisibleChange: (visible: boolean) => void;
@@ -82,7 +94,8 @@ export function SidebarArchivedWorkspaces({
     const nextDays: ArchivedDay[] = [];
     const targets = new Map<string, ProjectIconTarget>();
     for (const workspace of workspaces) {
-      const liveTarget = liveTargetByProject.get(`${workspace.serverId}:${workspace.projectId}`);
+      const placementKey = `${workspace.serverId}:${workspace.projectId}`;
+      const liveTarget = liveTargetByProject.get(placementKey);
       // A project still in the sidebar keeps its view key, so the fallback icon color matches.
       const projectViewKey =
         liveTarget?.projectViewKey ??
@@ -91,29 +104,28 @@ export function SidebarArchivedWorkspaces({
           serverId: workspace.serverId,
           projectId: workspace.projectId,
         });
-      const target =
-        liveTarget ??
-        createProjectIconTarget({
-          projectViewKey,
-          placement: {
-            serverId: workspace.serverId,
-            projectId: workspace.projectId,
-            iconWorkingDir: workspace.iconWorkingDir,
-          },
-        });
-      if (target) targets.set(projectViewKey, target);
+      const target = createProjectIconTarget({
+        projectViewKey: placementKey,
+        placement: liveTarget ?? {
+          serverId: workspace.serverId,
+          projectId: workspace.projectId,
+          iconWorkingDir: workspace.iconWorkingDir,
+        },
+      });
+      if (target) targets.set(placementKey, target);
       const dayKey = archivedDayKey(workspace.archivedAt);
       let day = nextDays[nextDays.length - 1];
       if (day?.key !== dayKey) {
         day = { key: dayKey, label: archivedDayLabel(workspace.archivedAt, today), rows: [] };
         nextDays.push(day);
       }
-      day.rows.push({ workspace, projectViewKey });
+      day.rows.push({ workspace, projectViewKey, placementKey });
     }
     return { days: nextDays, iconTargets: [...targets.values()] };
   }, [projectIconTargets, today, workspaces]);
 
-  const iconByProjectViewKey = useProjectIcons({ projects: iconTargets });
+  const iconByPlacementKey = useProjectIcons({ projects: iconTargets });
+  const projectIconHostBadges = useProjectIconHostBadges(projects);
 
   if (days.length === 0) return null;
 
@@ -133,7 +145,8 @@ export function SidebarArchivedWorkspaces({
               <ArchivedWorkspaceRow
                 key={row.workspace.key}
                 row={row}
-                iconDataUri={iconByProjectViewKey.get(row.projectViewKey) ?? null}
+                iconDataUri={iconByPlacementKey.get(row.placementKey) ?? null}
+                hostBadge={resolveProjectIconHostBadge(projectIconHostBadges, row.workspace)}
                 onWorkspacePress={onWorkspacePress}
               />
             ))}
@@ -148,10 +161,12 @@ export function SidebarArchivedWorkspaces({
 const ArchivedWorkspaceRow = memo(function ArchivedWorkspaceRow({
   row,
   iconDataUri,
+  hostBadge,
   onWorkspacePress,
 }: {
   row: ArchivedRow;
   iconDataUri: string | null;
+  hostBadge: HostBadgeModel | null;
   onWorkspacePress?: () => void;
 }) {
   const {
@@ -223,6 +238,15 @@ const ArchivedWorkspaceRow = memo(function ArchivedWorkspaceRow({
             size={ICON_SIZE.md}
             textStyle={styles.iconFallbackText}
           />
+          {hostBadge ? (
+            <HostCornerBadge
+              badge={hostBadge}
+              size={HOST_BADGE_SIZE}
+              backdrop={isHovered ? "surfaceSidebarHover" : "surfaceSidebar"}
+              style={styles.hostBadgePosition}
+              testID={`sidebar-archived-host-badge-${workspace.key}`}
+            />
+          ) : null}
         </View>
         <Text style={styles.label} numberOfLines={1}>
           {label}
@@ -391,6 +415,11 @@ const styles = StyleSheet.create((theme) => ({
   },
   icon: {
     opacity: 0.6,
+  },
+  // Overhangs the icon's bottom-right corner, like the status badge on live rows.
+  hostBadgePosition: {
+    right: -4,
+    bottom: -4,
   },
   // Holds the time and, on hover, the action buttons over it, so the row keeps its width.
   trailing: {
