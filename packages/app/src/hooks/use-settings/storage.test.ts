@@ -227,6 +227,26 @@ describe("loadAppSettingsFromStorage", () => {
     expect(unknown.modeControlVisibility).toBe("show");
   });
 
+  it("loads stored default modes and drops a malformed value back to none", async () => {
+    const stored = await loadAppSettingsFromStorage(
+      makeDeps({
+        storage: createInMemoryKeyValueStorage({
+          [APP_SETTINGS_KEY]: JSON.stringify({ defaultModes: { claude: "bypassPermissions" } }),
+        }),
+      }),
+    );
+    const malformed = await loadAppSettingsFromStorage(
+      makeDeps({
+        storage: createInMemoryKeyValueStorage({
+          [APP_SETTINGS_KEY]: JSON.stringify({ defaultModes: { claude: 1 } }),
+        }),
+      }),
+    );
+
+    expect(stored.defaultModes).toEqual({ claude: "bypassPermissions" });
+    expect(malformed.defaultModes).toEqual({});
+  });
+
   it("defaults sidebar navigation items to an empty preference list", async () => {
     const deps = makeDeps();
 

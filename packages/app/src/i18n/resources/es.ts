@@ -2220,6 +2220,10 @@ export const es: TranslationResources = {
         description:
           "Mostrar los bloques de pensamiento y razonamiento del agente totalmente expandidos de forma predeterminada",
       },
+      defaultModes: {
+        title: "Modos predeterminados",
+        description: "El modo con el que empiezan los agentes nuevos de cada proveedor.",
+      },
       composer: {
         title: "Compositor",
       },

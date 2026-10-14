@@ -106,6 +106,8 @@ export interface AppSettings {
   toolCallDetailLevel: ToolCallDetailLevel;
   chatOutlineEnabled: boolean;
   modeControlVisibility: ModeControlVisibility;
+  /** Mode new agents start in, by provider. A missing provider starts in its last used mode. */
+  defaultModes: Record<string, string>;
   vimKeybindings: boolean;
   /** Desktop-only preferences for implicit opens into the ordinary side pane. */
   openInSidePane: OpenInSidePanePreferences;
@@ -163,6 +165,7 @@ export const DEFAULT_CLIENT_SETTINGS: AppSettings = {
   toolCallDetailLevel: "detailed",
   chatOutlineEnabled: true,
   modeControlVisibility: "show",
+  defaultModes: {},
   vimKeybindings: false,
   openInSidePane: DEFAULT_OPEN_IN_SIDE_PANE_PREFERENCES,
   pullRequestOpenLocation: "explorer",
@@ -265,6 +268,7 @@ const StoredAppSettingsSchema = z
     compactToolCalls: z.boolean().optional().catch(undefined),
     chatOutlineEnabled: z.boolean().catch(true),
     modeControlVisibility: z.enum(["show", "hideOnNewWorkspaces", "hide"]).catch("show"),
+    defaultModes: z.record(z.string(), z.string()).catch({}),
     vimKeybindings: z.boolean().catch(false),
     openInSidePane: z
       .object({

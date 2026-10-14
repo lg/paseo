@@ -2168,6 +2168,10 @@ export const ar: TranslationResources = {
         label: "عرض التفكير دائماً",
         description: "إظهار تفكير الوكيل وخطوات الاستدلال بشكل كامل بشكل افتراضي",
       },
+      defaultModes: {
+        title: "الأوضاع الافتراضية",
+        description: "الوضع الذي يبدأ به الوكلاء الجدد لكل مزوّد.",
+      },
       composer: {
         title: "محرر الرسائل",
       },

@@ -2203,6 +2203,10 @@ export const ptBR: TranslationResources = {
         description:
           "Mostrar os blocos de pensamento e raciocínio do agente totalmente expandidos por padrão",
       },
+      defaultModes: {
+        title: "Modos padrão",
+        description: "O modo em que novos agentes de cada provedor começam.",
+      },
       composer: {
         title: "Compositor",
       },

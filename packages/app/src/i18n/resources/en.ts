@@ -2292,6 +2292,10 @@ export const en = {
         label: "Always expand reasoning",
         description: "Show agent thinking and chain-of-thought blocks fully expanded by default",
       },
+      defaultModes: {
+        title: "Default modes",
+        description: "The mode new agents start in for each provider.",
+      },
       composer: {
         title: "Composer",
       },

@@ -2143,6 +2143,10 @@ export const zhCN: TranslationResources = {
         label: "始终展开推理过程",
         description: "默认情况下完全展开 AI 的思考和推理过程",
       },
+      defaultModes: {
+        title: "默认模式",
+        description: "每个提供方的新智能体启动时使用的模式。",
+      },
       composer: {
         title: "输入框",
       },

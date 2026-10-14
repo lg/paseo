@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CreateAgentPreferencesService } from "./service";
 import {
   applyAgentProfilePreferences,
+  applyDefaultModes,
   mergeCreateAgentSelectionPreferences,
   mergeProviderPreferences,
   parseFormPreferences,
@@ -9,6 +10,28 @@ import {
 import { FakeCreateAgentPreferenceStorage } from "./test-utils/fake-preference-storage";
 
 describe("create agent preferences", () => {
+  it("replaces the last used mode with the default mode for providers that have one", () => {
+    const preferences = {
+      provider: "claude",
+      providerPreferences: {
+        claude: { model: "opus", mode: "plan" },
+        codex: { mode: "auto" },
+      },
+    };
+
+    expect(
+      applyDefaultModes(preferences, { claude: "bypassPermissions", opencode: "build" }),
+    ).toEqual({
+      provider: "claude",
+      providerPreferences: {
+        claude: { model: "opus", mode: "bypassPermissions" },
+        codex: { mode: "auto" },
+        opencode: { mode: "build" },
+      },
+    });
+    expect(applyDefaultModes(preferences, {})).toBe(preferences);
+  });
+
   it("keeps the selected mode after saving model and thinking", async () => {
     const storage = new FakeCreateAgentPreferenceStorage();
     const preferences = new CreateAgentPreferencesService(storage);
