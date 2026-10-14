@@ -2304,7 +2304,7 @@ export const en = {
         description: "Where the composer shows the mode selector",
         options: {
           show: "Show",
-          hideOnNewWorkspaces: "Hide on new workspaces",
+          newWorkspacesOnly: "Only on new workspaces",
           hide: "Hide everywhere",
         },
       },

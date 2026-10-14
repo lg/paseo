@@ -170,7 +170,7 @@ export interface DraftAgentControlsProps {
   disabled?: boolean;
   modelSelectorServerId?: string | null;
   isCompactLayout?: boolean;
-  /** Set by the new workspace surfaces so the mode selector can be hidden there. */
+  /** Set by the new workspace surfaces, which the mode selector setting treats apart. */
   isNewWorkspace?: boolean;
 }
 

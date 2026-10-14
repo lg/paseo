@@ -239,8 +239,8 @@ export function AgentModeControl({
 
 export function useIsModeControlVisible(isNewWorkspace: boolean): boolean {
   const visibility = useSettings((settings) => settings.modeControlVisibility);
-  if (visibility === "hide") return false;
-  return !(visibility === "hideOnNewWorkspaces" && isNewWorkspace);
+  if (visibility === "newWorkspacesOnly") return isNewWorkspace;
+  return visibility === "show";
 }
 
 const EMPTY_MODES: AgentMode[] = [];

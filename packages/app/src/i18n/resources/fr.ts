@@ -2228,7 +2228,7 @@ export const fr: TranslationResources = {
         description: "Où la zone de saisie affiche le sélecteur de mode",
         options: {
           show: "Afficher",
-          hideOnNewWorkspaces: "Masquer sur les nouveaux espaces de travail",
+          newWorkspacesOnly: "Seulement sur les nouveaux espaces de travail",
           hide: "Masquer partout",
         },
       },
