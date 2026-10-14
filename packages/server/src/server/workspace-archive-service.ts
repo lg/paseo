@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import type { Logger } from "pino";
 
 import type { AgentManager } from "./agent/agent-manager.js";
+import type { AgentUnarchiveController } from "./agent/agent-prompt.js";
 import type { AgentStorage, StoredAgentRecord } from "./agent/agent-storage.js";
 import type { WorkspaceGitService } from "./workspace-git-service.js";
 import type { ForgeService } from "../services/forge-service.js";
@@ -565,6 +566,48 @@ export async function archiveWorkspaceContents(
   }
 
   return archivedAgents;
+}
+
+// Archiving a workspace archives its agents right before the workspace record, so those agents
+// carry an archivedAt just under the workspace's. Agents archived well before that were closed
+// tabs and stay archived.
+const ARCHIVED_WITH_WORKSPACE_WINDOW_MS = 60_000;
+
+// Undoes archiveWorkspaceContents when a workspace is unarchived, bringing back the agents that
+// were open when it was archived. Call with the record as it was before it was unarchived.
+export async function unarchiveWorkspaceContents(
+  dependencies: {
+    agentManager: AgentUnarchiveController;
+    agentStorage: Pick<AgentStorage, "listByWorkspace">;
+    sessionLogger?: Logger;
+  },
+  workspace: Pick<PersistedWorkspaceRecord, "workspaceId" | "archivedAt">,
+): Promise<void> {
+  if (!workspace.archivedAt) return;
+  const workspaceArchivedAt = Date.parse(workspace.archivedAt);
+  const records = await dependencies.agentStorage.listByWorkspace(workspace.workspaceId);
+  const agentIds = records
+    .filter(
+      (record) =>
+        record.archivedAt &&
+        workspaceArchivedAt - Date.parse(record.archivedAt) <= ARCHIVED_WITH_WORKSPACE_WINDOW_MS,
+    )
+    .map((record) => record.id);
+  const results = await Promise.allSettled(
+    agentIds.map(async (agentId) => {
+      if (await dependencies.agentManager.unarchiveSnapshot(agentId)) {
+        dependencies.agentManager.notifyAgentState(agentId);
+      }
+    }),
+  );
+  for (const result of results) {
+    if (result.status === "rejected") {
+      dependencies.sessionLogger?.warn(
+        { err: result.reason, workspaceId: workspace.workspaceId },
+        "Failed to unarchive agent with its workspace; continuing",
+      );
+    }
+  }
 }
 
 // True when, after archiving
