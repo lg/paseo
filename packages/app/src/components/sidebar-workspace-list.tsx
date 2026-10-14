@@ -1968,6 +1968,7 @@ export function SidebarWorkspaceList({
       {listFooterComponent}
       <SidebarArchivedWorkspaces
         workspaces={archived.workspaces}
+        projects={projects}
         projectIconTargets={projectIconTargets}
         onWorkspacePress={onWorkspacePress}
         onEndVisibleChange={archived.setEndVisible}
