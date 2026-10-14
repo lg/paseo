@@ -43,6 +43,10 @@ vi.mock("@/runtime/host-features", () => ({
     new Map(serverIds.map((serverId) => [serverId, false])),
 }));
 
+vi.mock("@/hosts/use-host-badges", () => ({
+  useHostBadges: () => new Map(),
+}));
+
 vi.mock("@/projects/icons", () => ({
   useProjectIcons: () => new Map<string, string | null>(),
 }));
