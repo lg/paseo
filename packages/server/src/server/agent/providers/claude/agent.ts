@@ -59,6 +59,7 @@ import { withClaudeReplayHistory, type ClaudeReplayHistory } from "./transcript-
 import { ClaudeSidechainTracker } from "./sidechain-tracker.js";
 import { readClaudeSubagentHandback } from "./subagent-handback.js";
 import { ClaudeTaskState } from "./task-state.js";
+import { ClaudeTurnCost } from "./turn-cost.js";
 import {
   ClaudeTaskProtocolSource,
   type ClaudeHookObservationInput,
@@ -2184,6 +2185,8 @@ function readClaudeParentToolUseId(message: SDKMessage): string | null {
   return typeof parentToolUseId === "string" && parentToolUseId.length > 0 ? parentToolUseId : null;
 }
 
+const MAIN_THREAD_COST_KEY = "main";
+
 class ClaudeContextUsageState {
   private contextWindowMaxTokens: number | undefined;
   private streamRequestInputUsage: StreamRequestInputUsage | undefined;
@@ -2191,7 +2194,10 @@ class ClaudeContextUsageState {
   private compactedContextWindowUsedTokens: number | undefined;
   private completedResultTurns = 0;
 
-  constructor(initialContextWindowMaxTokens?: number) {
+  constructor(
+    private readonly turnCost: ClaudeTurnCost,
+    initialContextWindowMaxTokens?: number,
+  ) {
     this.contextWindowMaxTokens = initialContextWindowMaxTokens;
   }
 
@@ -2199,6 +2205,7 @@ class ClaudeContextUsageState {
     this.streamRequestInputUsage = undefined;
     this.streamRequestOutputTokens = undefined;
     this.compactedContextWindowUsedTokens = undefined;
+    this.turnCost.beginTurn();
   }
 
   setInitialContextWindowMaxTokens(contextWindowMaxTokens: number | undefined): void {
@@ -2214,6 +2221,7 @@ class ClaudeContextUsageState {
   }
 
   buildStreamUsageEvent(event: unknown): AgentStreamEvent | null {
+    const costChanged = this.turnCost.observe(event, MAIN_THREAD_COST_KEY);
     const streamEvent = toObjectRecord(event);
     if (!streamEvent) {
       return null;
@@ -2222,14 +2230,14 @@ class ClaudeContextUsageState {
     if (eventType === "message_start") {
       const inputUsage = readStreamRequestInputUsage(streamEvent);
       if (!inputUsage) {
-        return null;
+        return costChanged ? this.createUsageUpdatedEvent(this.lastKnownUsedTokens()) : null;
       }
       this.streamRequestInputUsage = inputUsage;
       this.streamRequestOutputTokens = 0;
     } else if (eventType === "message_delta") {
       const outputTokens = readStreamRequestOutputTokens(streamEvent);
       if (typeof outputTokens !== "number") {
-        return null;
+        return costChanged ? this.createUsageUpdatedEvent(this.lastKnownUsedTokens()) : null;
       }
       this.streamRequestOutputTokens = outputTokens;
       if (this.streamRequestInputUsage) {
@@ -2243,10 +2251,18 @@ class ClaudeContextUsageState {
     }
 
     const usedTokens = this.streamUsedTokens();
-    if (usedTokens === undefined) {
+    if (usedTokens === undefined && !costChanged) {
       return null;
     }
-    return this.createUsageUpdatedEvent(usedTokens);
+    return this.createUsageUpdatedEvent(this.lastKnownUsedTokens());
+  }
+
+  /** Subagent requests add to the turn cost but never to the parent's context window. */
+  buildSidechainStreamUsageEvent(event: unknown, parentToolUseId: string): AgentStreamEvent | null {
+    if (!this.turnCost.observe(event, parentToolUseId)) {
+      return null;
+    }
+    return this.createUsageUpdatedEvent(this.lastKnownUsedTokens());
   }
 
   buildResultUsage(
@@ -2263,6 +2279,7 @@ class ClaudeContextUsageState {
         outputTokens: message.usage.output_tokens,
         totalCostUsd: message.total_cost_usd,
       };
+      this.assignCost(usage);
 
       const modelContextWindowMaxTokens = this.recordModelUsage(message.modelUsage, modelId);
       if (this.contextWindowMaxTokens !== undefined) {
@@ -2299,13 +2316,30 @@ class ClaudeContextUsageState {
     return usedTokens > 0 ? usedTokens : undefined;
   }
 
-  private createUsageUpdatedEvent(contextWindowUsedTokens: number): AgentStreamEvent {
-    const usage: AgentUsage = {
-      contextWindowUsedTokens,
-    };
+  private assignCost(usage: AgentUsage): void {
+    const turnCostUsd = this.turnCost.totalUsd;
+    if (turnCostUsd !== undefined) {
+      usage.turnCostUsd = turnCostUsd;
+    }
+    const sessionCostUsd = this.turnCost.sessionUsd;
+    if (sessionCostUsd !== undefined) {
+      usage.sessionCostUsd = sessionCostUsd;
+    }
+  }
+
+  private lastKnownUsedTokens(): number | undefined {
+    return this.streamUsedTokens() ?? this.compactedContextWindowUsedTokens;
+  }
+
+  private createUsageUpdatedEvent(contextWindowUsedTokens: number | undefined): AgentStreamEvent {
+    const usage: AgentUsage = {};
+    if (contextWindowUsedTokens !== undefined) {
+      usage.contextWindowUsedTokens = contextWindowUsedTokens;
+    }
     if (this.contextWindowMaxTokens !== undefined) {
       usage.contextWindowMaxTokens = this.contextWindowMaxTokens;
     }
+    this.assignCost(usage);
     return {
       type: "usage_updated",
       provider: "claude",
@@ -2324,6 +2358,7 @@ class ClaudeContextUsageState {
     if (postTokens !== undefined) {
       usage.contextWindowUsedTokens = postTokens;
     }
+    this.assignCost(usage);
     return {
       type: "usage_updated",
       provider: "claude",
@@ -2484,6 +2519,10 @@ class ClaudeAgentSession implements AgentSession {
     this.resolveBinary = options.resolveBinary;
     this.rewindSdk = options.rewindSdk ?? realClaudeRewindSdk;
     this.contextUsage = new ClaudeContextUsageState(
+      new ClaudeTurnCost({
+        fallbackModel: () => this.lastRuntimeModel ?? this.config.model ?? null,
+        fastMode: () => this.resolveFastModeSetting() === true,
+      }),
       getClaudeContextWindowMaxTokens(this.config.model),
     );
     const handle = options.handle;
@@ -4766,7 +4805,7 @@ class ClaudeAgentSession implements AgentSession {
   ): Promise<AgentStreamEvent[]> {
     const parentToolUseId = readClaudeParentToolUseId(message);
     if (parentToolUseId) {
-      return this.translateSidechainFrameToEvents(message, parentToolUseId);
+      return this.translateSidechainMessageToEvents(message, parentToolUseId);
     }
 
     const events: AgentStreamEvent[] = [];
@@ -4852,6 +4891,18 @@ class ClaudeAgentSession implements AgentSession {
   private appendTaskStateEvent(message: SDKMessage, events: AgentStreamEvent[]): void {
     const item = this.taskState.observe(message);
     if (item) events.push({ type: "timeline", provider: "claude", item });
+  }
+
+  private translateSidechainMessageToEvents(
+    message: SDKMessage,
+    parentToolUseId: string,
+  ): AgentStreamEvent[] {
+    const sidechainEvents = this.translateSidechainFrameToEvents(message, parentToolUseId);
+    const usageEvent =
+      message.type === "stream_event"
+        ? this.contextUsage.buildSidechainStreamUsageEvent(message.event, parentToolUseId)
+        : null;
+    return usageEvent ? [...sidechainEvents, usageEvent] : sidechainEvents;
   }
 
   /**

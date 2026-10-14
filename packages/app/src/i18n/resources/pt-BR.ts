@@ -237,6 +237,16 @@ export const ptBR: TranslationResources = {
       on: "Ativado",
       off: "Desativado",
     },
+    cost: {
+      turn: "Turno",
+      session: "Sessão",
+      apiRates: "Calculado com preços da API",
+      fast: "Rápido",
+      standard: "Padrão",
+      input: "{{price}} entrada",
+      output: "{{price}} saída",
+      ratesCaption: "{{model}} · por MTok",
+    },
     mode: {
       title: "Modo",
       searchPlaceholder: "Buscar modos...",
