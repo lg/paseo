@@ -82,28 +82,27 @@ export function resolveSidebarProjectLocalPath(
 // directories add a second workspace. Mirrors the gate used by the global "New
 // workspace" affordances (use-global-new-workspace-action.ts and left-sidebar's
 // SidebarNewWorkspaceHeaderRow): `canCreateWorktree || supportsMultiplicity`.
-function resolveNewWorkspaceTarget(
+export function resolveNewWorkspaceTargets(
   project: SidebarProjectEntry,
   supportsMultiplicityByServerId: ReadonlyMap<string, boolean>,
-): SidebarProjectHostTarget | null {
-  for (const host of project.hosts) {
+): SidebarProjectHostTarget[] {
+  return project.hosts.flatMap((host) => {
     if (
       host.worktreeSupport === "unsupported" &&
       !supportsMultiplicityByServerId.get(host.serverId)
     ) {
-      continue;
+      return [];
     }
     const target = hostTarget(host);
-    if (target) return target;
-  }
-  return null;
+    return target ? [target] : [];
+  });
 }
 
 function projectTrailingAction(
   project: SidebarProjectEntry,
   supportsMultiplicityByServerId: ReadonlyMap<string, boolean>,
 ): SidebarProjectTrailingAction {
-  const target = resolveNewWorkspaceTarget(project, supportsMultiplicityByServerId);
+  const target = resolveNewWorkspaceTargets(project, supportsMultiplicityByServerId)[0];
   return target ? { kind: "new_workspace", target } : { kind: "none" };
 }
 
