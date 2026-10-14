@@ -80,9 +80,19 @@ export function archivedWorkspacesFromHistory(
   );
 }
 
-/** The divider label above a day of archived workspaces: "Today", then the date. */
-export function archivedDayLabel(archivedAt: Date, now: Date = new Date()): string {
-  if (archivedDayKey(archivedAt) === archivedDayKey(now)) return "Today";
+/**
+ * The divider label above a day of History: "Today", "Yesterday", then the date. Callers with
+ * translations pass their own names for the two relative days.
+ */
+export function archivedDayLabel(
+  archivedAt: Date,
+  now: Date = new Date(),
+  names: { today: string; yesterday: string } = { today: "Today", yesterday: "Yesterday" },
+): string {
+  const dayKey = archivedDayKey(archivedAt);
+  if (dayKey === archivedDayKey(now)) return names.today;
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (dayKey === archivedDayKey(yesterday)) return names.yesterday;
   return archivedAt.toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",
