@@ -235,6 +235,16 @@ export const en = {
       on: "On",
       off: "Off",
     },
+    cost: {
+      turn: "Turn",
+      session: "Session",
+      apiRates: "Calculated at API rates",
+      fast: "Fast",
+      standard: "Standard",
+      input: "{{price}} in",
+      output: "{{price}} out",
+      ratesCaption: "{{model}} · per MTok",
+    },
     mode: {
       title: "Mode",
       searchPlaceholder: "Search modes...",

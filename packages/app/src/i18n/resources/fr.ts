@@ -240,6 +240,16 @@ export const fr: TranslationResources = {
       on: "Activé",
       off: "Désactivé",
     },
+    cost: {
+      turn: "Tour",
+      session: "Session",
+      apiRates: "Calculé aux tarifs de l'API",
+      fast: "Rapide",
+      standard: "Standard",
+      input: "{{price}} entrée",
+      output: "{{price}} sortie",
+      ratesCaption: "{{model}} · par MTok",
+    },
     mode: {
       title: "Mode",
       searchPlaceholder: "Rechercher un mode…",

@@ -237,6 +237,16 @@ export const ko: TranslationResources = {
       on: "켜짐",
       off: "꺼짐",
     },
+    cost: {
+      turn: "턴",
+      session: "세션",
+      apiRates: "API 가격 기준",
+      fast: "빠른 모드",
+      standard: "표준",
+      input: "입력 {{price}}",
+      output: "출력 {{price}}",
+      ratesCaption: "{{model}} · 100만 토큰당",
+    },
     mode: {
       title: "모드",
       searchPlaceholder: "모드 검색...",
