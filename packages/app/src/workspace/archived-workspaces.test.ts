@@ -225,13 +225,20 @@ describe("archiving a workspace", () => {
 describe("archivedDayLabel", () => {
   const now = new Date(2026, 9, 10, 9, 0);
 
-  it("names today, then each day before it by its date", () => {
+  it("names today and yesterday, then each day before them by its date", () => {
     const date = (day: number) =>
       new Date(2026, 9, day).toLocaleDateString(undefined, { month: "short", day: "numeric" });
     expect(archivedDayLabel(new Date(2026, 9, 10, 0, 5), now)).toBe("Today");
-    expect(archivedDayLabel(new Date(2026, 9, 9, 23, 59), now)).toBe(date(9));
+    expect(archivedDayLabel(new Date(2026, 9, 9, 23, 59), now)).toBe("Yesterday");
+    expect(archivedDayLabel(new Date(2026, 9, 8, 23, 59), now)).toBe(date(8));
     expect(archivedDayLabel(new Date(2026, 9, 3, 12, 0), now)).toBe(date(3));
     expect(archivedDayLabel(new Date(2025, 11, 31, 12, 0), now)).toContain("2025");
+  });
+
+  it("uses the names it is given for today and yesterday", () => {
+    const names = { today: "Hoy", yesterday: "Ayer" };
+    expect(archivedDayLabel(new Date(2026, 9, 10, 8, 0), now, names)).toBe("Hoy");
+    expect(archivedDayLabel(new Date(2026, 9, 9, 8, 0), now, names)).toBe("Ayer");
   });
 
   it("splits days at local midnight", () => {
