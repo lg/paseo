@@ -2188,6 +2188,18 @@ export const ja: TranslationResources = {
         label: "常に思考プロセスを展開",
         description: "デフォルトでAIのエージェント思考・推論ブロックを完全に展開して表示します",
       },
+      composer: {
+        title: "コンポーザー",
+      },
+      modeControlVisibility: {
+        label: "モード選択",
+        description: "コンポーザーでモード選択を表示する場所",
+        options: {
+          show: "表示",
+          hideOnNewWorkspaces: "新しいワークスペースでは非表示",
+          hide: "すべて非表示",
+        },
+      },
       toolCallDetail: {
         label: "ツール呼び出しの表示",
         description: "タイムラインでのツール呼び出しの表示方法",

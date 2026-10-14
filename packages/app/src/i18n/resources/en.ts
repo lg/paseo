@@ -2292,6 +2292,18 @@ export const en = {
         label: "Always expand reasoning",
         description: "Show agent thinking and chain-of-thought blocks fully expanded by default",
       },
+      composer: {
+        title: "Composer",
+      },
+      modeControlVisibility: {
+        label: "Mode selector",
+        description: "Where the composer shows the mode selector",
+        options: {
+          show: "Show",
+          hideOnNewWorkspaces: "Hide on new workspaces",
+          hide: "Hide everywhere",
+        },
+      },
       toolCallDetail: {
         label: "Tool call display",
         description: "How tool calls appear in the timeline",

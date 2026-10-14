@@ -2204,6 +2204,18 @@ export const ru: TranslationResources = {
         description:
           "По умолчанию полностью разворачивать блоки размышлений и хода рассуждений агента",
       },
+      composer: {
+        title: "Поле ввода",
+      },
+      modeControlVisibility: {
+        label: "Выбор режима",
+        description: "Где поле ввода показывает выбор режима",
+        options: {
+          show: "Показывать",
+          hideOnNewWorkspaces: "Скрывать в новых рабочих пространствах",
+          hide: "Скрывать везде",
+        },
+      },
       toolCallDetail: {
         label: "Отображение вызовов инструментов",
         description: "Как вызовы инструментов отображаются на временной шкале",

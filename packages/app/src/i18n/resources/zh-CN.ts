@@ -2143,6 +2143,18 @@ export const zhCN: TranslationResources = {
         label: "始终展开推理过程",
         description: "默认情况下完全展开 AI 的思考和推理过程",
       },
+      composer: {
+        title: "输入框",
+      },
+      modeControlVisibility: {
+        label: "模式选择器",
+        description: "输入框中显示模式选择器的位置",
+        options: {
+          show: "显示",
+          hideOnNewWorkspaces: "在新工作区中隐藏",
+          hide: "全部隐藏",
+        },
+      },
       toolCallDetail: {
         label: "工具调用显示",
         description: "工具调用在时间线中的显示方式",

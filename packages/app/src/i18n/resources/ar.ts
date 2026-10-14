@@ -2168,6 +2168,18 @@ export const ar: TranslationResources = {
         label: "عرض التفكير دائماً",
         description: "إظهار تفكير الوكيل وخطوات الاستدلال بشكل كامل بشكل افتراضي",
       },
+      composer: {
+        title: "محرر الرسائل",
+      },
+      modeControlVisibility: {
+        label: "محدد الوضع",
+        description: "مكان عرض محدد الوضع في محرر الرسائل",
+        options: {
+          show: "إظهار",
+          hideOnNewWorkspaces: "إخفاء في مساحات العمل الجديدة",
+          hide: "إخفاء في كل مكان",
+        },
+      },
       toolCallDetail: {
         label: "عرض استدعاءات الأدوات",
         description: "كيفية ظهور استدعاءات الأدوات في المخطط الزمني",

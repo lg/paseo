@@ -394,6 +394,7 @@ export function WorkspaceSetupDialog() {
         ? {
             ...composerState.agentControls,
             disabled: pendingAction !== null,
+            isNewWorkspace: true,
           }
         : undefined,
     [composerState, pendingAction],

@@ -15,6 +15,12 @@ const TOOL_CALL_DETAIL_LEVELS: readonly AppSettings["toolCallDetailLevel"][] = [
   "overview",
 ];
 
+const MODE_CONTROL_VISIBILITIES: readonly AppSettings["modeControlVisibility"][] = [
+  "show",
+  "hideOnNewWorkspaces",
+  "hide",
+];
+
 export function ChatSection() {
   const { t } = useTranslation();
   const { settings, updateSettings } = useAppSettings();
@@ -24,6 +30,15 @@ export function ChatSection() {
       TOOL_CALL_DETAIL_LEVELS.map((value) => ({
         value,
         label: t(`settings.general.toolCallDetail.options.${value}`),
+      })),
+    [t],
+  );
+
+  const modeControlVisibilityOptions = useMemo(
+    () =>
+      MODE_CONTROL_VISIBILITIES.map((value) => ({
+        value,
+        label: t(`settings.general.modeControlVisibility.options.${value}`),
       })),
     [t],
   );
@@ -39,6 +54,12 @@ export function ChatSection() {
   );
   const changeChatOutline = useCallback(
     (chatOutlineEnabled: boolean) => void updateSettings({ chatOutlineEnabled }),
+    [updateSettings],
+  );
+
+  const changeModeControlVisibility = useCallback(
+    (modeControlVisibility: AppSettings["modeControlVisibility"]) =>
+      void updateSettings({ modeControlVisibility }),
     [updateSettings],
   );
 
@@ -67,6 +88,17 @@ export function ChatSection() {
               onValueChange={changeChatOutline}
             />
           )}
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection title={t("settings.general.composer.title")}>
+        <SettingsCard>
+          <SettingsSelect
+            label={t("settings.general.modeControlVisibility.label")}
+            hint={t("settings.general.modeControlVisibility.description")}
+            value={settings.modeControlVisibility}
+            options={modeControlVisibilityOptions}
+            onValueChange={changeModeControlVisibility}
+          />
         </SettingsCard>
       </SettingsSection>
     </View>
