@@ -241,6 +241,16 @@ export const ru: TranslationResources = {
       on: "Включено",
       off: "Выключено",
     },
+    cost: {
+      turn: "Ход",
+      session: "Сессия",
+      apiRates: "По ценам API",
+      fast: "Быстрый",
+      standard: "Обычный",
+      input: "{{price}} ввод",
+      output: "{{price}} вывод",
+      ratesCaption: "{{model}} · за 1 млн токенов",
+    },
     mode: {
       title: "Режим",
       searchPlaceholder: "Поиск режимов...",

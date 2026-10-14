@@ -235,6 +235,10 @@ export interface AgentUsage {
   cachedInputTokens?: number;
   outputTokens?: number;
   totalCostUsd?: number;
+  /** API list price of the current or last turn, estimated from its token counts. */
+  turnCostUsd?: number;
+  /** API list price of every turn since the provider session started. */
+  sessionCostUsd?: number;
   contextWindowMaxTokens?: number;
   contextWindowUsedTokens?: number;
 }

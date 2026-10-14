@@ -1,4 +1,12 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "expo-router";
 import {
@@ -93,6 +101,7 @@ import {
   PluginToolbarSlot,
   usePluginToolbarWidth,
 } from "@/composer/agent-controls/plugin-toolbar-slot";
+import { TurnCostLabel } from "@/composer/agent-controls/turn-cost-label";
 import {
   useAgentProfileEditor,
   useAgentProfilePicker,
@@ -138,6 +147,8 @@ interface ControlledAgentControlsProps {
   modeControl?: AgentModeControlValue | null;
   modelSelectorServerId?: string | null;
   isCompactLayout?: boolean;
+  /** Rendered at the end of the toolbar row, after the feature toggles. */
+  trailing?: ReactNode;
 }
 
 export interface DraftAgentControlsProps {
@@ -451,6 +462,7 @@ function ControlledAgentControls({
   modeControl,
   modelSelectorServerId = null,
   isCompactLayout,
+  trailing,
 }: ControlledAgentControlsProps) {
   const { t } = useTranslation();
   const isCompactFormFactor = useIsCompactFormFactor();
@@ -720,6 +732,7 @@ function ControlledAgentControls({
             onLayout={handlePluginItemsLayout}
           />
         ) : null}
+        {trailing}
       </View>
     </ComposerControlLayoutProvider>
   );
@@ -1276,6 +1289,11 @@ export const AgentControls = memo(function AgentControls({
     [refreshSnapshot],
   );
 
+  const turnCostLabel = useMemo(
+    () => <TurnCostLabel serverId={serverId} agentId={agentId} />,
+    [agentId, serverId],
+  );
+
   if (!agent) {
     return null;
   }
@@ -1310,6 +1328,7 @@ export const AgentControls = memo(function AgentControls({
             modeControl={modeControl}
             modelSelectorServerId={serverId}
             isCompactLayout={isCompactLayout}
+            trailing={turnCostLabel}
           />
         </>
       ) : null}
