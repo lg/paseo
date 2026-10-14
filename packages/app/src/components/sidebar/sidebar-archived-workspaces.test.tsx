@@ -7,11 +7,14 @@ import { act, fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { SidebarArchivedWorkspaces } from "@/components/sidebar/sidebar-archived-workspaces";
+import type { SidebarProjectEntry } from "@/hooks/use-sidebar-workspaces-list";
+import type { HostBadgeModel } from "@/hosts/appearance";
 import type { ArchivedWorkspace } from "@/workspace/archived-workspaces";
 
 void testI18n;
 
-const { unarchiveState, deleteState, navigateToAgent } = vi.hoisted(() => ({
+const { unarchiveState, deleteState, navigateToAgent, hostBadges } = vi.hoisted(() => ({
+  hostBadges: new Map<string, HostBadgeModel>(),
   unarchiveState: { unarchive: vi.fn(), pending: false },
   deleteState: { deleteWorkspace: vi.fn(), pending: false },
   navigateToAgent: vi.fn(),
@@ -51,6 +54,7 @@ vi.mock("@/workspace/use-workspace-delete", () => ({
 }));
 vi.mock("@/utils/navigate-to-agent", () => ({ navigateToAgent }));
 vi.mock("@/projects/icons", () => ({ useProjectIcons: () => new Map() }));
+vi.mock("@/hosts/use-host-badges", () => ({ useHostBadges: () => hostBadges }));
 vi.mock("@/hooks/use-settings", () => ({
   useAppSettings: () => ({ settings: { workspaceTitleSource: "title" } }),
 }));
@@ -75,14 +79,18 @@ const DELETE_TEST_ID = `sidebar-archived-delete-${WORKSPACE.key}`;
 let root: Root | null = null;
 let container: HTMLElement | null = null;
 
-function render(): void {
+function render(
+  workspaces: ArchivedWorkspace[] = [WORKSPACE],
+  projects: SidebarProjectEntry[] = [],
+): void {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
   act(() => {
     root?.render(
       <SidebarArchivedWorkspaces
-        workspaces={[WORKSPACE]}
+        workspaces={workspaces}
+        projects={projects}
         projectIconTargets={[]}
         onEndVisibleChange={vi.fn()}
       />,
@@ -215,5 +223,74 @@ describe("SidebarArchivedWorkspaces unarchive button", () => {
 
     expect(requireElement(DELETE_TEST_ID).getAttribute("aria-disabled")).toBe("true");
     expect(requireElement(UNARCHIVE_TEST_ID).getAttribute("aria-disabled")).toBe("true");
+  });
+});
+
+describe("SidebarArchivedWorkspaces host badge", () => {
+  beforeEach(() => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    document.body.innerHTML = "";
+    hostBadges.clear();
+  });
+
+  afterEach(() => {
+    act(() => root?.unmount());
+    container?.remove();
+    root = null;
+    container = null;
+    vi.unstubAllGlobals();
+  });
+
+  it("badges rows whose project name exists on more than one host", () => {
+    hostBadges.set("server-2", {
+      serverId: "server-2",
+      label: "claws-5",
+      color: "none",
+      showLabel: true,
+    });
+    const remote: ArchivedWorkspace = {
+      ...WORKSPACE,
+      key: "server-2:workspace-2",
+      serverId: "server-2",
+      workspaceId: "workspace-2",
+      projectId: "project-2",
+    };
+    const project: SidebarProjectEntry = {
+      viewKey: "project",
+      projectName: "Project",
+      projectKind: "git",
+      iconWorkingDir: "/repo/project",
+      hosts: [
+        {
+          serverId: "server-1",
+          projectId: "project-1",
+          iconWorkingDir: "/repo/project",
+          worktreeSupport: "supported",
+        },
+        {
+          serverId: "server-2",
+          projectId: "project-2",
+          iconWorkingDir: "/repo/project",
+          worktreeSupport: "supported",
+        },
+      ],
+      workspaces: [],
+    };
+    render([WORKSPACE, remote], [project]);
+
+    expect(query(`sidebar-archived-host-badge-${WORKSPACE.key}`)).toBeNull();
+    expect(query(`sidebar-archived-host-badge-${remote.key}`)?.textContent).toBe("C");
+  });
+
+  it("leaves rows unbadged when the project name is on one host", () => {
+    hostBadges.set("server-1", {
+      serverId: "server-1",
+      label: "laptop",
+      color: "none",
+      showLabel: true,
+    });
+    render();
+
+    expect(query(`sidebar-archived-host-badge-${WORKSPACE.key}`)).toBeNull();
   });
 });
