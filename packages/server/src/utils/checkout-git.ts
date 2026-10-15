@@ -2035,10 +2035,6 @@ async function resolveFactsPullRequestLookupTarget(input: {
   const metadataTarget = inspected.currentBranch
     ? buildPullRequestLookupTargetFromMetadata(metadata, inspected.currentBranch)
     : null;
-  if (metadataTarget) {
-    return metadataTarget;
-  }
-
   let target = buildInitialPullRequestLookupTarget({
     currentBranch: inspected.currentBranch,
     branchRemoteName: input.branchRemoteName,
@@ -2047,6 +2043,19 @@ async function resolveFactsPullRequestLookupTarget(input: {
     originRemoteUrl: inspected.remoteUrl,
     resolvedBaseRef: input.resolvedBaseRef,
   });
+  if (metadataTarget) {
+    // An ownerless pin only records the branch name. When the branch tracks the
+    // same name on a fork remote, that remote owns the PR head.
+    if (
+      !metadataTarget.headRepositoryOwner &&
+      target?.headRepositoryOwner &&
+      target.headRef === metadataTarget.headRef
+    ) {
+      return target;
+    }
+    return metadataTarget;
+  }
+
   if (
     inspected.currentBranch &&
     target?.headRef === inspected.currentBranch &&
