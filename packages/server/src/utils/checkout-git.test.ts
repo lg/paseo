@@ -3023,6 +3023,35 @@ const x = 1;
     });
   });
 
+  it("takes the head owner from a fork the pinned branch tracks", async () => {
+    execFileSync("git", ["branch", "feature/forked"], { cwd: repoDir });
+    execFileSync("git", ["remote", "add", "origin", "https://github.com/acme/repo.git"], {
+      cwd: repoDir,
+    });
+    execFileSync("git", ["remote", "add", "fork", "https://github.com/contributor/repo.git"], {
+      cwd: repoDir,
+    });
+    const workspaceDir = join(paseoHome, "worktrees", "repo", "forked-worktree");
+    mkdirSync(join(paseoHome, "worktrees", "repo"), { recursive: true });
+    execFileSync("git", ["worktree", "add", workspaceDir, "feature/forked"], { cwd: repoDir });
+    writePaseoWorktreeMetadata(workspaceDir, {
+      baseRefName: "main",
+      changeRequestLookupTarget: {
+        headRef: "feature/forked",
+        localBranchName: "feature/forked",
+      },
+    });
+    execFileSync("git", ["config", "branch.feature/forked.remote", "fork"], { cwd: repoDir });
+    execFileSync("git", ["config", "branch.feature/forked.merge", "refs/heads/feature/forked"], {
+      cwd: repoDir,
+    });
+
+    expect(await readPullRequestLookupTargetFromFacts(workspaceDir, paseoHome)).toMatchObject({
+      headRef: "feature/forked",
+      headRepositoryOwner: "contributor",
+    });
+  });
+
   it("uses the checked-out branch when a managed worktree has no metadata", async () => {
     execFileSync("git", ["branch", "feature/unpinned"], { cwd: repoDir });
     const workspaceDir = join(paseoHome, "worktrees", "repo", "unpinned-worktree");
