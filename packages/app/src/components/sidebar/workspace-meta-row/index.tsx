@@ -62,6 +62,7 @@ const dangerMapping = (theme: Theme) => ({ color: theme.colors.statusDanger });
  */
 export function WorkspaceMetaRow({
   currentBranch,
+  worktreeSlug,
   projectName,
   hostBadge,
   prHint,
@@ -69,6 +70,7 @@ export function WorkspaceMetaRow({
   labels = EMPTY_LABELS,
 }: {
   currentBranch: string | null;
+  worktreeSlug?: string | null;
   projectName: string | null;
   hostBadge: HostBadgeModel | null;
   prHint: PrHint | null;
@@ -78,6 +80,7 @@ export function WorkspaceMetaRow({
   const { rowItems, checksDisplay } = useSidebarMetaPreferences();
   const items = selectMetaRowItems({
     currentBranch,
+    worktreeSlug,
     projectName,
     hasHostBadge: hostBadge !== null,
     prHint,
@@ -112,7 +115,7 @@ function MetaItemNode({
   leading: boolean;
 }): ReactNode {
   if (item.kind === "branch") {
-    return <IdentityItem kind="branch" name={item.name} />;
+    return <IdentityItem kind="branch" name={item.name} worktreeSlug={item.worktreeSlug} />;
   }
   if (item.kind === "project") {
     return <IdentityItem kind="project" name={item.name} />;
@@ -132,7 +135,15 @@ function MetaItemNode({
   return <ServiceItem summary={item.summary} />;
 }
 
-function IdentityItem({ kind, name }: { kind: "branch" | "project"; name: string }) {
+function IdentityItem({
+  kind,
+  name,
+  worktreeSlug = null,
+}: {
+  kind: "branch" | "project";
+  name: string;
+  worktreeSlug?: string | null;
+}) {
   const Icon = kind === "branch" ? ThemedGitBranch : ThemedFolder;
   return (
     <View style={styles.identityItem} testID={`sidebar-workspace-${kind}`}>
@@ -141,6 +152,7 @@ function IdentityItem({ kind, name }: { kind: "branch" | "project"; name: string
       </View>
       <Text style={styles.identityText} numberOfLines={1}>
         {name}
+        {worktreeSlug ? <Text style={styles.worktreeSlug}> ({worktreeSlug})</Text> : null}
       </Text>
     </View>
   );
@@ -338,6 +350,9 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.sm,
     lineHeight: 14,
     flexShrink: 1,
+  },
+  worktreeSlug: {
+    color: theme.colors.foregroundExtraMuted,
   },
   itemPressed: {
     opacity: 0.82,
