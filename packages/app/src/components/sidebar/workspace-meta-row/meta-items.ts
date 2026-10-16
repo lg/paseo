@@ -16,13 +16,21 @@ import type { WorkspaceServiceSummary } from "./service-summary";
  * carries.
  */
 export type MetaRowItem =
-  | { kind: "branch"; name: string }
+  | { kind: "branch"; name: string; worktreeSlug: string | null }
   | { kind: "project"; name: string }
   | { kind: "host" }
   | { kind: "changeRequest"; hint: PrHint }
   | { kind: "checks"; summary: CheckSummary; label: boolean }
   | { kind: "services"; summary: WorkspaceServiceSummary }
   | { kind: "labels"; labels: readonly WorkspaceLabelDefinition[] };
+
+/** The worktree's directory name, when it no longer matches the branch it carries. */
+export function selectWorktreeSlugHint(
+  branch: string | null,
+  worktreeSlug: string | null | undefined,
+): string | null {
+  return worktreeSlug && worktreeSlug !== branch ? worktreeSlug : null;
+}
 
 /**
  * Which peers a row should draw, given what it knows and what the user left switched on.
@@ -36,6 +44,7 @@ export type MetaRowItem =
  */
 export function selectMetaRowItems(input: {
   currentBranch: string | null;
+  worktreeSlug?: string | null;
   projectName: string | null;
   hasHostBadge: boolean;
   prHint: PrHint | null;
@@ -57,7 +66,11 @@ export function selectMetaRowItems(input: {
   const items: MetaRowItem[] = [];
 
   if (currentBranch && visible.branch) {
-    items.push({ kind: "branch", name: currentBranch });
+    items.push({
+      kind: "branch",
+      name: currentBranch,
+      worktreeSlug: selectWorktreeSlugHint(currentBranch, input.worktreeSlug),
+    });
   }
   if (projectName && visible.project) {
     items.push({ kind: "project", name: projectName });
