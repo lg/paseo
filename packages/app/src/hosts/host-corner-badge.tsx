@@ -3,7 +3,7 @@ import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { Server } from "lucide-react-native";
 import type { HostBadgeModel } from "@/hosts/appearance";
 import { identityColor } from "@/styles/identity-colors";
-import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
+import type { SurfaceBackdrop } from "@/styles/surface-backdrop";
 import type { Theme } from "@/styles/theme";
 
 const ThemedServer = withUnistyles(Server);
@@ -28,7 +28,7 @@ export function HostCornerBadge({
   badge: HostBadgeModel;
   size: number;
   /** The surface behind the icon, so the badge's ring reads as cut out of the icon. */
-  backdrop?: SidebarSurfaceBackdrop;
+  backdrop?: SurfaceBackdrop;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 }) {
@@ -54,8 +54,12 @@ export function HostCornerBadge({
   );
 }
 
-function backdropStyle(backdrop: SidebarSurfaceBackdrop) {
+function backdropStyle(backdrop: SurfaceBackdrop) {
   switch (backdrop) {
+    case "surface0":
+      return styles.onSurface0;
+    case "surface1":
+      return styles.onSurface1;
     case "surfaceSidebar":
       return styles.onSidebar;
     case "surfaceSidebarHover":
@@ -87,5 +91,7 @@ const styles = StyleSheet.create((theme) => ({
   onSidebar: { borderColor: theme.colors.surfaceSidebar },
   onSidebarHover: { borderColor: theme.colors.surfaceSidebarHover },
   onSidebarSelected: { borderColor: theme.colors.surfaceSidebarSelected },
+  onSurface0: { borderColor: theme.colors.surface0 },
+  onSurface1: { borderColor: theme.colors.surface1 },
   onSurface2: { borderColor: theme.colors.surface2 },
 }));
