@@ -3094,6 +3094,8 @@ export class Session {
         return this.handleProjectRemoveRequest(msg);
       case "workspace.title.set.request":
         return this.handleWorkspaceTitleSetRequest(msg.workspaceId, msg.title, msg.requestId);
+      case "workspace.title.generate.request":
+        return this.handleWorkspaceTitleGenerateRequest(msg.workspaceId, msg.requestId);
       case "workspace.pin.set.request":
         return this.handleWorkspacePinSetRequest(msg.workspaceId, msg.pinned, msg.requestId);
       default:
@@ -3939,6 +3941,77 @@ export class Session {
           title: null,
           error: getErrorMessageOr(error, "Failed to set workspace title"),
         },
+      });
+    }
+  }
+
+  private async handleWorkspaceTitleGenerateRequest(
+    workspaceId: string,
+    requestId: string,
+  ): Promise<void> {
+    const respond = (payload: { title: string | null; error: string | null }) =>
+      this.emit({
+        type: "workspace.title.generate.response",
+        payload: { requestId, workspaceId, accepted: payload.error === null, ...payload },
+      });
+
+    try {
+      const workspace = await this.workspaceRegistry.get(workspaceId);
+      if (!workspace || workspace.archivedAt) {
+        respond({ title: null, error: "Workspace not found" });
+        return;
+      }
+      const agents = (await this.agentStorage.listByWorkspace(workspaceId))
+        .filter((agent) => !agent.archivedAt && !agent.internal)
+        .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+      // Load each chat the way opening it would, so its history is in the timeline. A chat that
+      // fails to load still contributes its title.
+      const chats = await Promise.all(
+        agents.map(async (agent) => {
+          const loaded = await ensureAgentLoaded(agent.id, {
+            agentManager: this.agentManager,
+            agentStorage: this.agentStorage,
+            logger: this.sessionLogger,
+          }).catch((error) => {
+            this.sessionLogger.warn(
+              { err: error, agentId: agent.id, workspaceId },
+              "session: workspace.title.generate could not load chat",
+            );
+            return null;
+          });
+          return {
+            title: agent.title ?? null,
+            userMessages: loaded
+              ? (await this.agentManager.getTimelineRows(agent.id)).flatMap((row) =>
+                  row.item.type === "user_message" ? [row.item.text] : [],
+                )
+              : [],
+          };
+        }),
+      );
+      const title = await this.workspaceAutoName.generateTitleFromChats({
+        cwd: workspace.cwd,
+        chats,
+      });
+      if (!title) {
+        respond({ title: null, error: "Could not generate a name for this workspace" });
+        return;
+      }
+      await this.workspaceRegistry.update(workspaceId, (existing) => ({
+        ...existing,
+        title,
+        updatedAt: new Date().toISOString(),
+      }));
+      respond({ title, error: null });
+      await this.emitWorkspaceUpdatesForWorkspaceIds([workspaceId]);
+    } catch (error) {
+      this.sessionLogger.error(
+        { err: error, workspaceId, requestId },
+        "session: workspace.title.generate.request error",
+      );
+      respond({
+        title: null,
+        error: getErrorMessageOr(error, "Failed to generate workspace name"),
       });
     }
   }
