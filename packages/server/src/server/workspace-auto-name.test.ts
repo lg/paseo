@@ -2,7 +2,7 @@ import pino from "pino";
 import { expect, test } from "vitest";
 import type { AgentManager } from "./agent/agent-manager.js";
 import type { ProviderSnapshotManager } from "./agent/provider-snapshot-manager.js";
-import { WorkspaceAutoName } from "./workspace-auto-name.js";
+import { buildWorkspaceChatsPrompt, WorkspaceAutoName } from "./workspace-auto-name.js";
 import { createPersistedWorkspaceRecord, type WorkspaceRegistry } from "./workspace-registry.js";
 import type { WorkspaceGitService } from "./workspace-git-service.js";
 
@@ -63,4 +63,43 @@ test("auto-name preserves workspace archival that lands during its metadata writ
     title: "generated",
     archivedAt,
   });
+});
+
+test("title regeneration names the workspace from its chats", async () => {
+  const prompts: (string | undefined)[] = [];
+  const autoName = new WorkspaceAutoName({
+    agentManager: {} as AgentManager,
+    workspaceRegistry: { update: async () => null },
+    workspaceGitService: {} as WorkspaceGitService,
+    providerSnapshotManager: {} as ProviderSnapshotManager,
+    readDaemonConfig: () => ({}),
+    gitMutation: { notifyGitMutation: async () => {} },
+    emitWorkspaceUpdateForCwd: async () => {},
+    emitWorkspaceUpdateForWorkspaceId: async () => {},
+    logger: pino({ level: "silent" }),
+    generateWorkspaceName: async ({ firstAgentContext }) => {
+      prompts.push(firstAgentContext?.prompt);
+      return { title: "Fix sidebar rename", branch: "fix-sidebar-rename" };
+    },
+  });
+
+  const title = await autoName.generateTitleFromChats({
+    cwd: "/workspace",
+    chats: [
+      { title: "Explore sidebar", userMessages: ["where is the menu?"] },
+      { title: null, userMessages: ["  ", "add a regenerate button"] },
+      { title: "  ", userMessages: [] },
+    ],
+  });
+
+  expect(title).toBe("Fix sidebar rename");
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]).toContain("Chat: Explore sidebar\n- where is the menu?");
+  expect(prompts[0]).toContain("Chat: Untitled\n- add a regenerate button");
+  expect(prompts[0]).not.toContain("- \n");
+});
+
+test("title regeneration skips generation when the workspace has no chat context", async () => {
+  expect(buildWorkspaceChatsPrompt([])).toBeNull();
+  expect(buildWorkspaceChatsPrompt([{ title: " ", userMessages: [" "] }])).toBeNull();
 });
