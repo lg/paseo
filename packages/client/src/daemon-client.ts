@@ -3128,6 +3128,26 @@ export class DaemonClient {
     return { title: payload.title };
   }
 
+  /** Asks the daemon to name the workspace from its chats and save the result as its title. */
+  async generateWorkspaceTitle(
+    workspaceId: string,
+    requestId?: string,
+  ): Promise<{ title: string | null }> {
+    const payload = await this.sendCorrelatedSessionRequest({
+      requestId,
+      message: {
+        type: "workspace.title.generate.request",
+        workspaceId,
+      },
+      responseType: "workspace.title.generate.response",
+      timeout: 120_000,
+    });
+    if (!payload.accepted) {
+      throw new Error(payload.error ?? "generateWorkspaceTitle rejected");
+    }
+    return { title: payload.title };
+  }
+
   async setWorkspacePinned(
     workspaceId: string,
     pinned: boolean,
