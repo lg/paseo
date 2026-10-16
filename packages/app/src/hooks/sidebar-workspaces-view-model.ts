@@ -41,6 +41,9 @@ export interface SidebarStatusWorkspacePlacement extends SidebarWorkspacePlaceme
 export interface SidebarWorkspaceEntry extends SidebarStatusWorkspacePlacement {
   workspaceDirectory: string;
   workspaceDirectoryLabel: string;
+  // Directory name of a Paseo-owned worktree, which keeps its placeholder slug after the
+  // branch is renamed.
+  worktreeSlug?: string | null;
   // Raw user-set title (null when the name is derived from branch/directory).
   // Prefills the rename input and signals whether a reset is available.
   title: string | null;
@@ -160,6 +163,7 @@ export function createSidebarWorkspaceEntry(input: {
     workspaceDirectory: input.workspace.workspaceDirectory,
     workspaceDirectoryLabel:
       input.workspace.worktreeSlug ?? shortenPath(input.workspace.workspaceDirectory),
+    worktreeSlug: input.workspace.worktreeSlug ?? null,
     projectKind: input.workspace.projectKind,
     workspaceKind: input.workspace.workspaceKind,
     background: input.workspace.background,
