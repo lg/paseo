@@ -44,6 +44,7 @@ import { WorkspaceRenameModal } from "@/components/workspace-rename-modal";
 import { useWorkspaceClipboardActions } from "@/hooks/use-workspace-clipboard-actions";
 import { redirectIfArchivingActiveWorkspace } from "@/utils/sidebar-workspace-archive-redirect";
 import { useWorkspaceArchive } from "@/workspace/use-workspace-archive";
+import { useWorkspaceFields } from "@/stores/session-store-hooks";
 import { toWorktreeArchiveRisk } from "@/git/worktree-archive-warning";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
@@ -616,9 +617,15 @@ function StatusWorkspaceRowWithMenu({
     });
   }, [selected, workspace]);
 
+  const projectId = useWorkspaceFields(
+    workspace.serverId,
+    workspace.workspaceId,
+    (descriptor) => descriptor.projectId,
+  );
   const archiveController = useWorkspaceArchive({
     serverId: workspace.serverId,
     workspaceId: workspace.workspaceId,
+    projectId,
     workspaceKind: workspace.workspaceKind,
     name: workspace.name,
     ...toWorktreeArchiveRisk(workspace),
@@ -630,6 +637,11 @@ function StatusWorkspaceRowWithMenu({
   const handleArchive = useCallback(() => {
     if (isArchiving) return;
     archiveController.archive();
+  }, [archiveController, isArchiving]);
+
+  const handleDelete = useCallback(() => {
+    if (isArchiving) return;
+    archiveController.deleteWorkspace();
   }, [archiveController, isArchiving]);
 
   const clipboard = useWorkspaceClipboardActions();
@@ -693,6 +705,7 @@ function StatusWorkspaceRowWithMenu({
         archiveStatus={isArchiving ? "pending" : "idle"}
         archivePendingLabel={t("sidebar.workspace.actions.archiving")}
         onArchive={handleArchive}
+        onDelete={projectId ? handleDelete : undefined}
         onCopyBranchName={workspace.projectKind === "git" ? handleCopyBranchName : undefined}
         onCopyPath={handleCopyPath}
         onRename={handleOpenRename}
@@ -731,6 +744,7 @@ interface StatusWorkspaceRowInnerProps {
   archiveStatus?: "idle" | "pending" | "success";
   archivePendingLabel?: string;
   onArchive?: () => void;
+  onDelete?: () => void;
   onCopyBranchName?: () => void;
   onCopyPath?: () => void;
   onRename?: () => void;
@@ -778,6 +792,7 @@ function StatusWorkspaceRowInnerContent({
   archiveStatus = "idle",
   archivePendingLabel,
   onArchive,
+  onDelete,
   onCopyBranchName,
   onCopyPath,
   onRename,
@@ -880,6 +895,7 @@ function StatusWorkspaceRowInnerContent({
               onMarkAsRead={onMarkAsRead}
               onMarkAsUnread={onMarkAsUnread}
               onArchive={onArchive}
+              onDelete={onDelete}
               archiveLabel={archiveLabel}
               archiveStatus={archiveStatus}
               archivePendingLabel={archivePendingLabel}
@@ -928,6 +944,7 @@ function StatusWorkspaceRowInnerContent({
                     onMarkAsRead={onMarkAsRead}
                     onMarkAsUnread={onMarkAsUnread}
                     onArchive={onArchive}
+                    onDelete={onDelete}
                     archiveLabel={archiveLabel}
                     archiveStatus={archiveStatus}
                     archivePendingLabel={archivePendingLabel}
@@ -959,6 +976,7 @@ function StatusWorkspaceActionSlot({
   onMarkAsRead,
   onMarkAsUnread,
   onArchive,
+  onDelete,
   archiveLabel,
   archiveStatus,
   archivePendingLabel,
@@ -979,6 +997,7 @@ function StatusWorkspaceActionSlot({
   onMarkAsRead?: () => void;
   onMarkAsUnread?: () => void;
   onArchive?: () => void;
+  onDelete?: () => void;
   archiveLabel?: string;
   archiveStatus?: "idle" | "pending" | "success";
   archivePendingLabel?: string;
@@ -1007,6 +1026,7 @@ function StatusWorkspaceActionSlot({
             onMarkAsRead={onMarkAsRead}
             onMarkAsUnread={onMarkAsUnread}
             onArchive={onArchive}
+            onDelete={onDelete}
             archiveLabel={archiveLabel}
             archiveStatus={archiveStatus}
             archivePendingLabel={archivePendingLabel}
