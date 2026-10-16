@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   resolveSidebarWorkspaceAccessibilityLabel,
   resolveSidebarWorkspacePrimaryLabel,
+  resolveSidebarWorkspaceTitleSlugHint,
 } from "@/components/sidebar/sidebar-workspace-title";
 
 describe("resolveSidebarWorkspacePrimaryLabel", () => {
@@ -31,6 +32,37 @@ describe("resolveSidebarWorkspacePrimaryLabel", () => {
     });
 
     expect(label).toBe("Local folder");
+  });
+});
+
+describe("resolveSidebarWorkspaceTitleSlugHint", () => {
+  const workspace = { currentBranch: "fix/search", worktreeSlug: "rural-pug" };
+
+  it("shows the worktree slug beside a branch title", () => {
+    expect(
+      resolveSidebarWorkspaceTitleSlugHint({ workspace, workspaceTitleSource: "branch" }),
+    ).toBe("rural-pug");
+  });
+
+  it("hides the slug when the title is not the branch", () => {
+    expect(
+      resolveSidebarWorkspaceTitleSlugHint({ workspace, workspaceTitleSource: "title" }),
+    ).toBeNull();
+    expect(
+      resolveSidebarWorkspaceTitleSlugHint({
+        workspace: { currentBranch: null, worktreeSlug: "rural-pug" },
+        workspaceTitleSource: "branch",
+      }),
+    ).toBeNull();
+  });
+
+  it("hides the slug when it matches the branch", () => {
+    expect(
+      resolveSidebarWorkspaceTitleSlugHint({
+        workspace: { currentBranch: "rural-pug", worktreeSlug: "rural-pug" },
+        workspaceTitleSource: "branch",
+      }),
+    ).toBeNull();
   });
 });
 
