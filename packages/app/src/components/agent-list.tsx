@@ -24,6 +24,21 @@ import { HighlightedText } from "@/components/ui/highlighted-text";
 import { StatusBadge, type StatusBadgeVariant } from "@/components/ui/status-badge";
 import { findHighlightRanges } from "@/components/ui/highlighted-text-segments";
 import { archivedDayKey, archivedDayLabel } from "@/workspace/archived-workspaces";
+import { ProjectIconView } from "@/components/project-icon-view";
+import type { HostBadgeModel } from "@/hosts/appearance";
+import { HostCornerBadge } from "@/hosts/host-corner-badge";
+import {
+  type ProjectIconHostBadges,
+  resolveProjectIconHostBadge,
+  useProjectIconHostBadges,
+} from "@/hosts/use-project-icon-host-badges";
+import { useHostProjects } from "@/projects/host-projects";
+import { useHosts } from "@/runtime/host-runtime";
+import type { SurfaceBackdrop } from "@/styles/surface-backdrop";
+import { createProjectIconTarget, type ProjectIconTarget } from "@/projects/icon-target";
+import { useProjectIcons } from "@/projects/icons";
+import { createProjectViewKey } from "@/projects/workspace-structure";
+import { projectIconPlaceholderLabelFromDisplayName } from "@/utils/project-display-name";
 
 interface AgentListProps {
   agents: AggregatedAgent[];
@@ -41,6 +56,90 @@ interface AgentListProps {
 type FlatListItem =
   | { type: "header"; key: string; label: string }
   | { type: "agent"; key: string; agent: AggregatedAgent };
+
+/** One per host placement, so a project's sessions share an icon and its fallback color. */
+function projectIconViewKey(agent: AggregatedAgent): string | null {
+  const projectId = agent.projectPlacement?.projectKey;
+  if (!projectId) return null;
+  return createProjectViewKey({ kind: "placement", serverId: agent.serverId, projectId });
+}
+
+function useAgentProjectIcons(agents: readonly AggregatedAgent[]): Map<string, string | null> {
+  const targets = useMemo(() => {
+    const byViewKey = new Map<string, ProjectIconTarget>();
+    for (const agent of agents) {
+      const placement = agent.projectPlacement;
+      const projectViewKey = projectIconViewKey(agent);
+      if (!placement || !projectViewKey || byViewKey.has(projectViewKey)) continue;
+      const { checkout } = placement;
+      const target = createProjectIconTarget({
+        projectViewKey,
+        placement: {
+          serverId: agent.serverId,
+          // The daemon fills projectKey with the project id.
+          projectId: placement.projectKey,
+          iconWorkingDir: checkout.mainRepoRoot ?? checkout.worktreeRoot ?? checkout.cwd,
+        },
+      });
+      if (target) byViewKey.set(projectViewKey, target);
+    }
+    return [...byViewKey.values()];
+  }, [agents]);
+  return useProjectIcons({ projects: targets });
+}
+
+const HOST_BADGE_SIZE = 10;
+
+/** The row's background, matching the order its styles apply in. */
+function resolveRowBackdrop(input: { isHovered: boolean; isSelected: boolean }): SurfaceBackdrop {
+  if (input.isHovered) return "surface1";
+  if (input.isSelected) return "surface2";
+  return "surface0";
+}
+
+/** Badges follow the sidebar launcher: only on projects whose name exists on more than one host. */
+function useAgentProjectIconHostBadges(): ProjectIconHostBadges {
+  const hosts = useHosts();
+  const serverIds = useMemo(() => hosts.map((host) => host.serverId), [hosts]);
+  return useProjectIconHostBadges(useHostProjects(serverIds));
+}
+
+function SessionProjectIcon({
+  agent,
+  iconDataUri,
+  hostBadge,
+  backdrop,
+}: {
+  agent: AggregatedAgent;
+  iconDataUri: string | null;
+  hostBadge: HostBadgeModel | null;
+  backdrop: SurfaceBackdrop;
+}) {
+  const { theme } = useUnistyles();
+  const projectViewKey = projectIconViewKey(agent);
+  if (!projectViewKey) return null;
+  const projectName = agent.projectPlacement?.projectName ?? "";
+  return (
+    <View style={styles.projectIconWrap}>
+      <ProjectIconView
+        iconDataUri={iconDataUri}
+        initial={projectIconPlaceholderLabelFromDisplayName(projectName).charAt(0).toUpperCase()}
+        projectViewKey={projectViewKey}
+        size={theme.iconSize.md}
+        textStyle={styles.projectIconFallbackText}
+      />
+      {hostBadge ? (
+        <HostCornerBadge
+          badge={hostBadge}
+          size={HOST_BADGE_SIZE}
+          backdrop={backdrop}
+          style={styles.hostBadgePosition}
+          testID={`agent-row-host-badge-${agent.serverId}-${agent.id}`}
+        />
+      ) : null}
+    </View>
+  );
+}
 
 function SessionBadge({
   label,
@@ -114,10 +213,14 @@ function SessionRow({
   selectedAgentId,
   showAttentionIndicator,
   showHostColumn,
+  projectIconDataUri,
+  hostBadge,
   onPress,
   onLongPress,
 }: {
   agent: AggregatedAgent;
+  projectIconDataUri: string | null;
+  hostBadge: HostBadgeModel | null;
   search?: string;
   isMobile: boolean;
   selectedAgentId?: string;
@@ -145,14 +248,18 @@ function SessionRow({
     [search, workspaceName, agent.title, branch, projectName],
   );
 
+  // Hover is tracked in state so the host badge's ring can match the row's background.
+  const [isHovered, setIsHovered] = useState(false);
+  const handleHoverIn = useCallback(() => setIsHovered(true), []);
+  const handleHoverOut = useCallback(() => setIsHovered(false), []);
   const pressableStyle = useCallback(
-    ({ pressed, hovered = false }: PressableStateCallbackType & { hovered?: boolean }) => [
+    ({ pressed }: PressableStateCallbackType) => [
       styles.row,
       isSelected && styles.rowSelected,
-      Boolean(hovered) && styles.rowHovered,
+      isHovered && styles.rowHovered,
       pressed && styles.rowPressed,
     ],
-    [isSelected],
+    [isHovered, isSelected],
   );
 
   const handlePress = useCallback(() => onPress(agent), [onPress, agent]);
@@ -185,11 +292,19 @@ function SessionRow({
       style={pressableStyle}
       onPress={handlePress}
       onLongPress={handleLongPress}
+      onHoverIn={handleHoverIn}
+      onHoverOut={handleHoverOut}
       accessibilityRole="button"
       testID={`agent-row-${agent.serverId}-${agent.id}`}
     >
       <View style={styles.rowContent}>
         <View style={styles.rowTitleRow}>
+          <SessionProjectIcon
+            agent={agent}
+            iconDataUri={projectIconDataUri}
+            hostBadge={hostBadge}
+            backdrop={resolveRowBackdrop({ isHovered, isSelected })}
+          />
           <HighlightedText
             text={workspaceName || projectName}
             ranges={workspaceName ? ranges.workspace : ranges.project}
@@ -300,6 +415,8 @@ export function AgentList({
   const [actionAgent, setActionAgent] = useState<AggregatedAgent | null>(null);
   const isMobile = useIsCompactFormFactor();
   const { archiveAgent } = useArchiveAgent();
+  const projectIcons = useAgentProjectIcons(agents);
+  const projectIconHostBadges = useAgentProjectIconHostBadges();
 
   const actionClient = useSessionStore((state) =>
     actionAgent?.serverId ? (state.sessions[actionAgent.serverId]?.client ?? null) : null,
@@ -396,9 +513,19 @@ export function AgentList({
           </View>
         );
       }
+      const projectViewKey = projectIconViewKey(item.agent);
       return (
         <SessionRow
           agent={item.agent}
+          projectIconDataUri={projectViewKey ? (projectIcons.get(projectViewKey) ?? null) : null}
+          hostBadge={
+            item.agent.projectPlacement
+              ? resolveProjectIconHostBadge(projectIconHostBadges, {
+                  serverId: item.agent.serverId,
+                  projectName: item.agent.projectPlacement.projectName,
+                })
+              : null
+          }
           search={search}
           isMobile={isMobile}
           selectedAgentId={selectedAgentId}
@@ -413,6 +540,8 @@ export function AgentList({
       handleAgentLongPress,
       handleAgentPress,
       isMobile,
+      projectIconHostBadges,
+      projectIcons,
       search,
       selectedAgentId,
       showAttentionIndicator,
@@ -563,6 +692,17 @@ const styles = StyleSheet.create((theme) => ({
   },
   providerIconWrap: {
     flexShrink: 0,
+  },
+  projectIconWrap: {
+    flexShrink: 0,
+  },
+  projectIconFallbackText: {
+    fontSize: 9,
+  },
+  // Overhangs the icon's bottom-right corner, like the archived sidebar rows.
+  hostBadgePosition: {
+    right: -4,
+    bottom: -4,
   },
   workspaceTitleText: {
     flexShrink: { xs: 1, md: 0 },
