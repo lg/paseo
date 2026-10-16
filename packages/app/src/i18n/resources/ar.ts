@@ -1304,6 +1304,8 @@ export const ar: TranslationResources = {
         copyPath: "نسخ المسار",
         copyBranchName: "انسخ اسم الفرع",
         rename: "إعادة تسمية مساحة العمل",
+        regenerateName: "إعادة إنشاء الاسم",
+        regeneratingName: "جارٍ إنشاء اسم جديد...",
         pin: "تثبيت في الأعلى",
         unpin: "إلغاء التثبيت",
         archive: "أرشيف",
