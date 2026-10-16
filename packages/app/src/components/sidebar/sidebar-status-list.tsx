@@ -42,6 +42,7 @@ import { useSidebarWorkspaceRename } from "@/workspace-rename";
 import { useWorkspaceClipboardActions } from "@/hooks/use-workspace-clipboard-actions";
 import { redirectIfArchivingActiveWorkspace } from "@/utils/sidebar-workspace-archive-redirect";
 import { useWorkspaceArchive } from "@/workspace/use-workspace-archive";
+import { useWorkspaceFields } from "@/stores/session-store-hooks";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 import { useWorkspaceReadState } from "@/hooks/use-workspace-read-state";
@@ -738,9 +739,15 @@ function StatusWorkspaceRowWithMenu({
     });
   }, [selected, workspace]);
 
+  const projectId = useWorkspaceFields(
+    workspace.serverId,
+    workspace.workspaceId,
+    (descriptor) => descriptor.projectId,
+  );
   const archiveController = useWorkspaceArchive({
     serverId: workspace.serverId,
     workspaceId: workspace.workspaceId,
+    projectId,
     workspaceKind: workspace.workspaceKind,
     workspaceDirectory: workspace.workspaceDirectory,
     name: workspace.name,
@@ -758,6 +765,11 @@ function StatusWorkspaceRowWithMenu({
   const handleSelectWorkspace = useCallback(() => {
     useSidebarSelectionStore.getState().enter(workspace.workspaceKey);
   }, [workspace.workspaceKey]);
+
+  const handleDelete = useCallback(() => {
+    if (isArchiving) return;
+    archiveController.deleteWorkspace();
+  }, [archiveController, isArchiving]);
 
   const clipboard = useWorkspaceClipboardActions();
   const handleCopyPath = useCallback(() => {
@@ -808,6 +820,7 @@ function StatusWorkspaceRowWithMenu({
         archivePendingLabel={t("sidebar.workspace.actions.archiving")}
         onSelectWorkspace={handleSelectWorkspace}
         onArchive={handleArchive}
+        onDelete={projectId ? handleDelete : undefined}
         onCopyBranchName={workspace.projectKind === "git" ? handleCopyBranchName : undefined}
         onCopyPath={handleCopyPath}
         onRename={rename.begin}
@@ -843,6 +856,7 @@ interface StatusWorkspaceRowInnerProps {
   archivePendingLabel?: string;
   onSelectWorkspace?: () => void;
   onArchive?: () => void;
+  onDelete?: () => void;
   onCopyBranchName?: () => void;
   onCopyPath?: () => void;
   onRename?: () => void;
@@ -893,6 +907,7 @@ function StatusWorkspaceRowInnerContent({
   archivePendingLabel,
   onSelectWorkspace,
   onArchive,
+  onDelete,
   onCopyBranchName,
   onCopyPath,
   onRename,
@@ -1009,6 +1024,7 @@ function StatusWorkspaceRowInnerContent({
               onMarkAsUnread={onMarkAsUnread}
               onSelectWorkspace={onSelectWorkspace}
               onArchive={onArchive}
+              onDelete={onDelete}
               archiveLabel={archiveLabel}
               archiveStatus={archiveStatus}
               archivePendingLabel={archivePendingLabel}
@@ -1066,6 +1082,7 @@ function StatusWorkspaceRowInnerContent({
                     onMarkAsUnread={onMarkAsUnread}
                     onSelectWorkspace={onSelectWorkspace}
                     onArchive={onArchive}
+                    onDelete={onDelete}
                     archiveLabel={archiveLabel}
                     archiveStatus={archiveStatus}
                     archivePendingLabel={archivePendingLabel}
@@ -1100,6 +1117,7 @@ function StatusWorkspaceActionSlot({
   onMarkAsUnread,
   onSelectWorkspace,
   onArchive,
+  onDelete,
   archiveLabel,
   archiveStatus,
   archivePendingLabel,
@@ -1122,6 +1140,7 @@ function StatusWorkspaceActionSlot({
   onMarkAsUnread?: () => void;
   onSelectWorkspace?: () => void;
   onArchive?: () => void;
+  onDelete?: () => void;
   archiveLabel?: string;
   archiveStatus?: "idle" | "pending" | "success";
   archivePendingLabel?: string;
@@ -1157,6 +1176,7 @@ function StatusWorkspaceActionSlot({
             onMarkAsUnread={onMarkAsUnread}
             onSelectWorkspace={onSelectWorkspace}
             onArchive={onArchive}
+            onDelete={onDelete}
             archiveLabel={archiveLabel}
             archiveStatus={archiveStatus}
             archivePendingLabel={archivePendingLabel}
