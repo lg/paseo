@@ -1337,6 +1337,8 @@ export const ru: TranslationResources = {
         copyPath: "Копировать путь",
         copyBranchName: "Скопировать имя ветки",
         rename: "Переименовать рабочее пространство",
+        regenerateName: "Сгенерировать имя заново",
+        regeneratingName: "Генерация нового имени...",
         pin: "Закрепить вверху",
         unpin: "Открепить",
         archive: "Архивировать",
