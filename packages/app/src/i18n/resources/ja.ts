@@ -1379,6 +1379,8 @@ export const ja: TranslationResources = {
         copyPath: "パスをコピー",
         copyBranchName: "ブランチ名をコピー",
         rename: "ワークスペースの名前を変更",
+        regenerateName: "名前を再生成",
+        regeneratingName: "新しい名前を生成中...",
         pin: "上部に固定",
         unpin: "固定解除",
         archive: "アーカイブ",

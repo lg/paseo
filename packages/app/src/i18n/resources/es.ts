@@ -1401,6 +1401,8 @@ export const es: TranslationResources = {
         copyPath: "Copiar ruta",
         copyBranchName: "Copiar nombre de sucursal",
         rename: "Cambiar nombre del espacio de trabajo",
+        regenerateName: "Regenerar nombre",
+        regeneratingName: "Generando un nombre nuevo...",
         pin: "Anclar arriba",
         unpin: "Desanclar",
         archive: "Archivo",

@@ -1,4 +1,10 @@
-import { useMemo, type ComponentProps, type PropsWithChildren, type ReactNode } from "react";
+import {
+  useCallback,
+  useMemo,
+  type ComponentProps,
+  type PropsWithChildren,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { PressableStateCallbackType } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
@@ -11,6 +17,7 @@ import {
   Pencil,
   Pin,
   PinOff,
+  Sparkles,
   Tag,
 } from "lucide-react-native";
 import { PressHighlight } from "@/components/ui/press-highlight";
@@ -18,6 +25,9 @@ import { isWeb } from "@/constants/platform";
 import { getForgePresentation, normalizeForge } from "@/git/forge";
 import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
 import { useAppSettings } from "@/hooks/use-settings";
+import { useToast } from "@/contexts/toast-context";
+import { useHostFeature } from "@/runtime/host-features";
+import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import { densityIconProps } from "@/styles/density";
 import type { Theme } from "@/styles/theme";
 import type { ShortcutKey } from "@/utils/format-shortcut";
@@ -62,9 +72,13 @@ const ThemedCircleCheck = withUnistyles(CircleCheck);
 const ThemedPin = withUnistyles(Pin);
 const ThemedPinOff = withUnistyles(PinOff);
 const ThemedTag = withUnistyles(Tag);
+const ThemedSparkles = withUnistyles(Sparkles);
 
 const copyLeadingIcon = <ThemedCopy size={14} uniProps={foregroundMutedColorMapping} />;
 const renameLeadingIcon = <ThemedPencil size={14} uniProps={foregroundMutedColorMapping} />;
+const regenerateNameLeadingIcon = (
+  <ThemedSparkles size={14} uniProps={foregroundMutedColorMapping} />
+);
 const markAsReadLeadingIcon = (
   <ThemedCircleCheck size={14} uniProps={foregroundMutedColorMapping} />
 );
@@ -162,6 +176,44 @@ function WorkspaceMenuItem({
   return <DropdownMenuItem {...props}>{children}</DropdownMenuItem>;
 }
 
+function RegenerateNameMenuItem({
+  surface,
+  workspaceKey,
+  serverId,
+  workspaceId,
+}: {
+  surface: MenuSurface;
+  workspaceKey: string;
+  serverId: string;
+  workspaceId: string;
+}) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const supported = useHostFeature(serverId, "workspaceTitleGeneration");
+  const handleSelect = useCallback(() => {
+    const client = getHostRuntimeStore().getClient(serverId);
+    if (!client) {
+      toast.error(t("sidebar.workspace.toasts.hostDisconnected"));
+      return;
+    }
+    toast.show(t("sidebar.workspace.actions.regeneratingName"));
+    void client.generateWorkspaceTitle(workspaceId).catch((error) => {
+      toast.error(error instanceof Error ? error.message : "Failed to generate workspace name");
+    });
+  }, [serverId, workspaceId, toast, t]);
+  if (!supported) return null;
+  return (
+    <WorkspaceMenuItem
+      surface={surface}
+      testID={`sidebar-workspace-menu-regenerate-name-${workspaceKey}`}
+      leading={regenerateNameLeadingIcon}
+      onSelect={handleSelect}
+    >
+      {t("sidebar.workspace.actions.regenerateName")}
+    </WorkspaceMenuItem>
+  );
+}
+
 function SidebarWorkspaceMenuItems({
   surface,
   workspaceKey,
@@ -222,6 +274,14 @@ function SidebarWorkspaceMenuItems({
         >
           {t("sidebar.workspace.actions.rename")}
         </WorkspaceMenuItem>
+      ) : null}
+      {onRename && serverId && workspaceId ? (
+        <RegenerateNameMenuItem
+          surface={surface}
+          workspaceKey={workspaceKey}
+          serverId={serverId}
+          workspaceId={workspaceId}
+        />
       ) : null}
       {onMarkAsRead ? (
         <WorkspaceMenuItem

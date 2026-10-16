@@ -1395,6 +1395,8 @@ export const fr: TranslationResources = {
         copyPath: "Copier le chemin",
         copyBranchName: "Copier le nom de la branche",
         rename: "Renommer l’espace de travail",
+        regenerateName: "Régénérer le nom",
+        regeneratingName: "Génération d’un nouveau nom...",
         pin: "Épingler en haut",
         unpin: "Désépingler",
         archive: "Archiver",
