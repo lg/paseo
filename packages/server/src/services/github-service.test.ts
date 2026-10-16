@@ -1790,6 +1790,58 @@ describe("ForgeService", () => {
     service.dispose?.();
   });
 
+  it.each([
+    { associated: [42], expectedNumber: 42 },
+    { associated: [], expectedNumber: null },
+  ])(
+    "matches a merged PR whose head moved past the checkout when GitHub links the checkout's commit to it ($associated)",
+    async ({ associated, expectedNumber }) => {
+      const localSha = "a".repeat(40);
+      const runner = createScriptedRunner([
+        batchPollStatusJson({
+          t0: batchPollRepositoryJson(
+            [
+              batchPollPrNodeJson({
+                headRefOid: "b".repeat(40),
+                headRepositoryOwner: { login: "fork-owner" },
+              }),
+            ],
+            {
+              headCommit: {
+                associatedPullRequests: { nodes: associated.map((number) => ({ number })) },
+              },
+            },
+          ),
+        }),
+        batchPollStatusJson({ t0: batchPollChecksAliasJson([]) }),
+      ]);
+      const service = createGitHubService({
+        ttlMs: 0,
+        runner: runner.runner,
+        resolveGhPath: async () => "/usr/bin/gh",
+        resolveRepoHost: async () => null,
+        resolveRepoSlug: async () => "acme/widgets",
+      });
+      const statuses: Array<CurrentPullRequestStatus | null> = [];
+
+      const subscription = service.retainCurrentPullRequestStatusPoll?.({
+        cwd: "/ws-a",
+        headRef: "feat-a",
+        headSha: localSha,
+        headRepositoryOwner: "fork-owner",
+        onStatus: (status) => statuses.push(status),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      await flushMicrotasks();
+
+      expect(runner.calls[0]?.args.join(" ")).toContain(`object(oid: "${localSha}")`);
+      expect(statuses.map((status) => status?.number ?? null)).toEqual([expectedNumber]);
+
+      subscription?.unsubscribe();
+      service.dispose?.();
+    },
+  );
+
   it("recovers healthy aliases from a partially failed batch response", async () => {
     let now = 0;
     const partialBody = batchPollStatusJson({
