@@ -664,6 +664,13 @@ const BatchPollRepositorySchema = z.object({
   rebaseMergeAllowed: z.boolean().optional().catch(false),
   viewerDefaultMergeMethod: z.string().nullable().optional().catch(null),
   pullRequests: z.object({ nodes: z.array(BatchPollPrNodeSchema) }),
+  headCommit: z
+    .object({
+      associatedPullRequests: z.object({ nodes: z.array(z.object({ number: z.number() })) }),
+    })
+    .nullable()
+    .optional()
+    .catch(null),
 });
 
 const GitHubGraphqlRateLimitSchema = z.object({
@@ -772,7 +779,7 @@ function graphqlString(value: string): string {
 }
 
 function buildBatchPullRequestStatusQuery(
-  entries: Array<{ owner: string; name: string; headRef: string }>,
+  entries: Array<{ owner: string; name: string; headRef: string; headSha?: string }>,
 ): string {
   const aliases = entries.map(
     (entry, index) => `  ${batchAlias(index)}: repository(owner: ${graphqlString(
@@ -799,7 +806,7 @@ function buildBatchPullRequestStatusQuery(
       nodes {
         ...PaseoPollPullRequest
       }
-    }
+    }${buildBatchHeadCommitSelection(entry.headSha)}
   }`,
   );
   return `query PaseoBatchPullRequestStatus {
@@ -810,6 +817,24 @@ function buildBatchPullRequestStatusQuery(
   }
 ${aliases.join("\n")}
 }\n${BATCH_PR_STATUS_FRAGMENT}`;
+}
+
+// GitHub links a commit to every PR that carried it, so a merged PR whose head
+// moved past the checkout (a maintainer pushed to the branch) still matches.
+function buildBatchHeadCommitSelection(headSha: string | undefined): string {
+  if (!headSha || !/^[0-9a-f]{40}$/.test(headSha)) {
+    return "";
+  }
+  return `
+    headCommit: object(oid: ${graphqlString(headSha)}) {
+      ... on Commit {
+        associatedPullRequests(first: ${BATCH_PR_CANDIDATE_LIMIT}) {
+          nodes {
+            number
+          }
+        }
+      }
+    }`;
 }
 
 function buildBatchPullRequestChecksQuery(
@@ -1627,6 +1652,7 @@ export function createGitHubService(options: CreateGitHubServiceOptions = {}): G
         owner: entry.owner,
         name: entry.name,
         headRef: entry.target.headRef,
+        headSha: entry.target.headSha,
       })),
     );
     const args = ["api", "graphql", "-f", `query=${query}`];
@@ -1819,6 +1845,9 @@ export function createGitHubService(options: CreateGitHubServiceOptions = {}): G
       headRef: entry.target.headRef,
       headSha: entry.target.headSha,
       headRepositoryOwner,
+      headShaPullRequestNumbers: new Set(
+        repository.headCommit?.associatedPullRequests.nodes.map((pr) => pr.number),
+      ),
     });
     return match ? (nodeByCandidate.get(match) ?? null) : null;
   }
@@ -3382,6 +3411,8 @@ function pickPullRequestCandidate(options: {
   headRef: string;
   headSha?: string;
   headRepositoryOwner?: string;
+  /** PRs GitHub links to the checkout's HEAD commit. */
+  headShaPullRequestNumbers?: ReadonlySet<number>;
 }): ResolvedPullRequestCandidate | null {
   const matching = options.candidates.filter((candidate) => {
     if (!isCandidateForHeadRef(candidate, options.headRef)) {
@@ -3389,7 +3420,9 @@ function pickPullRequestCandidate(options: {
     }
     if (
       candidate.status.state !== "open" &&
-      (!options.headSha || candidate.headSha !== options.headSha)
+      (!options.headSha || candidate.headSha !== options.headSha) &&
+      (candidate.status.number === undefined ||
+        !options.headShaPullRequestNumbers?.has(candidate.status.number))
     ) {
       return false;
     }
