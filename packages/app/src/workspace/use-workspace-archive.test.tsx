@@ -128,3 +128,75 @@ describe("useWorkspaceArchive beforeHide", () => {
     expect(isListed("workspace-1")).toBe(true);
   });
 });
+
+describe("useWorkspaceArchive deleteWorkspace", () => {
+  function deleteClient() {
+    const calls: string[] = [];
+    const archiveWorkspace = vi.fn(async (workspaceId: string) => {
+      calls.push(`archive:${workspaceId}`);
+      return { requestId: "request", workspaceId, archivedAt: null, error: null };
+    });
+    const fetchAgentHistory = vi.fn(async () => ({
+      entries: [
+        { agent: { id: "a1", workspaceId: "workspace-1" } },
+        { agent: { id: "a2", workspaceId: "workspace-2" } },
+      ],
+      pageInfo: { hasMore: false, nextCursor: null },
+    }));
+    const deleteAgent = vi.fn(async (agentId: string) => {
+      calls.push(`delete:${agentId}`);
+    });
+    vi.spyOn(getHostRuntimeStore(), "getClient").mockReturnValue({
+      archiveWorkspace,
+      fetchAgentHistory,
+      deleteAgent,
+    } as unknown as DaemonClient);
+    return { calls, archiveWorkspace, deleteAgent };
+  }
+
+  function renderDelete(input?: { isDirty?: boolean }) {
+    return renderHook(() =>
+      useWorkspaceArchive({
+        serverId: SERVER_ID,
+        workspaceId: "workspace-1",
+        projectId: "project-1",
+        workspaceKind: "worktree",
+        name: "fix-login",
+        isDirty: input?.isDirty,
+        onArchiveStarted: () => {},
+      }),
+    );
+  }
+
+  it("archives the workspace, then deletes its agents", async () => {
+    confirmDialogMock.mockResolvedValue(true);
+    const client = deleteClient();
+    const { result } = renderDelete();
+
+    await act(async () => {
+      result.current.deleteWorkspace();
+    });
+
+    expect(confirmDialogMock).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Delete fix-login?", destructive: true }),
+    );
+    expect(client.calls).toEqual(["archive:workspace-1", "delete:a1"]);
+    expect(isListed("workspace-1")).toBe(false);
+  });
+
+  it("asks once, listing the worktree's risks, and does nothing when declined", async () => {
+    confirmDialogMock.mockResolvedValue(false);
+    const client = deleteClient();
+    const { result } = renderDelete({ isDirty: true });
+
+    await act(async () => {
+      result.current.deleteWorkspace();
+    });
+
+    expect(confirmDialogMock).toHaveBeenCalledTimes(1);
+    expect(confirmDialogMock.mock.calls[0][0].message).toContain("\n");
+    expect(client.archiveWorkspace).not.toHaveBeenCalled();
+    expect(client.deleteAgent).not.toHaveBeenCalled();
+    expect(isListed("workspace-1")).toBe(true);
+  });
+});
