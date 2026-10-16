@@ -48,6 +48,19 @@ describe("selectMetaRowItems", () => {
     ]);
   });
 
+  it("carries the worktree slug on the branch item only when it differs", () => {
+    const visible = { ...DEFAULT_SIDEBAR_ROW_ITEMS, branch: true };
+    expect(select({ visible, worktreeSlug: "rural-pug" })[0]).toEqual({
+      kind: "branch",
+      name: "feature/sidebar-badges",
+      worktreeSlug: "rural-pug",
+    });
+    expect(
+      select({ visible, currentBranch: "rural-pug", worktreeSlug: "rural-pug" })[0],
+    ).toMatchObject({ worktreeSlug: null });
+    expect(select({ visible })[0]).toMatchObject({ worktreeSlug: null });
+  });
+
   it("reads identity, then the change, then its state, then what is running, then labels", () => {
     expect(kinds(select())).toEqual(["host", "changeRequest", "checks", "services", "labels"]);
   });
