@@ -143,6 +143,7 @@ import {
 import { redirectIfArchivingActiveWorkspace } from "@/utils/sidebar-workspace-archive-redirect";
 import { openExternalUrl } from "@/utils/open-external-url";
 import { useWorkspaceArchive } from "@/workspace/use-workspace-archive";
+import { useWorkspaceFields } from "@/stores/session-store-hooks";
 import {
   getCurrentProjectRemoveReadiness,
   removeProjectFromHosts,
@@ -289,6 +290,7 @@ interface WorkspaceRowInnerProps {
   archiveStatus?: "idle" | "pending" | "success";
   archivePendingLabel?: string;
   onArchive?: () => void;
+  onDelete?: () => void;
   onCopyBranchName?: () => void;
   onCopyPath?: () => void;
   onRename?: () => void;
@@ -618,6 +620,7 @@ function WorkspaceRowRightGroup({
   archivePendingLabel,
   archiveShortcutKeys,
   onArchive,
+  onDelete,
   onMarkAsRead,
   onMarkAsUnread,
   onCopyBranchName,
@@ -638,6 +641,7 @@ function WorkspaceRowRightGroup({
   archivePendingLabel?: string;
   archiveShortcutKeys?: ShortcutKey[][] | null;
   onArchive?: () => void;
+  onDelete?: () => void;
   onMarkAsRead?: () => void;
   onMarkAsUnread?: () => void;
   onCopyBranchName?: () => void;
@@ -700,6 +704,7 @@ function WorkspaceRowRightGroup({
                 onMarkAsRead={onMarkAsRead}
                 onMarkAsUnread={onMarkAsUnread}
                 onArchive={onArchive}
+                onDelete={onDelete}
                 archiveLabel={archiveLabel}
                 archiveStatus={archiveStatus}
                 archivePendingLabel={archivePendingLabel}
@@ -1070,6 +1075,7 @@ function WorkspaceRowInner({
   archiveStatus = "idle",
   archivePendingLabel,
   onArchive,
+  onDelete,
   onCopyBranchName,
   onCopyPath,
   onRename,
@@ -1138,6 +1144,7 @@ function WorkspaceRowInner({
               onMarkAsRead={onMarkAsRead}
               onMarkAsUnread={onMarkAsUnread}
               onArchive={onArchive}
+              onDelete={onDelete}
               archiveLabel={archiveLabel}
               archiveStatus={archiveStatus}
               archivePendingLabel={archivePendingLabel}
@@ -1187,6 +1194,7 @@ function WorkspaceRowInner({
                   archivePendingLabel={archivePendingLabel}
                   archiveShortcutKeys={archiveShortcutKeys}
                   onArchive={onArchive}
+                  onDelete={onDelete}
                   onCopyBranchName={onCopyBranchName}
                   onCopyPath={onCopyPath}
                   onRename={onRename}
@@ -1253,9 +1261,15 @@ function WorkspaceRowWithMenu({
     });
   }, [selected, workspace]);
 
+  const projectId = useWorkspaceFields(
+    workspace.serverId,
+    workspace.workspaceId,
+    (descriptor) => descriptor.projectId,
+  );
   const archiveController = useWorkspaceArchive({
     serverId: workspace.serverId,
     workspaceId: workspace.workspaceId,
+    projectId,
     workspaceKind: workspace.workspaceKind,
     workspaceDirectory: workspace.workspaceDirectory,
     name: workspace.name,
@@ -1270,6 +1284,11 @@ function WorkspaceRowWithMenu({
       return;
     }
     archiveController.archive();
+  }, [archiveController, isArchiving]);
+
+  const handleDelete = useCallback(() => {
+    if (isArchiving) return;
+    archiveController.deleteWorkspace();
   }, [archiveController, isArchiving]);
 
   const clipboard = useWorkspaceClipboardActions();
@@ -1336,6 +1355,7 @@ function WorkspaceRowWithMenu({
         archiveStatus={isArchiving ? "pending" : "idle"}
         archivePendingLabel={t("sidebar.workspace.actions.archiving")}
         onArchive={handleArchive}
+        onDelete={projectId ? handleDelete : undefined}
         onCopyBranchName={canCopyBranchName ? handleCopyBranchName : undefined}
         onCopyPath={handleCopyPath}
         onRename={rename.begin}
