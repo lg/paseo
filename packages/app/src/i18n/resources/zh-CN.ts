@@ -1306,6 +1306,8 @@ export const zhCN: TranslationResources = {
         copyPath: "复制路径",
         copyBranchName: "复制分支名称",
         rename: "重命名 workspace",
+        regenerateName: "重新生成名称",
+        regeneratingName: "正在生成新名称...",
         pin: "置顶",
         unpin: "取消置顶",
         archive: "归档",

@@ -1324,6 +1324,8 @@ export const en = {
         copyPath: "Copy path",
         copyBranchName: "Copy branch name",
         rename: "Rename workspace",
+        regenerateName: "Regenerate name",
+        regeneratingName: "Generating a new name...",
         pin: "Pin to top",
         unpin: "Unpin",
         archive: "Archive",
