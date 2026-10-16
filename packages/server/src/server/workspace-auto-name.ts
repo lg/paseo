@@ -39,6 +39,40 @@ interface ScheduleContext {
   currentSelection?: CurrentSelection;
 }
 
+export interface WorkspaceChatContext {
+  title: string | null;
+  userMessages: readonly string[];
+}
+
+const MAX_CHAT_MESSAGE_CHARS = 1_000;
+const MAX_CHATS_PROMPT_CHARS = 12_000;
+
+// Recent work says the most about what the workspace is now, so when the chats
+// overflow the budget the oldest text is dropped first.
+export function buildWorkspaceChatsPrompt(chats: readonly WorkspaceChatContext[]): string | null {
+  const sections = chats
+    .map((chat) => {
+      const lines = chat.userMessages
+        .map((message) => message.trim().slice(0, MAX_CHAT_MESSAGE_CHARS))
+        .filter(Boolean)
+        .map((message) => `- ${message}`);
+      const title = chat.title?.trim();
+      if (!title && lines.length === 0) {
+        return null;
+      }
+      return [`Chat: ${title || "Untitled"}`, ...lines].join("\n");
+    })
+    .filter((section): section is string => section !== null);
+  if (sections.length === 0) {
+    return null;
+  }
+  const body = sections.join("\n\n").slice(-MAX_CHATS_PROMPT_CHARS);
+  return [
+    "Name this workspace from its chats (oldest first). Favor what the most recent work is about.",
+    body,
+  ].join("\n\n");
+}
+
 export class WorkspaceAutoName {
   private readonly agentManager: AgentManager;
   private readonly workspaceRegistry: Pick<WorkspaceRegistry, "update">;
@@ -101,6 +135,23 @@ export class WorkspaceAutoName {
         }),
       { cwd: input.cwd, message: "Failed to auto-name directory workspace title" },
     );
+  }
+
+  /** Generates a title from the workspace's chats without writing it. Branches are left alone. */
+  async generateTitleFromChats(input: {
+    cwd: string;
+    chats: readonly WorkspaceChatContext[];
+  }): Promise<string | null> {
+    const prompt = buildWorkspaceChatsPrompt(input.chats);
+    if (!prompt) {
+      return null;
+    }
+    const generated = await this.generateFromContext({
+      cwd: input.cwd,
+      firstAgentContext: { prompt, attachments: [] },
+      currentSelection: null,
+    });
+    return generated?.title ?? null;
   }
 
   private async maybeAutoNameWorkspaceBranchForFirstAgent(input: {

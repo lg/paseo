@@ -1346,6 +1346,8 @@ export const ptBR: TranslationResources = {
         copyPath: "Copiar caminho",
         copyBranchName: "Copiar nome da branch",
         rename: "Renomear workspace",
+        regenerateName: "Gerar nome novamente",
+        regeneratingName: "Gerando um novo nome...",
         pin: "Fixar no topo",
         unpin: "Desafixar",
         archive: "Arquivar",
