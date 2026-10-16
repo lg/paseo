@@ -28,15 +28,18 @@ export interface WorkspaceDeleteController {
   pending: boolean;
 }
 
+export const DELETE_WORKSPACE_MESSAGE =
+  "This deletes the workspace and its agents' history. It can't be undone.";
+
 /**
- * Deletes every agent the host has for the workspace. The daemon has no request to delete a
- * workspace, and an archived workspace only shows in the sidebar through its agents in History, so
- * this is what takes it away for good. The worktree on disk is left alone.
+ * Deletes every agent the host has for the workspace and returns how many it deleted. The daemon
+ * has no request to delete a workspace, and an archived workspace only shows in the sidebar through
+ * its agents in History, so this is what takes it away for good. The worktree on disk is left alone.
  */
 export async function deleteWorkspaceAgents(
   client: WorkspaceDeleteClient,
   input: { workspaceId: string; projectId: string },
-): Promise<void> {
+): Promise<number> {
   const agentIds: string[] = [];
   let cursor: string | null = null;
   do {
@@ -51,8 +54,8 @@ export async function deleteWorkspaceAgents(
     }
     cursor = payload.pageInfo.hasMore ? payload.pageInfo.nextCursor : null;
   } while (cursor);
-  if (agentIds.length === 0) throw new Error("The host has no agents for this workspace");
   await Promise.all(agentIds.map((agentId) => client.deleteAgent(agentId)));
+  return agentIds.length;
 }
 
 /** Asks first, then deletes an archived workspace from the sidebar's archived stack. */
@@ -66,7 +69,7 @@ export function useWorkspaceDelete(target: WorkspaceDeleteTarget): WorkspaceDele
     void (async () => {
       const confirmed = await confirmDialog({
         title: `Delete ${name}?`,
-        message: "This deletes the workspace and its agents' history. It can't be undone.",
+        message: DELETE_WORKSPACE_MESSAGE,
         confirmLabel: "Delete",
         cancelLabel: "Cancel",
         destructive: true,
@@ -79,7 +82,8 @@ export function useWorkspaceDelete(target: WorkspaceDeleteTarget): WorkspaceDele
       }
       setPending(true);
       try {
-        await deleteWorkspaceAgents(client, { workspaceId, projectId });
+        const deleted = await deleteWorkspaceAgents(client, { workspaceId, projectId });
+        if (deleted === 0) throw new Error("The host has no agents for this workspace");
         removeWorkspaceFromHistoryCache(queryClient, { serverId, workspaceId });
       } catch (error) {
         toast.error(toErrorMessage(error));
