@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "bun check -p tsconfig.json",
+    "typecheck": "tsrs -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
   "dependencies": {

@@ -18,14 +18,14 @@
   "main": "build/index.js",
   "types": "build/index.d.ts",
   "scripts": {
-    "build": "tsc-rs",
+    "build": "tsrs",
     "clean": "expo-module clean",
     "dev": "expo-module build",
     "lint": "expo-module lint",
     "test": "expo-module test",
     "format": "oxfmt --check .",
     "format:fix": "oxfmt .",
-    "typecheck": "bun check",
+    "typecheck": "tsrs --noEmit",
     "expo-module": "expo-module",
     "open:ios": "xed examples/basic-usage/ios",
     "open:android": "open -a \"Android Studio\" examples/basic-usage/android"
