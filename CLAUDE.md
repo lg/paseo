@@ -103,7 +103,7 @@ bun run dev:app                      # Start Expo against the dev daemon
 bun run dev:desktop                  # Start Electron desktop dev
 bun run cli ls -a -g                 # List all agents
 bun run cli daemon status            # Check daemon status
-bun run typecheck                    # bun check in every workspace. Always run after changes
+bun run typecheck                    # tsrs in every workspace. Always run after changes
 bun run lint                         # Always run after changes
 bun run format                       # Auto-format with Biome
 bun run format:check                 # Check formatting without writing
