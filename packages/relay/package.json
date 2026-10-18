@@ -27,10 +27,10 @@
   },
   "scripts": {
     "clean": "node ../../scripts/clean-package-dist.mjs",
-    "build": "tsc-rs -p tsconfig.json --incremental false",
+    "build": "tsrs -p tsconfig.json --incremental false",
     "build:clean": "bun run clean && bun run build",
     "prepack": "npm run build:clean",
-    "typecheck": "bun check",
+    "typecheck": "tsrs --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"
   },
