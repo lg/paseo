@@ -6,6 +6,7 @@ import { getClaudeModelRates } from "@getpaseo/protocol/claude-pricing";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { FAST_MODE_FEATURE_ID } from "@/agent-controls/policy";
 import { isFeatureActive } from "@/composer/agent-controls/utils";
+import { showsCostForModel } from "@/composer/agent-controls/turn-cost-model";
 import { useSessionStore } from "@/stores/session-store";
 
 export function formatCost(value: number): string {
@@ -84,9 +85,9 @@ function RateTable({ rows, caption }: { rows: RateRow[]; caption: string }) {
 }
 
 /**
- * While fast mode is on, the API-price cost of the agent's current or last turn and of its whole
- * session, updated as tokens stream, with the model's rates in the tooltip. Gold to match the fast
- * mode bolt it sits beside.
+ * While fast mode is on for an Opus 5.5 agent, the API-price cost of its current or last turn and
+ * of its whole session, updated as tokens stream, with the model's rates in the tooltip. Gold to
+ * match the fast mode bolt it sits beside.
  */
 export function TurnCostLabel({ serverId, agentId }: { serverId: string; agentId: string }) {
   const { t } = useTranslation();
@@ -107,7 +108,12 @@ export function TurnCostLabel({ serverId, agentId }: { serverId: string; agentId
   const ratesCaption = rates
     ? t("agentControls.cost.ratesCaption", { model: rates.model })
     : t("agentControls.cost.apiRates");
-  if (!fastModeOn || !Number.isFinite(sessionCostUsd) || sessionCostUsd <= 0) {
+  if (
+    !fastModeOn ||
+    !showsCostForModel(model) ||
+    !Number.isFinite(sessionCostUsd) ||
+    sessionCostUsd <= 0
+  ) {
     return null;
   }
   const turn = formatCost(turnCostUsd);
