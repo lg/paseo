@@ -20,7 +20,7 @@
     "build": "node scripts/build.mjs",
     "build:clean": "bun run clean && bun run build",
     "prepack": "npm run build:clean",
-    "typecheck": "bun check",
+    "typecheck": "tsrs --noEmit",
     "test": "bun run test:unit && bun run test:local",
     "test:unit": "vitest run src",
     "test:local": "tsx tests/run-all.ts",

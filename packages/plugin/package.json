@@ -70,12 +70,12 @@
   },
   "scripts": {
     "clean": "node ../../scripts/clean-package-dist.mjs",
-    "build": "tsc-rs -p tsconfig.json --incremental false",
+    "build": "tsrs -p tsconfig.json --incremental false",
     "build:clean": "bun run clean && bun run build",
     "prepack": "npm run build:clean",
-    "typecheck": "bun check && bun run typecheck:examples",
+    "typecheck": "tsrs --noEmit && bun run typecheck:examples",
     "test": "vitest run",
-    "typecheck:examples": "bun install --cwd ../../plugin-examples/markdown-panel --ignore-scripts --no-save && bun check -p tsconfig.examples.json"
+    "typecheck:examples": "bun install --cwd ../../plugin-examples/markdown-panel --ignore-scripts --no-save && tsrs -p tsconfig.examples.json --noEmit"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^1.4.0",
