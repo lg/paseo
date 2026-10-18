@@ -40,11 +40,11 @@
   },
   "scripts": {
     "clean": "node ../../scripts/clean-package-dist.mjs",
-    "build": "bun run --cwd ../protocol build && bun run --cwd ../relay build && tsc-rs -p tsconfig.json --incremental false",
+    "build": "bun run --cwd ../protocol build && bun run --cwd ../relay build && tsrs -p tsconfig.json --incremental false",
     "build:clean": "bun run clean && bun run build",
     "prepack": "npm run build:clean",
-    "typecheck": "bun check",
-    "typecheck:examples": "bun check -p tsconfig.examples.json",
+    "typecheck": "tsrs --noEmit",
+    "typecheck:examples": "tsrs -p tsconfig.examples.json --noEmit",
     "test": "vitest run",
     "measure:diff-materialization": "tsx scripts/measure-diff-materialization.ts"
   },

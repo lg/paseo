@@ -24,13 +24,13 @@
   },
   "scripts": {
     "clean": "node ../../scripts/clean-package-dist.mjs",
-    "build": "tsc-rs -p tsconfig.json --incremental false",
+    "build": "tsrs -p tsconfig.json --incremental false",
     "build:clean": "bun run clean && bun run build",
     "prepack": "npm run build:clean",
-    "typecheck": "bun check",
+    "typecheck": "tsrs --noEmit",
     "test": "vitest run",
     "generate:validators": "node scripts/generate-validation-aot.mjs",
-    "watch": "concurrently --kill-others --names validation,tsc --prefix-colors green,yellow \"node scripts/watch-validation-aot.mjs\" \"tsc-rs -p tsconfig.json --watch --preserveWatchOutput\"",
+    "watch": "concurrently --kill-others --names validation,tsc --prefix-colors green,yellow \"node scripts/watch-validation-aot.mjs\" \"tsrs -p tsconfig.json --watch --preserveWatchOutput\"",
     "prebuild": "bun run generate:validators",
     "pretypecheck": "bun run generate:validators",
     "pretest": "bun run generate:validators"
