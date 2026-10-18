@@ -18,7 +18,7 @@
     "web": "bun run --cwd ../.. build:client && concurrently --kill-others --names protocol,client,expo --prefix-colors yellow,blue,magenta \"bun run --cwd ../.. watch:protocol\" \"bun run --cwd ../.. watch:client\" \"bun run web:expo\"",
     "web:expo": "expo start --web",
     "lint": "expo lint",
-    "typecheck": "bun check",
+    "typecheck": "tsrs --noEmit",
     "test": "vitest run",
     "test:browser": "vitest run --project browser",
     "test:e2e": "playwright test --project=browser",
