@@ -16,7 +16,7 @@
   "main": "dist/main.js",
   "scripts": {
     "build": "bun run --cwd ../.. build:server:clean && bun run build:main && electron-builder --config electron-builder.yml",
-    "build:main": "tsc-rs -p tsconfig.json",
+    "build:main": "tsrs -p tsconfig.json",
     "capture-harness": "bun run build:main && ./capture-harness/run.sh",
     "dev": "./scripts/dev.sh",
     "dev:win": "powershell ./scripts/dev.ps1",
@@ -24,7 +24,7 @@
     "test:e2e:browser-tabs": "bun run build:main && node ./e2e/browser-tabs.e2e.mjs",
     "verify:electron-cdp": "node ./scripts/verify-electron-cdp.mjs",
     "test": "install-electron && vitest run --exclude \"e2e/**\"",
-    "typecheck": "bun check -p tsconfig.json",
+    "typecheck": "tsrs --noEmit -p tsconfig.json",
     "test:e2e:lifecycle": "bun run build:main && node ./e2e/daemon-lifecycle.e2e.mjs",
     "test:e2e:window-startup": "bun run build:main && node ./e2e/window-startup.e2e.mjs"
   },

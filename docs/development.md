@@ -3,8 +3,8 @@
 ## Prerequisites
 
 - Node.js (see `.tool-versions` for exact version)
-- [Bun](https://bun.sh) 1.4 or later for installs, scripts and typechecking (`bun check`). Run `bun install` at the root.
-- Build scripts compile with [`tsc-rs`](https://github.com/pingdotgg/ts-rust), a Rust port of TypeScript 7 that takes `tsc`'s options. `bun install` provides it.
+- [Bun](https://bun.sh) 1.4 or later for installs and scripts. Run `bun install` at the root.
+- Typecheck, build and watch scripts run [`tsrs`](https://github.com/oxc-project/tsrs), a Rust port of TypeScript 7 that takes `tsc`'s options. `bun install` provides it. It ships binaries for macOS arm64 and Linux x64/arm64 only, so these scripts don't run on Windows or Intel Macs.
 
 ## Running the dev server
 
