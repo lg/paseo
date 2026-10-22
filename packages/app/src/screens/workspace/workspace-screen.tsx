@@ -37,6 +37,7 @@ import invariant from "tiny-invariant";
 import { SidebarMenuToggle } from "@/components/headers/sidebar-menu-toggle";
 import { ScreenHeader } from "@/components/headers/screen-header";
 import { MenuHeader } from "@/components/headers/menu-header";
+import { ArchivedWorkspaceAgentView } from "@/screens/workspace/archived-workspace-agent-view";
 import { FloatingHeaderLayout } from "@/components/floating-header";
 import { StreamTopOverlayProvider, supportsStreamTopOverlay } from "@/agent-stream/top-overlay";
 import {
@@ -262,12 +263,13 @@ interface WorkspaceScreenProps {
   serverId: string;
   workspaceId: string;
   isRouteFocused?: boolean;
-  recoveryRequested?: boolean;
+  /** The agent the route asks to open. A missing workspace offers recovery only when set. */
+  recoveryAgentId?: string | null;
 }
 
 type WorkspaceScreenContentProps = WorkspaceScreenProps & {
   isRouteFocused: boolean;
-  recoveryRequested: boolean;
+  recoveryAgentId: string | null;
 };
 
 function trimNonEmpty(value: string | null | undefined): string | null {
@@ -410,7 +412,7 @@ export const WorkspaceScreen = memo(function WorkspaceScreen({
   serverId,
   workspaceId,
   isRouteFocused,
-  recoveryRequested,
+  recoveryAgentId,
 }: WorkspaceScreenProps) {
   const navigationFocused = useIsFocused();
   useEffect(() => {
@@ -424,7 +426,7 @@ export const WorkspaceScreen = memo(function WorkspaceScreen({
       serverId={serverId}
       workspaceId={workspaceId}
       isRouteFocused={isRouteFocused ?? navigationFocused}
-      recoveryRequested={recoveryRequested ?? false}
+      recoveryAgentId={recoveryAgentId ?? null}
     />
   );
 });
@@ -739,9 +741,9 @@ function useResolvedWorkspaceRouteState(input: {
 function shouldInspectWorkspaceRecovery(
   hasHydratedWorkspaces: boolean,
   workspace: WorkspaceDescriptor | null,
-  recoveryRequested: boolean,
+  recoveryAgentId: string | null,
 ): boolean {
-  return recoveryRequested && hasHydratedWorkspaces && workspace === null;
+  return recoveryAgentId !== null && hasHydratedWorkspaces && workspace === null;
 }
 
 function WorkspaceScreenGateFrame({ children }: { children: ReactNode }) {
@@ -782,6 +784,35 @@ function WorkspacePanelProviders({
     <WorkspaceComposerEditingSessionsProvider workspaceKey={workspaceKey} tabIds={tabIds}>
       <NewTabLauncherProvider value={launcher}>{children}</NewTabLauncherProvider>
     </WorkspaceComposerEditingSessionsProvider>
+  );
+}
+
+// An archived workspace opened through one of its agents shows that agent's stored timeline.
+function resolveArchivedViewAgentId(
+  state: WorkspaceRouteState,
+  recoveryAgentId: string | null,
+): string | null {
+  return state.kind === "archived" ? recoveryAgentId : null;
+}
+
+function renderWorkspaceScreenGate(input: {
+  serverId: string;
+  workspaceId: string;
+  isRouteFocused: boolean;
+  state: WorkspaceRouteState;
+  archivedAgentId: string | null;
+  actions: Parameters<typeof renderWorkspaceRouteGate>[0]["actions"];
+}): ReactNode {
+  if (!input.archivedAgentId) {
+    return renderWorkspaceRouteGate({ state: input.state, actions: input.actions });
+  }
+  return (
+    <ArchivedWorkspaceAgentView
+      serverId={input.serverId}
+      workspaceId={input.workspaceId}
+      agentId={input.archivedAgentId}
+      isRouteFocused={input.isRouteFocused}
+    />
   );
 }
 
@@ -1006,7 +1037,7 @@ function WorkspaceScreenContent({
   serverId,
   workspaceId,
   isRouteFocused,
-  recoveryRequested,
+  recoveryAgentId,
 }: WorkspaceScreenContentProps) {
   const { t } = useTranslation();
   const _insets = useSafeAreaInsets();
@@ -1144,7 +1175,7 @@ function WorkspaceScreenContent({
     enabled: shouldInspectWorkspaceRecovery(
       hasHydratedWorkspaces,
       workspaceDescriptor,
-      recoveryRequested,
+      recoveryAgentId,
     ),
   });
 
@@ -1420,13 +1451,19 @@ function WorkspaceScreenContent({
     () => isMobile || isFocusModeEnabled || !supportsDesktopPaneSplits(),
     [isFocusModeEnabled, isMobile],
   );
-  const visibleAgentIds = useVisibleAgentIds({
+  const layoutVisibleAgentIds = useVisibleAgentIds({
     layout: workspaceLayout,
     tabs: uiTabs,
     sheetTab,
     routeFocused: isRouteFocused,
     focusedPaneOnly: syncFocusedPaneOnly,
   });
+  // The archived workspace view replaces the layout, so its agent is the only one on screen.
+  const archivedViewAgentId = resolveArchivedViewAgentId(workspaceRouteState, recoveryAgentId);
+  const visibleAgentIds = useMemo(
+    () => (archivedViewAgentId && isRouteFocused ? [archivedViewAgentId] : layoutVisibleAgentIds),
+    [archivedViewAgentId, isRouteFocused, layoutVisibleAgentIds],
+  );
   useEffect(() => {
     for (const agentId of visibleAgentIds) {
       void getHostRuntimeStore()
@@ -3220,8 +3257,12 @@ function WorkspaceScreenContent({
 
   const containerStyle = [styles.container, styles.containerWorkspaceBackground];
 
-  const workspaceScreenGate = renderWorkspaceRouteGate({
+  const workspaceScreenGate = renderWorkspaceScreenGate({
+    serverId: normalizedServerId,
+    workspaceId: normalizedWorkspaceId,
+    isRouteFocused,
     state: workspaceRouteState,
+    archivedAgentId: archivedViewAgentId,
     actions: {
       onRetryHost: handleRetryHost,
       onManageHost: handleManageHost,
