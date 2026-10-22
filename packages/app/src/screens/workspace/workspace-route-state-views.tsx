@@ -12,6 +12,7 @@ import type {
   WorkspaceLoadingSource,
   WorkspaceRouteState,
 } from "@/screens/workspace/workspace-route-state";
+import { describeWorkspaceRecovery } from "@/workspace-recovery/copy";
 import type { Theme } from "@/styles/theme";
 
 const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
@@ -135,28 +136,9 @@ function ArchivedWorkspaceRecovery({
   const { t } = useTranslation();
   const { recovery } = state;
   const isRestoring = recovery.phase === "restoring";
-  let actionLabel = t("workspace.route.recovery.unarchiveAction");
-  if (recovery.recovery.action === "restore") {
-    actionLabel = t("workspace.route.recovery.restoreAction");
-  }
-  if (recovery.phase === "failed") {
-    actionLabel = t("common.actions.retry");
-  }
-  let description: string;
-  if (recovery.recovery.action === "restore" && recovery.recovery.branch) {
-    description = t("workspace.route.recovery.restoreDescription", {
-      workspaceName: recovery.recovery.workspaceName,
-      branch: recovery.recovery.branch,
-    });
-  } else if (recovery.recovery.action === "restore") {
-    description = t("workspace.route.recovery.restoreWithoutBranchDescription", {
-      workspaceName: recovery.recovery.workspaceName,
-    });
-  } else {
-    description = t("workspace.route.recovery.unarchiveDescription", {
-      workspaceName: recovery.recovery.workspaceName,
-    });
-  }
+  const copy = describeWorkspaceRecovery(recovery.recovery, t);
+  const actionLabel = recovery.phase === "failed" ? t("common.actions.retry") : copy.actionLabel;
+  const { description } = copy;
 
   return (
     <View style={styles.emptyState}>
