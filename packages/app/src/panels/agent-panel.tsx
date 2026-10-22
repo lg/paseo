@@ -23,7 +23,11 @@ import { useStoreWithEqualityFn } from "zustand/traditional";
 import { useAgentStreamTail } from "@/agent-stream/use-agent-stream-tail";
 import { AgentStreamView, type AgentStreamViewHandle } from "@/agent-stream/view";
 import { CHAT_COLUMN_RAIL_DATASET, ChatColumnRailSurface } from "@/chat-rail";
-import { ArchivedAgentCallout } from "@/components/archived-agent-callout";
+import {
+  ArchivedAgentCallout,
+  ArchivedWorkspaceCallout,
+} from "@/components/archived-agent-callout";
+import { useHasHydratedWorkspaces, useWorkspaceExists } from "@/stores/session-store-hooks";
 import { ComposerDock } from "@/composer/dock";
 import { FileDropZone } from "@/components/file-drop/file-drop-zone";
 import { useRetainedPanelActive } from "@/components/retained-panel";
@@ -1193,6 +1197,7 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
       <AgentComposerSection
         agentId={agentId}
         serverId={serverId}
+        workspaceId={workspaceId}
         isPaneFocused={isPaneFocused}
         isArchivingCurrentAgent={isArchivingCurrentAgent}
         isWorkspaceRestoring={isWorkspaceRestoring}
@@ -1585,6 +1590,7 @@ function DraftComposerSection({
 const AgentComposerSection = memo(function AgentComposerSection({
   agentId,
   serverId,
+  workspaceId,
   isPaneFocused,
   isArchivingCurrentAgent,
   isWorkspaceRestoring,
@@ -1600,6 +1606,7 @@ const AgentComposerSection = memo(function AgentComposerSection({
 }: {
   agentId?: string;
   serverId: string;
+  workspaceId: string;
   isPaneFocused: boolean;
   isArchivingCurrentAgent: boolean;
   isWorkspaceRestoring: boolean;
@@ -1613,8 +1620,17 @@ const AgentComposerSection = memo(function AgentComposerSection({
   onComposerHeightChange: (height: number) => void;
   onMessageSent: () => void;
 }) {
+  // The workspace screen only mounts panes for listed workspaces, except the archived workspace
+  // view, so an unlisted workspace here is an archived one.
+  const hasHydratedWorkspaces = useHasHydratedWorkspaces(serverId);
+  const workspaceExists = useWorkspaceExists(serverId, workspaceId || null);
   if (!agentId) {
     return null;
+  }
+  if (workspaceId && hasHydratedWorkspaces && !workspaceExists) {
+    return (
+      <ArchivedWorkspaceCallout serverId={serverId} workspaceId={workspaceId} agentId={agentId} />
+    );
   }
   if (archivedAt) {
     return (
