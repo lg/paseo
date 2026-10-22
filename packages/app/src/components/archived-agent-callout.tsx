@@ -8,6 +8,9 @@ import { KeyboardTranslateView } from "@/keyboard/shift";
 import { Button } from "@/components/ui/button";
 import type { Theme } from "@/styles/theme";
 import { toErrorMessage } from "@/utils/error-messages";
+import { describeWorkspaceRecovery } from "@/workspace-recovery/copy";
+import { useWorkspaceRecovery } from "@/workspace-recovery/use-workspace-recovery";
+import { restoreWorkspaceAgent } from "@/workspace-recovery/restore-agent";
 
 interface ArchivedAgentCalloutProps {
   serverId: string;
@@ -34,23 +37,118 @@ export function ArchivedAgentCallout({ serverId, agentId }: ArchivedAgentCallout
   }, [client, isConnected, isUnarchiving, agentId]);
 
   return (
+    <CalloutFrame
+      text={t("agentPanel.archived.callout")}
+      actionLabel={t("agentPanel.archived.unarchive")}
+      onAction={handleUnarchive}
+      actionDisabled={!isConnected || isUnarchiving}
+      error={unarchiveError}
+      errorTestID="agent-unarchive-error"
+    />
+  );
+}
+
+interface ArchivedWorkspaceCalloutProps {
+  serverId: string;
+  workspaceId: string;
+  agentId: string;
+}
+
+/**
+ * Footer of an agent whose workspace is archived. Unarchive or Restore brings the workspace back
+ * and then the agent, so its composer returns with the agent's own settings.
+ */
+export function ArchivedWorkspaceCallout({
+  serverId,
+  workspaceId,
+  agentId,
+}: ArchivedWorkspaceCalloutProps) {
+  const { t } = useTranslation();
+  const client = useHostRuntimeClient(serverId);
+  const isConnected = useHostRuntimeIsConnected(serverId);
+  const { state } = useWorkspaceRecovery({ serverId, workspaceId, enabled: true });
+  const [isRestoring, setIsRestoring] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+
+  const handleRestore = useCallback(async () => {
+    if (!client || !isConnected || isRestoring) return;
+    setIsRestoring(true);
+    setRestoreError(null);
+    try {
+      await restoreWorkspaceAgent(client, { workspaceId, agentId });
+    } catch (error) {
+      setRestoreError(toErrorMessage(error));
+      setIsRestoring(false);
+    }
+  }, [agentId, client, isConnected, isRestoring, workspaceId]);
+
+  if (state.kind === "unavailable") {
+    return <CalloutFrame text={state.recovery.message} />;
+  }
+  if (state.kind === "inspectionFailed") {
+    return (
+      <CalloutFrame text={t("workspace.route.recovery.checkFailedTitle")} error={state.error} />
+    );
+  }
+  if (state.kind === "needsHostUpgrade") {
+    return <CalloutFrame text={t("workspace.route.needsHostUpgrade")} />;
+  }
+  if (state.kind !== "recoverable") {
+    return <CalloutFrame text={t("workspace.route.recovery.archivedTitle")} />;
+  }
+
+  const copy = describeWorkspaceRecovery(state.recovery, t);
+  return (
+    <CalloutFrame
+      text={isRestoring ? t("workspace.route.recovery.restoringTitle") : copy.description}
+      actionLabel={isRestoring ? t("workspace.route.recovery.restoringAction") : copy.actionLabel}
+      onAction={handleRestore}
+      actionDisabled={!isConnected || isRestoring}
+      actionTestID="workspace-recovery-action"
+      error={restoreError}
+      errorTestID="workspace-recovery-error"
+    />
+  );
+}
+
+function CalloutFrame({
+  text,
+  actionLabel,
+  onAction,
+  actionDisabled,
+  actionTestID,
+  error,
+  errorTestID,
+}: {
+  text: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  actionDisabled?: boolean;
+  actionTestID?: string;
+  error?: string | null;
+  errorTestID?: string;
+}) {
+  return (
     <KeyboardTranslateView style={styles.container}>
       <View style={styles.inputAreaContainer}>
         <View style={styles.inputAreaContent}>
           <View style={styles.calloutStack}>
             <View style={styles.callout}>
-              <Text style={styles.calloutText}>{t("agentPanel.archived.callout")}</Text>
-              <Button
-                variant="secondary"
-                onPress={handleUnarchive}
-                disabled={!isConnected || isUnarchiving}
-              >
-                {t("agentPanel.archived.unarchive")}
-              </Button>
+              <Text style={styles.calloutText}>{text}</Text>
+              {actionLabel && onAction ? (
+                <Button
+                  variant="secondary"
+                  onPress={onAction}
+                  disabled={actionDisabled}
+                  testID={actionTestID}
+                >
+                  {actionLabel}
+                </Button>
+              ) : null}
             </View>
-            {unarchiveError ? (
-              <Text style={styles.errorText} testID="agent-unarchive-error">
-                {unarchiveError}
+            {error ? (
+              <Text style={styles.errorText} testID={errorTestID}>
+                {error}
               </Text>
             ) : null}
           </View>
@@ -100,6 +198,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
     gap: theme.spacing[2],
   },
   calloutText: {
+    flexShrink: 1,
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.base,
   },

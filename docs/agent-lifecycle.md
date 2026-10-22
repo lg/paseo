@@ -234,10 +234,18 @@ archived workspace. History navigation must not infer workspace lifecycle from `
 or mutate either lifecycle. The workspace route asks the daemon for authoritative recovery state;
 only the route's explicit Unarchive or Restore action changes the archived workspace.
 
-History navigation opens the selected agent without changing either archive state. Workspace
-**Restore** recovers only the workspace; the selected archived agent stays open with its callout.
-The agent's **Unarchive** runs the provider's native unarchive hook before interactive resume and
-history hydration. Other archived agents stay archived.
+History navigation opens the selected agent without changing either archive state. An archived
+workspace has no layout to mount, so its route shows the selected agent's stored timeline with the
+workspace's **Unarchive** or **Restore** action in place of the composer
+(`packages/app/src/screens/workspace/archived-workspace-agent-view.tsx`). Workspace recovery
+brings back the agents archived with the workspace. If the selected agent was archived earlier, the
+action unarchives it too, so the composer returns with the agent's own settings. The agent's
+**Unarchive** runs the provider's native unarchive hook before interactive resume and history
+hydration. Other archived agents stay archived.
+
+The timeline view depends on the agent open intent. The route keeps `?open=agent:<id>` unconsumed
+until the workspace is listed, and that pending intent names the agent to show. Without it, a
+missing workspace shows the plain recovery screen.
 
 Opening an agent is a navigation choice, independent of whether its details are cached. The
 layout retains that choice across reload while the panel fetches the agent from the daemon.
