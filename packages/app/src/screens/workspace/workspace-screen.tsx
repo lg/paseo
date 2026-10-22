@@ -51,6 +51,7 @@ import invariant from "tiny-invariant";
 import { SidebarMenuToggle } from "@/components/headers/sidebar-menu-toggle";
 import { ScreenHeader } from "@/components/headers/screen-header";
 import { MenuHeader } from "@/components/headers/menu-header";
+import { ArchivedWorkspaceAgentView } from "@/screens/workspace/archived-workspace-agent-view";
 import { FloatingHeaderLayout } from "@/components/floating-header";
 import { StreamTopOverlayProvider, supportsStreamTopOverlay } from "@/agent-stream/top-overlay";
 import {
@@ -827,6 +828,37 @@ function WorkspacePanelSurface({
   );
 }
 
+// An archived workspace opened through one of its agents shows that agent's stored timeline.
+function resolveArchivedViewAgentId(
+  state: WorkspaceRouteState,
+  pendingOpenTarget: WorkspaceTabTarget | null,
+): string | null {
+  return state.kind === "archived" && pendingOpenTarget?.kind === "agent"
+    ? pendingOpenTarget.agentId
+    : null;
+}
+
+function renderWorkspaceScreenGate(input: {
+  serverId: string;
+  workspaceId: string;
+  isRouteFocused: boolean;
+  state: WorkspaceRouteState;
+  archivedAgentId: string | null;
+  actions: Parameters<typeof renderWorkspaceRouteGate>[0]["actions"];
+}): ReactNode {
+  if (!input.archivedAgentId) {
+    return renderWorkspaceRouteGate({ state: input.state, actions: input.actions });
+  }
+  return (
+    <ArchivedWorkspaceAgentView
+      serverId={input.serverId}
+      workspaceId={input.workspaceId}
+      agentId={input.archivedAgentId}
+      isRouteFocused={input.isRouteFocused}
+    />
+  );
+}
+
 function renderWorkspaceScreenGateShell(input: {
   gate: ReactNode;
   workspaceKey: string | null;
@@ -1456,7 +1488,7 @@ function WorkspaceScreenContent({
     () => isMobile || isFocusModeEnabled || !supportsDesktopPaneSplits(),
     [isFocusModeEnabled, isMobile],
   );
-  const visibleAgentIds = useVisibleAgentIds({
+  const layoutVisibleAgentIds = useVisibleAgentIds({
     layout: workspaceLayout,
     tabs: uiTabs,
     routeFocused: isRouteFocused,
@@ -1464,6 +1496,12 @@ function WorkspaceScreenContent({
     explorerPaneId: explorerSidebarPaneId,
     explorerVisible: isExplorerSidebarShowing,
   });
+  // The archived workspace view replaces the layout, so its agent is the only one on screen.
+  const archivedViewAgentId = resolveArchivedViewAgentId(workspaceRouteState, pendingOpenTarget);
+  const visibleAgentIds = useMemo(
+    () => (archivedViewAgentId && isRouteFocused ? [archivedViewAgentId] : layoutVisibleAgentIds),
+    [archivedViewAgentId, isRouteFocused, layoutVisibleAgentIds],
+  );
   useEffect(() => {
     for (const agentId of visibleAgentIds) {
       void getHostRuntimeStore()
@@ -3219,8 +3257,12 @@ function WorkspaceScreenContent({
 
   const containerStyle = [styles.container, styles.containerWorkspaceBackground];
 
-  const workspaceScreenGate = renderWorkspaceRouteGate({
+  const workspaceScreenGate = renderWorkspaceScreenGate({
+    serverId: normalizedServerId,
+    workspaceId: normalizedWorkspaceId,
+    isRouteFocused,
     state: workspaceRouteState,
+    archivedAgentId: archivedViewAgentId,
     actions: {
       onRetryHost: handleRetryHost,
       onManageHost: handleManageHost,
