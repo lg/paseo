@@ -290,13 +290,20 @@ hides the row by the latest local intent, so a late remove or upsert from a supe
 does not flip it back. Tabs and layout are purged only once the undo window closes with the
 archive committed.
 
-History navigation opens the selected agent without changing either archive state. Workspace
+History navigation opens the selected agent without changing either archive state. An archived
+workspace has no layout to mount, so its route shows the selected agent's stored timeline with the
+workspace's **Unarchive** or **Restore** action in place of the composer
+(`packages/app/src/screens/workspace/archived-workspace-agent-view.tsx`). Workspace
 **Unarchive**, **Restore**, Undo, and reopening the directory recover the agents closed by that
-workspace archive, including
-after a daemon restart or after the toast expires. Agents archived individually beforehand stay
-archived. A failed worktree recreation leaves the workspace and its agents archived for retry.
-Each recovered agent runs the provider's native unarchive hook before interactive resume and
-history hydration.
+workspace archive, including after a daemon restart or after the toast expires. Agents archived
+individually beforehand stay archived, except the selected one: the action unarchives it too, so
+the composer returns with the agent's own settings. A failed worktree recreation leaves the
+workspace and its agents archived for retry. Each recovered agent runs the provider's native
+unarchive hook before interactive resume and history hydration.
+
+The timeline view depends on the agent open intent. The route keeps `?open=agent:<id>` unconsumed
+until the workspace is listed, and that pending intent names the agent to show. Without it, a
+missing workspace shows the plain recovery screen.
 
 Opening an agent is a navigation choice, independent of whether its details are cached. The
 layout retains that choice across reload while the panel fetches the agent from the daemon.
