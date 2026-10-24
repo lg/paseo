@@ -9028,6 +9028,31 @@ test("unarchiveSnapshot unarchives native provider storage before clearing archi
   expect(stored?.labels).toEqual({ retained: "yes", source: "reimport" });
 });
 
+test("unarchiveSnapshot publishes the restored state of an agent that is not running", async () => {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-unarchive-stored-"));
+  const storage = new AgentStorage(join(workdir, "agents"), logger);
+  const manager = new AgentManager({
+    clients: { codex: new NativeArchiveRecordingClient() },
+    registry: storage,
+    logger,
+  });
+  const agent = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+    workspaceId: undefined,
+  });
+  await manager.archiveAgent(agent.id);
+  expect(manager.getAgent(agent.id)).toBeNull();
+  const events: AgentManagerEvent[] = [];
+  manager.subscribe((event) => events.push(event), { replayState: false });
+
+  await manager.unarchiveSnapshot(agent.id);
+
+  const states = events.filter(
+    (event) => event.type === "agent_state" && event.agent.id === agent.id,
+  );
+  expect(states).toHaveLength(1);
+  rmSync(workdir, { recursive: true, force: true });
+});
+
 test("unarchiveSnapshotByHandle unarchives native provider storage for the matched snapshot", async () => {
   const workdir = mkdtempSync(join(tmpdir(), "agent-manager-native-unarchive-handle-"));
   const storagePath = join(workdir, "agents");
