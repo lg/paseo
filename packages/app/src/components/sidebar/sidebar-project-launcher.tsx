@@ -298,9 +298,9 @@ const styles = StyleSheet.create((theme) => ({
   fallbackText: (isCompact: boolean) => ({
     fontSize: isCompact ? 11 : 9,
   }),
-  // The icon's bottom-right corner, straddling its edge.
+  // The icon's bottom-left corner, straddling its edge.
   hostBadgePosition: (isCompact: boolean) => ({
-    right: isCompact ? 4 : 0,
+    left: isCompact ? 4 : 0,
     bottom: isCompact ? 4 : 0,
   }),
   // Matches the workspace hover card in components/workspace-hover-card.tsx.
