@@ -692,9 +692,9 @@ const styles = StyleSheet.create((theme) => ({
   projectIconFallbackText: {
     fontSize: 9,
   },
-  // Overhangs the icon's bottom-right corner, like the archived sidebar rows.
+  // Overhangs the icon's bottom-left corner, like the archived sidebar rows.
   hostBadgePosition: {
-    right: -4,
+    left: -4,
     bottom: -4,
   },
   workspaceTitleText: {
