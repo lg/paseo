@@ -416,9 +416,9 @@ const styles = StyleSheet.create((theme) => ({
   icon: {
     opacity: 0.6,
   },
-  // Overhangs the icon's bottom-right corner, like the status badge on live rows.
+  // Overhangs the icon's bottom-left corner, by the same amount as the status badge on live rows.
   hostBadgePosition: {
-    right: -4,
+    left: -4,
     bottom: -4,
   },
   // Holds the time and, on hover, the action buttons over it, so the row keeps its width.
