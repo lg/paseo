@@ -60,4 +60,22 @@ describe("ClaudeTurnCost", () => {
     );
     expect(turnCost.totalUsd).toBeCloseTo(6.25 + 10);
   });
+
+  it("prices requests to an abliteration API model", () => {
+    const turnCost = createTurnCost();
+    turnCost.observe(
+      messageStart("abliterated-model", { input_tokens: 1_000_000, output_tokens: 0 }),
+      "main",
+    );
+    turnCost.observe(
+      messageDelta({
+        input_tokens: 1_000_000,
+        output_tokens: 1_000_000,
+        cache_creation_input_tokens: 1_000_000,
+        cache_read_input_tokens: 1_000_000,
+      }),
+      "main",
+    );
+    expect(turnCost.totalUsd).toBeCloseTo(1 + 3 + 1 + 0.1);
+  });
 });
