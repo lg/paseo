@@ -72,7 +72,10 @@ import {
 } from "@/components/sidebar/sidebar-workspace-menu";
 import { SidebarSectionHeader } from "@/components/sidebar/sidebar-section-header";
 import { SidebarGroupToggleRow } from "@/components/sidebar/sidebar-group-toggle-row";
-import { selectSidebarGroupVisibility } from "@/components/sidebar/sidebar-group-visibility";
+import {
+  selectCollapsedSidebarGroupRows,
+  selectSidebarGroupVisibility,
+} from "@/components/sidebar/sidebar-group-visibility";
 import { useLimitedSidebarGroup } from "@/components/sidebar/use-limited-sidebar-group";
 import {
   registerSidebarVisibleWorkspaceKeysReader,
@@ -302,7 +305,11 @@ export function SidebarStatusWorkspaceList({
             onToggle={togglePinnedCollapsed}
             testID="sidebar-pinned-section-header"
           />
-          {pinnedCollapsed ? null : (
+          {pinnedCollapsed ? (
+            selectCollapsedSidebarGroupRows(pinnedWorkspaces, activeWorkspaceSelection).map(
+              (workspace) => renderPinnedWorkspaceRow(workspace),
+            )
+          ) : (
             <>
               {leadingPinnedWorkspace ? renderPinnedWorkspaceRow(leadingPinnedWorkspace) : null}
               <DraggableList
@@ -487,18 +494,23 @@ function StatusGroupRows({
       />
     );
   }
+  const expandedRows = leadingWorkspace
+    ? [leadingWorkspace, ...visibleWorkspaces]
+    : visibleWorkspaces;
+  const rows = collapsed
+    ? selectCollapsedSidebarGroupRows(group.rows, activeWorkspaceSelection)
+    : expandedRows;
 
   return (
-    <View style={collapsed ? undefined : styles.statusGroupBlockExpanded}>
+    <View style={rows.length > 0 ? styles.statusGroupBlockExpanded : undefined}>
       <StatusGroupHeader group={group} collapsed={collapsed} />
-      {!collapsed ? (
+      {rows.length > 0 ? (
         <View
           style={styles.statusWorkspaceListContainer}
           testID={`sidebar-status-group-rows-${group.key}`}
         >
-          {leadingWorkspace ? renderWorkspaceRow(leadingWorkspace) : null}
-          {visibleWorkspaces.map(renderWorkspaceRow)}
-          {canToggleWorkspaces ? (
+          {rows.map(renderWorkspaceRow)}
+          {!collapsed && canToggleWorkspaces ? (
             <SidebarGroupToggleRow
               expanded={workspacesExpanded}
               onPress={toggleWorkspacesExpanded}
