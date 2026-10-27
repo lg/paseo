@@ -1184,6 +1184,7 @@ export const ja: TranslationResources = {
       readyToReview: "レビュー待ち",
       working: "実行中",
       done: "完了",
+      archived: "アーカイブ済み",
     },
     display: {
       showBackground: "バックグラウンドを表示",

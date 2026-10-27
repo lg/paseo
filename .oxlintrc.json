@@ -417,7 +417,7 @@
         "packages/app/src/components/sidebar/sidebar-header-row.tsx",
         "packages/app/src/components/sidebar/sidebar-project-launcher.tsx",
         "packages/app/src/components/sidebar/sidebar-section-header.tsx",
-        "packages/app/src/components/sidebar/sidebar-status-list.tsx",
+        "packages/app/src/components/sidebar/sidebar-status-group-header.tsx",
         "packages/app/src/components/sidebar/sidebar-workspace-menu.tsx",
         "packages/app/src/components/sidebar/workspace-meta-row/index.tsx",
         "packages/app/src/components/terminal-copy-paste-actions.tsx",

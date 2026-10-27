@@ -2039,6 +2039,7 @@ export function SidebarWorkspaceList({
       {listFooterComponent}
       <SidebarArchivedWorkspaces
         workspaces={archived.workspaces}
+        hasMore={archived.hasMore}
         projects={projects}
         projectIconTargets={projectIconTargets}
         onWorkspacePress={onWorkspacePress}
@@ -2603,7 +2604,7 @@ const styles = StyleSheet.create((theme) => ({
     // Schedules icon across the divider; their layout boxes have different insets.
     paddingTop: 2,
     paddingBottom: theme.spacing[4],
-    // Fills a short list, so the archived stack at its end can sit at the bottom.
+    // Fills a short list, so the Archived group can sit at the bottom or grow to it.
     flexGrow: 1,
   },
   projectListContainer: {
