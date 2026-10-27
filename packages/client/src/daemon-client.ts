@@ -3868,6 +3868,15 @@ export class DaemonClient {
     return payload.state;
   }
 
+  async countArchivedWorkspaces(requestId?: string): Promise<number> {
+    const payload =
+      await this.sendNamespacedCorrelatedSessionRequest<"workspace.archived.count.response">({
+        requestId,
+        message: { type: "workspace.archived.count.request" },
+      });
+    return payload.count;
+  }
+
   async restoreWorkspace(workspaceId: string, requestId?: string): Promise<void> {
     const payload =
       await this.sendNamespacedCorrelatedSessionRequest<"workspace.recovery.restore.response">({
