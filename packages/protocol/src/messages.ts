@@ -1081,6 +1081,11 @@ export const WorkspaceRecoveryInspectRequestSchema = z.object({
   requestId: z.string(),
 });
 
+export const WorkspaceArchivedCountRequestSchema = z.object({
+  type: z.literal("workspace.archived.count.request"),
+  requestId: z.string(),
+});
+
 export const WorkspaceRecoveryRestoreRequestSchema = z.object({
   type: z.literal("workspace.recovery.restore.request"),
   workspaceId: z.string(),
@@ -2182,6 +2187,14 @@ export const WorkspaceRecoveryInspectResponseSchema = z.object({
   payload: z.object({
     requestId: z.string(),
     state: WorkspaceRecoveryStateSchema,
+  }),
+});
+
+export const WorkspaceArchivedCountResponseSchema = z.object({
+  type: z.literal("workspace.archived.count.response"),
+  payload: z.object({
+    requestId: z.string(),
+    count: z.number(),
   }),
 });
 
@@ -3299,6 +3312,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   WorkspaceLabelDeleteInspectRequestSchema,
   WorkspaceRecoveryInspectRequestSchema,
   WorkspaceRecoveryRestoreRequestSchema,
+  WorkspaceArchivedCountRequestSchema,
   SetVoiceModeMessageSchema,
   SendAgentMessageRequestSchema,
   WaitForFinishRequestSchema,
@@ -3668,6 +3682,8 @@ export const ServerInfoStatusPayloadSchema = z
         directorySync: z.boolean().optional(),
         // COMPAT(workspaceLabels): added in v0.5.0, remove after 2027-08-14.
         workspaceLabels: z.boolean().optional(),
+        // COMPAT(archivedWorkspaceCount): added in v0.13.0, remove gate after 2027-04-26.
+        archivedWorkspaceCount: z.boolean().optional(),
         // COMPAT(workspaceSetupRun): added in v0.8.0, remove gate after 2027-09-02.
         workspaceSetupRun: z.boolean().optional(),
         // COMPAT(workspaceTerminals): added in v0.8.0, remove gate after 2027-09-05.
@@ -7091,6 +7107,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   WorkspacePinSetResponseSchema,
   WorkspaceRecoveryInspectResponseSchema,
   WorkspaceRecoveryRestoreResponseSchema,
+  WorkspaceArchivedCountResponseSchema,
   WaitForFinishResponseMessageSchema,
   AgentPermissionRequestMessageSchema,
   AgentPermissionResolvedMessageSchema,

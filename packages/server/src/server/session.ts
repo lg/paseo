@@ -247,6 +247,7 @@ import {
   type CreatePaseoWorktreeInput,
   type CreatePaseoWorktreeResult,
 } from "./paseo-worktree-service.js";
+import { countArchivedWorkspaces } from "./archived-workspace-count.js";
 import { WorkspaceAutoName } from "./workspace-auto-name.js";
 import {
   createPaseoWorktreeWorkflow as createWorktreeWorkflow,
@@ -3120,6 +3121,8 @@ export class Session {
     switch (msg.type) {
       case "workspace.recovery.inspect.request":
         return this.handleWorkspaceRecoveryInspectRequest(msg);
+      case "workspace.archived.count.request":
+        return this.handleWorkspaceArchivedCountRequest(msg);
       case "workspace.recovery.restore.request":
         return this.handleWorkspaceRecoveryRestoreRequest(msg);
       case "workspace.clear_attention.request":
@@ -4013,6 +4016,24 @@ export class Session {
       payload: {
         requestId: request.requestId,
         state,
+      },
+    });
+  }
+
+  private async handleWorkspaceArchivedCountRequest(
+    request: Extract<SessionInboundMessage, { type: "workspace.archived.count.request" }>,
+  ): Promise<void> {
+    const [agents, workspaces, projects] = await Promise.all([
+      // The same agents History serves, so the count matches the list the app builds from it.
+      this.listAgentPayloads({ includeArchived: true, includeUnavailablePersisted: true }),
+      this.workspaceRegistry.list(),
+      this.projectRegistry.list(),
+    ]);
+    this.emit({
+      type: "workspace.archived.count.response",
+      payload: {
+        requestId: request.requestId,
+        count: countArchivedWorkspaces({ agents, workspaces, projects }),
       },
     });
   }
