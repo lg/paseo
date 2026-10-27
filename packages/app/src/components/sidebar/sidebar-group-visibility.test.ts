@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SidebarStateBucket } from "@/hooks/sidebar-workspaces-view-model";
 import type { ActiveWorkspaceSelection } from "@/stores/last-workspace-selection";
 import {
+  selectCollapsedSidebarGroupRows,
   selectSidebarGroupVisibility,
   type SidebarGroupItem,
   type SidebarGroupVisibilityPolicy,
@@ -133,5 +134,29 @@ describe("selectSidebarGroupVisibility", () => {
     expect(result.leadingItem).toBeNull();
     expect(result.visibleItems).toEqual(items.slice(0, 7));
     expect(result.canToggle).toBe(true);
+  });
+});
+
+const collapsedRows = [
+  { serverId: "a", workspaceId: "1" },
+  { serverId: "a", workspaceId: "2" },
+  { serverId: "b", workspaceId: "2" },
+];
+
+describe("selectCollapsedSidebarGroupRows", () => {
+  it("keeps only the selected workspace", () => {
+    expect(
+      selectCollapsedSidebarGroupRows(collapsedRows, { serverId: "b", workspaceId: "2" }),
+    ).toEqual([{ serverId: "b", workspaceId: "2" }]);
+  });
+
+  it("shows nothing when the selected workspace is in another group", () => {
+    expect(
+      selectCollapsedSidebarGroupRows(collapsedRows, { serverId: "c", workspaceId: "1" }),
+    ).toEqual([]);
+  });
+
+  it("shows nothing when no workspace is selected", () => {
+    expect(selectCollapsedSidebarGroupRows(collapsedRows, null)).toEqual([]);
   });
 });
