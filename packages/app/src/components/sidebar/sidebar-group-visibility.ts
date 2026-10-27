@@ -82,3 +82,13 @@ export function selectSidebarGroupVisibility<T extends SidebarGroupItem>(
     canToggle,
   };
 }
+
+/** A collapsed group still lists the workspace you are on, so it never drops out of the sidebar. */
+export function selectCollapsedSidebarGroupRows<
+  T extends { serverId: string; workspaceId: string },
+>(items: readonly T[], selection: { serverId: string; workspaceId: string } | null): T[] {
+  if (!selection) return [];
+  return items.filter(
+    (item) => item.serverId === selection.serverId && item.workspaceId === selection.workspaceId,
+  );
+}
