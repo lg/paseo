@@ -1279,6 +1279,7 @@ export const ptBR: TranslationResources = {
       readyToReview: "Para revisar",
       working: "Em execução",
       done: "Concluído",
+      archived: "Arquivado",
     },
     display: {
       showBackground: "Mostrar espaços em segundo plano",
