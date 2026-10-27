@@ -83,7 +83,11 @@ let container: HTMLElement | null = null;
 function render(
   workspaces: ArchivedWorkspace[] = [WORKSPACE],
   projects: SidebarProjectEntry[] = [],
-  { expanded = true, hasMore = false }: { expanded?: boolean; hasMore?: boolean } = {},
+  {
+    expanded = true,
+    hasMore = false,
+    total = null,
+  }: { expanded?: boolean; hasMore?: boolean; total?: number | null } = {},
 ): void {
   useSidebarCollapsedSectionsStore.setState({ archivedExpanded: expanded });
   container = document.createElement("div");
@@ -94,6 +98,7 @@ function render(
       <SidebarArchivedWorkspaces
         workspaces={workspaces}
         hasMore={hasMore}
+        total={total}
         projects={projects}
         projectIconTargets={[]}
         onEndVisibleChange={vi.fn()}
@@ -154,6 +159,11 @@ describe("SidebarArchivedWorkspaces group", () => {
   it("marks the count as a floor while older History is unloaded", () => {
     render([WORKSPACE], [], { hasMore: true });
     expect(requireElement("sidebar-status-group-archived").textContent).toBe("Archived1+");
+  });
+
+  it("shows the hosts' total over the loaded rows", () => {
+    render([WORKSPACE], [], { hasMore: true, total: 240 });
+    expect(requireElement("sidebar-status-group-archived").textContent).toBe("Archived240");
   });
 
   it("hides the group when nothing is archived", () => {
