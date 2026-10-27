@@ -1182,6 +1182,7 @@ export const en = {
       readyToReview: "Ready to review",
       working: "Working",
       done: "Done",
+      archived: "Archived",
     },
     display: {
       showBackground: "Show background",

@@ -1203,6 +1203,7 @@ export const fr: TranslationResources = {
       readyToReview: "À relire",
       working: "En cours",
       done: "Terminé",
+      archived: "Archivé",
     },
     display: {
       showBackground: "Afficher les espaces en arrière-plan",

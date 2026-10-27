@@ -1210,6 +1210,7 @@ export const es: TranslationResources = {
       readyToReview: "Para revisar",
       working: "En ejecución",
       done: "Terminado",
+      archived: "Archivado",
     },
     display: {
       showBackground: "Mostrar espacios en segundo plano",
