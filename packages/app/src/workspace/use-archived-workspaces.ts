@@ -9,6 +9,8 @@ import {
 
 export interface ArchivedWorkspacesResult {
   workspaces: ArchivedWorkspace[];
+  /** Whether older History pages, which may hold more archived workspaces, are still unloaded. */
+  hasMore: boolean;
   /** Report whether the end of the stack is on screen. While it is, older History pages load. */
   setEndVisible: (visible: boolean) => void;
 }
@@ -38,5 +40,5 @@ export function useArchivedWorkspaces(): ArchivedWorkspacesResult {
     () => archivedWorkspacesFromHistory(agents, new Set(listedWorkspaceKeys)),
     [agents, listedWorkspaceKeys],
   );
-  return { workspaces, setEndVisible };
+  return { workspaces, hasMore, setEndVisible };
 }

@@ -9,6 +9,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { SidebarArchivedWorkspaces } from "@/components/sidebar/sidebar-archived-workspaces";
 import type { SidebarProjectEntry } from "@/hooks/use-sidebar-workspaces-list";
 import type { HostBadgeModel } from "@/hosts/appearance";
+import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import type { ArchivedWorkspace } from "@/workspace/archived-workspaces";
 
 void testI18n;
@@ -38,9 +39,9 @@ vi.mock("react-native-unistyles", async () => {
         uniProps,
         ...rest
       }: {
-        uniProps?: (theme: unknown) => Record<string, unknown>;
+        uniProps?: (theme: unknown, rt: unknown) => Record<string, unknown>;
       } & Record<string, unknown>) => {
-        const themed = uniProps ? uniProps(theme) : {};
+        const themed = uniProps ? uniProps(theme, { breakpoint: "lg" }) : {};
         return React.createElement(Component, { ...rest, ...themed });
       },
   };
@@ -82,7 +83,9 @@ let container: HTMLElement | null = null;
 function render(
   workspaces: ArchivedWorkspace[] = [WORKSPACE],
   projects: SidebarProjectEntry[] = [],
+  { expanded = true, hasMore = false }: { expanded?: boolean; hasMore?: boolean } = {},
 ): void {
+  useSidebarCollapsedSectionsStore.setState({ archivedExpanded: expanded });
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -90,6 +93,7 @@ function render(
     root?.render(
       <SidebarArchivedWorkspaces
         workspaces={workspaces}
+        hasMore={hasMore}
         projects={projects}
         projectIconTargets={[]}
         onEndVisibleChange={vi.fn()}
@@ -116,6 +120,47 @@ function hoverTarget(): HTMLElement {
   if (!target) throw new Error("Missing hover target");
   return target;
 }
+
+describe("SidebarArchivedWorkspaces group", () => {
+  beforeEach(() => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    document.body.innerHTML = "";
+  });
+
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
+    container?.remove();
+    container = null;
+    vi.unstubAllGlobals();
+  });
+
+  it("shows only the Archived header until it is expanded", () => {
+    render([WORKSPACE], [], { expanded: false });
+    expect(requireElement("sidebar-status-group-archived").textContent).toBe("Archived1");
+    // The rows stay mounted while collapsed, hidden, so expanding only has to show them.
+    expect(getComputedStyle(requireElement("sidebar-archived-rows-scroll")).display).toBe("none");
+
+    act(() => {
+      fireEvent.click(requireElement("sidebar-status-group-archived"));
+    });
+    expect(getComputedStyle(requireElement("sidebar-archived-rows-scroll")).display).not.toBe(
+      "none",
+    );
+  });
+
+  it("marks the count as a floor while older History is unloaded", () => {
+    render([WORKSPACE], [], { hasMore: true });
+    expect(requireElement("sidebar-status-group-archived").textContent).toBe("Archived1+");
+  });
+
+  it("hides the group when nothing is archived", () => {
+    render([]);
+    expect(query("sidebar-status-group-archived")).toBeNull();
+  });
+});
 
 describe("SidebarArchivedWorkspaces unarchive button", () => {
   beforeEach(() => {
