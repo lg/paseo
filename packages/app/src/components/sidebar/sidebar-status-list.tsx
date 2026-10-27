@@ -77,6 +77,7 @@ import {
 import { SidebarSectionHeader } from "@/components/sidebar/sidebar-section-header";
 import { SidebarGroupToggleRow } from "@/components/sidebar/sidebar-group-toggle-row";
 import { useLimitedSidebarGroup } from "@/components/sidebar/use-limited-sidebar-group";
+import { selectCollapsedSidebarGroupRows } from "@/components/sidebar/sidebar-group-visibility";
 import type { ToggleSidebarWorkspacePin } from "@/hooks/use-sidebar-workspace-pin";
 import { DraggableList, type DraggableRenderItemInfo } from "@/components/draggable-list";
 import type { DraggableListDragHandleProps } from "@/components/draggable-list.types";
@@ -159,6 +160,7 @@ export function SidebarStatusWorkspaceList({
   const togglePinnedCollapsed = useSidebarCollapsedSectionsStore(
     (state) => state.togglePinnedCollapsed,
   );
+  const activeWorkspaceSelection = useActiveWorkspaceSelection();
   const {
     visibleItems: visiblePinnedWorkspaces,
     expanded: pinnedWorkspacesExpanded,
@@ -214,7 +216,27 @@ export function SidebarStatusWorkspaceList({
             onToggle={togglePinnedCollapsed}
             testID="sidebar-pinned-section-header"
           />
-          {pinnedCollapsed ? null : (
+          {pinnedCollapsed ? (
+            selectCollapsedSidebarGroupRows(pinnedWorkspaces, activeWorkspaceSelection).map(
+              (workspace) => (
+                <StatusWorkspaceRow
+                  key={workspace.workspaceKey}
+                  workspace={workspace}
+                  {...buildStatusRowProjectPresentation({
+                    workspace,
+                    projectIconByProjectViewKey,
+                    hostBadgeByServerId,
+                  })}
+                  inStatusGroup={false}
+                  shortcutNumber={statusShortcutIndex.get(workspace.workspaceKey) ?? null}
+                  showShortcutBadge={showShortcutBadges}
+                  canPin={supportsPinningByServerId.get(workspace.serverId) === true}
+                  onToggleWorkspacePin={onToggleWorkspacePin}
+                  onWorkspacePress={onWorkspacePress}
+                />
+              ),
+            )
+          ) : (
             <>
               <DraggableList
                 testID="sidebar-pinned-list"
@@ -357,16 +379,20 @@ function StatusGroupRows({
     canToggle: canToggleWorkspaces,
     toggleExpanded: toggleWorkspacesExpanded,
   } = useLimitedSidebarGroup(group.rows, STATUS_GROUP_VISIBILITY);
+  const activeWorkspaceSelection = useActiveWorkspaceSelection();
+  const rows = collapsed
+    ? selectCollapsedSidebarGroupRows(group.rows, activeWorkspaceSelection)
+    : visibleWorkspaces;
 
   return (
-    <View style={collapsed ? undefined : styles.statusGroupBlockExpanded}>
+    <View style={rows.length > 0 ? styles.statusGroupBlockExpanded : undefined}>
       <StatusGroupHeader group={group} collapsed={collapsed} />
-      {!collapsed ? (
+      {rows.length > 0 ? (
         <View
           style={styles.statusWorkspaceListContainer}
           testID={`sidebar-status-group-rows-${group.key}`}
         >
-          {visibleWorkspaces.map((workspace) => (
+          {rows.map((workspace) => (
             <StatusWorkspaceRow
               key={workspace.workspaceKey}
               workspace={workspace}
@@ -382,7 +408,7 @@ function StatusGroupRows({
               onWorkspacePress={onWorkspacePress}
             />
           ))}
-          {canToggleWorkspaces ? (
+          {!collapsed && canToggleWorkspaces ? (
             <SidebarGroupToggleRow
               expanded={workspacesExpanded}
               onPress={toggleWorkspacesExpanded}
