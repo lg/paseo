@@ -1244,6 +1244,7 @@ export const ru: TranslationResources = {
       readyToReview: "На проверку",
       working: "В работе",
       done: "Готово",
+      archived: "В архиве",
     },
     display: {
       showBackground: "Показать фоновые пространства",
