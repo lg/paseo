@@ -2035,6 +2035,7 @@ export function SidebarWorkspaceList({
       {listFooterComponent}
       <SidebarArchivedWorkspaces
         workspaces={archived.workspaces}
+        hasMore={archived.hasMore}
         projects={projects}
         projectIconTargets={projectIconTargets}
         onWorkspacePress={onWorkspacePress}
@@ -2641,7 +2642,7 @@ const styles = StyleSheet.create((theme) => ({
     // The sidebar toast floats over the list's end. Keep this padding the same whether or not
     // a toast shows: changing it moves the rows when the toast leaves.
     paddingBottom: theme.spacing[4],
-    // Fills a short list, so the archived stack at its end can sit at the bottom.
+    // Fills a short list, so the Archived group can sit at the bottom or grow to it.
     flexGrow: 1,
   },
   projectListContainer: {

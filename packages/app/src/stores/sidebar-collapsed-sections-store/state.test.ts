@@ -4,6 +4,7 @@ import {
   mergePersistedCollapsedProjects,
   serializeCollapsedProjects,
   setProjectCollapsed,
+  toggleArchivedExpanded,
   togglePinnedCollapsed,
   toggleProjectCollapsed,
   toggleWorkspaceGroupCollapsed,
@@ -14,6 +15,7 @@ function emptyState(): CollapsedProjectsState {
     collapsedProjectKeys: new Set(),
     collapsedWorkspaceGroupKeys: new Set(),
     collapsedPinned: false,
+    archivedExpanded: false,
   };
 }
 
@@ -35,12 +37,14 @@ describe("sidebar collapsed projects transitions", () => {
       collapsedProjectKeys: new Set(["project-a", "project-b"]),
       collapsedWorkspaceGroupKeys: new Set(["running"]),
       collapsedPinned: true,
+      archivedExpanded: true,
     };
 
     expect(serializeCollapsedProjects(state)).toEqual({
       collapsedProjectKeys: ["project-a", "project-b"],
       collapsedWorkspaceGroupKeys: ["running"],
       collapsedPinned: true,
+      archivedExpanded: true,
     });
   });
 
@@ -50,6 +54,14 @@ describe("sidebar collapsed projects transitions", () => {
 
     const restored = mergePersistedCollapsedProjects({ collapsedPinned: true }, emptyState());
     expect(restored.collapsedPinned).toBe(true);
+  });
+
+  it("toggles and restores the archived group expand flag", () => {
+    expect(emptyState().archivedExpanded).toBe(false);
+    expect(toggleArchivedExpanded(emptyState()).archivedExpanded).toBe(true);
+
+    const restored = mergePersistedCollapsedProjects({ archivedExpanded: true }, emptyState());
+    expect(restored.archivedExpanded).toBe(true);
   });
 
   it("rejects the complete value when a persisted project key is invalid", () => {

@@ -1,0 +1,127 @@
+import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Text, View } from "react-native";
+import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { ChevronDown, ChevronRight } from "lucide-react-native";
+import { PressHighlight as Pressable } from "@/components/ui/press-highlight";
+import { isWeb as platformIsWeb } from "@/constants/platform";
+import { density, densityIconBox, densityIconProps } from "@/styles/density";
+
+const mutedIconProps = densityIconProps("sm", (theme) => ({
+  color: theme.colors.foregroundMuted,
+}));
+const ThemedChevronDown = withUnistyles(ChevronDown);
+const ThemedChevronRight = withUnistyles(ChevronRight);
+
+/** A status group's header row: its icon, swapped for a chevron on hover, its label and count. */
+export function SidebarStatusGroupHeader({
+  label,
+  icon,
+  count,
+  collapsed,
+  onToggle,
+  testID,
+}: {
+  label: string;
+  icon: ReactNode;
+  count: string;
+  collapsed: boolean;
+  onToggle: () => void;
+  testID: string;
+}) {
+  const { t } = useTranslation();
+  const [isHovered, setIsHovered] = useState(false);
+  const handleHoverIn = useCallback(() => setIsHovered(true), []);
+  const handleHoverOut = useCallback(() => setIsHovered(false), []);
+  const rowStyle = useMemo(() => [styles.row, isHovered && styles.rowHovered], [isHovered]);
+  const accessibilityState = useMemo(() => ({ expanded: !collapsed }), [collapsed]);
+
+  return (
+    <View onPointerEnter={handleHoverIn} onPointerLeave={handleHoverOut}>
+      <Pressable
+        accessibilityRole={platformIsWeb ? undefined : "button"}
+        accessibilityLabel={t("sidebar.statusGroupAccessibility", { label })}
+        accessibilityState={accessibilityState}
+        style={rowStyle}
+        highlightStyle={styles.rowPressed}
+        onPress={onToggle}
+        testID={testID}
+      >
+        <View style={styles.rowLeft}>
+          <View style={styles.leadingVisualSlot}>
+            {isHovered ? <GroupChevron collapsed={collapsed} /> : icon}
+          </View>
+          <View style={styles.titleGroup}>
+            <Text style={styles.title} numberOfLines={1}>
+              {label}
+            </Text>
+          </View>
+        </View>
+        <Text style={styles.count}>{count}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function GroupChevron({ collapsed }: { collapsed: boolean }) {
+  if (collapsed) {
+    return <ThemedChevronRight uniProps={mutedIconProps} />;
+  }
+  return <ThemedChevronDown uniProps={mutedIconProps} />;
+}
+
+const styles = StyleSheet.create((theme) => ({
+  row: {
+    minHeight: density.tightRowHeight,
+    paddingVertical: theme.spacing[1],
+    paddingHorizontal: theme.spacing[2],
+    borderRadius: theme.borderRadius.lg,
+    marginBottom: theme.spacing[0.5],
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: theme.spacing[2],
+    userSelect: "none",
+  },
+  rowHovered: {
+    backgroundColor: theme.colors.surfaceSidebarHover,
+  },
+  rowPressed: {
+    backgroundColor: theme.colors.surface2,
+  },
+  rowLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[2],
+    flex: 1,
+    minWidth: 0,
+  },
+  leadingVisualSlot: {
+    position: "relative",
+    width: densityIconBox("md"),
+    height: densityIconBox("md"),
+    flexShrink: 0,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  titleGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1],
+    flex: 1,
+    minWidth: 0,
+  },
+  title: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    fontWeight: "400",
+    minWidth: 0,
+    flexShrink: 1,
+  },
+  count: {
+    color: theme.colors.foregroundExtraMuted,
+    fontSize: theme.fontSize.sm,
+    fontVariant: ["tabular-nums"],
+    paddingRight: theme.spacing[1],
+  },
+}));
