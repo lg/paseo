@@ -6,11 +6,14 @@ import {
   type ArchivedWorkspace,
   archivedWorkspacesFromHistory,
 } from "@/workspace/archived-workspaces";
+import { useArchivedWorkspaceCount } from "@/workspace/use-archived-workspace-count";
 
 export interface ArchivedWorkspacesResult {
   workspaces: ArchivedWorkspace[];
   /** Whether older History pages, which may hold more archived workspaces, are still unloaded. */
   hasMore: boolean;
+  /** Every archived workspace on the online hosts, loaded or not. Null if a host can't count. */
+  total: number | null;
   /** Report whether the end of the stack is on screen. While it is, older History pages load. */
   setEndVisible: (visible: boolean) => void;
 }
@@ -40,5 +43,6 @@ export function useArchivedWorkspaces(): ArchivedWorkspacesResult {
     () => archivedWorkspacesFromHistory(agents, new Set(listedWorkspaceKeys)),
     [agents, listedWorkspaceKeys],
   );
-  return { workspaces, hasMore, setEndVisible };
+  const total = useArchivedWorkspaceCount(`${workspaces.length}:${listedWorkspaceKeys.length}`);
+  return { workspaces, hasMore, total, setEndVisible };
 }
