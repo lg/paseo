@@ -469,6 +469,7 @@ function StatusGroupHeader({
             </Text>
           </View>
         </View>
+        <Text style={styles.statusGroupCount}>{group.rows.length}</Text>
       </Pressable>
     </View>
   );
@@ -1141,6 +1142,12 @@ const styles = StyleSheet.create((theme) => ({
     fontWeight: "400",
     minWidth: 0,
     flexShrink: 1,
+  },
+  statusGroupCount: {
+    color: theme.colors.foregroundExtraMuted,
+    fontSize: theme.fontSize.sm,
+    fontVariant: ["tabular-nums"],
+    paddingRight: theme.spacing[1],
   },
   workspaceRowContainer: {
     position: "relative",
