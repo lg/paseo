@@ -88,14 +88,17 @@ interface ArchivedDay {
 export function SidebarArchivedWorkspaces({
   workspaces,
   hasMore,
+  total,
   projects,
   projectIconTargets,
   onWorkspacePress,
   onEndVisibleChange,
 }: {
   workspaces: readonly ArchivedWorkspace[];
-  /** Older History is still unloaded, so the count is a floor. */
+  /** Older History is still unloaded, so the loaded rows are a floor. */
   hasMore: boolean;
+  /** The hosts' own count of archived workspaces. Null if a host predates it. */
+  total: number | null;
   projects: readonly SidebarProjectEntry[];
   projectIconTargets: readonly ProjectIconTarget[];
   onWorkspacePress?: () => void;
@@ -162,7 +165,7 @@ export function SidebarArchivedWorkspaces({
       <SidebarStatusGroupHeader
         label={t("sidebar.statusBucket.archived")}
         icon={archivedGroupIcon}
-        count={`${workspaces.length}${hasMore ? "+" : ""}`}
+        count={formatArchivedCount({ total, loaded: workspaces.length, hasMore })}
         collapsed={!expanded}
         onToggle={slide.toggle}
         testID="sidebar-status-group-archived"
@@ -373,6 +376,20 @@ function actionButtonStyle({
   hovered = false,
 }: PressableStateCallbackType & { hovered?: boolean }) {
   return [styles.actionButton, hovered && styles.actionButtonHovered];
+}
+
+/**
+ * The hosts' total, never below the rows on screen, since a row archived a moment ago shows up
+ * before the hosts' count catches up.
+ */
+function formatArchivedCount(input: {
+  total: number | null;
+  loaded: number;
+  hasMore: boolean;
+}): string {
+  if (input.total !== null) return String(Math.max(input.total, input.loaded));
+  // COMPAT(archivedWorkspaceCount): added in v0.13.0, remove after 2027-04-26.
+  return `${input.loaded}${input.hasMore ? "+" : ""}`;
 }
 
 /** The current time, moved along only when the day changes (within the hour after midnight). */
