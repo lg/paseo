@@ -11,6 +11,9 @@ const { history } = vi.hoisted(() => ({
 vi.mock("@/hooks/use-agent-history", () => ({
   useAgentHistory: () => history.current,
 }));
+vi.mock("@/workspace/use-archived-workspace-count", () => ({
+  useArchivedWorkspaceCount: () => null,
+}));
 
 function setHistory(input: Partial<AgentHistoryResult>) {
   history.current = { ...history.current, ...input };
