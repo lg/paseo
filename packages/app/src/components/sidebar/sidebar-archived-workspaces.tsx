@@ -2,9 +2,12 @@ import { memo, type ReactNode, useCallback, useEffect, useMemo, useState } from 
 import { useTranslation } from "react-i18next";
 import { Pressable, type PressableStateCallbackType, ScrollView, Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { ArchiveRestore, Trash2 } from "lucide-react-native";
+import { ArchiveRestore, CircleArrowDown, Trash2 } from "lucide-react-native";
 import { ProjectIconView } from "@/components/project-icon-view";
 import { SidebarArchivedEnd } from "@/components/sidebar/sidebar-archived-end";
+import { SidebarStatusGroupHeader } from "@/components/sidebar/sidebar-status-group-header";
+import { useArchivedSlide } from "@/components/sidebar/use-archived-slide";
+import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import { resolveSidebarWorkspacePrimaryLabel } from "@/components/sidebar/sidebar-workspace-title";
 import { useAppSettings } from "@/hooks/use-settings";
 import { useCompactTimeAgo } from "@/hooks/use-time-ago";
@@ -20,6 +23,7 @@ import { useProjectIcons } from "@/projects/icons";
 import { createProjectViewKey } from "@/projects/workspace-structure";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { densityIconProps } from "@/styles/density";
 import { navigateToAgent } from "@/utils/navigate-to-agent";
 import { projectIconPlaceholderLabelFromDisplayName } from "@/utils/project-display-name";
 import { subscribeToRelativeTimeTick } from "@/utils/relative-time-ticker";
@@ -31,7 +35,7 @@ import {
 import { useWorkspaceDelete } from "@/workspace/use-workspace-delete";
 import { useWorkspaceUnarchive } from "@/workspace/use-workspace-unarchive";
 
-/** Rows shown before the stack scrolls on its own. */
+/** Rows the stack keeps on screen when the sidebar has no room left below it. */
 const VISIBLE_ROWS = 10;
 const ROW_LINE_HEIGHT = 20;
 const DAY_LABEL_LINE_HEIGHT = 12;
@@ -44,11 +48,15 @@ const ACTION_BUTTON_SIZE = 18;
 const ACTION_BUTTON_GAP = 2;
 const HOST_BADGE_SIZE = 10;
 
+const ThemedCircleArrowDown = withUnistyles(CircleArrowDown);
 const ThemedArchiveRestore = withUnistyles(ArchiveRestore);
 const ThemedTrash2 = withUnistyles(Trash2);
 const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
 const foregroundColorMapping = (theme: Theme) => ({ color: theme.colors.foreground });
 const foregroundMutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
+const archivedGroupIcon = (
+  <ThemedCircleArrowDown uniProps={densityIconProps("sm", foregroundMutedColorMapping)} />
+);
 
 interface ArchivedRow {
   workspace: ArchivedWorkspace;
@@ -64,9 +72,13 @@ interface ArchivedDay {
 }
 
 /**
- * The archived workspaces as one gray line each at the end of the sidebar list. Pressing one opens
+ * The archived workspaces as an "Archived" group after the status groups, collapsed until you open
+ * it. Inside, each is one gray line. Pressing one opens
  * its workspace screen, which offers to unarchive it. Hovering one swaps its time for delete and
  * unarchive buttons.
+ *
+ * Collapsed, the header sits at the bottom of the sidebar. Expanded, the group fills the room below
+ * the other groups. Toggling slides it between the two as one piece on web.
  *
  * A row's testID ends in the same workspace key as its live row, so the web row flipper slides
  * it from where the live row was into the top of this stack. Past 10 rows the stack scrolls on its
@@ -75,17 +87,28 @@ interface ArchivedDay {
  */
 export function SidebarArchivedWorkspaces({
   workspaces,
+  hasMore,
   projects,
   projectIconTargets,
   onWorkspacePress,
   onEndVisibleChange,
 }: {
   workspaces: readonly ArchivedWorkspace[];
+  /** Older History is still unloaded, so the count is a floor. */
+  hasMore: boolean;
   projects: readonly SidebarProjectEntry[];
   projectIconTargets: readonly ProjectIconTarget[];
   onWorkspacePress?: () => void;
   onEndVisibleChange: (visible: boolean) => void;
 }) {
+  const { t } = useTranslation();
+  // Read here rather than in the sidebar list, so toggling doesn't re-render the row flipper,
+  // which would slide the header and fade the rows in on their own.
+  const expanded = useSidebarCollapsedSectionsStore((state) => state.archivedExpanded);
+  const toggleArchivedExpanded = useSidebarCollapsedSectionsStore(
+    (state) => state.toggleArchivedExpanded,
+  );
+  const slide = useArchivedSlide({ expanded, onToggle: toggleArchivedExpanded });
   const today = useToday();
   const { days, iconTargets } = useMemo(() => {
     const liveTargetByProject = new Map(
@@ -124,15 +147,29 @@ export function SidebarArchivedWorkspaces({
     return { days: nextDays, iconTargets: [...targets.values()] };
   }, [projectIconTargets, today, workspaces]);
 
+  const rowCount = days.reduce((count, day) => count + day.rows.length, 0);
   const iconByPlacementKey = useProjectIcons({ projects: iconTargets });
   const projectIconHostBadges = useProjectIconHostBadges(projects);
 
   if (days.length === 0) return null;
 
   return (
-    <View style={styles.section} testID="sidebar-archived-section">
+    <View
+      ref={slide.sectionRef}
+      style={[styles.section, expanded && styles.sectionExpanded]}
+      testID="sidebar-archived-section"
+    >
+      <SidebarStatusGroupHeader
+        label={t("sidebar.statusBucket.archived")}
+        icon={archivedGroupIcon}
+        count={`${workspaces.length}${hasMore ? "+" : ""}`}
+        collapsed={!expanded}
+        onToggle={slide.toggle}
+        testID="sidebar-status-group-archived"
+      />
       <ScrollView
-        style={styles.rows}
+        // Mounted while collapsed, so expanding only shows it and the slide starts at once.
+        style={[styles.rows(Math.min(rowCount, VISIBLE_ROWS)), !expanded && styles.collapsedRows]}
         showsVerticalScrollIndicator={false}
         nestedScrollEnabled
         testID="sidebar-archived-rows-scroll"
@@ -383,16 +420,26 @@ function ArchivedTimestamp({ archivedAt }: { archivedAt: Date }) {
 }
 
 const styles = StyleSheet.create((theme) => ({
-  // Sits at the bottom of a short list and grows upward as workspaces are archived.
+  // Collapsed, the header sits at the bottom of the sidebar, which the list's content fills.
   section: {
     marginTop: "auto",
-    paddingTop: theme.spacing[2],
   },
-  // Older rows scroll inside the stack, so it never takes more than this from the sidebar.
-  rows: {
-    flexGrow: 0,
-    maxHeight: VISIBLE_ROWS * (ROW_LINE_HEIGHT + theme.spacing[1] * 2),
+  // Expanded, it grows up to the groups instead, so the header moves up under them. The bottom
+  // padding matches `statusGroupBlockExpanded` in sidebar-status-list.tsx.
+  sectionExpanded: {
+    flexGrow: 1,
+    paddingBottom: theme.spacing[1],
   },
+  // Takes the room left below the groups and scrolls inside it. With no room left it keeps up to
+  // 10 rows, which the whole list then scrolls to.
+  collapsedRows: {
+    display: "none",
+  },
+  rows: (minRows: number) => ({
+    flexGrow: 1,
+    flexBasis: 0,
+    minHeight: minRows * (ROW_LINE_HEIGHT + theme.spacing[1] * 2),
+  }),
   // Only the hover target. Layout lives on the Pressable inside it.
   rowContainer: {
     position: "relative",
@@ -402,7 +449,8 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     gap: theme.spacing[2],
     paddingVertical: theme.spacing[1],
-    paddingLeft: theme.spacing[2],
+    // Indented under the Archived header, like `rowIndented` on live rows under a status header.
+    paddingLeft: theme.spacing[2] + theme.spacing[2],
     paddingRight: theme.spacing[3],
     borderRadius: theme.borderRadius.lg,
     userSelect: "none",
@@ -461,7 +509,8 @@ const styles = StyleSheet.create((theme) => ({
     // previous day's last row sits above it. Margin keeps the gap out of the opaque sticky strip.
     marginBottom: DAY_LINE_TOP,
     justifyContent: "flex-end",
-    paddingHorizontal: theme.spacing[2],
+    paddingLeft: theme.spacing[2] + theme.spacing[2],
+    paddingRight: theme.spacing[2],
     backgroundColor: theme.colors.surfaceSidebar,
     userSelect: "none",
     // Above the rows so the label overlaps them.
