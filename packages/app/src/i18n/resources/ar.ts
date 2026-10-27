@@ -1175,6 +1175,7 @@ export const ar: TranslationResources = {
       readyToReview: "جاهزة للمراجعة",
       working: "قيد العمل",
       done: "تم",
+      archived: "مؤرشف",
     },
     display: {
       showBackground: "إظهار مساحات العمل في الخلفية",
