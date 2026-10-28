@@ -2,7 +2,6 @@ import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, expect } from "../support/fixtures";
-import { openSessions } from "../support/helpers/archive-tab";
 import {
   assertChatTranscript,
   cleanupRewindFlow,
@@ -12,7 +11,7 @@ import {
 } from "../support/helpers/rewind-flow";
 import type { SeedDaemonClient } from "../support/helpers/seed-client";
 import { getServerId } from "../support/helpers/server-id";
-import { waitForSidebarHydration } from "../support/helpers/workspace-ui";
+import { buildHostAgentDetailRoute } from "@/utils/host-routes";
 
 interface TimelineClient extends SeedDaemonClient {
   fetchAgentTimeline(
@@ -77,10 +76,7 @@ test.describe("archived Codex agent recovery", () => {
         })
         .toBe(true);
 
-      await page.reload();
-      await waitForSidebarHydration(page);
-      await openSessions(page);
-      await page.getByTestId(`agent-row-${getServerId()}-${handle.agentId}`).click();
+      await page.goto(buildHostAgentDetailRoute(getServerId(), handle.agentId));
 
       await expect(
         page.getByTestId(`workspace-tab-agent_${handle.agentId}`).filter({ visible: true }).first(),

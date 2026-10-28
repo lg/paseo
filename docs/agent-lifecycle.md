@@ -241,7 +241,7 @@ normal behavior. Both flags are fixed at creation.
   true or false always wins.
 
 `AgentDirectory` (`packages/server/src/server/agent/directory.ts`) owns visibility for lists.
-Default workspace and agent lists, including History requests, exclude background work;
+Default workspace and agent lists, including agent history requests, exclude background work;
 `includeBackground` includes it. Exact-ID operations bypass discovery filtering. The app
 replicates inclusively and filters at each surface.
 
@@ -286,7 +286,7 @@ Cascade is what keeps subagent fleets from outliving their orchestrator.
 
 Workspace archive is a separate lifecycle. Archiving or removing a worktree can close a surviving
 agent record without setting the agent's `archivedAt`, while its `workspaceId` still points at the
-archived workspace. History navigation must not infer workspace lifecycle from `agent.archivedAt`
+archived workspace. Opening an agent from Archived must not infer workspace lifecycle from `agent.archivedAt`
 or mutate either lifecycle. The workspace route asks the daemon for authoritative recovery state;
 the route exposes explicit Unarchive and Restore actions.
 
@@ -311,7 +311,7 @@ hides the row by the latest local intent, so a late remove or upsert from a supe
 does not flip it back. Tabs and layout are purged only once the undo window closes with the
 archive committed.
 
-History navigation opens the selected agent without changing either archive state. An archived
+Opening an agent from Archived does not change either archive state. An archived
 workspace has no layout to mount, so its route shows the selected agent's stored timeline with the
 workspace's **Unarchive** or **Restore** action in place of the composer
 (`packages/app/src/screens/workspace/archived-workspace-agent-view.tsx`). Workspace
@@ -329,7 +329,7 @@ missing workspace shows the plain recovery screen.
 Opening an agent is a navigation choice, independent of whether its details are cached. The
 layout retains that choice across reload while the panel fetches the agent from the daemon.
 Once the daemon reports the agent active, its tab follows normal archive propagation again.
-An empty active list cannot cancel an explicit History selection. Agent-detail loading does
+An empty active list cannot cancel an explicit agent selection. Agent-detail loading does
 not own selection or release the explicit open.
 
 Persisted resume, native restore, and both live and stored-only archive enter the same per-agent
