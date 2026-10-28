@@ -9,7 +9,6 @@ import {
   Blocks,
   CalendarClock,
   Gauge,
-  History,
   Plus,
   Search,
   type LucideIcon,
@@ -42,7 +41,6 @@ const moveDownIcon = <ThemedArrowDown size={ICON_SIZE.sm} uniProps={mutedColorMa
 
 const BUILTIN_ICONS: Record<BuiltinSidebarItemId, LucideIcon> = {
   "new-workspace": Plus,
-  history: History,
   search: Search,
   schedules: CalendarClock,
   usage: Gauge,

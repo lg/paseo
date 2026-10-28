@@ -3,17 +3,15 @@ import { existsSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import {
-  restoreWorkspaceFromHistory,
+  archivedWorkspaceRow,
+  expandArchivedGroup,
+  restoreWorkspaceFromArchived,
   expectCommittedFileAfterReload,
 } from "../support/helpers/workspace-recovery";
 import { expect, type Page } from "@playwright/test";
 import { metroTest as test } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
-import {
-  createMockIdleAgent,
-  expectSessionRowArchived,
-  openSessions,
-} from "../support/helpers/archive-tab";
+import { createMockIdleAgent } from "../support/helpers/archive-tab";
 import { buildCreateAgentPreferences, buildSeededHost } from "../support/helpers/daemon-registry";
 import {
   startIsolatedHostDaemon,
@@ -86,12 +84,12 @@ test.describe("Worktree restore after daemon restart", () => {
     );
   }
 
-  test("after archiving a worktree and restarting the daemon, History shows the worktree branch (not main) and restores its committed changes", async ({
+  test("after archiving a worktree and restarting the daemon, Archived shows the worktree branch (not main) and restores its committed changes", async ({
     page,
   }) => {
     // A paseo worktree is cut on its own branch named after the slug, and the
-    // worktree workspace is displayed under the same name. These are the values
-    // the History table cells must show after restore — never "main".
+    // worktree workspace is displayed under the same name. That is the name the
+    // Archived row must show after the restart, never "main".
     const worktreeSlug = `restart-restore-${randomUUID().slice(0, 8)}`;
 
     const project = await openProjectViaDaemon(worktreeClient, tempRepo.path);
@@ -107,7 +105,7 @@ test.describe("Worktree restore after daemon restart", () => {
     execFileSync("git", ["add", "restart-change.txt"], { cwd: worktree.workspaceDirectory });
     execFileSync("git", ["commit", "-m", "Survive restart"], { cwd: worktree.workspaceDirectory });
 
-    const agent = await createMockIdleAgent(client, {
+    await createMockIdleAgent(client, {
       cwd: worktree.workspaceDirectory,
       workspaceId: worktree.workspaceId,
       title: `restart-restore-${randomUUID().slice(0, 8)}`,
@@ -135,20 +133,16 @@ test.describe("Worktree restore after daemon restart", () => {
     await seedBrowser(page);
     await gotoAppShell(page);
     await waitForSidebarHydration(page);
-    await openSessions(page);
-    await expectSessionRowArchived(page, agent.title);
 
-    // KEY ASSERTION: reproduce the screenshot state. Right after the daemon
-    // restart, with NO restore and NO row click, the rendered History table cells
-    // (fed by each agent row's projectPlacement via fetch_agent_history) must read
-    // the worktree branch and the worktree workspace name — never "main".
-    const branchCell = page.getByTestId(`agent-row-branch-${serverId}-${agent.id}`);
-    const workspaceCell = page.getByTestId(`agent-row-workspace-${serverId}-${agent.id}`);
-
-    await expect(branchCell).toBeVisible({ timeout: 60_000 });
-    await expect(branchCell).toHaveText(worktreeSlug, { timeout: 60_000 });
-    await expect(workspaceCell).toHaveText(worktree.workspaceName, { timeout: 60_000 });
-    await restoreWorkspaceFromHistory(page, serverId, agent.id);
+    // KEY ASSERTION: right after the daemon restart, with NO restore and NO row
+    // click, the Archived row (fed by the agent's projectPlacement via
+    // fetch_agent_history) must name the worktree, never "main".
+    await expandArchivedGroup(page);
+    const archivedRow = archivedWorkspaceRow(page, serverId, worktree.workspaceId);
+    await expect(archivedRow).toBeVisible({ timeout: 60_000 });
+    await expect(archivedRow).toContainText(worktreeSlug, { timeout: 60_000 });
+    await expect(archivedRow).not.toContainText("main");
+    await restoreWorkspaceFromArchived(page, serverId, worktree.workspaceId);
     await expectCommittedFileAfterReload(page, "restart-change.txt");
   });
 });
