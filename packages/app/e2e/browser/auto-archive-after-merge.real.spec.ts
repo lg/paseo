@@ -1,11 +1,7 @@
 import { existsSync } from "node:fs";
 import { expect, test, type Page } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
-import {
-  clickSessionRow,
-  expectSessionRowArchived,
-  openSessions,
-} from "../support/helpers/archive-tab";
+import { openArchivedWorkspaceRow } from "../support/helpers/workspace-recovery";
 import {
   cloneGithubRepoDefaultBranchOnly,
   createTempGithubRepo,
@@ -31,7 +27,7 @@ test.describe("Auto-archive after pull request merge", () => {
 
     try {
       await scenario.autoArchive();
-      await openArchivedWorkspaceFromHistory(page, scenario.agentTitle);
+      await openArchivedWorkspace(page, scenario.workspaceId);
       await restoreWorkspace(page, scenario.workspaceId);
 
       await scenario.refreshMergedPullRequest();
@@ -166,12 +162,10 @@ async function runScenarioCleanups(cleanups: Array<() => Promise<unknown>>): Pro
   }
 }
 
-async function openArchivedWorkspaceFromHistory(page: Page, agentTitle: string): Promise<void> {
+async function openArchivedWorkspace(page: Page, workspaceId: string): Promise<void> {
   await gotoAppShell(page);
   await waitForSidebarHydration(page);
-  await openSessions(page);
-  await expectSessionRowArchived(page, agentTitle);
-  await clickSessionRow(page, agentTitle);
+  await openArchivedWorkspaceRow(page, getServerId(), workspaceId);
   await expect(page.getByText("Workspace archived", { exact: true })).toBeVisible({
     timeout: 30_000,
   });

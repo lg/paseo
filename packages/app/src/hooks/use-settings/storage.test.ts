@@ -273,7 +273,7 @@ describe("loadAppSettingsFromStorage", () => {
       storage: createInMemoryKeyValueStorage({
         [APP_SETTINGS_KEY]: JSON.stringify({
           sidebarNavItems: [
-            { key: "history", visible: false },
+            { key: "schedules", visible: false },
             { key: "new-workspace", visible: true },
           ],
         }),
@@ -283,7 +283,7 @@ describe("loadAppSettingsFromStorage", () => {
     const result = await loadAppSettingsFromStorage(deps);
 
     expect(result.sidebarNavItems).toEqual([
-      { key: "history", visible: false },
+      { key: "schedules", visible: false },
       { key: "new-workspace", visible: true },
     ]);
   });
@@ -566,7 +566,7 @@ describe("saveAppSettings", () => {
       saveAppSettings({
         queryClient,
         updates: (current) => ({
-          sidebarNavItems: [...current.sidebarNavItems, { key: "history", visible: false }],
+          sidebarNavItems: [...current.sidebarNavItems, { key: "schedules", visible: false }],
         }),
         deps,
       }),
@@ -581,13 +581,13 @@ describe("saveAppSettings", () => {
 
     expect(queryClient.getQueryData(APP_SETTINGS_QUERY_KEY)).toMatchObject({
       sidebarNavItems: [
-        { key: "history", visible: false },
+        { key: "schedules", visible: false },
         { key: "search", visible: true },
       ],
     });
     expect(JSON.parse(deps.storage.entries.get(APP_SETTINGS_KEY) ?? "null")).toMatchObject({
       sidebarNavItems: [
-        { key: "history", visible: false },
+        { key: "schedules", visible: false },
         { key: "search", visible: true },
       ],
     });
