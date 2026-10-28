@@ -11,13 +11,40 @@ export async function restoreArchivedWorkspace(page: Page): Promise<void> {
   });
 }
 
-export async function restoreWorkspaceFromHistory(
+/** The Archived group starts collapsed, with its rows mounted but hidden. */
+export async function expandArchivedGroup(page: Page): Promise<void> {
+  const header = page
+    .getByTestId("sidebar-status-group-archived")
+    .filter({ visible: true })
+    .first();
+  await expect(header).toBeVisible({ timeout: 30_000 });
+  const rows = page.getByTestId("sidebar-archived-rows-scroll").filter({ visible: true });
+  if ((await rows.count()) === 0) await header.click();
+  await expect(rows.first()).toBeVisible({ timeout: 30_000 });
+}
+
+export function archivedWorkspaceRow(page: Page, serverId: string, workspaceId: string) {
+  return page
+    .getByTestId(`sidebar-archived-row-${serverId}:${workspaceId}`)
+    .filter({ visible: true })
+    .first();
+}
+
+export async function openArchivedWorkspaceRow(
   page: Page,
   serverId: string,
-  agentId: string,
+  workspaceId: string,
 ): Promise<void> {
-  // History rows have no unique accessible name; their stable ID identifies the session.
-  await page.getByTestId(`agent-row-${serverId}-${agentId}`).click();
+  await expandArchivedGroup(page);
+  await archivedWorkspaceRow(page, serverId, workspaceId).click();
+}
+
+export async function restoreWorkspaceFromArchived(
+  page: Page,
+  serverId: string,
+  workspaceId: string,
+): Promise<void> {
+  await openArchivedWorkspaceRow(page, serverId, workspaceId);
   await restoreArchivedWorkspace(page);
 }
 
