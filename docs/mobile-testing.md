@@ -193,15 +193,15 @@ Use `testID` or `nativeID` on components, then target with `id:` in flows. Prefe
 
 ```tsx
 // Component
-<Pressable testID="sidebar-sessions" onPress={onPress}>
+<Pressable testID="sidebar-schedules" onPress={onPress}>
 ```
 
 ```yaml
 # Flow
 - tapOn:
-    id: "sidebar-sessions"
+    id: "sidebar-schedules"
 - assertVisible:
-    id: "sidebar-sessions"
+    id: "sidebar-schedules"
 ```
 
 ### Conditional steps
@@ -212,7 +212,7 @@ Use `runFlow:when:visible` for steps that should only execute when a specific el
 - runFlow:
     when:
       visible:
-        id: "sidebar-sessions"
+        id: "sidebar-schedules"
     commands:
       - swipe:
           direction: LEFT
