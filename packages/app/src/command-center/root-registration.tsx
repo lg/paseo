@@ -7,7 +7,6 @@ import {
   CircleDashed,
   Folder,
   FolderPlus,
-  History,
   Home,
   Import,
   Keyboard,
@@ -30,7 +29,6 @@ import { clearCommandCenterFocusRestoreElement } from "@/utils/command-center-fo
 import {
   buildOpenProjectRoute,
   buildSchedulesRoute,
-  buildSessionsRoute,
   buildSettingsRoute,
 } from "@/utils/host-routes";
 import { getShortcutOs } from "@/utils/shortcut-platform";
@@ -40,9 +38,6 @@ import { buildGroupingContribution } from "./root-contributions";
 
 const ThemedPlus = withUnistyles(Plus, (theme) => ({ color: theme.colors.foregroundMuted }));
 const ThemedFolderPlus = withUnistyles(FolderPlus, (theme) => ({
-  color: theme.colors.foregroundMuted,
-}));
-const ThemedHistory = withUnistyles(History, (theme) => ({
   color: theme.colors.foregroundMuted,
 }));
 const ThemedCalendarClock = withUnistyles(CalendarClock, (theme) => ({
@@ -74,10 +69,6 @@ function AddProjectIcon({ size }: CommandCenterIconProps) {
 
 function SettingsIcon({ size }: CommandCenterIconProps) {
   return <ThemedSettings size={size} strokeWidth={2.2} />;
-}
-
-function HistoryIcon({ size }: CommandCenterIconProps) {
-  return <ThemedHistory size={size} strokeWidth={2.2} />;
 }
 
 function SchedulesIcon({ size }: CommandCenterIconProps) {
@@ -117,7 +108,6 @@ export function CommandCenterRootActions() {
   const { open: openImportSession, sheet: importSessionSheet } = useImportSession();
   const settingsRoute = useMemo<Href>(() => buildSettingsRoute(), []);
   const homeRoute = useMemo<Href>(() => buildOpenProjectRoute(), []);
-  const sessionsRoute = useMemo<Href>(() => buildSessionsRoute(), []);
   const schedulesRoute = useMemo<Href>(() => buildSchedulesRoute(), []);
   const setShortcutsDialogOpen = useKeyboardShortcutsStore((state) => state.setShortcutsDialogOpen);
   // Narrow selector on purpose: a whole-store subscription would re-register every root action
@@ -208,24 +198,6 @@ export function CommandCenterRootActions() {
           title: t("shell.commandCenter.home"),
           sectionTitle: t("shell.commandCenter.actions"),
           icon: HomeIcon,
-        },
-      },
-      {
-        id: "history",
-        group: "actions",
-        groupRank: 0,
-        rank: 4,
-        keywords: ["history", "sessions", "recent"],
-        visibility: "always",
-        run: () => {
-          clearCommandCenterFocusRestoreElement();
-          router.push(sessionsRoute);
-        },
-        presentation: {
-          kind: "action",
-          title: t("sidebar.sections.sessions"),
-          sectionTitle: t("shell.commandCenter.actions"),
-          icon: HistoryIcon,
         },
       },
       {
@@ -339,7 +311,6 @@ export function CommandCenterRootActions() {
     openImportSession,
     overrides,
     schedulesRoute,
-    sessionsRoute,
     setGroupMode,
     setShortcutsDialogOpen,
     settingsRoute,

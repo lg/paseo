@@ -523,7 +523,7 @@ publish only after the commit point; publication failure does not roll durable s
 
 `projectId` is still a real FK: workspace records should have a matching project record. Read-only
 history surfaces tolerate transient orphaned workspaces by omitting those rows so one bad FK cannot
-blank the whole History screen, but mutation paths should repair or remove the orphaned state rather
+blank a whole history list, but mutation paths should repair or remove the orphaned state rather
 than treating it as valid.
 
 ---
