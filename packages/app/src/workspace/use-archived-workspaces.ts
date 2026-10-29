@@ -23,7 +23,7 @@ export interface ArchivedWorkspacesResult {
  * renders the row flipper, so the flipper sees the stack change in the same render.
  */
 export function useArchivedWorkspaces(): ArchivedWorkspacesResult {
-  const { agents, hasMore, isLoadingMore, isError, loadMore } = useAgentHistory({});
+  const { agents, hasMore, isLoadingMore, isError, loadMore } = useAgentHistory();
   const [endVisible, setEndVisible] = useState(false);
   const listedWorkspaceKeys = useSessionStore(
     useShallow((state) =>
