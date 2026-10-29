@@ -26,11 +26,6 @@ vi.mock("@/runtime/host-runtime", () => ({
     new Map(serverIds.map((serverId) => [serverId, runtime.status])),
 }));
 
-vi.mock("@/stores/session-store", () => ({
-  useSessionStore: (selector: (state: { sessions: object }) => unknown) =>
-    selector({ sessions: {} }),
-}));
-
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
@@ -45,14 +40,12 @@ type UseAgentHistoryModule = typeof import("./use-agent-history");
 
 let fetchAgentHistoryBatch: UseAgentHistoryModule["fetchAgentHistoryBatch"];
 let fetchAgentHistoryPage: UseAgentHistoryModule["fetchAgentHistoryPage"];
-let collectAgentHistoryHostErrors: UseAgentHistoryModule["collectAgentHistoryHostErrors"];
 let useAgentHistory: UseAgentHistoryModule["useAgentHistory"];
 
 beforeAll(async () => {
   const module = await import("./use-agent-history");
   fetchAgentHistoryBatch = module.fetchAgentHistoryBatch;
   fetchAgentHistoryPage = module.fetchAgentHistoryPage;
-  collectAgentHistoryHostErrors = module.collectAgentHistoryHostErrors;
   useAgentHistory = module.useAgentHistory;
 });
 
@@ -95,7 +88,6 @@ function historyPayload(input: {
   entries: FetchAgentHistoryEntry[];
   hasMore?: boolean;
   nextCursor?: string | null;
-  searchTruncated?: boolean;
 }): FetchAgentHistoryResult {
   return {
     requestId: "req_history",
@@ -105,7 +97,6 @@ function historyPayload(input: {
       prevCursor: null,
       hasMore: input.hasMore ?? false,
     },
-    ...(input.searchTruncated === undefined ? {} : { searchTruncated: input.searchTruncated }),
   };
 }
 
@@ -115,7 +106,6 @@ function historyEntry(input: {
   updatedAt: string;
   title?: string | null;
   archivedAt?: string | null;
-  searchScore?: number;
 }): FetchAgentHistoryEntry {
   return {
     agent: {
@@ -165,7 +155,6 @@ function historyEntry(input: {
         mainRepoRoot: null,
       },
     },
-    ...(input.searchScore === undefined ? {} : { searchScore: input.searchScore }),
   };
 }
 
@@ -318,32 +307,6 @@ describe("fetchAgentHistoryPage", () => {
     ]);
   });
 
-  it("sends the query to the daemon rather than filtering the page locally", async () => {
-    const client = createClient([
-      historyPayload({
-        entries: [
-          historyEntry({
-            id: "match",
-            cwd: "/repo/a",
-            updatedAt: "2026-04-01T10:00:00.000Z",
-            title: "Add Stripe billing",
-            searchScore: 1000,
-          }),
-        ],
-      }),
-    ]);
-
-    const page = await fetchAgentHistoryPage({
-      client,
-      serverId: "server-1",
-      cursor: null,
-      search: "stripe",
-    });
-
-    expect(client.calls[0]?.search).toBe("stripe");
-    expect(page.agents.map((agent) => agent.id)).toEqual(["match"]);
-  });
-
   it("keeps sessions with the same id on different hosts and sorts by recency", async () => {
     const sharedId = "collision";
     const serverAClient = createClient([
@@ -353,8 +316,7 @@ describe("fetchAgentHistoryPage", () => {
             id: sharedId,
             cwd: "/repo/a",
             updatedAt: "2026-04-09T10:00:00.000Z",
-            title: "Weak match on A",
-            searchScore: 4000,
+            title: "Newer on A",
           }),
         ],
       }),
@@ -366,8 +328,7 @@ describe("fetchAgentHistoryPage", () => {
             id: sharedId,
             cwd: "/repo/b",
             updatedAt: "2026-04-01T10:00:00.000Z",
-            title: "Strong match on B",
-            searchScore: 1000,
+            title: "Older on B",
           }),
         ],
       }),
@@ -379,49 +340,12 @@ describe("fetchAgentHistoryPage", () => {
         { serverId: "server-b", serverLabel: "Linux box", client: serverBClient },
       ] satisfies AgentHistoryHost[],
       cursorByServerId: null,
-      search: "match",
     });
 
-    expect(page.agents.map((agent) => agent.title)).toEqual([
-      "Weak match on A",
-      "Strong match on B",
-    ]);
+    expect(page.agents.map((agent) => agent.title)).toEqual(["Newer on A", "Older on B"]);
   });
 
-  it("reports truncation when a host had more matches than its page could hold", async () => {
-    const client = createClient([
-      historyPayload({
-        entries: [
-          historyEntry({
-            id: "top",
-            cwd: "/repo/a",
-            updatedAt: "2026-04-01T10:00:00.000Z",
-            title: "Top match",
-            searchScore: 1000,
-          }),
-        ],
-        searchTruncated: true,
-      }),
-    ]);
-
-    const page = await fetchAgentHistoryBatch({
-      hosts: [
-        { serverId: "server-a", serverLabel: "MacBook", client },
-      ] satisfies AgentHistoryHost[],
-      cursorByServerId: null,
-      search: "match",
-    });
-
-    expect(page.isSearchTruncated).toBe(true);
-    // A ranked response promises no next page, so nothing can ask for one.
-    expect(page.pageInfoByServerId["server-a"]).toEqual({
-      nextCursor: null,
-      prevCursor: null,
-      hasMore: false,
-    });
-  });
-
-  it("preserves every matching row when merging complete host pages", async () => {
+  it("preserves every row when merging complete host pages", async () => {
     // Each host owns its cursor; merging must not discard rows already consumed.
     const buildHost = (serverId: string, count: number) =>
       createClient([
@@ -431,8 +355,7 @@ describe("fetchAgentHistoryPage", () => {
               id: `${serverId}-${index}`,
               cwd: `/repo/${serverId}`,
               updatedAt: "2026-04-01T10:00:00.000Z",
-              title: `Match ${index}`,
-              searchScore: 1000 + index,
+              title: `Session ${index}`,
             }),
           ),
         }),
@@ -444,143 +367,9 @@ describe("fetchAgentHistoryPage", () => {
         { serverId: "server-b", serverLabel: "Linux box", client: buildHost("server-b", 150) },
       ] satisfies AgentHistoryHost[],
       cursorByServerId: null,
-      search: "match",
     });
 
-    expect(page.isSearchTruncated).toBe(false);
     expect(page.agents).toHaveLength(300);
-  });
-
-  it("names the host that failed instead of quietly shortening the list", async () => {
-    const workingClient = createClient([
-      historyPayload({
-        entries: [
-          historyEntry({
-            id: "reachable",
-            cwd: "/repo/a",
-            updatedAt: "2026-04-01T10:00:00.000Z",
-            title: "Reachable match",
-            searchScore: 1000,
-          }),
-        ],
-      }),
-    ]);
-
-    const page = await fetchAgentHistoryBatch({
-      hosts: [
-        { serverId: "server-a", serverLabel: "MacBook", client: workingClient },
-        { serverId: "server-b", serverLabel: "Linux box", client: createFailingClient() },
-      ] satisfies AgentHistoryHost[],
-      cursorByServerId: null,
-      search: "match",
-    });
-
-    expect(page.hostErrors).toEqual([{ serverId: "server-b", serverName: "Linux box" }]);
-    expect(page.agents.map((agent) => agent.id)).toEqual(["reachable"]);
-  });
-
-  it("keeps naming a host that failed page one when another host loads page two", async () => {
-    // A host that rejects the first page contributes no cursor, so it is never
-    // asked again. Reading only the newest page would drop its error while its
-    // history stays missing, so the projection has to see every page.
-    const workingClient = createClient([
-      historyPayload({
-        entries: [
-          historyEntry({ id: "page-1", cwd: "/repo/a", updatedAt: "2026-04-02T10:00:00.000Z" }),
-        ],
-        hasMore: true,
-        nextCursor: "cursor-2",
-      }),
-      historyPayload({
-        entries: [
-          historyEntry({ id: "page-2", cwd: "/repo/a", updatedAt: "2026-04-01T10:00:00.000Z" }),
-        ],
-      }),
-    ]);
-    const hosts = [
-      { serverId: "server-a", serverLabel: "MacBook", client: workingClient },
-      { serverId: "server-b", serverLabel: "Linux box", client: createFailingClient() },
-    ] satisfies AgentHistoryHost[];
-
-    const firstPage = await fetchAgentHistoryBatch({ hosts, cursorByServerId: null });
-    const secondPage = await fetchAgentHistoryBatch({
-      hosts,
-      cursorByServerId: { "server-a": "cursor-2" },
-    });
-
-    // Only the healthy host is re-fetched, so the second page carries no error
-    // of its own. That is exactly why the screen cannot read the newest page.
-    expect(secondPage.hostErrors).toEqual([]);
-    expect(secondPage.agents.map((agent) => agent.id)).toEqual(["page-2"]);
-    expect(
-      collectAgentHistoryHostErrors({
-        pages: [firstPage, secondPage],
-        unreachableHosts: [],
-      }),
-    ).toEqual([{ serverId: "server-b", serverName: "Linux box" }]);
-  });
-
-  it("reports a host that is not connected alongside one whose request failed", () => {
-    expect(
-      collectAgentHistoryHostErrors({
-        pages: [{ hostErrors: [{ serverId: "server-b", serverName: "Linux box" }] }],
-        unreachableHosts: [{ serverId: "server-c", serverName: "Offline box" }],
-      }),
-    ).toEqual([
-      { serverId: "server-c", serverName: "Offline box" },
-      { serverId: "server-b", serverName: "Linux box" },
-    ]);
-  });
-
-  it("names a host once when it is both unreachable and failed", () => {
-    expect(
-      collectAgentHistoryHostErrors({
-        pages: [{ hostErrors: [{ serverId: "server-b", serverName: "Linux box" }] }],
-        unreachableHosts: [{ serverId: "server-b", serverName: "Linux box" }],
-      }),
-    ).toEqual([{ serverId: "server-b", serverName: "Linux box" }]);
-  });
-  it("orders searched history chronologically regardless of match strength", async () => {
-    const serverAClient = createClient([
-      historyPayload({
-        entries: [
-          historyEntry({
-            id: "newer-weak-match",
-            cwd: "/repo/a",
-            updatedAt: "2026-04-09T10:00:00.000Z",
-            title: "Unbilled usage report",
-            searchScore: 4000,
-          }),
-        ],
-      }),
-    ]);
-    const serverBClient = createClient([
-      historyPayload({
-        entries: [
-          historyEntry({
-            id: "older-strong-match",
-            cwd: "/repo/b",
-            updatedAt: "2026-04-01T10:00:00.000Z",
-            title: "Bill the customer",
-            searchScore: 1000,
-          }),
-        ],
-      }),
-    ]);
-
-    const page = await fetchAgentHistoryBatch({
-      hosts: [
-        { serverId: "server-a", serverLabel: "MacBook", client: serverAClient },
-        { serverId: "server-b", serverLabel: "Linux box", client: serverBClient },
-      ] satisfies AgentHistoryHost[],
-      cursorByServerId: null,
-      search: "bill",
-    });
-
-    expect(page.agents.map((agent) => agent.id)).toEqual([
-      "newer-weak-match",
-      "older-strong-match",
-    ]);
   });
 
   it("fetches only hosts with a cursor when loading the next all-host page", async () => {
@@ -613,7 +402,6 @@ describe("fetchAgentHistoryPage", () => {
         { serverId: "server-b", serverLabel: "Linux box", client: serverBClient },
       ] satisfies AgentHistoryHost[],
       cursorByServerId: { "server-b": "cursor-b" },
-      search: "match",
     });
 
     expect(page.agents.map((agent) => agent.id)).toEqual(["next-b"]);
@@ -622,7 +410,6 @@ describe("fetchAgentHistoryPage", () => {
       {
         sort: [{ key: "updated_at", direction: "desc" }],
         page: { limit: 200, cursor: "cursor-b" },
-        search: "match",
       } satisfies FetchAgentHistoryOptions,
     ]);
   });
@@ -693,7 +480,7 @@ describe("useAgentHistory", () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(QueryClientProvider, { client: queryClient }, children);
-    const { result, rerender } = renderHook(() => useAgentHistory({}), { wrapper });
+    const { result, rerender } = renderHook(() => useAgentHistory(), { wrapper });
     await waitFor(() => expect(agentIds(result)).toEqual(["agent-1"]));
 
     runtime.status = "connecting";

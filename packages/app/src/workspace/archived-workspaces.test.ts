@@ -106,7 +106,7 @@ describe("archivedWorkspacesFromHistory", () => {
 describe("markWorkspaceArchivedInHistoryCache", () => {
   it("marks only that workspace's unarchived agents", () => {
     const client = new QueryClient();
-    const key = [...allAgentHistoryQueryKey([SERVER_ID]), ""];
+    const key = allAgentHistoryQueryKey([SERVER_ID]);
     const earlier = "2026-10-01T10:00:00Z";
     client.setQueryData(key, {
       pages: [
@@ -136,7 +136,7 @@ describe("markWorkspaceArchivedInHistoryCache", () => {
 describe("removeWorkspaceFromHistoryCache", () => {
   it("drops only that workspace's agents", () => {
     const client = new QueryClient();
-    const key = [...allAgentHistoryQueryKey([SERVER_ID]), ""];
+    const key = allAgentHistoryQueryKey([SERVER_ID]);
     const archivedAt = "2026-10-01T10:00:00Z";
     client.setQueryData(key, {
       pages: [
@@ -159,7 +159,7 @@ describe("removeWorkspaceFromHistoryCache", () => {
 });
 
 describe("archiving a workspace", () => {
-  const historyKey = [...allAgentHistoryQueryKey([SERVER_ID]), ""];
+  const historyKey = allAgentHistoryQueryKey([SERVER_ID]);
 
   function workspace(): WorkspaceDescriptor {
     return {
