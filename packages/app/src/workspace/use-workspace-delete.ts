@@ -89,7 +89,7 @@ export function useWorkspaceDelete(target: WorkspaceDeleteTarget): WorkspaceDele
         toast.error(toErrorMessage(error));
       } finally {
         setPending(false);
-        refetchAgentHistory(queryClient, serverId);
+        refetchAgentHistory(queryClient);
       }
     })();
   }, [name, projectId, serverId, t, toast, workspaceId]);
