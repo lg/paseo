@@ -30,10 +30,6 @@ interface IsAgentArchivingInput extends ArchiveAgentInput {
   queryClient: QueryClient;
 }
 
-export interface AgentsListQueryData {
-  entries?: Array<{ agent?: { id?: string | null } | null } | null>;
-}
-
 export interface AgentHistoryQueryAgent {
   id?: string | null;
   serverId?: string | null;
@@ -126,42 +122,6 @@ export function isAgentArchiving(input: IsAgentArchivingInput): boolean {
   return readPendingState(input.queryClient)[key] ?? false;
 }
 
-export function removeAgentFromListPayload<T extends AgentsListQueryData | undefined>(
-  payload: T,
-  agentId: string,
-): T {
-  if (!payload || !Array.isArray(payload.entries) || !agentId) {
-    return payload;
-  }
-  const filtered = payload.entries.filter((entry) => entry?.agent?.id !== agentId);
-  if (filtered.length === payload.entries.length) {
-    return payload;
-  }
-  return {
-    ...payload,
-    entries: filtered,
-  } as T;
-}
-
-export function removeAgentFromCachedLists(
-  queryClient: QueryClient,
-  input: ArchiveAgentInput,
-): void {
-  const agentId = input.agentId.trim();
-  if (!agentId) {
-    return;
-  }
-
-  queryClient.setQueryData<AgentsListQueryData | undefined>(
-    ["sidebarAgentsList", input.serverId],
-    (current) => removeAgentFromListPayload(current, agentId),
-  );
-  queryClient.setQueryData<AgentsListQueryData | undefined>(
-    ["allAgents", input.serverId],
-    (current) => removeAgentFromListPayload(current, agentId),
-  );
-}
-
 export function markAgentArchivedInHistoryPayload<T extends AgentHistoryQueryData | undefined>(
   payload: T,
   input: ArchiveAgentInput & { archivedAt: string },
@@ -225,15 +185,11 @@ export interface ArchivedAgentCloseResult {
   archivedAt: string;
 }
 
-interface ArchivedAgentListCacheSnapshot {
-  sidebarAgentsList: AgentsListQueryData | undefined;
-  allAgents: AgentsListQueryData | undefined;
-  allAgentHistory: Array<[QueryKey, AgentHistoryQueryData | undefined]>;
-}
+type AgentHistoryCacheSnapshot = Array<[QueryKey, AgentHistoryQueryData | undefined]>;
 
 interface ArchiveAgentMutationContext {
   agent: ReturnType<typeof getStoredAgentSnapshot>;
-  lists: ArchivedAgentListCacheSnapshot;
+  history: AgentHistoryCacheSnapshot;
 }
 
 function getStoredAgentSnapshot(input: ArchiveAgentInput) {
@@ -246,20 +202,10 @@ function restoreAgentSnapshot(
   getHostRuntimeStore().restoreAgentSnapshot(input.serverId, input.agentId, input.agent);
 }
 
-function getArchivedAgentListCacheSnapshot(
-  queryClient: QueryClient,
-  serverId: string,
-): ArchivedAgentListCacheSnapshot {
-  return {
-    sidebarAgentsList: queryClient.getQueryData<AgentsListQueryData | undefined>([
-      "sidebarAgentsList",
-      serverId,
-    ]),
-    allAgents: queryClient.getQueryData<AgentsListQueryData | undefined>(["allAgents", serverId]),
-    allAgentHistory: queryClient.getQueriesData<AgentHistoryQueryData | undefined>({
-      queryKey: allAgentHistoryQueryRootKey(),
-    }),
-  };
+function getAgentHistoryCacheSnapshot(queryClient: QueryClient): AgentHistoryCacheSnapshot {
+  return queryClient.getQueriesData<AgentHistoryQueryData | undefined>({
+    queryKey: allAgentHistoryQueryRootKey(),
+  });
 }
 
 function restoreCachedQuerySnapshot(
@@ -274,18 +220,11 @@ function restoreCachedQuerySnapshot(
   queryClient.setQueryData(queryKey, snapshot);
 }
 
-function restoreArchivedAgentListCacheSnapshot(
+function restoreAgentHistoryCacheSnapshot(
   queryClient: QueryClient,
-  serverId: string,
-  snapshot: ArchivedAgentListCacheSnapshot,
+  snapshot: AgentHistoryCacheSnapshot,
 ): void {
-  restoreCachedQuerySnapshot(
-    queryClient,
-    ["sidebarAgentsList", serverId],
-    snapshot.sidebarAgentsList,
-  );
-  restoreCachedQuerySnapshot(queryClient, ["allAgents", serverId], snapshot.allAgents);
-  for (const [queryKey, querySnapshot] of snapshot.allAgentHistory) {
+  for (const [queryKey, querySnapshot] of snapshot) {
     restoreCachedQuerySnapshot(queryClient, queryKey, querySnapshot);
   }
 }
@@ -321,10 +260,6 @@ export function applyArchivedAgentCloseResults(input: ApplyArchivedAgentCloseRes
       agentId: result.agentId,
       archivedAt: result.archivedAt,
     });
-    removeAgentFromCachedLists(input.queryClient, {
-      serverId: input.serverId,
-      agentId: result.agentId,
-    });
     markAgentArchivedInHistoryCache(input.queryClient, {
       serverId: input.serverId,
       agentId: result.agentId,
@@ -333,12 +268,6 @@ export function applyArchivedAgentCloseResults(input: ApplyArchivedAgentCloseRes
   }
 
   if (input.invalidateQueries ?? true) {
-    void input.queryClient.invalidateQueries({
-      queryKey: ["sidebarAgentsList", input.serverId],
-    });
-    void input.queryClient.invalidateQueries({
-      queryKey: ["allAgents", input.serverId],
-    });
     void input.queryClient.invalidateQueries({
       queryKey: allAgentHistoryQueryRootKey(),
     });
@@ -385,7 +314,7 @@ export function useArchiveAgent() {
     onMutate: (input) => {
       const context: ArchiveAgentMutationContext = {
         agent: getStoredAgentSnapshot(input),
-        lists: getArchivedAgentListCacheSnapshot(queryClient, input.serverId),
+        history: getAgentHistoryCacheSnapshot(queryClient),
       };
       const archivedAt = new Date().toISOString();
 
@@ -419,19 +348,13 @@ export function useArchiveAgent() {
         agentId: input.agentId,
         agent: context.agent,
       });
-      restoreArchivedAgentListCacheSnapshot(queryClient, input.serverId, context.lists);
+      restoreAgentHistoryCacheSnapshot(queryClient, context.history);
     },
     onSettled: (_result, _error, input) => {
       clearArchiveAgentPending({
         queryClient,
         serverId: input.serverId,
         agentId: input.agentId,
-      });
-      void queryClient.invalidateQueries({
-        queryKey: ["sidebarAgentsList", input.serverId],
-      });
-      void queryClient.invalidateQueries({
-        queryKey: ["allAgents", input.serverId],
       });
       void queryClient.invalidateQueries({
         queryKey: allAgentHistoryQueryRootKey(),
