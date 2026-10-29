@@ -8,7 +8,6 @@ import { allAgentHistoryQueryKey } from "./agent-history-query-key";
 import {
   applyArchivedAgentCloseResults,
   isAgentArchiving,
-  removeAgentFromListPayload,
   selectPendingArchiveAgentIds,
   setAgentArchiving,
 } from "./use-archive-agent";
@@ -115,28 +114,10 @@ describe("useArchiveAgent", () => {
     expect(Array.from(pendingIds)).toEqual(["agent-1", "agent-2"]);
   });
 
-  it("removes an archived agent from cached list payloads", () => {
-    const payload = {
-      entries: [{ agent: { id: "agent-1" } }, { agent: { id: "agent-2" } }],
-      pageInfo: { hasMore: false },
-    };
-
-    const next = removeAgentFromListPayload(payload, "agent-1");
-
-    expect(next.entries).toEqual([{ agent: { id: "agent-2" } }]);
-    expect(next.pageInfo).toEqual({ hasMore: false });
-  });
-
-  it("applies archived agent close results to session state and cached lists", async () => {
+  it("applies archived agent close results to session state and cached history", async () => {
     const queryClient = new QueryClient();
     useSessionStore.getState().initializeSession("server-a", {} as DaemonClient);
     useSessionStore.getState().setAgents("server-a", new Map([["agent-1", makeAgent()]]));
-    queryClient.setQueryData(["sidebarAgentsList", "server-a"], {
-      entries: [{ agent: { id: "agent-1" } }, { agent: { id: "agent-2" } }],
-    });
-    queryClient.setQueryData(["allAgents", "server-a"], {
-      entries: [{ agent: { id: "agent-1" } }, { agent: { id: "agent-2" } }],
-    });
     queryClient.setQueryData(allAgentHistoryQueryKey(["server-a", "server-b"]), {
       pages: [
         {
@@ -161,12 +142,6 @@ describe("useArchiveAgent", () => {
         .sessions["server-a"]?.agents.get("agent-1")
         ?.archivedAt?.toISOString(),
     ).toBe("2026-04-01T04:00:00.000Z");
-    expect(queryClient.getQueryData(["sidebarAgentsList", "server-a"])).toEqual({
-      entries: [{ agent: { id: "agent-2" } }],
-    });
-    expect(queryClient.getQueryData(["allAgents", "server-a"])).toEqual({
-      entries: [{ agent: { id: "agent-2" } }],
-    });
     expect(
       queryClient.getQueryState(allAgentHistoryQueryKey(["server-a", "server-b"]))?.isInvalidated,
     ).toBe(true);
@@ -187,16 +162,10 @@ describe("useArchiveAgent", () => {
     });
   });
 
-  it("can apply archived agent close results without invalidating cached lists", () => {
+  it("can apply archived agent close results without invalidating cached history", () => {
     const queryClient = new QueryClient();
     useSessionStore.getState().initializeSession("server-a", {} as DaemonClient);
     useSessionStore.getState().setAgents("server-a", new Map([["agent-1", makeAgent()]]));
-    queryClient.setQueryData(["sidebarAgentsList", "server-a"], {
-      entries: [{ agent: { id: "agent-1" } }, { agent: { id: "agent-2" } }],
-    });
-    queryClient.setQueryData(["allAgents", "server-a"], {
-      entries: [{ agent: { id: "agent-1" } }, { agent: { id: "agent-2" } }],
-    });
     queryClient.setQueryData(allAgentHistoryQueryKey(["server-a"]), {
       pages: [{ agents: [{ id: "agent-1", serverId: "server-a", archivedAt: null }] }],
       pageParams: [null],
@@ -209,8 +178,6 @@ describe("useArchiveAgent", () => {
       invalidateQueries: false,
     });
 
-    expect(queryClient.getQueryState(["sidebarAgentsList", "server-a"])?.isInvalidated).toBe(false);
-    expect(queryClient.getQueryState(["allAgents", "server-a"])?.isInvalidated).toBe(false);
     expect(queryClient.getQueryState(allAgentHistoryQueryKey(["server-a"]))?.isInvalidated).toBe(
       false,
     );
