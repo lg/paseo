@@ -150,7 +150,7 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
           await deleteWorkspaceAgents(client, { workspaceId, projectId });
           removeWorkspaceFromHistoryCache(queryClient, { serverId, workspaceId });
         } finally {
-          refetchAgentHistory(queryClient, serverId);
+          refetchAgentHistory(queryClient);
         }
       });
     })();

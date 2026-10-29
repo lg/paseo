@@ -9,7 +9,7 @@ import {
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useSessionStore } from "@/stores/session-store";
-import { agentHistoryQueryKey, allAgentHistoryQueryRootKey } from "./agent-history-query-key";
+import { allAgentHistoryQueryRootKey } from "./agent-history-query-key";
 
 export const ARCHIVE_AGENT_PENDING_QUERY_KEY = ["archive-agent-pending"] as const;
 const EMPTY_PENDING_ARCHIVE_AGENT_IDS = new Set<string>();
@@ -207,10 +207,6 @@ export function markAgentArchivedInHistoryCache(
   queryClient: QueryClient,
   input: ArchiveAgentInput & { archivedAt: string },
 ): void {
-  queryClient.setQueryData<AgentHistoryQueryData | undefined>(
-    agentHistoryQueryKey(input.serverId),
-    (current) => markAgentArchivedInHistoryPayload(current, input),
-  );
   queryClient.setQueriesData<AgentHistoryQueryData | undefined>(
     { queryKey: allAgentHistoryQueryRootKey() },
     (current) => markAgentArchivedInHistoryPayload(current, input),
@@ -232,7 +228,6 @@ export interface ArchivedAgentCloseResult {
 interface ArchivedAgentListCacheSnapshot {
   sidebarAgentsList: AgentsListQueryData | undefined;
   allAgents: AgentsListQueryData | undefined;
-  agentHistory: AgentHistoryQueryData | undefined;
   allAgentHistory: Array<[QueryKey, AgentHistoryQueryData | undefined]>;
 }
 
@@ -261,9 +256,6 @@ function getArchivedAgentListCacheSnapshot(
       serverId,
     ]),
     allAgents: queryClient.getQueryData<AgentsListQueryData | undefined>(["allAgents", serverId]),
-    agentHistory: queryClient.getQueryData<AgentHistoryQueryData | undefined>(
-      agentHistoryQueryKey(serverId),
-    ),
     allAgentHistory: queryClient.getQueriesData<AgentHistoryQueryData | undefined>({
       queryKey: allAgentHistoryQueryRootKey(),
     }),
@@ -293,7 +285,6 @@ function restoreArchivedAgentListCacheSnapshot(
     snapshot.sidebarAgentsList,
   );
   restoreCachedQuerySnapshot(queryClient, ["allAgents", serverId], snapshot.allAgents);
-  restoreCachedQuerySnapshot(queryClient, agentHistoryQueryKey(serverId), snapshot.agentHistory);
   for (const [queryKey, querySnapshot] of snapshot.allAgentHistory) {
     restoreCachedQuerySnapshot(queryClient, queryKey, querySnapshot);
   }
@@ -347,9 +338,6 @@ export function applyArchivedAgentCloseResults(input: ApplyArchivedAgentCloseRes
     });
     void input.queryClient.invalidateQueries({
       queryKey: ["allAgents", input.serverId],
-    });
-    void input.queryClient.invalidateQueries({
-      queryKey: agentHistoryQueryKey(input.serverId),
     });
     void input.queryClient.invalidateQueries({
       queryKey: allAgentHistoryQueryRootKey(),
@@ -444,9 +432,6 @@ export function useArchiveAgent() {
       });
       void queryClient.invalidateQueries({
         queryKey: ["allAgents", input.serverId],
-      });
-      void queryClient.invalidateQueries({
-        queryKey: agentHistoryQueryKey(input.serverId),
       });
       void queryClient.invalidateQueries({
         queryKey: allAgentHistoryQueryRootKey(),
