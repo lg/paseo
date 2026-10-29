@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { agentHistoryQueryKey, allAgentHistoryQueryRootKey } from "@/hooks/agent-history-query-key";
+import { allAgentHistoryQueryRootKey } from "@/hooks/agent-history-query-key";
 import type { AggregatedAgent } from "@/hooks/use-aggregated-agents";
 import { normalizeWorkspaceOpaqueId } from "@/utils/workspace-identity";
 
@@ -118,7 +118,7 @@ export function markWorkspaceArchivedInHistoryCache(
   input: { serverId: string; workspaceId: string; archivedAt: Date },
 ): void {
   const workspaceId = normalizeWorkspaceOpaqueId(input.workspaceId) ?? input.workspaceId;
-  updateHistoryCacheAgents(queryClient, input.serverId, (agents) =>
+  updateHistoryCacheAgents(queryClient, (agents) =>
     agents.map((agent) =>
       agent.serverId === input.serverId &&
       !agent.archivedAt &&
@@ -135,7 +135,7 @@ export function removeWorkspaceFromHistoryCache(
   input: { serverId: string; workspaceId: string },
 ): void {
   const workspaceId = normalizeWorkspaceOpaqueId(input.workspaceId) ?? input.workspaceId;
-  updateHistoryCacheAgents(queryClient, input.serverId, (agents) =>
+  updateHistoryCacheAgents(queryClient, (agents) =>
     agents.filter(
       (agent) =>
         agent.serverId !== input.serverId ||
@@ -146,7 +146,6 @@ export function removeWorkspaceFromHistoryCache(
 
 function updateHistoryCacheAgents(
   queryClient: QueryClient,
-  serverId: string,
   updateAgents: (agents: AggregatedAgent[]) => AggregatedAgent[],
 ): void {
   const update = (current: AgentHistoryCache | undefined) =>
@@ -155,16 +154,11 @@ function updateHistoryCacheAgents(
       pages: current.pages.map((page) => ({ ...page, agents: updateAgents(page.agents) })),
     };
   queryClient.setQueriesData<AgentHistoryCache>(
-    { queryKey: agentHistoryQueryKey(serverId) },
-    update,
-  );
-  queryClient.setQueriesData<AgentHistoryCache>(
     { queryKey: allAgentHistoryQueryRootKey() },
     update,
   );
 }
 
-export function refetchAgentHistory(queryClient: QueryClient, serverId: string): void {
-  void queryClient.invalidateQueries({ queryKey: agentHistoryQueryKey(serverId) });
+export function refetchAgentHistory(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: allAgentHistoryQueryRootKey() });
 }
