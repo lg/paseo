@@ -105,7 +105,7 @@ export async function archiveWorkspaceOptimistically(input: {
     throw error;
   } finally {
     // History now has the daemon's answer: the archived agents, or none after a failure.
-    refetchAgentHistory(queryClient, input.workspace.serverId);
+    refetchAgentHistory(queryClient);
   }
 }
 
