@@ -148,7 +148,7 @@ export interface SidebarWorkspaceMenuProps {
   onOpenChange?: (open: boolean) => void;
 }
 
-interface SidebarWorkspaceMenuItemsProps extends Omit<
+export interface SidebarWorkspaceMenuItemsProps extends Omit<
   SidebarWorkspaceMenuProps,
   "onArchive" | "open" | "onOpenChange"
 > {
@@ -170,7 +170,7 @@ function WorkspaceMenuItem({
   return <DropdownMenuItem {...props}>{children}</DropdownMenuItem>;
 }
 
-function SidebarWorkspaceMenuItems({
+export function SidebarWorkspaceMenuItems({
   surface,
   workspaceKey,
   serverId,
