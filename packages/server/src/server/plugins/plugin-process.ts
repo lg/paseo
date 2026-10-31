@@ -6,7 +6,6 @@ import {
   type PluginProcessMessage,
   type PluginProcessRequest,
 } from "./plugin-process-protocol.js";
-import type { UsageSourceRegistration } from "@getpaseo/plugin/server/usage";
 import type {
   SettingsDefinition,
   PluginRpcContract,
@@ -36,7 +35,6 @@ import { createPluginDaemonTransportFactory } from "./daemon-transport.js";
 import { createPluginClientId } from "./plugin-session-identity.js";
 
 import { PluginSettingsStore } from "./settings/index.js";
-import { readPluginProviderIcon } from "./provider-icon.js";
 import { initializeEnvironmentProxy } from "../network/index.js";
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -81,7 +79,6 @@ export function createPluginWorker(options: {
   const handlers = new Map<string, RegisteredRpc>();
   const subscriptions = new PluginSubscriptionHandlers({ send, sendAndWait });
   const providers = new Map<string, ProviderRegistration>();
-  const usageSources = new Map<string, UsageSourceRegistration>();
   const providerConnections = new Map<
     string,
     { connection: ProviderConnection; unsubscribe: () => void; closing?: Promise<void> }
@@ -175,22 +172,6 @@ export function createPluginWorker(options: {
       throw new Error(`Invalid command for plugin provider ${id}`);
     if (providers.has(id)) throw new Error(`Duplicate plugin provider ID: ${id}`);
     providers.set(id, { ...provider, id });
-  }
-
-  function registerUsageSource(source: UsageSourceRegistration): void {
-    const id = source.id.trim();
-    if (
-      !/^[a-z][a-z0-9._-]*$/.test(id) ||
-      !source.label.trim() ||
-      typeof source.fetch !== "function" ||
-      typeof source.discover !== "function" ||
-      !source.input ||
-      typeof source.input.parseAsync !== "function"
-    ) {
-      throw new Error(`Invalid usage source: ${source.id}`);
-    }
-    if (usageSources.has(id)) throw new Error(`Duplicate usage source: ${id}`);
-    usageSources.set(id, { ...source, id });
   }
 
   function providerMetadata(provider: ProviderRegistration) {
@@ -324,7 +305,6 @@ export function createPluginWorker(options: {
     const contributedCleanup = contribute({
       handle,
       registerProvider,
-      registerUsageSource,
       registerSettings,
       addHook: hooks.addHook,
       on: hooks.on,
@@ -334,17 +314,6 @@ export function createPluginWorker(options: {
       throw new Error("Plugin contribution must return a cleanup function");
     }
     cleanup = contributedCleanup;
-    const usageSourceMetadata = await Promise.all(
-      [...usageSources.values()]
-        .sort((a, b) => a.id.localeCompare(b.id))
-        .map(async (source) => ({
-          id: source.id,
-          label: source.label,
-          icon: source.icon
-            ? await readPluginProviderIcon(message.pluginDirectory, source.icon)
-            : undefined,
-        })),
-    );
     send({
       type: "ready",
       methods: [...handlers.keys()].sort(),
@@ -353,7 +322,6 @@ export function createPluginWorker(options: {
       providers: [...providers.values()]
         .sort((left, right) => left.id.localeCompare(right.id))
         .map(providerMetadata),
-      usageSources: usageSourceMetadata,
     });
   }
 
@@ -383,28 +351,10 @@ export function createPluginWorker(options: {
     channel.disconnect();
   }
 
-  function handleUsageRequest(
-    message: Extract<PluginProcessRequest, { type: "usage.fetch" | "usage.discover" }>,
-  ): void {
-    void (async () => {
-      const source = usageSources.get(message.sourceId);
-      if (!source) throw new Error(`Unknown usage source: ${message.sourceId}`);
-      if (message.type === "usage.discover")
-        return jsonTransportValue(await source.discover(message.scope));
-      const input = await source.input.parseAsync(message.input);
-      return jsonTransportValue(await source.fetch(input));
-    })().then(
-      (output) => send({ type: "result", requestId: message.requestId, output }),
-      (error) => send({ type: "error", requestId: message.requestId, error: describeError(error) }),
-    );
-  }
-
   function rejectWhileStopping(message: PluginProcessRequest): void {
     if (
       message.type === "provider.status" ||
       message.type === "provider.catalog_key" ||
-      message.type === "usage.fetch" ||
-      message.type === "usage.discover" ||
       message.type === "subscribe"
     ) {
       send({ type: "error", requestId: message.requestId, error: "Plugin is stopping" });
@@ -535,10 +485,6 @@ export function createPluginWorker(options: {
       })().catch((error) =>
         send({ type: "error", requestId: message.requestId, error: describeError(error) }),
       );
-      return;
-    }
-    if (message.type === "usage.fetch" || message.type === "usage.discover") {
-      handleUsageRequest(message);
       return;
     }
     if (message.type === "provider.connect") {

@@ -75,8 +75,6 @@ the effective provider options. Skills appear in the slash-command menu, alongsi
   an MCP call. This upstream issue must be fixed in Muse before its agents can use Paseo tools.
 - **Compaction needs a model context limit.** If your endpoint does not report one, configure
   `context_compaction.provider_context_limit_tokens` in Muse for the selected model.
-- **Usage windows appear only when Muse reports them.** An empty `usage/read` response
-  leaves subscription usage unavailable.
 - **Native subagents may need Muse's experimental SDK flag.** Set
   `MUSE_EXPERIMENTAL_SDK_ENABLED=on` in the provider environment if native subagent tools
   are missing. Linked child sessions appear only when Muse supplies `childSessionId`.

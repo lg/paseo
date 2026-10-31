@@ -171,13 +171,6 @@ function parityResponse(frame) {
     respond(frame, result);
     return true;
   }
-  if (frame.method === "usage/read") {
-    const result = process.env.MUSE_TEST_USAGE
-      ? JSON.parse(process.env.MUSE_TEST_USAGE)
-      : responseFor(catalogRows, "usage/read");
-    respond(frame, result);
-    return true;
-  }
   if (frame.method === "session/list") {
     const result = responseFor(catalogRows, "session/list");
     result.nextCursor = null;
