@@ -9,7 +9,6 @@ import {
   type ProviderStatus,
 } from "@getpaseo/plugin/server/provider";
 import { serveArgs } from "./options.js";
-import { Usage } from "./usage.js";
 import { execCommand } from "@getpaseo/plugin/server";
 import { Catalog, launchKey } from "./catalog.js";
 import { MspConnection } from "./connection.js";
@@ -39,10 +38,7 @@ export interface MuseProviderOptions {
   readChannelRelease?: ReadMuseChannelRelease;
 }
 
-export function createMuseProvider(
-  usage: Usage,
-  museOptions: MuseProviderOptions = {},
-): ProviderRegistration {
+export function createMuseProvider(museOptions: MuseProviderOptions = {}): ProviderRegistration {
   return {
     id: "muse",
     label: "Muse Code",
@@ -73,17 +69,14 @@ export function createMuseProvider(
     async status({ launch }) {
       if (!launch)
         return { available: false, diagnostic: "Install Muse Code and ensure `muse` is on PATH." };
-      usage.remember(launch);
       return status(launch);
     },
     async connect(request) {
       if (!request.versions.includes(1))
         throw new MuseError("protocol", "Provider protocol version 1 is required");
-      usage.remember(requireLaunch(request.launch));
       return connect(
         requireLaunch(request.launch),
         negotiateProviderCapabilities(request.capabilities, capabilities),
-        usage,
       );
     },
   };
@@ -138,11 +131,7 @@ async function status(launch: ProviderLaunch): Promise<ProviderStatus> {
     await host?.close();
   }
 }
-function connect(
-  launch: ProviderLaunch,
-  negotiated: readonly string[],
-  usage: Usage,
-): ProviderConnection {
+function connect(launch: ProviderLaunch, negotiated: readonly string[]): ProviderConnection {
   const listeners = new Set<(event: ProviderEvent) => void>();
   const sessions = new Map<string, Session>();
   const catalog = new Catalog();
@@ -178,11 +167,6 @@ function connect(
       sessions.set(input.sessionId, session);
       try {
         await session.open(input);
-        usage.attach(
-          input.sessionId,
-          { ...launch, env: { ...launch.env, ...input.config.env } },
-          () => session.readUsage(),
-        );
       } catch (error) {
         sessions.delete(input.sessionId);
         await session.close();
@@ -210,7 +194,6 @@ function connect(
       case "session.close":
         await session.close();
         sessions.delete(input.sessionId);
-        usage.detach(input.sessionId);
         emit({ type: "session.closed", sessionId: input.sessionId });
         break;
       default:
@@ -254,7 +237,6 @@ function connect(
         imports.close(),
         ...[...sessions.values()].map((session) => session.close()),
       ]);
-      for (const id of sessions.keys()) usage.detach(id);
       sessions.clear();
       listeners.clear();
     },

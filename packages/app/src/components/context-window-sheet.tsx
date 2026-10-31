@@ -50,7 +50,6 @@ export function ContextWindowSheet({
     <ThemedBottomSheetModal
       ref={sheetRef}
       contextBridge={null}
-      // Content-sized rather than fixed snap points: the usage cards stream in one at a time.
       enableDynamicSizing
       maxDynamicContentSize={height * 0.8}
       onChange={handleSheetChange}

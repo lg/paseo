@@ -708,19 +708,6 @@ export class OmpAgentSession implements AgentSession {
   private live: boolean;
   private readonly emittedUserMessageIds = new Set<string>();
 
-  private readonly usageSessionKey = randomUUID();
-
-  usageSession() {
-    const env = this.runtimeSession.environment;
-    if (this.closed) return null;
-    return {
-      provider: "omp",
-      model: modelToId(this.state.model) ?? undefined,
-      env,
-      sessionKey: this.usageSessionKey,
-    };
-  }
-
   constructor(options: OmpAgentSessionOptions) {
     this.runtimeSession = options.runtimeSession;
     this.hostTools = options.hostTools;

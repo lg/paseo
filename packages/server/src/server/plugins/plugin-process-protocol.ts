@@ -1,6 +1,5 @@
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
 import type { PluginHookAgent } from "@getpaseo/plugin/server";
-import { UsageScopeSchema, type UsageScope } from "@getpaseo/plugin/server/usage";
 import type {
   ProviderConnectRequest,
   ProviderCatalogOptions,
@@ -36,13 +35,6 @@ export interface PluginProviderInstallationMetadata {
   hasInspect: boolean;
   hasCheckForUpdates: boolean;
   hasUpdate?: boolean;
-}
-
-export interface PluginUsageSourceMetadata {
-  id: string;
-  label: string;
-  provider?: string;
-  icon?: string;
 }
 
 export interface PluginWorktreeManagerCapabilities {
@@ -93,8 +85,6 @@ export type PluginProcessRequest =
   | { type: "worktree.remove"; requestId: string; request: unknown }
   | { type: "worktree.restore"; requestId: string; request: unknown }
   | { type: "worktree.cancel"; requestId: string }
-  | { type: "usage.fetch"; requestId: string; sourceId: string; input: unknown }
-  | { type: "usage.discover"; requestId: string; sourceId: string; scope: UsageScope }
   | { type: "invoke"; requestId: string; method: string; input: unknown }
   | {
       type: "subscribe";
@@ -133,7 +123,6 @@ export type PluginProcessMessage =
       methods: string[];
       subscriptions?: string[];
       providers: PluginProviderMetadata[];
-      usageSources?: PluginUsageSourceMetadata[];
       hooks?: string[];
       worktreeManager?: PluginWorktreeManagerCapabilities | null;
     }
@@ -190,14 +179,6 @@ const providerMetadataSchema = z
       .strict()
       .optional(),
     command: z.tuple([z.string().min(1)], z.string()).optional(),
-  })
-  .strict();
-const usageSourceMetadataSchema = z
-  .object({
-    id: z.string().min(1),
-    label: z.string().min(1),
-    provider: z.string().min(1).optional(),
-    icon: z.string().optional(),
   })
   .strict();
 const ProviderInstallationLaunchSchema = ProviderLaunchSchema.extend({
@@ -324,22 +305,6 @@ export const PluginProcessRequestSchema: z.ZodType<PluginProcessRequest> = z.dis
     z.object({ type: z.literal("worktree.cancel"), requestId: z.string().min(1) }).strict(),
     z
       .object({
-        type: z.literal("usage.fetch"),
-        requestId: z.string(),
-        sourceId: z.string(),
-        input: z.unknown(),
-      })
-      .strict(),
-    z
-      .object({
-        type: z.literal("usage.discover"),
-        requestId: z.string(),
-        sourceId: z.string(),
-        scope: UsageScopeSchema,
-      })
-      .strict(),
-    z
-      .object({
         type: z.literal("invoke"),
         requestId: z.string().min(1),
         method: z.string().min(1),
@@ -396,7 +361,6 @@ export const PluginProcessMessageSchema: z.ZodType<PluginProcessMessage> = z.dis
         methods: z.array(z.string()),
         subscriptions: z.array(z.string()).optional(),
         providers: z.array(providerMetadataSchema),
-        usageSources: z.array(usageSourceMetadataSchema).optional(),
         hooks: hooksSchema.optional(),
         worktreeManager: worktreeManagerCapabilitiesSchema.nullable().optional(),
       })

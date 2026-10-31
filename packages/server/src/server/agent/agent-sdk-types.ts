@@ -702,18 +702,9 @@ export interface AgentPermissionResult {
   followUpPrompt?: AgentPromptInput;
 }
 
-export interface AgentUsageSession {
-  launch?: import("@getpaseo/plugin/server/provider").ProviderLaunch;
-  provider: string;
-  model?: string;
-  env: Record<string, string>;
-  sessionKey: string;
-}
-
 export interface AgentSession {
   /** Persist the session's current handle immediately after an interactive resume. */
   readonly persistenceUpdatedOnResume?: boolean;
-  usageSession?(): AgentUsageSession | null;
   readonly provider: AgentProvider;
   readonly id: string | null;
   readonly capabilities: AgentCapabilityFlags;

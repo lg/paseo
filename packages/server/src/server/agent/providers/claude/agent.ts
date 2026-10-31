@@ -2523,7 +2523,6 @@ class ClaudeAgentSession implements AgentSession {
   private readonly backgroundStops = new Map<string, (outcome: string) => void>();
   private processingSdkMessages = 0;
   private readonly harnessEnvironment: Record<string, string>;
-  private readonly usageSessionKey = randomUUID();
   private childProcess: ChildProcess | null = null;
   private input: AsyncMessageInput<SDKUserMessage> | null = null;
   /** The exact SDK query/input pair that owns the current foreground turn. */
@@ -4071,16 +4070,6 @@ class ClaudeAgentSession implements AgentSession {
         ...(this.config.pluginAppendSystemPrompt ?? []),
       ) ?? ""
     );
-  }
-
-  usageSession() {
-    if (this.closed) return null;
-    return {
-      provider: "claude",
-      model: this.config.model,
-      env: this.harnessEnvironment,
-      sessionKey: this.usageSessionKey,
-    };
   }
 
   private buildSdkEnv() {

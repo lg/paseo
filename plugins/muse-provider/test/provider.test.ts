@@ -1,6 +1,4 @@
 import { execFile } from "node:child_process";
-import { UsageSourceRegistry } from "../../../packages/server/src/server/plugins/usage-sources/index.js";
-import { Usage as MuseUsage } from "../server/usage.js";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import os from "node:os";
@@ -16,7 +14,6 @@ import {
   type ProviderLaunch,
   type ProviderInput,
 } from "@getpaseo/plugin/server/provider";
-import type { UsageSourceRegistration } from "@getpaseo/plugin/server";
 import { execCommand } from "@getpaseo/plugin/server";
 import contribute from "../index.server.js";
 import { createMuseProvider } from "../server/provider.js";
@@ -28,12 +25,9 @@ afterEach(async () => {
   await Promise.all(connections.splice(0).map((connection) => connection.close()));
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
-function registration(
-  registerUsageSource = (_source: UsageSourceRegistration) => {},
-): ProviderRegistration {
+function registration(): ProviderRegistration {
   let provider: ProviderRegistration | undefined;
   const server = {
-    registerUsageSource,
     registerProvider(value: ProviderRegistration) {
       provider = value;
     },
@@ -56,10 +50,7 @@ async function harness(
     env: { MUSE_TEST_SCENARIO: scenario, MUSE_TEST_REQUESTS: requests, ...env },
   };
   await writeFile(requests, "");
-  let usageSource!: UsageSourceRegistration;
-  const provider = registration((source) => {
-    usageSource = source;
-  });
+  const provider = registration();
   const connection = await provider.connect({
     launch,
     versions: [1],
@@ -150,7 +141,6 @@ async function harness(
     prompt,
     recorded,
     root,
-    usageSource,
   };
 }
 
@@ -195,7 +185,7 @@ test("installation reports the build as the installed version", async () => {
 });
 test("update check compares the installed build with the launcher's channel", async () => {
   const channels: string[] = [];
-  const provider = createMuseProvider(new MuseUsage(), {
+  const provider = createMuseProvider({
     async readChannelRelease({ channel }) {
       channels.push(channel);
       return channel === "muse-beta"
@@ -1478,54 +1468,6 @@ for (const fixture of ["phase3-compact", "phase3-compact-history", "phase3-compa
     expect((await h.recorded()).filter((f) => f.method === "turn/start")).toEqual([]);
   });
 }
-for (const usage of [
-  {},
-  {
-    usage: {
-      observedAtMs: 1700000000000,
-      tier: "Pro",
-      window: { usedPercent: 75, resetsAtMs: 1700018000000, windowDurationMins: 300 },
-      weekly: { usedPercent: 105, resetsAtMs: 1700604800000 },
-    },
-  },
-]) {
-  test(`usage source presents ${"usage" in usage ? "subscription windows" : "real route absence"} from discovered accounts`, async () => {
-    const h = await harness("catalog-controls", { MUSE_TEST_USAGE: JSON.stringify(usage) });
-    await h.open();
-    const inputs = await h.usageSource.discover({ kind: "global" });
-    expect(inputs).toHaveLength(1);
-    const account = inputs[0]!;
-    expect(account).toEqual({
-      key: expect.stringMatching(/^[a-f0-9]{64}$/),
-      label: "Muse Code",
-      input: { account: account.key },
-    });
-    const report = await h.usageSource.fetch(account.input);
-    if ("usage" in usage)
-      expect(report).toMatchObject({
-        status: "available",
-        planLabel: "Pro",
-        observedAt: new Date(usage.usage.observedAtMs).toISOString(),
-        windows: [
-          {
-            id: "five_hour",
-            label: "5-hour",
-            usedPct: 75,
-            remainingPct: 25,
-            tone: "warning",
-          },
-          { id: "weekly", usedPct: 105, remainingPct: 0, tone: "danger" },
-        ],
-      });
-    else
-      expect(report).toEqual({
-        status: "unavailable",
-        problem: { kind: "no_quota", detail: "No usage quota reported" },
-      });
-    expect((await h.recorded()).filter((f) => f.method === "usage/read")).toHaveLength(1);
-  });
-}
-
 test("a terminal before turn admission does not start an idle watchdog", async () => {
   const h = await harness("text-reasoning", { MUSE_TEST_ACK_LAST: "1" });
   await h.open();
@@ -1631,54 +1573,6 @@ for (const source of ["user", "project"] as const) {
   });
 }
 
-test("usage identity follows the resolved config directory across credential and route changes", async () => {
-  const identities: string[] = [];
-  for (const [config, token, route] of [
-    ["/usage/config", "token-a", "route-a"],
-    ["/usage/config", "token-b", "route-b"],
-    ["/usage/other", "token-b", "route-b"],
-  ]) {
-    const h = await harness("catalog-controls", {
-      XDG_CONFIG_HOME: config!,
-      META_API_KEY: token!,
-      META_BASE_URL: route!,
-    });
-    await h.open();
-    const inputs = await h.usageSource.discover({ kind: "global" });
-    expect(inputs).toHaveLength(1);
-    identities.push(inputs[0]!.key);
-  }
-  expect(identities[0]).toBe(identities[1]);
-  expect(identities[2]).not.toBe(identities[0]);
-});
-
-test.each(["no sessions", "unrelated environment"])("Muse discovery is empty with %s", async () => {
-  const { Usage } = await import("../server/usage.js");
-  expect(await new Usage().registration().discover({ kind: "global" })).toEqual([]);
-});
-
-test("Muse window identity follows the reported duration instead of assuming five hours", async () => {
-  const h = await harness("catalog-controls", {
-    MUSE_TEST_USAGE: JSON.stringify({
-      usage: {
-        observedAtMs: 1700000000000,
-        tier: "Pro",
-        window: { usedPercent: 11, resetsAtMs: 1700018000000, windowDurationMins: 120 },
-        weekly: { usedPercent: 22, resetsAtMs: 1700604800000 },
-      },
-    }),
-  });
-  await h.open();
-  const [account] = await h.usageSource.discover({ kind: "global" });
-  expect(await h.usageSource.fetch(account!.input)).toMatchObject({
-    status: "available",
-    windows: [
-      { id: "7200s", label: "2-hour", shortLabel: "2h" },
-      { id: "weekly", label: "Weekly", shortLabel: "wk" },
-    ],
-  });
-});
-
 test("status accepts initialization slower than the account deadline without isolating history", async () => {
   const h = await harness("catalog-controls", { MUSE_TEST_INITIALIZE_DELAY_MS: "3500" });
   expect(await h.provider.status!({ launch: h.launch })).toEqual({ available: true });
@@ -1765,47 +1659,3 @@ async function cleanupStubbornHosts(h: Awaited<ReturnType<typeof harness>>) {
     }
   }
 }
-
-test("Muse reports belong only to the session's account and remain available globally", async () => {
-  const usage = new MuseUsage();
-  const homeEnv = { HOME: "/usage/home" };
-  const configEnv = { HOME: "/usage/home", XDG_CONFIG_HOME: "/usage/work" };
-  const accountIds = [homeEnv, configEnv].map((env, index) => {
-    const launch = { command: "muse", args: [], env };
-    usage.attach(`session-${index}`, launch, async () => ({
-      usage: {
-        observedAtMs: 1700000000000,
-        tier: "Pro",
-        window: { usedPercent: 11, resetsAtMs: 1700018000000, windowDurationMins: 120 },
-        weekly: { usedPercent: 22, resetsAtMs: 1700604800000 },
-      },
-    }));
-    return `muse:${usage.remember(launch).account}`;
-  });
-  const sessions = new Map([
-    ["claude", { provider: "claude", env: homeEnv, sessionKey: "claude" }],
-    ["codex", { provider: "codex", env: configEnv, sessionKey: "codex" }],
-    ["muse-home", { provider: "muse", env: homeEnv, sessionKey: "muse-home" }],
-    ["muse-work", { provider: "muse", env: configEnv, sessionKey: "muse-work" }],
-    ["muse-unknown", { provider: "muse", env: { HOME: "/usage/unknown" }, sessionKey: "unknown" }],
-  ]);
-  const registry = new UsageSourceRegistry(Date.now, 300_000, undefined, {
-    hasAgent: (id) => sessions.has(id),
-    usageSession: (id) => sessions.get(id) ?? null,
-  });
-  registry.register(usage.registration());
-
-  expect((await registry.listReports()).map((report) => report.id)).toEqual(accountIds);
-  expect(await registry.listReports({ agentId: "claude" })).toEqual([]);
-  expect(await registry.listReports({ agentId: "codex" })).toEqual([]);
-  for (const [index, agentId] of ["muse-home", "muse-work"].entries()) {
-    const reports = await registry.listReports({ agentId });
-    expect(reports.map((report) => report.id)).toEqual([accountIds[index]]);
-    expect(reports[0]!.report).toMatchObject({
-      status: "available",
-      observedAt: "2023-11-14T22:13:20.000Z",
-    });
-  }
-  expect(await registry.listReports({ agentId: "muse-unknown" })).toEqual([]);
-  expect((await registry.listReports()).map((report) => report.id)).toEqual(accountIds);
-});

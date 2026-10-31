@@ -124,7 +124,7 @@ without `extends`, so it selects the bundled adapter. Remove deletes the config 
 provider does not enter executable resolution or catalog discovery.
 
 Provider plugins use separate installation and provider IDs. `muse-provider` registers the
-selectable `muse` provider (Muse Code) and a usage source. Its `status({ launch })` reports
+selectable `muse` provider (Muse Code). Its `status({ launch })` reports
 availability and a diagnostic after the daemon resolves the executable. Configure command,
 environment, or enablement overrides under `agents.providers.muse`. Omit `extends` to keep
 the bundled integration; an entry with `extends` shadows it with a custom provider. See
@@ -443,7 +443,7 @@ The [public reference](../public-docs/plugins/reference.md#icons) owns the autho
 `icon` is a Lucide name, `{ svg }`, or a component.
 
 - `findSvgIconProblem` in the SDK root (`packages/plugin/src/icons.ts`) is the only SVG rule set.
-  The daemon applies it to provider and usage-source icon files; the app applies it to inline
+  The daemon applies it to provider icon files; the app applies it to inline
   icons. Change the rules there, never at a call site.
 - The app validates each icon once, at registration, through `parsePluginIcon` in
   `packages/app/src/plugins/icons.ts`. Rendering trusts the stored icon.
@@ -600,11 +600,8 @@ It must resolve inside that directory to a regular file that passes the shared S
 (see [Plugin icons](#plugin-icons)). Paseo reads and validates the file when the plugin starts; the
 string is never inline SVG or a URL.
 
-## Usage sources
 
-Register a usage source from `index.server.ts` with `server.registerUsageSource()`. Import `UsageSourceRegistration` and normalization helpers from `@getpaseo/plugin/server/usage`. The plugin owns account discovery, harness labels, and credential-store reads; the daemon owns account grouping and the fetch cache. Agent popovers use only the agent's own login. The host-wide Usage modal falls back across an account's logins; any success shows usage only, and all failures show every login's labeled error and remedy. Follow the [usage source discovery contract](../public-docs/plugins/reference.md#usage-sources). The resolved launch environment crosses into the trusted, unsandboxed plugin subprocess for session discovery. Usage queries never run lifecycle hooks. Inputs are validated in the plugin process and remain daemon-side. `icon` uses the same SVG file rules as provider icons.
 
-When the host’s **Check usage** switch is off, the daemon rejects usage requests before discovery, without reading logins or calling vendors. Otherwise, the daemon calls discovery for `usage.list_reports`; the client gates this RPC on `server_info.features.usageSources`. The old `provider.usage.list` RPC maps discovered reports for older clients.
 
 ## Replace sidebar content
 

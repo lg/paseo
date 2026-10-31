@@ -3889,19 +3889,6 @@ export class CodexAppServerAgentSession implements AgentSession {
   } | null = null;
   private cachedSkills: Array<{ name: string; description: string; path: string }> | null = null;
 
-  private readonly usageSessionKey = randomUUID();
-  private readonly harnessEnvironment: Record<string, string>;
-
-  usageSession() {
-    if (this.closed) return null;
-    return {
-      provider: "codex",
-      model: this.config.model,
-      env: this.harnessEnvironment,
-      sessionKey: this.usageSessionKey,
-    };
-  }
-
   constructor(
     config: AgentSessionConfig,
     private readonly resumeHandle: { sessionId: string; metadata?: Record<string, unknown> } | null,
@@ -8275,7 +8262,7 @@ export class CodexAppServerAgentClient implements AgentClient {
       null,
       this.logger,
       async () => spawn(),
-      { ...this.sessionDeps(launchContext?.env), environment },
+      this.sessionDeps(launchContext?.env),
       options?.persistSession === false,
       goalsEnabled,
       autoReviewEnabled,
@@ -8312,7 +8299,7 @@ export class CodexAppServerAgentClient implements AgentClient {
       handle,
       this.logger,
       async () => spawn(),
-      { ...this.sessionDeps(launchContext?.env), environment },
+      this.sessionDeps(launchContext?.env),
       false,
       goalsEnabled,
       autoReviewEnabled,

@@ -11,7 +11,6 @@ const entries = {
   ".": "shared",
   "./server": "server",
   "./server/provider": "server",
-  "./server/usage": "server",
   "./server/acp": "server",
   "./internal/lifecycle": "server",
   "./client": "client",

@@ -32,12 +32,6 @@ import type {
   PluginProviderMetadata,
 } from "./plugin-process-protocol.js";
 import { readPluginProviderIcon } from "./provider-icon.js";
-import {
-  type AgentUsageLookup,
-  type ListUsageReportsOptions,
-  UsageSourceRegistry,
-} from "./usage-sources/index.js";
-import type { PluginUsageSourceMetadata } from "./plugin-process-protocol.js";
 
 const BUILTIN_PROVIDER_ID_SET: ReadonlySet<string> = new Set(BUILTIN_PROVIDER_IDS);
 
@@ -60,9 +54,6 @@ interface PluginRuntimePort {
   getLogs(pluginId: string): PluginLogEntry[];
   clearLogs(pluginId: string): void;
   getProviderRegistrations?(pluginId: string): readonly PluginProviderMetadata[];
-  getUsageSourceRegistrations(pluginId: string): readonly PluginUsageSourceMetadata[];
-  fetchUsage: PluginRuntime["fetchUsage"];
-  discoverUsage: PluginRuntime["discoverUsage"];
   connectProvider: PluginRuntime["connectProvider"];
   getProviderCatalogCacheKey?: PluginRuntime["getProviderCatalogCacheKey"];
   getProviderStatus?: PluginRuntime["getProviderStatus"];
@@ -79,7 +70,6 @@ interface PluginRuntimePort {
 }
 
 interface PluginServiceDependencies {
-  usageAgents?: AgentUsageLookup;
   settingsDirectory?: string;
   runtime?: PluginRuntimePort;
   managedSources?: ManagedPluginSources;
@@ -104,8 +94,6 @@ export class PluginService {
   private readonly errors = new Map<string, string>();
   private readonly listeners = new Set<(pluginId: string) => void>();
   private readonly providers = new Map<string, ProviderRegistration>();
-  private readonly usageSources: UsageSourceRegistry;
-  private readonly usageSourceIdsByPlugin = new Map<string, string[]>();
   private readonly providerIdsByPlugin = new Map<string, readonly string[]>();
   private readonly providerListeners = new Set<() => void>();
   private lifecycle = Promise.resolve();
@@ -124,12 +112,6 @@ export class PluginService {
     private readonly dependencies: PluginServiceDependencies = {},
   ) {
     this.logger = logger.child({ module: "plugin-service" });
-    this.usageSources = new UsageSourceRegistry(
-      Date.now,
-      300_000,
-      this.logger,
-      dependencies.usageAgents,
-    );
     this.runtime =
       dependencies.runtime ??
       new PluginRuntime(logger, daemonVersion, {
@@ -143,7 +125,6 @@ export class PluginService {
     this.builtinPluginIds = this.builtinPlugins.ids;
     this.runtime.subscribe((pluginId, error) => {
       this.removeProviderRegistrations(pluginId);
-      this.removeUsageSources(pluginId);
       if (error) this.errors.set(pluginId, error);
       this.notify(pluginId);
     });
@@ -239,14 +220,6 @@ export class PluginService {
     return [...this.providers.values()].sort((left, right) => left.id.localeCompare(right.id));
   }
 
-  listUsageReports(options?: ListUsageReportsOptions) {
-    return this.usageSources.listReports(options);
-  }
-
-  listLegacyUsage() {
-    return this.usageSources.listLegacyUsage();
-  }
-
   subscribeProviderRegistrations(listener: () => void): () => void {
     this.providerListeners.add(listener);
     return () => this.providerListeners.delete(listener);
@@ -261,7 +234,6 @@ export class PluginService {
       try {
         await this.runtime.startBuiltinPlugin?.(plugin);
         await this.publishProviderRegistrations(plugin.id, plugin.directory);
-        this.publishUsageSources(plugin.id);
       } catch (error) {
         this.logger.error({ err: error, pluginId: plugin.id }, "Failed to start built-in plugin");
       }
@@ -660,11 +632,9 @@ export class PluginService {
     await publishTurn;
     try {
       await this.publishProviderRegistrations(pluginId, sourcePath);
-      this.publishUsageSources(pluginId);
     } catch (error) {
       try {
         this.removeProviderRegistrations(pluginId);
-        this.removeUsageSources(pluginId);
       } finally {
         await this.runtime.stopPluginById(pluginId);
       }
@@ -674,7 +644,6 @@ export class PluginService {
 
   private stopPlugin(pluginId: string): Promise<boolean> {
     this.removeProviderRegistrations(pluginId);
-    this.removeUsageSources(pluginId);
     return this.runtime.stopPluginById(pluginId);
   }
 
@@ -689,69 +658,7 @@ export class PluginService {
     for (const pluginId of this.providerIdsByPlugin.keys()) {
       this.removeProviderRegistrations(pluginId);
     }
-    for (const pluginId of this.usageSourceIdsByPlugin.keys()) this.removeUsageSources(pluginId);
     await this.runtime.stopAll();
-  }
-
-  private publishUsageSources(pluginId: string): void {
-    const metadata = this.runtime.getUsageSourceRegistrations(pluginId);
-    const registered: string[] = [];
-    try {
-      for (const source of metadata) {
-        if (
-          source.provider &&
-          !this.runtime
-            .getProviderRegistrations?.(pluginId)
-            .some((provider) => provider.id === source.provider)
-        ) {
-          throw new Error(
-            `Usage source ${source.id} references a provider outside plugin ${pluginId}`,
-          );
-        }
-        this.usageSources.register({
-          id: source.id,
-          label: source.label,
-          icon: source.icon,
-          discover: async (scope) => {
-            const launch =
-              scope.kind === "global" && source.provider
-                ? await this.dependencies.usageAgents?.resolveLaunch?.(source.provider)
-                : undefined;
-            const scoped =
-              scope.kind === "session" && source.provider !== scope.provider
-                ? {
-                    kind: "session" as const,
-                    provider: scope.provider,
-                    model: scope.model,
-                    env: scope.env,
-                  }
-                : scope;
-            const result = await this.runtime.discoverUsage(
-              pluginId,
-              source.id,
-              scoped.kind === "global" && launch ? { ...scoped, launch } : scoped,
-            );
-            if (!Array.isArray(result))
-              throw new Error(`Invalid usage discovery from ${source.id}`);
-            return result;
-          },
-          fetch: (input) => {
-            return this.runtime.fetchUsage(pluginId, source.id, input);
-          },
-        });
-        registered.push(source.id);
-      }
-    } catch (error) {
-      for (const id of registered) this.usageSources.unregister(id);
-      throw error;
-    }
-    this.usageSourceIdsByPlugin.set(pluginId, registered);
-  }
-
-  private removeUsageSources(pluginId: string): void {
-    for (const id of this.usageSourceIdsByPlugin.get(pluginId) ?? [])
-      this.usageSources.unregister(id);
-    this.usageSourceIdsByPlugin.delete(pluginId);
   }
 
   private async publishProviderRegistrations(

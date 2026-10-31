@@ -235,8 +235,6 @@ export const MutableDaemonConfigSchema = z
       .optional(),
     app: z.object({ baseUrl: z.string() }).optional(),
     catalogRefreshTimeoutMs: z.number().int().positive().optional(),
-    // COMPAT(usageSetting): added in v0.14, remove after 2027-05-01.
-    usage: z.object({ enabled: z.boolean() }).optional(),
     browserTools: MutableBrowserToolsConfigSchema.default({ enabled: false }),
     providers: z.record(z.string(), MutableDaemonProviderConfigSchema).default({}),
     metadataGeneration: MutableMetadataGenerationConfigSchema.default({ providers: [] }),
@@ -264,7 +262,6 @@ export const MutableDaemonConfigPatchSchema = z
   .object({
     relay: MutableRelayConfigSchema.partial().optional(),
     mcp: z.object({ injectIntoAgents: z.boolean().optional() }).passthrough().optional(),
-    usage: z.object({ enabled: z.boolean() }).optional(),
     browserTools: MutableBrowserToolsConfigSchema.partial().optional(),
     providers: z
       .record(z.string(), MutableDaemonProviderConfigSchema.partial().passthrough())
@@ -2017,19 +2014,6 @@ export const ProviderInstallationUpdateSubscribeRequestMessageSchema = z.object(
   requestId: z.string(),
 });
 
-export const ProviderUsageListRequestMessageSchema = z.object({
-  type: z.literal("provider.usage.list.request"),
-  requestId: z.string(),
-});
-
-export const UsageListReportsRequestMessageSchema = z.object({
-  type: z.literal("usage.list_reports.request"),
-  agentId: z.string().optional(),
-  requestId: z.string(),
-  reportIds: z.array(z.string()).optional(),
-  forceRefresh: z.boolean().optional(),
-});
-
 export const ResumeAgentRequestMessageSchema = z.object({
   type: z.literal("resume_agent_request"),
   handle: AgentPersistenceHandleSchema,
@@ -3674,8 +3658,6 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   ProviderInstallationCheckUpdatesRequestMessageSchema,
   ProviderInstallationUpdateRequestMessageSchema,
   ProviderInstallationUpdateSubscribeRequestMessageSchema,
-  ProviderUsageListRequestMessageSchema,
-  UsageListReportsRequestMessageSchema,
   ResumeAgentRequestMessageSchema,
   ImportAgentRequestMessageSchema,
   RefreshAgentRequestMessageSchema,
@@ -3998,9 +3980,6 @@ export const ServerInfoStatusPayloadSchema = z
         providersSnapshot: z.boolean().optional(),
         connectedHosts: z.boolean().optional(),
         hostMultiplexing: z.boolean().optional(),
-        // COMPAT(usageSetting): added in v0.14, remove after 2027-05-01.
-        usageSetting: z.boolean().optional(),
-        usageSources: z.boolean().optional(),
         // COMPAT(providerInstallation): added in v0.17.0, remove gate after 2027-05-13.
         providerInstallation: z.boolean().optional(),
         // COMPAT(providersSnapshotCwd): added in v0.3.2, remove gate after 2027-02-10.
@@ -4113,8 +4092,6 @@ export const ServerInfoStatusPayloadSchema = z
         workspaceFileEditing: z.boolean().optional(),
         // COMPAT(fileByteWrites): added in v0.13.0, remove gate after 2027-04-20.
         fileByteWrites: z.boolean().optional(),
-        // COMPAT(providerUsageList): added in v0.1.98, drop the gate when daemon floor >= v0.1.98.
-        providerUsageList: z.boolean().optional(),
         // COMPAT(agentDetach): added in v0.1.98, remove gate after 2026-12-19 once daemon floor >= v0.1.98.
         agentDetach: z.boolean().optional(),
         // COMPAT(agentThinkingUpdate): added in v0.2.4, remove gate after 2027-01-28.
@@ -6994,129 +6971,6 @@ export const ProviderInstallationUpdateClearedMessageSchema = z.object({
   }),
 });
 
-export const ProviderUsageToneSchema = z.enum(["default", "ok", "warning", "danger"]);
-export const ProviderUsageStatusSchema = z.enum(["available", "unavailable", "error"]);
-
-export const ProviderUsageWindowSchema = z.object({
-  id: z.string(),
-  label: z.string(),
-  /**
-   * A few characters naming the window where space is tight, e.g. "5h" or "wk". An empty string
-   * shows the percent alone; leaving it out shows `label`.
-   */
-  shortLabel: z.string().optional(),
-  /** Shown in the usage summary until the user pins windows of their own. */
-  summary: z.boolean().optional(),
-  usedPct: z.number().nullable().optional(),
-  remainingPct: z.number().nullable().optional(),
-  resetsAt: z.string().nullable().optional(),
-  durationSeconds: z.number().optional(),
-  runsOutAt: z.string().nullable().optional(),
-  shortfallPct: z.number().nullable().optional(),
-  tone: ProviderUsageToneSchema.optional(),
-});
-
-export const ProviderUsageBalanceSchema = z.object({
-  id: z.string(),
-  label: z.string(),
-  used: z.number().nullable().optional(),
-  remaining: z.number().nullable().optional(),
-  limit: z.number().nullable().optional(),
-  unit: z.enum(["usd", "credits", "requests", "tokens"]),
-  resetsAt: z.string().nullable().optional(),
-  tone: ProviderUsageToneSchema.optional(),
-});
-
-export const ProviderUsageDetailSchema = z.object({
-  id: z.string(),
-  label: z.string(),
-  value: z.string(),
-  tone: ProviderUsageToneSchema.optional(),
-});
-
-export const ProviderUsageSchema = z.object({
-  providerId: z.string(),
-  displayName: z.string(),
-  status: ProviderUsageStatusSchema,
-  planLabel: z.string().nullable(),
-  sourceLabel: z.string().nullable().optional(),
-  fetchedAt: z.string().nullable().optional(),
-  nextRefreshAt: z.string().nullable().optional(),
-  windows: z.array(ProviderUsageWindowSchema),
-  balances: z.array(ProviderUsageBalanceSchema).optional(),
-  details: z.array(ProviderUsageDetailSchema).optional(),
-  error: z.string().nullable().optional(),
-});
-
-export const ProviderUsageListResponseMessageSchema = z.object({
-  type: z.literal("provider.usage.list.response"),
-  payload: z.object({
-    requestId: z.string(),
-    fetchedAt: z.string(),
-    providers: z.array(ProviderUsageSchema),
-  }),
-});
-
-export const UsageProblemSchema = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("expired"),
-    expiresAt: z.iso.datetime(),
-    refreshedBy: z.string().optional(),
-  }),
-  z.object({
-    kind: z.literal("rejected"),
-    status: z.number().int(),
-    refreshedBy: z.string().optional(),
-  }),
-  z.object({ kind: z.literal("no_quota"), detail: z.string() }),
-]);
-const AvailableUsageReportSchema = z.object({
-  status: z.literal("available"),
-  planLabel: z.string().optional(),
-  observedAt: z.string().optional(),
-  windows: z.array(ProviderUsageWindowSchema),
-  balances: z.array(ProviderUsageBalanceSchema).optional(),
-  details: z.array(ProviderUsageDetailSchema).optional(),
-});
-export const UsageReportSchema = z.discriminatedUnion("status", [
-  AvailableUsageReportSchema,
-  z.object({ status: z.literal("unavailable"), problem: UsageProblemSchema }),
-  z.object({ status: z.literal("error"), error: z.string() }),
-]);
-export const UsageReportEntrySchema = z.object({
-  id: z.string(),
-  account: z.object({ label: z.string().optional() }),
-  fetchedAt: z.string(),
-  sourceId: z.string(),
-  sourceLabel: z.string(),
-  icon: z.string().optional(),
-  report: UsageReportSchema,
-  // Successful completion time; fetchedAt remains the attempt timestamp for ordering.
-  successfulAt: z.string().optional(),
-  lastSuccessful: z
-    .object({ fetchedAt: z.string(), report: AvailableUsageReportSchema })
-    .optional(),
-  loginErrors: z
-    .array(
-      z.object({
-        harness: z.string(),
-        report: z.discriminatedUnion("status", [
-          z.object({ status: z.literal("unavailable"), problem: UsageProblemSchema }),
-          z.object({ status: z.literal("error"), error: z.string() }),
-        ]),
-      }),
-    )
-    .optional(),
-});
-export const UsageListReportsUpdateMessageSchema = z.object({
-  type: z.literal("usage.list_reports.update"),
-  payload: z.object({ requestId: z.string(), report: UsageReportEntrySchema }),
-});
-export const UsageListReportsResponseMessageSchema = z.object({
-  type: z.literal("usage.list_reports.response"),
-  payload: z.object({ requestId: z.string(), error: z.string().nullable() }),
-});
-
 const AgentSlashCommandSchema = z.object({
   name: z.string(),
   description: z.string(),
@@ -7870,9 +7724,6 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   ProviderInstallationUpdateSubscribeResponseMessageSchema,
   ProviderInstallationUpdateProgressMessageSchema,
   ProviderInstallationUpdateClearedMessageSchema,
-  ProviderUsageListResponseMessageSchema,
-  UsageListReportsUpdateMessageSchema,
-  UsageListReportsResponseMessageSchema,
   ListCommandsResponseSchema,
   ListTerminalsResponseSchema,
   TerminalsChangedSchema,
@@ -8077,19 +7928,6 @@ export type ProviderInstallationUpdateProgress = Omit<
 export type ProviderInstallationUpdateCleared = Omit<
   z.infer<typeof ProviderInstallationUpdateClearedMessageSchema>["payload"],
   "subscriptionId"
->;
-export type ProviderUsageTone = z.infer<typeof ProviderUsageToneSchema>;
-export type UsageProblem = z.infer<typeof UsageProblemSchema>;
-export type UsageReport = z.infer<typeof UsageReportSchema>;
-export type UsageReportEntry = z.infer<typeof UsageReportEntrySchema>;
-export type UsageListReportsResponseMessage = z.infer<typeof UsageListReportsResponseMessageSchema>;
-export type ProviderUsageStatus = z.infer<typeof ProviderUsageStatusSchema>;
-export type ProviderUsage = z.infer<typeof ProviderUsageSchema>;
-export type ProviderUsageWindow = z.infer<typeof ProviderUsageWindowSchema>;
-export type ProviderUsageBalance = z.infer<typeof ProviderUsageBalanceSchema>;
-export type ProviderUsageDetail = z.infer<typeof ProviderUsageDetailSchema>;
-export type ProviderUsageListResponseMessage = z.infer<
-  typeof ProviderUsageListResponseMessageSchema
 >;
 export type ChatCreateResponse = z.infer<typeof ChatCreateResponseSchema>;
 export type ChatListResponse = z.infer<typeof ChatListResponseSchema>;

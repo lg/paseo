@@ -1,7 +1,6 @@
 /** The sidebar footer's icon line, in row order. */
 export const SIDEBAR_FOOTER_ACTIONS = [
   "add-project",
-  "usage",
   "hosts",
   "help",
   "settings",
@@ -14,7 +13,6 @@ const KEEP_ORDER: readonly SidebarFooterAction[] = [
   "settings",
   "add-project",
   "hosts",
-  "usage",
   "help",
 ];
 
