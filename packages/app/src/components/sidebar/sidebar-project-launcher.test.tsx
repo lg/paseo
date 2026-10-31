@@ -27,6 +27,11 @@ vi.mock("expo-router", () => ({
   router: { navigate: navigateMock },
 }));
 
+vi.mock("@/stores/session-store", () => ({
+  useSessionStore: <T,>(selector: (state: { sessions: Record<string, never> }) => T) =>
+    selector({ sessions: {} }),
+}));
+
 vi.mock("@/runtime/host-runtime", () => ({
   useHosts: () => hostsState.value,
 }));
@@ -162,7 +167,12 @@ function launcherButtonIds(): string[] {
     document.querySelectorAll<HTMLElement>('[data-testid^="sidebar-project-launcher-"]'),
   )
     .map((element) => element.getAttribute("data-testid") ?? "")
-    .filter((testId) => !testId.endsWith("-tooltip") && !testId.endsWith("-host-badge"));
+    .filter(
+      (testId) =>
+        !testId.endsWith("-tooltip") &&
+        !testId.endsWith("-host-badge") &&
+        testId !== "sidebar-project-launcher-all",
+    );
 }
 
 function byTestId(testId: string): Element | undefined {
@@ -171,10 +181,10 @@ function byTestId(testId: string): Element | undefined {
   );
 }
 
-function requireButton(viewKey: string): HTMLElement {
-  const button = byTestId(`sidebar-project-launcher-${viewKey}`);
+function requireButton(key: string): HTMLElement {
+  const button = byTestId(`sidebar-project-launcher-${key}`);
   if (!(button instanceof HTMLElement)) {
-    throw new Error(`Missing launcher button for ${viewKey}`);
+    throw new Error(`Missing launcher button for ${key}`);
   }
   return button;
 }
@@ -212,20 +222,21 @@ describe("SidebarProjectLauncher", () => {
     ]);
 
     expect(launcherButtonIds()).toEqual([
-      "sidebar-project-launcher-alpha",
-      "sidebar-project-launcher-gamma",
-      "sidebar-project-launcher-epsilon",
+      "sidebar-project-launcher-srv-1-proj-alpha",
+      "sidebar-project-launcher-srv-2-proj-gamma",
+      "sidebar-project-launcher-srv-3-proj-epsilon-remote",
     ]);
   });
 
   it("labels each icon with its project name, host, and folder", () => {
     renderLauncher([gitProject, multiplicityDirectoryProject]);
 
-    expect(requireButton("alpha").getAttribute("aria-label")).toBe(
+    expect(requireButton("srv-1-proj-alpha").getAttribute("aria-label")).toBe(
       "Create a new workspace for Alpha App",
     );
     expect(
-      document.querySelector('[data-testid="sidebar-project-launcher-gamma-tooltip"]')?.textContent,
+      document.querySelector('[data-testid="sidebar-project-launcher-srv-2-proj-gamma-tooltip"]')
+        ?.textContent,
     ).toBe("Gammasrv-2/repo/gamma");
   });
 
@@ -236,7 +247,7 @@ describe("SidebarProjectLauncher", () => {
     renderLauncher([gitProject, multiplicityDirectoryProject], onBeforeNavigate);
 
     act(() => {
-      fireEvent.click(requireButton("alpha"));
+      fireEvent.click(requireButton("srv-1-proj-alpha"));
     });
 
     expect(calls).toEqual(["before", "navigate"]);
@@ -249,7 +260,7 @@ describe("SidebarProjectLauncher", () => {
     renderLauncher([secondHostProject]);
 
     act(() => {
-      fireEvent.click(requireButton("epsilon"));
+      fireEvent.click(requireButton("srv-3-proj-epsilon-remote"));
     });
 
     expect(navigateMock.mock.calls).toEqual([
@@ -261,7 +272,7 @@ describe("SidebarProjectLauncher", () => {
     renderLauncher([multiplicityDirectoryProject]);
 
     act(() => {
-      fireEvent.click(requireButton("gamma"));
+      fireEvent.click(requireButton("srv-2-proj-gamma"));
     });
 
     expect(navigateMock.mock.calls).toEqual([
@@ -290,11 +301,11 @@ describe("SidebarProjectLauncher", () => {
     });
     renderLauncher([gitProject, clawsOnTwoHosts]);
 
-    const laptopKey = JSON.stringify(["claws", "srv-1"]);
-    const studioKey = JSON.stringify(["claws", "srv-2"]);
-    const miniKey = JSON.stringify(["claws", "srv-3"]);
+    const laptopKey = "srv-1-claws";
+    const studioKey = "srv-2-claws";
+    const miniKey = "srv-3-claws";
     expect(launcherButtonIds()).toEqual([
-      "sidebar-project-launcher-alpha",
+      "sidebar-project-launcher-srv-1-proj-alpha",
       `sidebar-project-launcher-${laptopKey}`,
       `sidebar-project-launcher-${studioKey}`,
       `sidebar-project-launcher-${miniKey}`,
@@ -303,7 +314,7 @@ describe("SidebarProjectLauncher", () => {
     expect(badge(laptopKey)).toBeUndefined();
     expect(badge(studioKey)?.textContent).toBe("");
     expect(badge(miniKey)?.textContent).toBe("M");
-    expect(badge("alpha")).toBeUndefined();
+    expect(badge("srv-1-proj-alpha")).toBeUndefined();
 
     act(() => {
       fireEvent.click(requireButton(miniKey));
@@ -333,12 +344,22 @@ describe("SidebarProjectLauncher", () => {
     renderLauncher([clawsOnThreeHosts], undefined, projectIconTarget ? [projectIconTarget] : []);
 
     const iconSrc = (serverId: string) =>
-      requireButton(JSON.stringify(["claws", serverId]))
-        .querySelector("img")
-        ?.getAttribute("src");
+      requireButton(`${serverId}-claws`).querySelector("img")?.getAttribute("src");
     expect(iconSrc("srv-1")).toBe("data:image/png;base64,TE9DQUw=");
     expect(iconSrc("srv-2")).toBe("data:image/png;base64,TE9DQUw=");
     expect(iconSrc("srv-3")).toBe("data:image/png;base64,UkVNT1RF");
+  });
+
+  it("ends with a button that opens the new workspace screen with no project chosen", () => {
+    const onBeforeNavigate = vi.fn();
+    renderLauncher([gitProject], onBeforeNavigate);
+
+    act(() => {
+      fireEvent.click(requireButton("all"));
+    });
+
+    expect(onBeforeNavigate).toHaveBeenCalledTimes(1);
+    expect(navigateMock.mock.calls).toEqual([["/new"]]);
   });
 
   it("renders nothing when no project can start a workspace", () => {
@@ -351,6 +372,6 @@ describe("SidebarProjectLauncher", () => {
     multiplicityServerIds.clear();
     renderLauncher([gitProject, multiplicityDirectoryProject]);
 
-    expect(launcherButtonIds()).toEqual(["sidebar-project-launcher-alpha"]);
+    expect(launcherButtonIds()).toEqual(["sidebar-project-launcher-srv-1-proj-alpha"]);
   });
 });

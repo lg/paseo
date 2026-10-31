@@ -3,32 +3,44 @@
  */
 import { i18n as testI18n } from "@/i18n/i18next";
 import React, { type ReactElement } from "react";
-import { act, fireEvent } from "@testing-library/react";
+import { act } from "@testing-library/react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SidebarProjectEntry } from "@/hooks/use-sidebar-workspaces-list";
+import { SidebarProjectLauncher } from "@/components/sidebar/sidebar-project-launcher";
 
 void testI18n;
 
-const STORAGE_KEY = "sidebar-project-launcher-order";
-const SLOT_WIDTH = 40;
-
-// Each test loads a fresh launcher module (see renderLauncher), which would also load a fresh
-// copy of the in-memory AsyncStorage stub. Keep the entries outside the module registry so
-// storage outlives a reload, like it does in the app.
-const storageEntries = vi.hoisted(() => new Map<string, string>());
-
-vi.mock("@react-native-async-storage/async-storage", () => ({
-  default: {
-    getItem: async (key: string) => storageEntries.get(key) ?? null,
-    setItem: async (key: string, value: string) => {
-      storageEntries.set(key, value);
+// A stand-in for the session store: just the workspace maps the launcher reads.
+const { sessionStore } = vi.hoisted(() => {
+  type Listener = () => void;
+  interface State {
+    sessions: Record<string, { workspaces: Map<string, unknown> }>;
+  }
+  let state: State = { sessions: {} };
+  const listeners = new Set<Listener>();
+  return {
+    sessionStore: {
+      getState: () => state,
+      setState: (next: State) => {
+        state = next;
+        for (const listener of listeners) listener();
+      },
+      subscribe: (listener: Listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
     },
-    removeItem: async (key: string) => {
-      storageEntries.delete(key);
-    },
-  },
-}));
+  };
+});
+
+vi.mock("@/stores/session-store", async () => {
+  const { useSyncExternalStore } = await import("react");
+  return {
+    useSessionStore: <T,>(selector: (state: ReturnType<typeof sessionStore.getState>) => T) =>
+      useSyncExternalStore(sessionStore.subscribe, () => selector(sessionStore.getState())),
+  };
+});
 
 vi.mock("expo-router", () => ({
   router: { navigate: vi.fn() },
@@ -78,103 +90,39 @@ function gitProject(viewKey: string): SidebarProjectEntry {
 const alpha = gitProject("alpha");
 const beta = gitProject("beta");
 const gamma = gitProject("gamma");
-const zeta = gitProject("zeta");
 
 let root: Root | null = null;
 let container: HTMLElement | null = null;
 
-async function flush(): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
+// Workspaces on srv-1, each given as [project view key, created at].
+function setWorkspaces(entries: Array<[string, string | null]>): void {
+  const workspaces = new Map(
+    entries.map(([viewKey, createdAt], index) => [
+      `ws-${index}`,
+      { projectId: `proj-${viewKey}`, createdAt: createdAt ? new Date(createdAt) : null },
+    ]),
+  );
+  act(() => sessionStore.setState({ sessions: { "srv-1": { workspaces } } }));
 }
 
-function seedStoredOrder(order: string[]): void {
-  storageEntries.set(STORAGE_KEY, JSON.stringify({ state: { order }, version: 0 }));
-}
-
-function readStoredOrder(): unknown {
-  const raw = storageEntries.get(STORAGE_KEY);
-  return raw === undefined ? null : JSON.parse(raw);
-}
-
-// The launcher's order store hydrates from storage when its module loads, so each render gets a
-// fresh module to pick up whatever the test put in storage.
-async function renderLauncher(projects: SidebarProjectEntry[]): Promise<void> {
-  vi.resetModules();
-  const { SidebarProjectLauncher } = await import("@/components/sidebar/sidebar-project-launcher");
+function renderLauncher(projects: SidebarProjectEntry[]): void {
   act(() => {
     root?.render(<SidebarProjectLauncher projects={projects} projectIconTargets={[]} />);
   });
-  await flush();
 }
 
 function launcherOrder(): string[] {
   return Array.from(
-    document.querySelectorAll<HTMLElement>('[data-testid^="sidebar-project-launcher-"]'),
+    document.querySelectorAll<HTMLElement>('[data-testid^="sidebar-project-launcher-srv-1-"]'),
   ).map((element) =>
-    (element.getAttribute("data-testid") ?? "").replace("sidebar-project-launcher-", ""),
-  );
-}
-
-function sortableItem(viewKey: string): HTMLElement {
-  const button = document.querySelector(`[data-testid="sidebar-project-launcher-${viewKey}"]`);
-  const item = button?.closest('[aria-roledescription="sortable"]');
-  if (!(item instanceof HTMLElement)) {
-    throw new Error(`Missing sortable item for ${viewKey}`);
-  }
-  return item;
-}
-
-function keyDown(target: Document | Element, code: string): void {
-  fireEvent.keyDown(target, { code, key: code === "Space" ? " " : code });
-}
-
-// Keyboard drag through dnd-kit: pick up with Space, move one slot per arrow press, drop with
-// Space. Each step waits a macrotask so dnd-kit can attach listeners and measure.
-async function keyboardDrag(viewKey: string, direction: "ArrowLeft" | "ArrowRight", steps: number) {
-  const item = sortableItem(viewKey);
-  item.focus();
-  act(() => keyDown(item, "Space"));
-  await flush();
-  for (let step = 0; step < steps; step += 1) {
-    act(() => keyDown(document, direction));
-    await flush();
-  }
-  act(() => keyDown(document, "Space"));
-  await flush();
-}
-
-// jsdom has no layout. Lay sortable items out in a row by DOM position so dnd-kit's collision
-// detection and keyboard coordinates see a horizontal line of icons.
-function stubHorizontalLayout(): void {
-  const original = HTMLElement.prototype.getBoundingClientRect;
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-    function (this: HTMLElement) {
-      if (this.getAttribute("aria-roledescription") !== "sortable" || !this.parentElement) {
-        return original.call(this);
-      }
-      const left = Array.from(this.parentElement.children).indexOf(this) * SLOT_WIDTH;
-      return {
-        x: left,
-        y: 0,
-        left,
-        top: 0,
-        width: 32,
-        height: 32,
-        right: left + 32,
-        bottom: 32,
-        toJSON: () => ({}),
-      } as DOMRect;
-    },
+    (element.getAttribute("data-testid") ?? "").replace("sidebar-project-launcher-srv-1-proj-", ""),
   );
 }
 
 beforeEach(() => {
   vi.stubGlobal("React", React);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  storageEntries.clear();
-  stubHorizontalLayout();
+  sessionStore.setState({ sessions: {} });
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -185,67 +133,62 @@ afterEach(() => {
   container?.remove();
   root = null;
   container = null;
-  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 describe("SidebarProjectLauncher order", () => {
-  it("uses sidebar order when nothing is saved", async () => {
-    await renderLauncher([alpha, beta, gamma]);
+  it("uses sidebar order when no project has workspaces", () => {
+    renderLauncher([alpha, beta, gamma]);
 
     expect(launcherOrder()).toEqual(["alpha", "beta", "gamma"]);
   });
 
-  it("follows the saved order", async () => {
-    seedStoredOrder(["gamma", "alpha", "beta"]);
+  it("orders projects by their newest workspace, then the rest in sidebar order", () => {
+    setWorkspaces([
+      ["alpha", "2026-10-01T00:00:00.000Z"],
+      ["gamma", "2026-10-20T00:00:00.000Z"],
+      ["alpha", "2026-10-10T00:00:00.000Z"],
+    ]);
 
-    await renderLauncher([alpha, beta, gamma]);
+    renderLauncher([alpha, beta, gamma]);
 
     expect(launcherOrder()).toEqual(["gamma", "alpha", "beta"]);
   });
 
-  it("still shows a new project that is missing from the saved order", async () => {
-    seedStoredOrder(["gamma", "alpha"]);
+  it("ignores workspaces without a creation time", () => {
+    setWorkspaces([
+      ["gamma", null],
+      ["beta", "2026-10-01T00:00:00.000Z"],
+    ]);
 
-    await renderLauncher([alpha, gamma, zeta]);
+    renderLauncher([alpha, beta, gamma]);
 
-    expect(launcherOrder()).toEqual(["gamma", "alpha", "zeta"]);
+    expect(launcherOrder()).toEqual(["beta", "alpha", "gamma"]);
   });
 
-  it("persists the order after dragging an icon", async () => {
-    await renderLauncher([alpha, beta, gamma]);
+  it("shows at most ten projects", () => {
+    const projects = Array.from({ length: 12 }, (_, index) => gitProject(`p${index}`));
+    setWorkspaces([["p11", "2026-10-01T00:00:00.000Z"]]);
 
-    await keyboardDrag("alpha", "ArrowRight", 2);
+    renderLauncher(projects);
 
-    expect(launcherOrder()).toEqual(["beta", "gamma", "alpha"]);
-    expect(readStoredOrder()).toEqual({
-      state: { order: ["beta", "gamma", "alpha"] },
-      version: 0,
-    });
+    expect(launcherOrder()).toEqual(["p11", "p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"]);
   });
 
-  it("restores a dragged order on the next load", async () => {
-    await renderLauncher([alpha, beta, gamma]);
-    await keyboardDrag("gamma", "ArrowLeft", 1);
-    act(() => root?.unmount());
-    root = createRoot(container as HTMLElement);
+  it("moves a project to the front when a workspace is created in it", () => {
+    setWorkspaces([
+      ["alpha", "2026-10-02T00:00:00.000Z"],
+      ["beta", "2026-10-01T00:00:00.000Z"],
+    ]);
+    renderLauncher([alpha, beta, gamma]);
+    expect(launcherOrder()).toEqual(["alpha", "beta", "gamma"]);
 
-    await renderLauncher([alpha, beta, gamma]);
+    setWorkspaces([
+      ["alpha", "2026-10-02T00:00:00.000Z"],
+      ["beta", "2026-10-01T00:00:00.000Z"],
+      ["beta", "2026-10-03T00:00:00.000Z"],
+    ]);
 
-    expect(launcherOrder()).toEqual(["alpha", "gamma", "beta"]);
-  });
-
-  it("keeps saved positions of projects that are not shown while dragging", async () => {
-    seedStoredOrder(["gamma", "beta", "alpha"]);
-    await renderLauncher([alpha, gamma]);
-    expect(launcherOrder()).toEqual(["gamma", "alpha"]);
-
-    await keyboardDrag("alpha", "ArrowLeft", 1);
-
-    expect(launcherOrder()).toEqual(["alpha", "gamma"]);
-    expect(readStoredOrder()).toEqual({
-      state: { order: ["alpha", "gamma", "beta"] },
-      version: 0,
-    });
+    expect(launcherOrder()).toEqual(["beta", "alpha", "gamma"]);
   });
 });
