@@ -26,6 +26,13 @@
         "gradleCommand": ":app:bundleRelease -x lint -x lintVitalAnalyzeRelease -x lintVitalRelease -x generateReleaseLintModel -x generateReleaseLintVitalModel"
       }
     },
+    "lg": {
+      "distribution": "internal",
+      "channel": "lg",
+      "env": {
+        "APP_VARIANT": "lg"
+      }
+    },
     "production-apk": {
       "extends": "production",
       "distribution": "internal",
