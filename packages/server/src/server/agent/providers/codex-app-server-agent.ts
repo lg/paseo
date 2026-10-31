@@ -319,7 +319,6 @@ interface CodexAppServerProcessPort {
 
 interface CodexAppServerAgentDeps {
   appServerProcess?: CodexAppServerProcessPort;
-  environment?: Record<string, string>;
   workspaceGitService?: Pick<WorkspaceGitService, "resolveRepoRoot">;
   customProvider?: {
     id: string;
@@ -3713,19 +3712,6 @@ export class CodexAppServerAgentSession implements AgentSession {
   } | null = null;
   private cachedSkills: Array<{ name: string; description: string; path: string }> | null = null;
 
-  private readonly usageSessionKey = randomUUID();
-  private readonly harnessEnvironment: Record<string, string>;
-
-  usageSession() {
-    if (this.closed) return null;
-    return {
-      provider: "codex",
-      model: this.config.model,
-      env: this.harnessEnvironment,
-      sessionKey: this.usageSessionKey,
-    };
-  }
-
   constructor(
     config: AgentSessionConfig,
     private readonly resumeHandle: { sessionId: string; metadata?: Record<string, unknown> } | null,
@@ -3751,7 +3737,6 @@ export class CodexAppServerAgentSession implements AgentSession {
     this.providerOptions =
       validateProviderOptions("codex", CodexProviderOptionsSchema, config.providerOptions) ?? {};
     this.config = config;
-    this.harnessEnvironment = deps.environment ?? buildCodexAppServerEnv();
     this.asyncQuestions = new CodexAsyncQuestions(resumeHandle?.metadata?.asyncQuestions);
     this.codexHome = deps.codexHome ?? resolveCodexHomeDir(process.env);
     this.config.thinkingOptionId = normalizeCodexThinkingOptionId(this.config.thinkingOptionId);
@@ -7905,7 +7890,7 @@ export class CodexAppServerAgentClient implements AgentClient {
       null,
       this.logger,
       async () => spawn(),
-      { ...this.sessionDeps(launchContext?.env), environment },
+      this.sessionDeps(launchContext?.env),
       options?.persistSession === false,
       goalsEnabled,
       autoReviewEnabled,
@@ -7942,7 +7927,7 @@ export class CodexAppServerAgentClient implements AgentClient {
       handle,
       this.logger,
       async () => spawn(),
-      { ...this.sessionDeps(launchContext?.env), environment },
+      this.sessionDeps(launchContext?.env),
       false,
       goalsEnabled,
       autoReviewEnabled,

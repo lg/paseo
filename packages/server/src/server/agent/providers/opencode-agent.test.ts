@@ -3815,10 +3815,7 @@ describe("OpenCode adapter startTurn error handling", () => {
     try {
       await session.startTurn("first");
       await session.interrupt();
-      const descriptor = session.usageSession?.();
       openCode.emitEvent({ type: "server-exited", error: new Error("OpenCode exited") });
-      expect(session.usageSession?.()).toEqual(descriptor);
-      expect(descriptor).not.toBeNull();
       await vi.advanceTimersByTimeAsync(0);
 
       openCode.sessionPromptAsyncEvents = [
@@ -7058,14 +7055,9 @@ describe("OpenCode session permission rules", () => {
         metadata: { cwd },
       });
       try {
-        expect(session.usageSession?.()).toMatchObject({
-          provider: "opencode",
-          sessionKey: expect.any(String),
-        });
         expect(openCode.calls.sessionUpdate).toEqual([]);
       } finally {
         await session.close();
-        expect(session.usageSession?.()).toBeNull();
       }
     } finally {
       rmSync(cwd, { recursive: true, force: true });
