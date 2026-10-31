@@ -1943,6 +1943,11 @@ export const zhCN: TranslationResources = {
     title: "后台任务",
     pillLabel: "后台 {{count}} 项",
   },
+  progressEstimate: {
+    label: "预计进度：{{percent}}%",
+    estimating: "正在估算进度…",
+    failed: "无法估算进度：{{error}}",
+  },
   panels: {
     draft: {
       newAgent: "新建 Agent",

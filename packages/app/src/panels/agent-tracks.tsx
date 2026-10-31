@@ -3,6 +3,7 @@ import { memo, useCallback, type ReactElement } from "react";
 import type { AgentBackgroundTask } from "@getpaseo/protocol/messages";
 import { AgentBackgroundTasks } from "@/composer/background-tasks";
 import { WorkspaceDiffStatPill } from "@/composer/diff-stat-pill";
+import { AgentProgressEstimatePill } from "@/composer/progress-estimate";
 import { useWorkspaceHasDiffStat } from "@/composer/workspace-diff-stat";
 import { AgentTaskList } from "@/composer/task-list";
 import { ComposerTrackBar } from "@/composer/tracks";
@@ -44,6 +45,7 @@ export const AgentTracks = memo(function AgentTracks({
   archiveFinishedStatus,
   onArchiveFinished,
   hasPluginComposerPills,
+  hasProgressEstimate,
 }: {
   serverId: string;
   workspaceId: string;
@@ -55,6 +57,7 @@ export const AgentTracks = memo(function AgentTracks({
   archiveFinishedStatus: ArchiveFinishedStatus;
   onArchiveFinished: () => void;
   hasPluginComposerPills: boolean;
+  hasProgressEstimate: boolean;
 }): ReactElement | null {
   const { tabId } = usePaneContext();
   const hasWorkspaceDiffStat = useWorkspaceHasDiffStat(serverId, workspaceId);
@@ -125,6 +128,7 @@ export const AgentTracks = memo(function AgentTracks({
       backgroundTasks,
       archiveFinishedStatus,
       hasPluginComposerPills,
+      hasProgressEstimate,
     })
   ) {
     return null;
@@ -157,6 +161,11 @@ export const AgentTracks = memo(function AgentTracks({
         workspaceId={workspaceId}
         onPress={handleOpenChanges}
       />
+      <AgentProgressEstimatePill
+        serverId={serverId}
+        agentId={agentId}
+        active={hasProgressEstimate}
+      />
     </ComposerTrackBar>
   );
 });
@@ -168,6 +177,7 @@ export function hasAgentTracks({
   backgroundTasks,
   archiveFinishedStatus,
   hasPluginComposerPills = false,
+  hasProgressEstimate = false,
 }: {
   parentAgentId: string | null;
   subagentRows: readonly SubagentRow[];
@@ -175,6 +185,7 @@ export function hasAgentTracks({
   backgroundTasks?: readonly AgentBackgroundTask[];
   archiveFinishedStatus: ArchiveFinishedStatus;
   hasPluginComposerPills?: boolean;
+  hasProgressEstimate?: boolean;
 }): boolean {
   return (
     parentAgentId !== null ||
@@ -182,6 +193,7 @@ export function hasAgentTracks({
     Boolean(tasks?.length) ||
     Boolean(backgroundTasks?.length) ||
     archiveFinishedStatus.kind !== "idle" ||
-    hasPluginComposerPills
+    hasPluginComposerPills ||
+    hasProgressEstimate
   );
 }
