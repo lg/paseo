@@ -35,9 +35,9 @@ vi.mock("react-native-unistyles", async () => {
         uniProps,
         ...rest
       }: {
-        uniProps?: (theme: unknown) => Record<string, unknown>;
+        uniProps?: (theme: unknown, rt: typeof runtime) => Record<string, unknown>;
       } & Record<string, unknown>) => {
-        const themed = uniProps ? uniProps(theme) : {};
+        const themed = uniProps ? uniProps(theme, runtime) : {};
         return React.createElement(Component, { ...rest, ...themed });
       },
   };
