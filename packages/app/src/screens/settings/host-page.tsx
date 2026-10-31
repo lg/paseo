@@ -49,7 +49,6 @@ import {
 } from "@/runtime/host-runtime";
 import { ProviderList } from "@/provider-settings";
 import { openProviderSettings } from "@/navigation/settings-navigation";
-import { HostUsageSection } from "@/usage";
 import { MetadataGenerationPage } from "@/screens/settings/metadata-generation-page";
 import { useSessionStore } from "@/stores/session-store";
 import { settingsStyles } from "@/styles/settings";
@@ -351,20 +350,6 @@ export function HostProvidersPage({ serverId }: { serverId: string }) {
   return (
     <View>
       <ProviderList serverId={serverId} onOpenProvider={openProvider} />
-    </View>
-  );
-}
-
-export function HostUsagePage({ serverId }: { serverId: string }) {
-  const host = useHostProfile(serverId);
-
-  if (!host) {
-    return <HostNotFound />;
-  }
-
-  return (
-    <View>
-      <HostUsageSection serverId={serverId} />
     </View>
   );
 }

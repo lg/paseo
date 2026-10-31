@@ -1378,9 +1378,7 @@ describe("OMP agent client and session", () => {
         text: "resumed follow-up complete",
       }),
     );
-    expect(omp.usageSession()).toMatchObject({ provider: "omp", sessionKey: expect.any(String) });
     await omp.close();
-    expect(omp.usageSession()).toBeNull();
   });
 
   test("maps permissions and sends the selected OMP response", async () => {

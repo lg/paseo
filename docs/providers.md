@@ -334,16 +334,6 @@ that profile launches. Clients for `extends: "acp"` providers declare no install
 Test with fake executables, as `providers/provider-update-checks.test.ts` does. Running a real
 updater during development replaces the CLI on your machine.
 
-## Usage sources
-
-See the [public usage source reference](../public-docs/plugins/reference.md#usage-sources) for the
-contract, account and window identity, provider-derived period names, login fallback, and
-read-only credential rules. Usage adapters own the interpretation of provider fields; the app
-renders their names and resolves pins without provider-specific duration guesses.
-Claude's OAuth usage endpoint is undocumented. Extra-usage amounts are reported in minor currency
-units and displayed only for USD; the balance contract does not represent other currencies.
-Codex individual spending limits provide percentages, not dollar amounts.
-
 ---
 
 ## ACP Provider Checklist

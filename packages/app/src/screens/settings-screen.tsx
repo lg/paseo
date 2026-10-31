@@ -19,7 +19,6 @@ import {
   Palette,
   Server,
   Boxes,
-  Gauge,
   Keyboard,
   Info,
   Bell,
@@ -101,7 +100,6 @@ import {
   HostDaemonPage,
   HostWorkspacesPage,
   HostProvidersPage,
-  HostUsagePage,
   HostTerminalsPage,
 } from "@/screens/settings/host-page";
 import { ClientHostDetailPage, ClientHostsSection } from "@/screens/settings/client-hosts-page";
@@ -210,7 +208,6 @@ const HOST_SECTION_ITEMS: HostSectionItem[] = [
   { id: "projects", labelKey: "settings.projects", icon: FolderOpen },
   { id: "workspaces", labelKey: "settings.hostSections.workspaces", icon: FolderGit2 },
   { id: "voice", labelKey: "settings.hostSections.voice", icon: Mic },
-  { id: "usage", labelKey: "settings.hostSections.usage", icon: Gauge },
   { id: "terminals", labelKey: "settings.hostSections.terminals", icon: SquareTerminal },
   { id: "plugins", labelKey: "settings.hostSections.plugins", icon: Blocks },
   { id: "devices", labelKey: "devices.title", icon: Smartphone },
@@ -232,8 +229,6 @@ function renderHostSettingsContent(view: Extract<SettingsView, { kind: "host" }>
       return <HostWorkspacesPage serverId={view.serverId} />;
     case "voice":
       return <HostVoicePage serverId={view.serverId} />;
-    case "usage":
-      return <HostUsagePage serverId={view.serverId} />;
     case "terminals":
       return <HostTerminalsPage serverId={view.serverId} />;
     case "plugins":

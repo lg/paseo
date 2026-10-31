@@ -13,11 +13,7 @@ import type { WorkspaceBaseBranchSetRequest } from "@getpaseo/protocol/messages"
 import { searchTimeline } from "./agent/chat-search/index.js";
 import type { BrowserToolsBroker } from "./browser-tools/broker.js";
 import { BrowserAutomationHostCapabilitySchema } from "@getpaseo/protocol/browser-automation/capabilities";
-import type {
-  SessionEventSubscription,
-  UsageReportEntry,
-  ProviderUsage,
-} from "@getpaseo/protocol/messages";
+import type { SessionEventSubscription } from "@getpaseo/protocol/messages";
 import { relative } from "node:path";
 import { isAbsolute } from "node:path";
 import { CreationService, type CreatedAgent } from "./creation/index.js";
@@ -213,7 +209,6 @@ import {
 } from "./session/checkout/git-metadata-generator.js";
 import { ScheduleSession } from "./session/schedule/schedule-session.js";
 import { ProviderCatalogSession } from "./session/provider/provider-catalog-session.js";
-import { UsageSession } from "./session/usage/usage-session.js";
 import {
   SpeechModelsSession,
   type SpeechModelsSessionOptions,
@@ -596,11 +591,6 @@ export interface SessionOptions {
       method: string,
       input: unknown,
     ): import("./plugins/runtime-subscription.js").PluginRuntimeSubscription;
-    listUsageReports(options?: {
-      forceRefresh?: boolean;
-      reportIds?: string[];
-    }): Promise<UsageReportEntry[]>;
-    listLegacyUsage(): Promise<{ fetchedAt: string; providers: ProviderUsage[] }>;
   };
   orchestrationSkills?: import("./orchestration-skills/index.js").OrchestrationSkills;
   mcpBaseUrl?: string | null;
@@ -915,7 +905,6 @@ export class Session {
   private readonly diffSession: DiffSession;
   private readonly scheduleSession: ScheduleSession;
   private readonly providerCatalogSession: ProviderCatalogSession;
-  private readonly usageSession: UsageSession;
   private readonly speechModelsSession: SpeechModelsSession;
   private readonly workspaceFilesSession: WorkspaceFilesSession;
   private readonly agentConfigSession: AgentConfigSession;
@@ -1186,12 +1175,6 @@ export class Session {
         listDraftControls: (config) => this.agentManager.listDraftControls(config),
       },
       providerSnapshotManager,
-      logger: this.sessionLogger,
-    });
-    this.usageSession = new UsageSession({
-      isEnabled: () => daemonConfigStore.get().usage?.enabled !== false,
-      emit: (msg) => this.emit(msg),
-      runtime: pluginRuntime,
       logger: this.sessionLogger,
     });
     this.speechModelsSession = new SpeechModelsSession({
@@ -3684,10 +3667,6 @@ export class Session {
         return this.providerCatalogSession.handleCheckProviderUpdatesRequest(msg);
       case "provider.installation.update.request":
         return this.providerCatalogSession.handleUpdateProviderRequest(msg);
-      case "provider.usage.list.request":
-        return this.usageSession.handleLegacyList(msg);
-      case "usage.list_reports.request":
-        return this.usageSession.handleListReports(msg);
       default:
         return undefined;
     }

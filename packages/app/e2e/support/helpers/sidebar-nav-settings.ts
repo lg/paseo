@@ -162,7 +162,6 @@ async function expectVerticalOrder<Key extends string>(
 
 /** Persisted footer row key -> the testID the app shell renders that row with. */
 function shellFooterTestID(key: string): string {
-  if (key === "usage") return "sidebar-usage";
   const [, pluginId, itemId] = key.split(":");
   return `plugin-sidebar-footer-${pluginId}-${itemId}`;
 }
@@ -187,13 +186,6 @@ export async function expectFooterSettingsKeys(page: Page, keys: string[]): Prom
       ).map((testID) => testID?.replace("sidebar-nav-item-", "")),
     )
     .toEqual(keys);
-}
-
-export async function moveFooterItemUp(page: Page, key: string): Promise<void> {
-  await page
-    .getByTestId("sidebar-nav-section-footer")
-    .getByTestId(`sidebar-nav-move-up-${key}`)
-    .click();
 }
 
 function footerItemSwitch(page: Page, key: string): Locator {
@@ -229,7 +221,6 @@ export async function expectFooterItemHidden(page: Page, key: string): Promise<v
 
 const FOOTER_ICON_TEST_IDS = [
   "sidebar-add-project",
-  "sidebar-usage-icon",
   "sidebar-hosts-trigger",
   "sidebar-help",
   "sidebar-settings",
@@ -239,8 +230,8 @@ const FOOTER_ICON_TEST_IDS = [
 const FOOTER_GEOMETRY_TOLERANCE = 0.01;
 
 /**
- * One line of same-size icons: Add project, Usage and Hosts together on the left, Help and
- * Settings together at the end.
+ * One line of same-size icons: Add project and Hosts together on the left, Help and Settings
+ * together at the end.
  */
 export async function expectFooterIconRow(page: Page): Promise<void> {
   // Read one browser-frame snapshot: the compact drawer can translate between separate RPCs.
@@ -259,10 +250,10 @@ export async function expectFooterIconRow(page: Page): Promise<void> {
     expect(Math.abs(box.width - first!.width)).toBeLessThan(FOOTER_GEOMETRY_TOLERANCE);
   }
   const gaps = boxes.slice(1).map((box, index) => box.x - (boxes[index]!.x + boxes[index]!.width));
-  for (const index of [0, 1, 3]) {
+  for (const index of [0, 2]) {
     expect(Math.abs(gaps[index]!)).toBeLessThan(FOOTER_GEOMETRY_TOLERANCE);
   }
-  expect(gaps[2]).toBeGreaterThan(first!.width);
+  expect(gaps[1]).toBeGreaterThan(first!.width);
 }
 
 export async function expectFooterSeparator(page: Page, shown: boolean): Promise<void> {
@@ -288,6 +279,17 @@ export async function hoverFooterAddProject(page: Page): Promise<void> {
   const tooltip = page.getByTestId("sidebar-add-project-tooltip");
   await expect(tooltip.getByText("Add project", { exact: true })).toBeVisible();
   await expect(tooltip.getByText("Ctrl+O", { exact: true })).toBeVisible();
+}
+
+export async function openCompactSidebar(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Open menu", exact: true }).first().click();
+}
+
+export async function expectCompactSidebarOpen(page: Page): Promise<void> {
+  await expect(page.getByRole("button", { name: "Close menu", exact: true })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
 }
 
 export async function footerScreenshot(page: Page, name: string): Promise<void> {

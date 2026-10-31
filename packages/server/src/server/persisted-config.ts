@@ -281,6 +281,7 @@ export const PersistedConfigSchema = z
           })
           .passthrough()
           .optional(),
+        // Ignored. Configs written while usage tracking existed may still carry it.
         usage: z.object({ enabled: z.boolean().optional() }).optional(),
         browserTools: z
           .object({

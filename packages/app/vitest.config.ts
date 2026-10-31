@@ -2,7 +2,6 @@ import { defineConfig, configDefaults } from "vitest/config";
 import { playwright } from "@vitest/browser-playwright";
 import path from "path";
 import fs from "fs";
-import { transformSync } from "@babel/core";
 import { build } from "esbuild";
 
 // Set this before Vite resolves dependencies and Vitest starts its workers.
@@ -59,12 +58,11 @@ export default defineConfig({
       name: "compile-react-components",
       enforce: "pre",
       transform(source, id) {
-        // Exercise compiler-sensitive labels, overlay lifetime and timeline row revisions in the same
-        // form as Expo.
-        const usageComponent = id.includes("/src/usage/") && id.endsWith(".tsx");
+        // Exercise compiler-sensitive overlay lifetime and timeline row revisions in the same form
+        // as Expo.
         const overlayLayer = id.endsWith("/src/lib/overlay-root.ts");
         const streamRow = id.endsWith("/src/agent-stream/stream-row.tsx");
-        if ((!usageComponent && !overlayLayer && !streamRow) || id.includes(".test.")) return;
+        if ((!overlayLayer && !streamRow) || id.includes(".test.")) return;
         const result = transformSync(source, {
           filename: id,
           babelrc: false,

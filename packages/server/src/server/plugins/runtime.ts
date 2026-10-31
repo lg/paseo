@@ -2,7 +2,6 @@ import { validateWorktreePath } from "../../utils/worktree-path.js";
 import type { PluginHookPayload } from "@getpaseo/plugin/server";
 import type { PluginLifecycleBeforeName, PluginWireBeforeRequests } from "./lifecycle/index.js";
 import { SessionAttachments, type SessionOpenPlugin } from "./session-attachments.js";
-import type { UsageScope } from "@getpaseo/plugin/server/usage";
 import {
   ProviderInspectionSchema,
   ProviderUpdateCheckSchema,
@@ -49,7 +48,6 @@ import type {
   PluginProcessMessage,
   PluginProcessRequest,
   PluginProviderMetadata,
-  PluginUsageSourceMetadata,
   PluginWorktreeManagerCapabilities,
 } from "./plugin-process-protocol.js";
 import { PluginProcessMessageSchema } from "./plugin-process-protocol.js";
@@ -147,7 +145,6 @@ interface LoadedPlugin {
   hooks: string[];
   worktreeManager: PluginWorktreeManagerCapabilities | null;
   providers: readonly PluginProviderMetadata[];
-  usageSources: readonly PluginUsageSourceMetadata[];
   child: PluginChild | null;
   outputCapture: PluginOutputCapture | null;
   pending: Map<string, PendingInvocation>;
@@ -487,27 +484,6 @@ export class PluginRuntime {
 
   getProviderRegistrations(pluginId: string): readonly PluginProviderMetadata[] {
     return this.plugins.get(pluginId)?.providers ?? [];
-  }
-
-  getUsageSourceRegistrations(pluginId: string): readonly PluginUsageSourceMetadata[] {
-    return this.plugins.get(pluginId)?.usageSources ?? [];
-  }
-
-  fetchUsage(pluginId: string, sourceId: string, input: unknown): Promise<unknown> {
-    const loaded = this.plugins.get(pluginId);
-    if (!loaded) throw new Error(`Plugin is not available: ${pluginId}`);
-    return this.request(loaded, { type: "usage.fetch", requestId: randomUUID(), sourceId, input });
-  }
-
-  discoverUsage(pluginId: string, sourceId: string, scope: UsageScope): Promise<unknown> {
-    const loaded = this.plugins.get(pluginId);
-    if (!loaded) throw new Error(`Plugin is not available: ${pluginId}`);
-    return this.request(loaded, {
-      type: "usage.discover",
-      requestId: randomUUID(),
-      sourceId,
-      scope,
-    });
   }
 
   async getProviderStatus(
@@ -1074,7 +1050,6 @@ export class PluginRuntime {
         hooks: [],
         worktreeManager: null,
         providers: [],
-        usageSources: [],
         child: null,
         outputCapture: null,
         pending: new Map(),
@@ -1207,7 +1182,6 @@ export class PluginRuntime {
       hooks: ready.hooks ?? [],
       worktreeManager: ready.worktreeManager ?? null,
       providers: ready.providers ?? [],
-      usageSources: ready.usageSources ?? [],
       child,
       outputCapture,
       pending,
