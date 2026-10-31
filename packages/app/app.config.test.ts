@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -230,3 +231,28 @@ describe("Android Bold text opt-out", () => {
     expect(exp.plugins).toContain("withAndroidIgnoreBoldText");
   }, 30_000);
 });
+
+// Expo caches app.config.js per process, so each variant resolves in its own.
+function resolveVariantConfig(variant: string) {
+  const getConfig = JSON.stringify(requireFromExpoCli.resolve("@expo/config"));
+  const script = `const { getConfig } = require(${getConfig}); process.stdout.write(JSON.stringify(getConfig(${JSON.stringify(__dirname)}, { skipSDKVersionRequirement: true }).exp));`;
+  return JSON.parse(
+    execFileSync("node", ["-e", script], {
+      env: { ...process.env, APP_VARIANT: variant },
+    }).toString(),
+  );
+}
+
+it("points only the lg variant at the fork's update channel", () => {
+  const lg = resolveVariantConfig("lg");
+  expect(lg.ios.bundleIdentifier).toBe("sh.paseo.lg");
+  expect(lg.runtimeVersion).toEqual({ policy: "fingerprint" });
+  expect(lg.updates.url).toBe(`https://u.expo.dev/${lg.extra.eas.projectId}`);
+  expect(lg.updates.requestHeaders).toEqual({ "expo-channel-name": "lg" });
+  expect(lg.owner).not.toBe("getpaseo");
+
+  const production = resolveVariantConfig("production");
+  expect(production.ios.bundleIdentifier).toBe("sh.paseo");
+  expect(production.updates?.url).toBeUndefined();
+  expect(production.owner).toBe("getpaseo");
+}, 30_000);
