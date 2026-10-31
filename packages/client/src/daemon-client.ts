@@ -3714,6 +3714,19 @@ export class DaemonClient {
     return { seq: payload.seq, epoch: payload.epoch };
   }
 
+  /** Asks the daemon's metadata model how far along the agent's running work is. */
+  async estimateAgentProgress(
+    agentId: string,
+  ): Promise<{ percent: number | null; summary: string | null }> {
+    const payload = await this.sendCorrelatedSessionRequest({
+      message: { type: "agent.progress.estimate.request", agentId },
+      responseType: "agent.progress.estimate.response",
+      timeout: 120_000,
+    });
+    if (payload.error) throw new Error(payload.error);
+    return { percent: payload.percent, summary: payload.summary };
+  }
+
   async searchAgentTimeline({
     agentId,
     query,

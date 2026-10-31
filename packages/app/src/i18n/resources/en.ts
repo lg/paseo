@@ -1933,6 +1933,11 @@ export const en = {
     title: "Background tasks",
     pillLabel: "{{count}} in background",
   },
+  progressEstimate: {
+    label: "Progress estimate: {{percent}}%",
+    estimating: "Estimating progress…",
+    failed: "Could not estimate progress: {{error}}",
+  },
   panels: {
     draft: {
       newAgent: "New Agent",

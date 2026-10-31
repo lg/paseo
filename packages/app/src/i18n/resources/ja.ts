@@ -1927,6 +1927,11 @@ export const ja: TranslationResources = {
     title: "バックグラウンドタスク",
     pillLabel: "バックグラウンドで{{count}}件",
   },
+  progressEstimate: {
+    label: "進捗の見積もり: {{percent}}%",
+    estimating: "進捗を見積もっています…",
+    failed: "進捗を見積もれませんでした: {{error}}",
+  },
   panels: {
     draft: {
       newAgent: "新しいエージェント",
