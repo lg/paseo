@@ -1,16 +1,17 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router, type Href } from "expo-router";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, type PressableStateCallbackType, Text, View } from "react-native";
+import {
+  type LayoutChangeEvent,
+  Pressable,
+  type PressableStateCallbackType,
+  Text,
+  View,
+} from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { Folder, Server } from "lucide-react-native";
-import { z } from "zod";
-import { create } from "zustand";
-import { persist } from "zustand/middleware";
-import type { DraggableRenderItemInfo } from "@/components/draggable-list.types";
+import { useShallow } from "zustand/shallow";
+import { Folder, MoreHorizontal, Server } from "lucide-react-native";
 import { ProjectIconView } from "@/components/project-icon-view";
-import { SortableInlineList } from "@/components/sortable-inline-list";
 import { buttonControlHeight } from "@/components/ui/control-geometry";
 import type { HostBadgeModel } from "@/hosts/appearance";
 import { HostCornerBadge } from "@/hosts/host-corner-badge";
@@ -20,14 +21,13 @@ import {
 } from "@/hosts/use-project-icon-host-badges";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useIsCompactFormFactor } from "@/constants/layout";
-import { applyStoredOrdering } from "@/hooks/sidebar-workspaces-view-model";
 import type { SidebarProjectEntry } from "@/hooks/use-sidebar-workspaces-list";
 import { createProjectIconTarget } from "@/projects/icon-target";
 import { useProjectIcons } from "@/projects/icons";
 import { useHostFeatureMap } from "@/runtime/host-features";
 import { useHosts } from "@/runtime/host-runtime";
-import { createValidatedPersistStorage } from "@/storage/validated-persist-storage";
-import { ICON_SIZE, type Theme } from "@/styles/theme";
+import { useSessionStore, type WorkspaceDescriptor } from "@/stores/session-store";
+import { ICON_SIZE, SPACING, type Theme } from "@/styles/theme";
 import { projectIconPlaceholderLabelFromDisplayName } from "@/utils/project-display-name";
 import { shortenPath } from "@/utils/shorten-path";
 import {
@@ -43,32 +43,62 @@ interface LaunchableProject {
   target: SidebarProjectHostTarget;
 }
 
-const LauncherOrderSchema = z.strictObject({ order: z.array(z.string()) });
+const MAX_LAUNCHABLE = 10;
 
-// The launcher keeps its own order, separate from the sidebar's project list. Projects missing
-// from it keep their sidebar order after the stored ones.
-const useLauncherOrderStore = create<{ order: string[]; setOrder: (order: string[]) => void }>()(
-  persist(
-    (set) => ({
-      order: [],
-      setOrder: (order) => set({ order }),
-    }),
-    {
-      name: "sidebar-project-launcher-order",
-      storage: createValidatedPersistStorage(AsyncStorage, LauncherOrderSchema),
-      partialize: (state) => ({ order: state.order }),
-    },
-  ),
-);
-
-function launchableKey({ key }: LaunchableProject): string {
-  return key;
+function targetKey(serverId: string, projectId: string): string {
+  return JSON.stringify([serverId, projectId]);
 }
 
 /**
- * A line of project icons in the sidebar footer. Pressing one opens the new workspace screen for
- * that project on that host. A project on several hosts gets one icon per host, and icons that
- * share a name carry their host's badge. Dragging an icon reorders the line on web.
+ * Project and host keys, ordered by when their newest workspace was created, newest first. It
+ * reads every workspace the hosts report, so workspaces made from the CLI or by agents count.
+ */
+function selectRecentlyCreatedKeys(state: {
+  sessions: Record<string, { workspaces: Map<string, WorkspaceDescriptor> } | undefined>;
+}): string[] {
+  const latestByKey = new Map<string, number>();
+  for (const [serverId, session] of Object.entries(state.sessions)) {
+    if (!session) continue;
+    for (const workspace of session.workspaces.values()) {
+      const createdAt = workspace.createdAt?.getTime();
+      if (createdAt === undefined) continue;
+      const key = targetKey(serverId, workspace.projectId);
+      if (createdAt > (latestByKey.get(key) ?? Number.NEGATIVE_INFINITY)) {
+        latestByKey.set(key, createdAt);
+      }
+    }
+  }
+  return [...latestByKey].sort((a, b) => b[1] - a[1]).map(([key]) => key);
+}
+
+/**
+ * The project and host pairs that can start a workspace, the one with the most recently created
+ * workspace first. Pairs with no workspaces fill the remaining slots in sidebar order.
+ */
+export function useLaunchableProjects(projects: SidebarProjectEntry[]): LaunchableProject[] {
+  const hosts = useHosts();
+  const serverIds = useMemo(() => hosts.map((host) => host.serverId), [hosts]);
+  const supportsMultiplicityByServerId = useHostFeatureMap(serverIds, "workspaceMultiplicity");
+  const recentKeys = useSessionStore(useShallow(selectRecentlyCreatedKeys));
+  return useMemo(() => {
+    const items = projects.flatMap((project): LaunchableProject[] =>
+      resolveNewWorkspaceTargets(project, supportsMultiplicityByServerId).map((target) => ({
+        key: targetKey(target.serverId, target.projectId),
+        project,
+        target,
+      })),
+    );
+    // A stable sort, so pairs with no workspaces keep their sidebar order behind the rest.
+    const rank = new Map(recentKeys.map((key, index) => [key, index]));
+    const rankOf = (item: LaunchableProject) => rank.get(item.key) ?? recentKeys.length;
+    return items.sort((a, b) => rankOf(a) - rankOf(b)).slice(0, MAX_LAUNCHABLE);
+  }, [projects, recentKeys, supportsMultiplicityByServerId]);
+}
+
+/**
+ * The project icons in the new workspace menu. Pressing one opens the new workspace screen for
+ * that project on that host, and the trailing `...` opens it with no project chosen. A project
+ * on several hosts gets one icon per host, and icons that share a name carry their host's badge.
  */
 export function SidebarProjectLauncher({
   projects,
@@ -80,32 +110,23 @@ export function SidebarProjectLauncher({
   onBeforeNavigate?: () => void;
 }) {
   const hosts = useHosts();
-  const serverIds = useMemo(() => hosts.map((host) => host.serverId), [hosts]);
   const hostLabelByServerId = useMemo(
     () => new Map(hosts.map((host) => [host.serverId, host.label?.trim() || host.serverId])),
     [hosts],
   );
   const projectIconHostBadges = useProjectIconHostBadges(projects);
-  const supportsMultiplicityByServerId = useHostFeatureMap(serverIds, "workspaceMultiplicity");
   const iconByProjectViewKey = useProjectIcons({ projects: projectIconTargets });
-  const storedOrder = useLauncherOrderStore((state) => state.order);
-  const setStoredOrder = useLauncherOrderStore((state) => state.setOrder);
-
-  const launchable = useMemo(() => {
-    const items = projects.flatMap((project): LaunchableProject[] => {
-      const targets = resolveNewWorkspaceTargets(project, supportsMultiplicityByServerId);
-      // A single-host project keeps its bare view key so its stored order carries over.
-      return targets.map((target) => ({
-        key:
-          targets.length === 1
-            ? project.viewKey
-            : JSON.stringify([project.viewKey, target.serverId]),
-        project,
-        target,
-      }));
-    });
-    return applyStoredOrdering({ items, storedOrder, getKey: launchableKey });
-  }, [projects, storedOrder, supportsMultiplicityByServerId]);
+  const isCompact = useIsCompactFormFactor();
+  // The icons stay on one line. Compact buttons are too wide for all of them, so it shows as
+  // many as fit the measured width, keeping a slot for the `...`.
+  const [compactFitCount, setCompactFitCount] = useState<number | null>(null);
+  const handleCompactLayout = useCallback((event: LayoutChangeEvent) => {
+    const width = event.nativeEvent.layout.width - SPACING[1.5] * 2;
+    setCompactFitCount(Math.max(0, Math.floor(width / buttonControlHeight.md) - 1));
+  }, []);
+  const allLaunchable = useLaunchableProjects(projects);
+  const launchable =
+    isCompact && compactFitCount !== null ? allLaunchable.slice(0, compactFitCount) : allLaunchable;
 
   // Each icon shows its own host's icon. A host without one falls back to the project's icon,
   // which comes from the project's first host.
@@ -119,59 +140,66 @@ export function SidebarProjectLauncher({
   );
   const iconByLaunchKey = useProjectIcons({ projects: launchIconTargets });
 
-  const handleDragEnd = useCallback(
-    (items: LaunchableProject[]) => {
-      // Keep keys of projects that are hidden right now, so they return to their old spot.
-      const keys = items.map(launchableKey);
-      const visible = new Set(keys);
-      setStoredOrder([...keys, ...storedOrder.filter((key) => !visible.has(key))]);
-    },
-    [setStoredOrder, storedOrder],
-  );
-
-  const renderItem = useCallback(
-    ({ item }: DraggableRenderItemInfo<LaunchableProject>) => (
-      <ProjectLauncherButton
-        launchKey={item.key}
-        project={item.project}
-        target={item.target}
-        iconDataUri={
-          iconByLaunchKey.get(item.key) ?? iconByProjectViewKey.get(item.project.viewKey) ?? null
-        }
-        hostLabel={hostLabelByServerId.get(item.target.serverId) ?? item.target.serverId}
-        hostBadge={resolveProjectIconHostBadge(projectIconHostBadges, {
-          serverId: item.target.serverId,
-          projectName: item.project.projectName,
-        })}
-        onBeforeNavigate={onBeforeNavigate}
-      />
-    ),
-    [
-      hostLabelByServerId,
-      iconByLaunchKey,
-      iconByProjectViewKey,
-      onBeforeNavigate,
-      projectIconHostBadges,
-    ],
-  );
-
-  if (launchable.length === 0) return null;
+  if (allLaunchable.length === 0) return null;
 
   return (
-    <View style={styles.container} testID="sidebar-project-launcher">
-      <SortableInlineList
-        data={launchable}
-        keyExtractor={launchableKey}
-        disabled={launchable.length < 2}
-        onDragEnd={handleDragEnd}
-        renderItem={renderItem}
-      />
+    <View
+      style={styles.container}
+      onLayout={isCompact ? handleCompactLayout : undefined}
+      testID="sidebar-project-launcher"
+    >
+      {launchable.map((item) => (
+        <ProjectLauncherButton
+          key={item.key}
+          project={item.project}
+          target={item.target}
+          iconDataUri={
+            iconByLaunchKey.get(item.key) ?? iconByProjectViewKey.get(item.project.viewKey) ?? null
+          }
+          hostLabel={hostLabelByServerId.get(item.target.serverId) ?? item.target.serverId}
+          hostBadge={resolveProjectIconHostBadge(projectIconHostBadges, {
+            serverId: item.target.serverId,
+            projectName: item.project.projectName,
+          })}
+          onBeforeNavigate={onBeforeNavigate}
+        />
+      ))}
+      <AllProjectsButton onBeforeNavigate={onBeforeNavigate} />
     </View>
   );
 }
 
+function AllProjectsButton({ onBeforeNavigate }: { onBeforeNavigate?: () => void }) {
+  const { t } = useTranslation();
+  const isCompact = useIsCompactFormFactor();
+  const handlePress = useCallback(() => {
+    onBeforeNavigate?.();
+    router.navigate(buildNewWorkspaceRoute() as Href);
+  }, [onBeforeNavigate]);
+  const buttonStyle = useCallback(
+    ({ hovered = false, pressed }: PressableStateCallbackType & { hovered?: boolean }) => [
+      styles.button(isCompact),
+      (hovered || pressed) && styles.buttonHighlighted,
+    ],
+    [isCompact],
+  );
+  return (
+    <Pressable
+      style={buttonStyle}
+      testID="sidebar-project-launcher-all"
+      accessibilityRole="button"
+      accessibilityLabel={t("sidebar.actions.newWorkspace")}
+      onPress={handlePress}
+    >
+      <ThemedEllipsis
+        size={isCompact ? ICON_SIZE.lg : ICON_SIZE.md}
+        uniProps={foregroundMutedColorMapping}
+      />
+    </Pressable>
+  );
+}
+
 function ProjectLauncherButton({
-  launchKey,
   project,
   target,
   iconDataUri,
@@ -179,7 +207,6 @@ function ProjectLauncherButton({
   hostBadge,
   onBeforeNavigate,
 }: {
-  launchKey: string;
   project: SidebarProjectEntry;
   target: SidebarProjectHostTarget;
   iconDataUri: string | null;
@@ -190,7 +217,7 @@ function ProjectLauncherButton({
   const { t } = useTranslation();
   const isCompact = useIsCompactFormFactor();
   const displayName = project.projectName;
-  const testID = `sidebar-project-launcher-${launchKey}`;
+  const testID = `sidebar-project-launcher-${target.serverId}-${target.projectId}`;
 
   const handlePress = useCallback(() => {
     onBeforeNavigate?.();
@@ -243,7 +270,7 @@ function ProjectLauncherButton({
         </Pressable>
       </TooltipTrigger>
       <TooltipContent
-        side="top"
+        side="bottom"
         align="start"
         offset={8}
         maxWidth={TOOLTIP_WIDTH}
@@ -271,19 +298,17 @@ function ProjectLauncherButton({
 }
 
 const TOOLTIP_WIDTH = 260;
-
+const ThemedEllipsis = withUnistyles(MoreHorizontal);
 const ThemedServer = withUnistyles(Server);
 const ThemedFolder = withUnistyles(Folder);
 
 const foregroundMutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
 const styles = StyleSheet.create((theme) => ({
-  // Same inset as the footer icon line below it, so the first icon sits on its rail.
   container: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    paddingHorizontal: theme.spacing[2],
-    paddingTop: theme.spacing[1.5],
+    overflow: "hidden",
+    padding: theme.spacing[1.5],
   },
   button: (isCompact: boolean) => ({
     width: isCompact ? buttonControlHeight.md : buttonControlHeight.xs,

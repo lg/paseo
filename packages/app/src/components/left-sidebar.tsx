@@ -46,7 +46,7 @@ import {
   mapLayout,
   TOOLBAR_CONTROL_SIZES,
 } from "@/components/ui/control-geometry";
-import { SidebarProjectLauncher } from "@/components/sidebar/sidebar-project-launcher";
+import { SidebarNewWorkspaceMenu } from "@/components/sidebar/sidebar-new-workspace-menu";
 import { SidebarResizeHandle } from "@/components/sidebar-resize-handle";
 import { DensityIcon } from "@/components/ui/density-icon";
 import { SidebarSectionHeader } from "@/components/sidebar/sidebar-section-header";
@@ -399,8 +399,6 @@ function IconTooltipContent({
 }
 
 function SidebarFooter({
-  projects,
-  projectIconTargets,
   handleOpenProject,
   handleSettings,
   labels,
@@ -408,8 +406,6 @@ function SidebarFooter({
   handleOpenHostSettings,
   onBeforeNavigate,
 }: {
-  projects: SidebarProjectEntry[];
-  projectIconTargets: SidebarProjectIconTarget[];
   handleOpenProject: () => void;
   handleSettings: () => void;
   labels: {
@@ -441,16 +437,11 @@ function SidebarFooter({
   );
   const isInline = (action: SidebarFooterAction) => inline.includes(action);
 
-  // Project icons, then one line of icons: Add project, Hosts, then Help and Settings at the
-  // end. Actions that don't fit move behind a caret before Settings.
+  // One line of icons: Add project, Hosts, then Help and Settings at the end. Actions that
+  // don't fit move behind a caret before Settings.
   return (
     <View style={styles.footerContainer} testID="sidebar-footer">
       <SidebarFooterRows onBeforeNavigate={onBeforeNavigate} />
-      <SidebarProjectLauncher
-        projects={projects}
-        projectIconTargets={projectIconTargets}
-        onBeforeNavigate={onBeforeNavigate}
-      />
       <View
         style={styles.sidebarFooter}
         onLayout={handleRowLayout}
@@ -573,6 +564,11 @@ function MobileSidebar({
     [labels.closeSidebar, closeSidebar, insets.right],
   );
 
+  const mobileWorkspacesSectionHeader = useMemo(
+    () => <WorkspacesSectionHeader onBeforeNavigate={closeSidebar} />,
+    [closeSidebar],
+  );
+
   const mobileSidebarInsetStyle = useMemo(
     () => ({
       paddingTop: insetsTop,
@@ -646,15 +642,13 @@ function MobileSidebar({
                 onImportSession={handleImportSession}
                 parentGestureRef={closeGestureRef}
                 dragGestureHostActive={active}
-                listHeaderComponent={workspacesSectionHeaderElement}
+                listHeaderComponent={mobileWorkspacesSectionHeader}
               />
             )}
           </SidebarToastRegion>
         </SidebarViewSlot>
 
         <SidebarFooter
-          projects={projects}
-          projectIconTargets={projectIconTargets}
           handleOpenProject={handleOpenProject}
           handleSettings={handleSettings}
           labels={labels}
@@ -859,8 +853,6 @@ function DesktopSidebar({
           <SidebarCalloutSlot />
 
           <SidebarFooter
-            projects={projects}
-            projectIconTargets={projectIconTargets}
             handleOpenProject={handleOpenProject}
             handleSettings={handleSettings}
             labels={labels}
@@ -883,9 +875,10 @@ function DesktopSidebar({
   );
 }
 
-function WorkspacesSectionHeader() {
+function WorkspacesSectionHeader({ onBeforeNavigate }: { onBeforeNavigate?: () => void }) {
   return (
     <SidebarSectionHeader title="Workspaces">
+      <SidebarNewWorkspaceMenu onBeforeNavigate={onBeforeNavigate} />
       <Tooltip delayDuration={300}>
         <TooltipTrigger asChild>
           <View>
@@ -901,7 +894,7 @@ function WorkspacesSectionHeader() {
 }
 
 // Stable element so the sidebar list's listHeaderComponent prop keeps identity across
-// renders (WorkspacesSectionHeader takes no props).
+// renders. The mobile sidebar memoizes its own, which closes the sidebar on navigate.
 const workspacesSectionHeaderElement = <WorkspacesSectionHeader />;
 
 // Static styles for Animated.Views — must NOT use Unistyles dynamic theme to
