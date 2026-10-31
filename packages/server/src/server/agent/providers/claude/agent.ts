@@ -63,7 +63,6 @@ import { withClaudeReplayHistory, type ClaudeReplayHistory } from "./transcript-
 import { ClaudeSidechainTracker } from "./sidechain-tracker.js";
 import { readClaudeSubagentHandback } from "./subagent-handback.js";
 import { ClaudeTaskState } from "./task-state.js";
-import { CLAUDE_USAGE_SOURCE_ID, readClaudeRateLimitUsage } from "./rate-limit-usage.js";
 import { ClaudeTurnCost } from "./turn-cost.js";
 import {
   ClaudeTaskProtocolSource,
@@ -2681,7 +2680,6 @@ class ClaudeAgentSession implements AgentSession {
   private readonly backgroundStops = new Map<string, (outcome: string) => void>();
   private processingSdkMessages = 0;
   private readonly harnessEnvironment: Record<string, string>;
-  private readonly usageSessionKey = randomUUID();
   private childProcess: ChildProcess | null = null;
   private input: AsyncMessageInput<SDKUserMessage> | null = null;
   /** The exact SDK query/input pair that owns the current foreground turn. */
@@ -4276,17 +4274,6 @@ class ClaudeAgentSession implements AgentSession {
     );
   }
 
-  usageSession() {
-    if (this.closed) return null;
-    return {
-      provider: "claude",
-      model: this.config.model,
-      env: this.harnessEnvironment,
-      launch: buildProviderUsageLaunch("claude", this.runtimeSettings, this.harnessEnvironment),
-      sessionKey: this.usageSessionKey,
-    };
-  }
-
   private buildSdkEnv() {
     return createProviderEnv({
       baseEnv: process.env,
@@ -5035,40 +5022,8 @@ class ClaudeAgentSession implements AgentSession {
     return !this.closed && this.query === query;
   }
 
-  /**
-   * Claude Code sends a `rate_limit_event` with the account's utilization once per query, after
-   * its first API response, so it shows usage as the turn starts. The turn's result asks for a
-   * refetch to show what the turn itself used, after the turn's own events; the usage registry
-   * limits those to one a minute.
-   */
-  private observeRateLimitUsage(message: SDKMessage): void {
-    if (message.type !== "rate_limit_event") return;
-    const windows = readClaudeRateLimitUsage(message.rate_limit_info);
-    if (!windows?.length) return;
-    this.dispatchEvents([
-      { type: "usage_observed", provider: "claude", sourceId: CLAUDE_USAGE_SOURCE_ID, windows },
-    ]);
-  }
-
-  private requestUsageRefetchAfterResult(message: SDKMessage): void {
-    if (message.type !== "result") return;
-    this.dispatchEvents([
-      {
-        type: "usage_observed",
-        provider: "claude",
-        sourceId: CLAUDE_USAGE_SOURCE_ID,
-        windows: [],
-      },
-    ]);
-  }
-
   private async routeSdkMessageFromPump(message: SDKMessage): Promise<void> {
-    this.observeRateLimitUsage(message);
-    try {
-      await this.routeSdkMessage(message);
-    } finally {
-      this.requestUsageRefetchAfterResult(message);
-    }
+    await this.routeSdkMessage(message);
   }
 
   private async routeSdkMessage(message: SDKMessage): Promise<void> {

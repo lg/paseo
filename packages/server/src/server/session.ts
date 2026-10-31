@@ -14,11 +14,7 @@ import type { WorkspaceBaseBranchSetRequest } from "@getpaseo/protocol/messages"
 import { searchTimeline } from "./agent/chat-search/index.js";
 import type { BrowserToolsBroker } from "./browser-tools/broker.js";
 import { BrowserAutomationHostCapabilitySchema } from "@getpaseo/protocol/browser-automation/capabilities";
-import type {
-  SessionEventSubscription,
-  UsageReportEntry,
-  ProviderUsage,
-} from "@getpaseo/protocol/messages";
+import type { SessionEventSubscription } from "@getpaseo/protocol/messages";
 import { relative } from "node:path";
 import { isAbsolute } from "node:path";
 import { CreationService, type CreatedAgent } from "./creation/index.js";
@@ -214,7 +210,6 @@ import {
 } from "./session/checkout/git-metadata-generator.js";
 import { ScheduleSession } from "./session/schedule/schedule-session.js";
 import { ProviderCatalogSession } from "./session/provider/provider-catalog-session.js";
-import { UsageSession } from "./session/usage/usage-session.js";
 import {
   SpeechModelsSession,
   type SpeechModelsSessionOptions,
@@ -601,9 +596,6 @@ export interface SessionOptions {
     removePlugin(pluginId: string): Promise<void>;
     subscribe(listener: (pluginId: string) => void): () => void;
     subscribeSettings?(listener: (pluginId: string, settingsId: string) => void): () => void;
-    subscribeUsageReports?(
-      listener: (report: import("@getpaseo/protocol/messages").UsageReportEntry) => void,
-    ): () => void;
     catalog(): Array<{ id: string; clientBundle: string; clientBundleHash?: string }>;
     invokePluginRpc(pluginId: string, method: string, input: unknown): Promise<unknown>;
     subscribePluginRpc(
@@ -611,11 +603,6 @@ export interface SessionOptions {
       method: string,
       input: unknown,
     ): import("./plugins/runtime-subscription.js").PluginRuntimeSubscription;
-    listUsageReports(options?: {
-      forceRefresh?: boolean;
-      reportIds?: string[];
-    }): Promise<UsageReportEntry[]>;
-    listLegacyUsage(): Promise<{ fetchedAt: string; providers: ProviderUsage[] }>;
   };
   orchestrationSkills?: import("./orchestration-skills/index.js").OrchestrationSkills;
   mcpBaseUrl?: string | null;
@@ -882,7 +869,6 @@ export class Session {
   private unsubscribeAgentEvents: (() => void) | null = null;
   private unsubscribeProjectMutations: (() => void) | null = null;
   private unsubscribePluginChanges: (() => void) | null = null;
-  private unsubscribeUsageReports: (() => void) | null = null;
   private unsubscribeWorkspaceMutations: (() => void) | null = null;
   private unsubscribeBeforeWorkspacePublish: (() => void) | null = null;
   private registryMutationQueue: Promise<void> = Promise.resolve();
@@ -934,7 +920,6 @@ export class Session {
   private readonly diffSession: DiffSession;
   private readonly scheduleSession: ScheduleSession;
   private readonly providerCatalogSession: ProviderCatalogSession;
-  private readonly usageSession: UsageSession;
   private readonly speechModelsSession: SpeechModelsSession;
   private readonly workspaceFilesSession: WorkspaceFilesSession;
   private readonly agentConfigSession: AgentConfigSession;
@@ -1208,12 +1193,6 @@ export class Session {
       providerSnapshotManager,
       logger: this.sessionLogger,
     });
-    this.usageSession = new UsageSession({
-      isEnabled: () => daemonConfigStore.get().usage?.enabled !== false,
-      emit: (msg) => this.emit(msg),
-      runtime: pluginRuntime,
-      logger: this.sessionLogger,
-    });
     this.speechModelsSession = new SpeechModelsSession({
       emit: (msg) => this.emit(msg),
       runtime: speechModels,
@@ -1266,7 +1245,6 @@ export class Session {
           this.unsubscribeProjectMutations,
           this.unsubscribeWorkspaceMutations,
           this.unsubscribePluginChanges,
-          this.unsubscribeUsageReports,
           this.unsubscribeTerminalWorkspaceContributionEvents,
           this.providerCatalogSession.isObserving,
           this.hubExecutionController?.isObserving,
@@ -2033,15 +2011,6 @@ export class Session {
     else {
       this.unsubscribePluginChanges?.();
       this.unsubscribePluginChanges = null;
-    }
-    if (this.wantsEvent("status.usage_report_changed"))
-      this.unsubscribeUsageReports ??=
-        this.pluginRuntime?.subscribeUsageReports?.((report) => {
-          this.emit({ type: "status", payload: { status: "usage_report_changed", report } });
-        }) ?? null;
-    else {
-      this.unsubscribeUsageReports?.();
-      this.unsubscribeUsageReports = null;
     }
   }
 
@@ -3720,10 +3689,6 @@ export class Session {
         return this.providerCatalogSession.handleCheckProviderUpdatesRequest(msg);
       case "provider.installation.update.request":
         return this.providerCatalogSession.handleUpdateProviderRequest(msg);
-      case "provider.usage.list.request":
-        return this.usageSession.handleLegacyList(msg);
-      case "usage.list_reports.request":
-        return this.usageSession.handleListReports(msg);
       default:
         return undefined;
     }
@@ -10039,8 +10004,6 @@ export class Session {
     this.unsubscribeProjectMutations = null;
     this.unsubscribePluginChanges?.();
     this.unsubscribePluginChanges = null;
-    this.unsubscribeUsageReports?.();
-    this.unsubscribeUsageReports = null;
     this.unsubscribeWorkspaceMutations?.();
     this.unsubscribeWorkspaceMutations = null;
     this.unsubscribeBeforeWorkspacePublish?.();
@@ -10124,8 +10087,6 @@ function statusEventCategory(
       return "status.plugin_catalog_changed";
     case "plugin_settings_changed":
       return "status.plugin_settings_changed";
-    case "usage_report_changed":
-      return "status.usage_report_changed";
     default:
       return null;
   }
@@ -10174,8 +10135,6 @@ function legacyWantsEvent(
     // Old apps parse outbound messages strictly and do not know this type.
     case "agent.background_work.update":
     case "plugin.notification":
-    // Older apps poll usage instead; this event only reaches sources that ask for it.
-    case "status.usage_report_changed":
       return false;
     default:
       return true;

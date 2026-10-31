@@ -66,7 +66,6 @@ type HostSection =
   | "projects"
   | "workspaces"
   | "voice"
-  | "usage"
   | "terminals"
   | "plugins"
   | "devices"
@@ -646,7 +645,6 @@ export async function expectRetiredSidebarSectionsAbsent(page: Page): Promise<vo
   await expect(sidebar.getByTestId("settings-host-section-tools")).toBeVisible();
   await expect(sidebar.getByTestId("settings-host-section-projects")).toBeVisible();
   await expect(sidebar.getByTestId("settings-host-section-workspaces")).toBeVisible();
-  await expect(sidebar.getByTestId("settings-host-section-usage")).toBeVisible();
   await expect(sidebar.getByTestId("settings-host-section-daemon")).toBeVisible();
 
   // Retired host rows and old per-host entry rows are absent.

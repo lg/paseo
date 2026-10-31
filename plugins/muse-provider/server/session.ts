@@ -20,7 +20,6 @@ import {
   pendingSchema,
   itemNotificationSchema,
   approvalResolvedSchema,
-  usageSchema,
   ackSchema,
   gapSchema,
   catalogSchema,
@@ -351,9 +350,6 @@ export class Session {
       },
       ackSchema,
     );
-  }
-  async readUsage() {
-    return this.host.request("usage/read", {}, usageSchema);
   }
   async interrupt(): Promise<void> {
     const turnId = this.activeTurnIds().at(-1);

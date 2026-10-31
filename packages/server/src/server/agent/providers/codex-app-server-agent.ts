@@ -78,7 +78,6 @@ import {
   type ProviderRuntimeSettings,
   type ResolvedProviderLaunch,
 } from "../provider-launch-config.js";
-import { CODEX_USAGE_SOURCE_ID, readCodexRateLimitUsage } from "./codex/rate-limit-usage.js";
 import {
   findExecutable,
   probeExecutable,
@@ -3940,20 +3939,6 @@ export class CodexAppServerAgentSession implements AgentSession {
   } | null = null;
   private cachedSkills: Array<{ name: string; description: string; path: string }> | null = null;
 
-  private readonly usageSessionKey = randomUUID();
-  private readonly harnessEnvironment: Record<string, string>;
-
-  usageSession() {
-    if (this.closed) return null;
-    return {
-      provider: "codex",
-      model: this.config.model,
-      env: this.harnessEnvironment,
-      launch: buildProviderUsageLaunch("codex", this.deps.runtimeSettings, this.harnessEnvironment),
-      sessionKey: this.usageSessionKey,
-    };
-  }
-
   constructor(
     config: AgentSessionConfig,
     private readonly resumeHandle: { sessionId: string; metadata?: Record<string, unknown> } | null,
@@ -7140,25 +7125,9 @@ export class CodexAppServerAgentSession implements AgentSession {
       return true;
     }
     if (parsed.kind === "rate_limits_updated") {
-      this.handleRateLimitsUpdatedNotification(parsed);
       return true;
     }
     return false;
-  }
-
-  private handleRateLimitsUpdatedNotification(
-    parsed: Extract<ParsedCodexNotification, { kind: "rate_limits_updated" }>,
-  ): void {
-    const observed = readCodexRateLimitUsage(parsed.rateLimits);
-    if (!observed || (observed.windows.length === 0 && observed.balances.length === 0)) return;
-    this.emitEvent({
-      type: "usage_observed",
-      provider: CODEX_PROVIDER,
-      sourceId: CODEX_USAGE_SOURCE_ID,
-      windows: observed.windows,
-      ...(observed.balances.length > 0 ? { balances: observed.balances } : {}),
-      ...(observed.planLabel ? { planLabel: observed.planLabel } : {}),
-    });
   }
 
   private handlePlanUpdatedNotification(
@@ -8423,7 +8392,7 @@ export class CodexAppServerAgentClient implements AgentClient {
       null,
       this.logger,
       async () => spawn(),
-      { ...this.sessionDeps(launchContext?.env), environment },
+      this.sessionDeps(launchContext?.env),
       options?.persistSession === false,
       goalsEnabled,
       autoReviewEnabled,
@@ -8461,7 +8430,7 @@ export class CodexAppServerAgentClient implements AgentClient {
       handle,
       this.logger,
       async () => spawn(),
-      { ...this.sessionDeps(launchContext?.env), environment },
+      this.sessionDeps(launchContext?.env),
       false,
       goalsEnabled,
       autoReviewEnabled,

@@ -8,7 +8,6 @@ import {
   ArrowUp,
   Blocks,
   CalendarClock,
-  Gauge,
   Plus,
   Search,
   type LucideIcon,
@@ -43,7 +42,6 @@ const BUILTIN_ICONS: Record<BuiltinSidebarItemId, LucideIcon> = {
   "new-workspace": Plus,
   search: Search,
   schedules: CalendarClock,
-  usage: Gauge,
 };
 
 /** Plugin items register no icon, so they share this one; a legacy `addSidebarItem` keeps its own. */
@@ -152,9 +150,11 @@ const SECTION_COPY = {
   },
 } as const satisfies Record<SidebarSection, { title: string; info: string }>;
 
-function SidebarItemsCard({ section }: { section: SidebarSection }): ReactElement {
+function SidebarItemsCard({ section }: { section: SidebarSection }): ReactElement | null {
   const { t } = useTranslation();
   const { items, setVisible, move } = useSidebarNavItems(section);
+  // The footer has no built-in rows, so its card only shows when a plugin adds one.
+  if (items.length === 0) return null;
 
   return (
     <SettingsSection

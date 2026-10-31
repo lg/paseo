@@ -252,20 +252,6 @@ export const sessionListSchema = z.object({
     }),
   ),
 });
-export const usageSchema = z.object({
-  usage: z
-    .object({
-      observedAtMs: z.number(),
-      tier: z.string(),
-      window: z.object({
-        resetsAtMs: z.number(),
-        usedPercent: z.number(),
-        windowDurationMins: z.number(),
-      }),
-      weekly: z.object({ resetsAtMs: z.number(), usedPercent: z.number() }),
-    })
-    .optional(),
-});
 export const childSessionSchema = z.object({
   session: z.object({
     sessionId: z.string(),

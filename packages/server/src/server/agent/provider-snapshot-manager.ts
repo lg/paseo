@@ -20,7 +20,6 @@ import {
   type AgentProvider,
   type FetchCatalogOptions,
   type ProviderSnapshotEntry,
-  type ProviderUsageEnvironment,
 } from "./agent-sdk-types.js";
 import { ProviderCatalogCache } from "./provider-catalog-cache.js";
 import {
@@ -32,8 +31,6 @@ import type { WorkspaceGitService } from "../workspace-git-service.js";
 import type { ManagedProcessRegistry } from "../managed-processes/managed-processes.js";
 import type { OpenCodeBridge } from "./providers/opencode/bridge.js";
 import {
-  buildProviderUsageLaunch,
-  createProviderEnv,
   type AgentProviderRuntimeSettingsMap,
   type ProviderOverride,
 } from "./provider-launch-config.js";
@@ -67,8 +64,6 @@ import {
 const DEFAULT_REFRESH_TIMEOUT_MS = 120_000;
 const MAX_REFRESH_TIMEOUT_MS = 2_147_483_647;
 const DEFAULT_DIAGNOSTIC_TIMEOUT_MS = 120_000;
-const USAGE_PROVIDER_ACTIVITY_TIMEOUT_MS = 5_000;
-const USAGE_PROVIDER_ACTIVITY_TTL_MS = 300_000;
 const PROVIDER_REFRESH_DEADLINE_ENV = "PASEO_PROVIDER_REFRESH_TIMEOUT_MS";
 /** How long shutdown waits for aborted probes; a provider ignoring the abort must not hang it. */
 const PROBE_SHUTDOWN_GRACE_MS = 10_000;
@@ -280,7 +275,6 @@ interface ProviderSnapshotTarget {
 export class ProviderSnapshotManager {
   private readonly catalogs = new Map<string, Map<AgentProvider, ProviderCatalog>>();
   private readonly targets = new Map<string, Target>();
-  private readonly usageActivityCache = new Map<AgentProvider, { at: number; active: boolean }>();
   private readonly events = new EventEmitter();
   private destroyed = false;
   /** Aborts provider work in flight when the manager stops. */
@@ -453,27 +447,6 @@ export class ProviderSnapshotManager {
     return this.createAgentManagerState(this.generation.definitions, this.providerClients);
   }
 
-  /** Enabled providers that configure their own env, for host usage discovery. */
-  listProviderEnvironments(): ProviderUsageEnvironment[] {
-    return this.generation.order.flatMap((provider) => {
-      const definition = this.generation.definitions[provider];
-      const runtimeSettings = definition?.configuration?.runtimeSettings;
-      if (!definition?.enabled || !runtimeSettings?.env) return [];
-      const baseProvider = definition.derivedFromProviderId ?? provider;
-      const env = createProviderEnv({ baseEnv: process.env, runtimeSettings });
-      const { command, args } = buildProviderUsageLaunch(baseProvider, runtimeSettings, env);
-      return [
-        {
-          provider: baseProvider,
-          label: definition.label,
-          env,
-          configuredEnvKeys: Object.keys(runtimeSettings.env),
-          launch: { command, args },
-        },
-      ];
-    });
-  }
-
   private createAgentManagerState(
     definitions: Record<AgentProvider, ProviderDefinition>,
     providerClients: Record<AgentProvider, AgentClient>,
@@ -573,93 +546,6 @@ export class ProviderSnapshotManager {
     clients[provider] = client;
     this.ownedClients.add(client);
     return client;
-  }
-
-  async resolveUsageLaunch(provider: string) {
-    const definition = this.generation.definitions[provider];
-    if (!definition?.enabled) return undefined;
-    return this.ensureClient(provider, definition).resolveUsageLaunch?.();
-  }
-
-  /**
-   * Whether `provider` (or a custom provider derived from it) is enabled and installed on this
-   * host. Used as a hint for whether discovered usage accounts start shown.
-   */
-  async isProviderActiveForUsage(
-    provider: string,
-    options: { forceRefresh?: boolean; timeoutMs?: number; ttlMs?: number } = {},
-  ): Promise<boolean> {
-    const matching = this.generation.order
-      .map((id) => ({ id, definition: this.generation.definitions[id] }))
-      .filter(
-        (candidate): candidate is { id: AgentProvider; definition: ProviderDefinition } =>
-          candidate.definition !== undefined &&
-          candidate.definition.enabled &&
-          (candidate.id === provider || candidate.definition.derivedFromProviderId === provider),
-      );
-    if (matching.length === 0) return false;
-
-    const forceRefresh = options.forceRefresh === true;
-    const ttlMs = options.ttlMs ?? USAGE_PROVIDER_ACTIVITY_TTL_MS;
-    const timeoutMs = options.timeoutMs ?? USAGE_PROVIDER_ACTIVITY_TIMEOUT_MS;
-    const now = Date.now();
-
-    const unresolved: Array<{ id: AgentProvider; definition: ProviderDefinition }> = [];
-    if (forceRefresh) {
-      unresolved.push(...matching);
-    } else {
-      for (const candidate of matching) {
-        const cached = this.usageActivityCache.get(candidate.id);
-        if (cached && now - cached.at < ttlMs) {
-          if (cached.active) return true;
-          continue;
-        }
-        unresolved.push(candidate);
-      }
-      if (unresolved.length === 0) return false;
-    }
-
-    const results = await Promise.all(
-      unresolved.map(({ id, definition }) => this.probeUsageActivity(id, definition, timeoutMs)),
-    );
-    return results.some(Boolean);
-  }
-
-  private async probeUsageActivity(
-    provider: AgentProvider,
-    definition: ProviderDefinition,
-    timeoutMs: number,
-  ): Promise<boolean> {
-    const generation = this.generation;
-    const controller = new AbortController();
-    const timedOut = Symbol("usage-provider-activity-timeout");
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<typeof timedOut>((finish) => {
-      timer = setTimeout(() => {
-        controller.abort();
-        finish(timedOut);
-      }, timeoutMs);
-    });
-    const probe = this.ensureClient(provider, definition)
-      .isAvailable(controller.signal, { scope: "global", force: true })
-      .then(
-        (active) => ({ ok: true as const, active }),
-        () => ({ ok: false as const, active: false }),
-      );
-    try {
-      const outcome = await Promise.race([probe, deadline]);
-      if (outcome === timedOut) {
-        // Fail open without caching when a slow probe misses the deadline; a subsequent read
-        // picks up the real status once the provider snapshot finishes loading.
-        return true;
-      }
-      if (outcome.ok && this.generation === generation) {
-        this.usageActivityCache.set(provider, { at: Date.now(), active: outcome.active });
-      }
-      return outcome.active;
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
   }
 
   async listProviders(input: ProviderSnapshotReadOptions = {}): Promise<ProviderSnapshotEntry[]> {
@@ -857,7 +743,6 @@ export class ProviderSnapshotManager {
   ): void {
     for (const provider of changed) {
       this.generation.providerStates.get(provider)?.discoveryLimit.clearQueue();
-      this.usageActivityCache.delete(provider);
       const before = this.generation.definitions[provider];
       const after = generation.definitions[provider];
       // Clear persisted disk cache when a provider is removed. Config changes that affect
@@ -1279,25 +1164,9 @@ export class ProviderSnapshotManager {
                     "Background provider refresh failed; keeping the last catalogue",
                   );
                 }
-                if (
-                  isGlobal &&
-                  (entry.status === "ready" ||
-                    (entry.status === "unavailable" && current.result.entry.status !== "ready"))
-                ) {
-                  this.usageActivityCache.set(provider, {
-                    at: Date.now(),
-                    active: entry.status === "ready",
-                  });
-                }
                 return false;
               }
               current.result = result;
-              if (isGlobal && (entry.status === "ready" || entry.status === "unavailable")) {
-                this.usageActivityCache.set(provider, {
-                  at: Date.now(),
-                  active: entry.status === "ready",
-                });
-              }
               this.publishTargets(boundTargets);
               return true;
             },

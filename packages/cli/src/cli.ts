@@ -269,12 +269,6 @@ const COMMAND_MANIFEST: readonly CommandManifestEntry[] = [
     load: async () => (await import("./commands/provider/index.js")).createProviderCommand(),
   },
   {
-    name: "usage",
-    args: [],
-    description: "Show account usage reports",
-    load: async () => (await import("./commands/usage/index.js")).createUsageCommand(),
-  },
-  {
     name: "plugin",
     args: [],
     description: "Manage trusted, unsandboxed plugins",
