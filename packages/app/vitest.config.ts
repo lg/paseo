@@ -2,7 +2,6 @@ import { defineConfig, configDefaults } from "vitest/config";
 import { playwright } from "@vitest/browser-playwright";
 import path from "path";
 import fs from "fs";
-import { transformSync } from "@babel/core";
 import { build } from "esbuild";
 
 // Set this before Vite resolves dependencies and Vitest starts its workers.
@@ -33,23 +32,6 @@ export default defineConfig({
           code: `${source.slice(0, trailer)}\nexport default createMd4cModule;`,
           map: null,
         };
-      },
-    },
-    {
-      name: "compile-usage-components",
-      enforce: "pre",
-      transform(source, id) {
-        // These labels must react to time and language in the compiled app too.
-        if (!id.includes("/src/usage/") || !id.endsWith(".tsx") || id.includes(".test.")) return;
-        const result = transformSync(source, {
-          filename: id,
-          babelrc: false,
-          configFile: false,
-          parserOpts: { plugins: ["typescript", "jsx"] },
-          plugins: [["babel-plugin-react-compiler", { target: "19" }]],
-          sourceMaps: true,
-        });
-        if (result?.code) return { code: result.code, map: result.map };
       },
     },
     {
