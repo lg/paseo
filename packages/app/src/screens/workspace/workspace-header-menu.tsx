@@ -2,7 +2,7 @@ import React, { useCallback, useMemo } from "react";
 import { View } from "react-native";
 import { useRouter, type Href } from "expo-router";
 import { useTranslation } from "react-i18next";
-import { Copy, Ellipsis, Globe, Import as ImportIcon, Settings } from "lucide-react-native";
+import { Ellipsis, Globe, Import as ImportIcon, Settings } from "lucide-react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import type { TerminalProfile } from "@getpaseo/protocol/messages";
 import {
@@ -32,9 +32,21 @@ import {
   type UseWorkspaceScriptsMenuPagesInput,
 } from "@/screens/workspace/scripts";
 import { usePluginWorkspaceMenu } from "@/plugins";
+import { SidebarWorkspaceMenuItems } from "@/components/sidebar/sidebar-workspace-menu";
+import {
+  useSidebarWorkspaceMenuActions,
+  type SidebarWorkspaceMenuActions,
+} from "@/components/sidebar/use-sidebar-workspace-menu-actions";
+import {
+  createSidebarWorkspaceEntry,
+  type SidebarWorkspaceEntry,
+} from "@/hooks/use-sidebar-workspaces-list";
+import { useSidebarWorkspacePinController } from "@/hooks/use-sidebar-workspace-pin";
+import { useHostFeature } from "@/runtime/host-features";
+import { useWorkspace } from "@/stores/session-store-hooks";
+import { useWorkspaceLabelMenuPages, type WorkspaceLabelTarget } from "@/workspace-labels/picker";
 
 const ThemedEllipsis = withUnistyles(Ellipsis);
-const ThemedCopy = withUnistyles(Copy);
 const ThemedGlobe = withUnistyles(Globe);
 const ThemedImport = withUnistyles(ImportIcon);
 const ThemedSettings = withUnistyles(Settings);
@@ -43,7 +55,6 @@ const mutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMut
 
 const MENU_NEW_BROWSER_ICON = <ThemedGlobe size={16} uniProps={mutedColorMapping} />;
 const MENU_IMPORT_ICON = <ThemedImport size={16} uniProps={mutedColorMapping} />;
-const MENU_COPY_ICON = <ThemedCopy size={16} uniProps={mutedColorMapping} />;
 const MENU_SETTINGS_ICON = <ThemedSettings size={16} uniProps={mutedColorMapping} />;
 function WorkspaceHeaderMenuTriggerIcon() {
   return (
@@ -76,46 +87,62 @@ const COMPACT_HEADER_BUTTON_HIT_SLOP = { top: 8, bottom: 8 } as const;
  * from the same callbacks, so the two surfaces can't drift.
  */
 export interface WorkspaceHeaderWorkspaceActions {
-  currentBranchName: string | null;
+  serverId: string;
+  workspaceId: string;
   showWorkspaceSetup: boolean;
   importAgentDisabled: boolean;
-  copyPathDisabled: boolean;
   onOpenImportSheet: () => void;
-  onCopyWorkspacePath: () => void;
-  onCopyBranchName: () => void;
   onOpenSetupTab: () => void;
 }
 
+function useWorkspaceHeaderEntry(serverId: string, workspaceId: string) {
+  const descriptor = useWorkspace(serverId, workspaceId);
+  return useMemo(
+    () => (descriptor ? createSidebarWorkspaceEntry({ serverId, workspace: descriptor }) : null),
+    [descriptor, serverId],
+  );
+}
+
+/**
+ * The sidebar row's menu for the workspace on screen: archive, delete, rename, labels and the rest.
+ * Called from the menu itself, not its content, because the content unmounts when the menu closes
+ * and the rename dialog and archive confirmation outlive it.
+ */
+function useWorkspaceHeaderSidebarMenu(workspace: SidebarWorkspaceEntry) {
+  const supportsPinning = useHostFeature(workspace.serverId, "workspacePinning");
+  const togglePin = useSidebarWorkspacePinController();
+  const { actions, renameModal } = useSidebarWorkspaceMenuActions({
+    workspace,
+    selected: true,
+    canCopyBranchName: workspace.projectKind === "git",
+    onToggleWorkspacePin: supportsPinning ? togglePin : undefined,
+  });
+  const labelTarget = useMemo<WorkspaceLabelTarget>(
+    () => ({
+      serverId: workspace.serverId,
+      workspaceId: workspace.workspaceId,
+      labels: workspace.labels ?? [],
+    }),
+    [workspace.serverId, workspace.workspaceId, workspace.labels],
+  );
+  const labelPages = useWorkspaceLabelMenuPages(labelTarget);
+  return { actions, renameModal, labelPages };
+}
+
 function WorkspaceHeaderWorkspaceActionItems({
-  currentBranchName,
+  workspace,
+  sidebarActions,
   showWorkspaceSetup,
   importAgentDisabled,
-  copyPathDisabled,
   onOpenImportSheet,
-  onCopyWorkspacePath,
-  onCopyBranchName,
   onOpenSetupTab,
-}: WorkspaceHeaderWorkspaceActions) {
+}: Omit<WorkspaceHeaderWorkspaceActions, "serverId" | "workspaceId"> & {
+  workspace: SidebarWorkspaceEntry;
+  sidebarActions: SidebarWorkspaceMenuActions;
+}) {
   const { t } = useTranslation();
   return (
     <>
-      <DropdownMenuItem
-        testID="workspace-header-copy-path"
-        leading={MENU_COPY_ICON}
-        disabled={copyPathDisabled}
-        onSelect={onCopyWorkspacePath}
-      >
-        {t("workspace.header.actions.copyPath")}
-      </DropdownMenuItem>
-      {currentBranchName ? (
-        <DropdownMenuItem
-          testID="workspace-header-copy-branch-name"
-          leading={MENU_COPY_ICON}
-          onSelect={onCopyBranchName}
-        >
-          {t("workspace.header.actions.copyBranchName")}
-        </DropdownMenuItem>
-      ) : null}
       <DropdownMenuItem
         testID="workspace-header-import-agent"
         leading={MENU_IMPORT_ICON}
@@ -125,17 +152,24 @@ function WorkspaceHeaderWorkspaceActionItems({
         {t("workspace.header.actions.importSession")}
       </DropdownMenuItem>
       {showWorkspaceSetup ? (
-        <>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            testID="workspace-header-show-setup"
-            leading={MENU_SETTINGS_ICON}
-            onSelect={onOpenSetupTab}
-          >
-            {t("workspace.header.actions.showSetup")}
-          </DropdownMenuItem>
-        </>
+        <DropdownMenuItem
+          testID="workspace-header-show-setup"
+          leading={MENU_SETTINGS_ICON}
+          onSelect={onOpenSetupTab}
+        >
+          {t("workspace.header.actions.showSetup")}
+        </DropdownMenuItem>
       ) : null}
+      <DropdownMenuSeparator />
+      <SidebarWorkspaceMenuItems
+        surface="dropdown"
+        workspaceKey={workspace.workspaceKey}
+        serverId={workspace.serverId}
+        workspaceId={workspace.workspaceId}
+        workspaceLabels={workspace.labels}
+        openInFileManagerPath={workspace.workspaceDirectory}
+        {...sidebarActions}
+      />
     </>
   );
 }
@@ -156,21 +190,44 @@ function workspaceHeaderMenuButtonStyle({
  * Wide layouts make tabs from the tab strip's `+` menu, so this one carries workspace actions only.
  */
 export function WorkspaceHeaderMenuDesktop(props: WorkspaceHeaderWorkspaceActions) {
+  const workspace = useWorkspaceHeaderEntry(props.serverId, props.workspaceId);
+  return workspace ? <WorkspaceHeaderMenuDesktopContent {...props} workspace={workspace} /> : null;
+}
+
+function WorkspaceHeaderMenuDesktopContent({
+  serverId: _serverId,
+  workspaceId: _workspaceId,
+  workspace,
+  ...workspaceActions
+}: WorkspaceHeaderWorkspaceActions & { workspace: SidebarWorkspaceEntry }) {
   const { t } = useTranslation();
+  const { actions, renameModal, labelPages } = useWorkspaceHeaderSidebarMenu(workspace);
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        testID="workspace-header-menu-trigger"
-        style={workspaceHeaderMenuButtonStyle}
-        accessibilityRole="button"
-        accessibilityLabel={t("workspace.header.actions.workspaceActions")}
-      >
-        <WorkspaceHeaderMenuTriggerIcon />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" width={220} testID="workspace-header-menu">
-        <WorkspaceHeaderWorkspaceActionItems {...props} />
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          testID="workspace-header-menu-trigger"
+          style={workspaceHeaderMenuButtonStyle}
+          accessibilityRole="button"
+          accessibilityLabel={t("workspace.header.actions.workspaceActions")}
+        >
+          <WorkspaceHeaderMenuTriggerIcon />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          width={260}
+          testID="workspace-header-menu"
+          pages={labelPages}
+        >
+          <WorkspaceHeaderWorkspaceActionItems
+            {...workspaceActions}
+            workspace={workspace}
+            sidebarActions={actions}
+          />
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {renameModal}
+    </>
   );
 }
 
@@ -206,8 +263,6 @@ function HeaderMenuProfileItem({
 }
 
 export interface WorkspaceHeaderMenuMobileProps extends WorkspaceHeaderWorkspaceActions {
-  normalizedServerId: string;
-  normalizedWorkspaceId: string;
   scripts: UseWorkspaceScriptsMenuPagesInput;
   showCreateBrowserTab: boolean;
   createTerminalDisabled: boolean;
@@ -223,93 +278,112 @@ export interface WorkspaceHeaderMenuMobileProps extends WorkspaceHeaderWorkspace
  * ⋯ carries a dot while a running service is unhealthy. Plugin header buttons are rows here for the
  * same reason.
  */
-export function WorkspaceHeaderMenuMobile({
-  normalizedServerId,
-  normalizedWorkspaceId,
+export function WorkspaceHeaderMenuMobile(props: WorkspaceHeaderMenuMobileProps) {
+  const workspace = useWorkspaceHeaderEntry(props.serverId, props.workspaceId);
+  return workspace ? <WorkspaceHeaderMenuMobileContent {...props} workspace={workspace} /> : null;
+}
+
+function WorkspaceHeaderMenuMobileContent({
+  serverId,
+  workspaceId,
+  workspace,
   scripts,
   showCreateBrowserTab,
   createTerminalDisabled,
   onCreateTerminalWithProfile,
   onCreateBrowser,
   ...workspaceActions
-}: WorkspaceHeaderMenuMobileProps) {
+}: WorkspaceHeaderMenuMobileProps & { workspace: SidebarWorkspaceEntry }) {
   const { t } = useTranslation();
   const router = useRouter();
   const triggerStyle = useIconButtonChromeStyle({ size: "large" });
-  const { config } = useDaemonConfig(normalizedServerId);
+  const { config } = useDaemonConfig(serverId);
   const profiles = useMemo(
     () => resolveTerminalProfiles(config?.terminalProfiles),
     [config?.terminalProfiles],
   );
 
   const handleEditProfiles = useCallback(() => {
-    router.push(buildSettingsHostSectionRoute(normalizedServerId, "terminals") as Href);
-  }, [normalizedServerId, router]);
+    router.push(buildSettingsHostSectionRoute(serverId, "terminals") as Href);
+  }, [serverId, router]);
   const scriptsMenu = useWorkspaceScriptsMenuPages(scripts);
-  const pluginMenu = usePluginWorkspaceMenu(normalizedServerId, normalizedWorkspaceId);
+  const pluginMenu = usePluginWorkspaceMenu(serverId, workspaceId);
+  const sidebarMenu = useWorkspaceHeaderSidebarMenu(workspace);
   const pages = useMemo(
-    () => [...scriptsMenu.pages, ...pluginMenu.pages],
-    [scriptsMenu.pages, pluginMenu.pages],
+    () => [...scriptsMenu.pages, ...pluginMenu.pages, ...sidebarMenu.labelPages],
+    [scriptsMenu.pages, pluginMenu.pages, sidebarMenu.labelPages],
   );
 
+  // The plugin rows close with their own separator, so only rows below them need one here.
+  const needsProfilesSeparator =
+    showCreateBrowserTab || (scriptsMenu.trigger !== null && pluginMenu.rows.length === 0);
+
   return (
-    <DropdownMenu compactMode="sheet">
-      <DropdownMenuTrigger
-        testID="workspace-header-menu-trigger"
-        style={triggerStyle}
-        hitSlop={COMPACT_HEADER_BUTTON_HIT_SLOP}
-        accessibilityRole="button"
-        accessibilityLabel={
-          scriptsMenu.needsAttention
-            ? t("workspace.header.actions.workspaceActionsUnhealthy")
-            : t("workspace.header.actions.workspaceActions")
-        }
-      >
-        {scriptsMenu.needsAttention ? (
-          <WorkspaceHeaderMenuAttentionTriggerIcon />
-        ) : (
-          <WorkspaceHeaderMenuTriggerIcon />
-        )}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        width={220}
-        testID="workspace-header-menu"
-        pages={pages}
-        sheetTitle={t("workspace.header.actions.workspaceActions")}
-      >
-        {scriptsMenu.trigger}
-        {pluginMenu.rows}
-        {pluginMenu.rows.length > 0 ? <DropdownMenuSeparator /> : null}
-        {showCreateBrowserTab ? (
-          <DropdownMenuItem
-            testID="workspace-header-new-browser"
-            leading={MENU_NEW_BROWSER_ICON}
-            onSelect={onCreateBrowser}
-          >
-            {t("workspace.header.actions.newBrowser")}
-          </DropdownMenuItem>
-        ) : null}
-        <WorkspaceHeaderWorkspaceActionItems {...workspaceActions} />
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel>{t("workspace.tabs.actions.terminalProfilesMenu")}</DropdownMenuLabel>
-        {profiles.map((profile) => (
-          <HeaderMenuProfileItem
-            key={profile.id}
-            profile={profile}
-            disabled={createTerminalDisabled}
-            onCreateTerminalWithProfile={onCreateTerminalWithProfile}
-          />
-        ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          testID="workspace-header-edit-terminal-profiles"
-          onSelect={handleEditProfiles}
+    <>
+      <DropdownMenu compactMode="sheet">
+        <DropdownMenuTrigger
+          testID="workspace-header-menu-trigger"
+          style={triggerStyle}
+          hitSlop={COMPACT_HEADER_BUTTON_HIT_SLOP}
+          accessibilityRole="button"
+          accessibilityLabel={
+            scriptsMenu.needsAttention
+              ? t("workspace.header.actions.workspaceActionsUnhealthy")
+              : t("workspace.header.actions.workspaceActions")
+          }
         >
-          {t("workspace.tabs.actions.editTerminalProfiles")}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+          {scriptsMenu.needsAttention ? (
+            <WorkspaceHeaderMenuAttentionTriggerIcon />
+          ) : (
+            <WorkspaceHeaderMenuTriggerIcon />
+          )}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          width={260}
+          testID="workspace-header-menu"
+          pages={pages}
+          sheetTitle={t("workspace.header.actions.workspaceActions")}
+        >
+          {scriptsMenu.trigger}
+          {pluginMenu.rows}
+          {pluginMenu.rows.length > 0 ? <DropdownMenuSeparator /> : null}
+          {showCreateBrowserTab ? (
+            <DropdownMenuItem
+              testID="workspace-header-new-browser"
+              leading={MENU_NEW_BROWSER_ICON}
+              onSelect={onCreateBrowser}
+            >
+              {t("workspace.header.actions.newBrowser")}
+            </DropdownMenuItem>
+          ) : null}
+          {needsProfilesSeparator ? <DropdownMenuSeparator /> : null}
+          <DropdownMenuLabel>{t("workspace.tabs.actions.terminalProfilesMenu")}</DropdownMenuLabel>
+          {profiles.map((profile) => (
+            <HeaderMenuProfileItem
+              key={profile.id}
+              profile={profile}
+              disabled={createTerminalDisabled}
+              onCreateTerminalWithProfile={onCreateTerminalWithProfile}
+            />
+          ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            testID="workspace-header-edit-terminal-profiles"
+            onSelect={handleEditProfiles}
+          >
+            {t("workspace.tabs.actions.editTerminalProfiles")}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <WorkspaceHeaderWorkspaceActionItems
+            {...workspaceActions}
+            workspace={workspace}
+            sidebarActions={sidebarMenu.actions}
+          />
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {sidebarMenu.renameModal}
+    </>
   );
 }
 
