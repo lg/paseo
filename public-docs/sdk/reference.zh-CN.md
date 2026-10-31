@@ -191,7 +191,6 @@ capture 接受可选的 `start`、`end`、`stripAnsi` 和 `requestId`。行范�
 | `listModes(provider, options?)`  | 模式结果                      | 发现权限模式或运行模式。                                                                                         |
 | `listFeatures(draftConfig)`      | 功能结果                      | 为当前草稿 Provider 配置发现功能。                                                                               |
 | `diagnostic(provider)`           | 诊断结果                      | 返回人类可读的设置诊断信息。                                                                                     |
-| `listUsage(options?)`            | `PaseoProviderUsageResult`    | 返回规范化的订阅窗口、余额和 Provider 详情。不支持时以要求更新主机的错误 reject。选项：`requestId`。             |
 | `subscribe(handler)`             | 取消订阅函数                  | 请求之后的目录更新；取消订阅会释放这项需求。                                                                     |
 
 ## `client.config` {#clientconfig}

@@ -1,11 +1,4 @@
 export type {
-  UsageSourceRegistration,
-  UsageReport,
-  UsageWindow,
-  UsageBalance,
-  UsageDetail,
-} from "./usage.js";
-export type {
   PluginHandlerContext,
   PluginServerContext,
   PluginServerContribution,
