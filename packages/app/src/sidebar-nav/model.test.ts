@@ -108,16 +108,6 @@ describe("resolveSidebarNavItems", () => {
   });
 });
 
-describe("resolveSidebarNavItems for the Usage item", () => {
-  it("hides the Usage item until it is turned on", () => {
-    const resolve = (preferences: SidebarNavPreference[]) =>
-      summarize(resolveSidebarNavItems({ section: "footer", pluginGroups: [], preferences }));
-
-    expect(resolve([])).toEqual([{ key: "usage", visible: false }]);
-    expect(resolve([{ key: "usage", visible: true }])).toEqual([{ key: "usage", visible: true }]);
-  });
-});
-
 describe("setSidebarNavItemVisible", () => {
   it("toggles one item and writes the full resolved order", () => {
     const items = resolveSidebarNavItems({
@@ -276,17 +266,14 @@ describe("footer section", () => {
   const sync = group("sync", "status");
   const syncKey = pluginSidebarNavKey(sync);
 
-  it("resolves the Usage item first, then plugin rows", () => {
+  it("has no built-in rows, only plugin rows", () => {
     const items = resolveSidebarNavItems({
       section: "footer",
       pluginGroups: [sync],
       preferences: [],
     });
 
-    expect(summarize(items)).toEqual([
-      { key: "usage", visible: false },
-      { key: syncKey, visible: true },
-    ]);
+    expect(summarize(items)).toEqual([{ key: syncKey, visible: true }]);
   });
 
   it("ignores header built-ins stored in footer preferences", () => {
@@ -296,10 +283,10 @@ describe("footer section", () => {
       preferences: [{ key: "search", visible: false }],
     });
 
-    expect(summarize(items)).toEqual([{ key: "usage", visible: false }]);
+    expect(summarize(items)).toEqual([]);
   });
 
-  it("ignores the footer icon buttons, which are fixed and not items", () => {
+  it("ignores the footer icon buttons and removed built-ins, which are not items", () => {
     const items = resolveSidebarNavItems({
       section: "footer",
       pluginGroups: [sync],
@@ -313,37 +300,36 @@ describe("footer section", () => {
       ],
     });
 
-    expect(summarize(items)).toEqual([
-      { key: syncKey, visible: true },
-      { key: "usage", visible: false },
-    ]);
+    expect(summarize(items)).toEqual([{ key: syncKey, visible: true }]);
   });
 
-  it("moves and shows footer rows while keeping an unavailable plugin's entry", () => {
+  it("moves and hides footer rows while keeping an unavailable plugin's entry", () => {
+    const status = group("status", "health");
+    const statusKey = pluginSidebarNavKey(status);
     const notesPreference = { key: notesKey, visible: false };
     const previous: SidebarNavPreference[] = [notesPreference];
     const items = resolveSidebarNavItems({
       section: "footer",
-      pluginGroups: [sync],
+      pluginGroups: [sync, status],
       preferences: previous,
     });
 
-    const moved = moveSidebarNavItem({ items, key: syncKey, direction: "up", previous });
-    const shown = setSidebarNavItemVisible({
+    const moved = moveSidebarNavItem({ items, key: statusKey, direction: "up", previous });
+    const hidden = setSidebarNavItemVisible({
       items: resolveSidebarNavItems({
         section: "footer",
-        pluginGroups: [sync],
+        pluginGroups: [sync, status],
         preferences: moved,
       }),
-      key: "usage",
-      visible: true,
+      key: syncKey,
+      visible: false,
       previous: moved,
     });
 
-    expect(shown).toEqual([
+    expect(hidden).toEqual([
       notesPreference,
-      { key: syncKey, visible: true },
-      { key: "usage", visible: true },
+      { key: statusKey, visible: true },
+      { key: syncKey, visible: false },
     ]);
   });
 });

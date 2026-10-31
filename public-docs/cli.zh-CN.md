@@ -19,48 +19,7 @@ paseo attach <id>                    # Stream agent output
 paseo send <id> "also fix linting"   # Send follow-up task
 paseo logs <id>                      # View agent timeline
 paseo stop <id>                      # Stop an agent
-paseo usage                          # Show account quotas and balances
 ```
-
-## 账号用量 {#account-usage}
-
-显示主机用量来源中的账号配额和余额：
-
-```bash
-paseo usage
-paseo usage ls --refresh
-paseo usage ls --agent <agent-id>
-paseo usage inspect <report-id>
-paseo usage inspect <report-id> --refresh
-```
-
-`paseo usage` 等同于 `paseo usage ls`。摘要按账号对时间窗口和余额分组，并显示报告 ID、来源和账号标签、状态以及获取时间戳。缺失的值显示为 `-`；不可用和失败的报告会附带原因。
-
-把列表中的完整报告 ID 复制到 `inspect` 中，可以查看重置时间、余额和单位、套餐详情、提供的预测，以及附带恢复说明的登录失败信息。报告 ID 需要完全匹配。
-
-`--agent` 选择与某个 Agent 关联的账号配额。它不会统计该 Agent 的 token 消耗或费用。请使用完整的 Agent ID，并且不要把 `--agent` 与 `inspect` 一起使用。
-
-查询会在可用时使用主机的五分钟缓存。添加 `--refresh` 可以绕过缓存。使用 `--host` 或 `--home` [选择一个 daemon](#select-one-daemon)。不支持用量来源的主机会返回一条更新提示。
-
-### 在脚本中使用用量 {#usage-in-scripts}
-
-```bash
-paseo usage ls --json
-paseo usage inspect <report-id> --json
-paseo usage ls --quiet
-```
-
-列表的 JSON 始终是一个数组，没有返回报告时为 `[]`。inspect 的 JSON 是一个报告条目。每个条目包含 `id`、`sourceId`、`sourceLabel`、`account`、`fetchedAt` 和一个嵌套的 `report`。访问其数据之前，请先读取 `report.status`：
-
-| 状态          | 字段                                                       |
-| ------------- | ---------------------------------------------------------- |
-| `available`   | `windows`，以及可选的 `planLabel`、`balances` 和 `details` |
-| `unavailable` | `problem`，说明凭据过期、被拒绝或缺少配额                  |
-| `error`       | `error`，失败信息                                          |
-
-条目还可能包含 `loginErrors`。结构化输出会保留数值和可选字段。支持标准的 `--format yaml`、`--no-headers` 和 `--no-color` 选项；`--quiet` 输出完整的报告 ID。
-
-查询完成时以状态 `0` 退出，即使个别报告不可用或失败也是如此。连接或请求失败、不支持的主机、未知的报告 ID 以及相互冲突的选择器会以状态 `1` 退出，并把错误写到 stderr。结果为空时，人类可读的输出会显示 **No usage reports returned**；这并不能说明每个来源的账号发现是否都成功了。
 
 ## 已连接的主机 {#connected-hosts}
 
