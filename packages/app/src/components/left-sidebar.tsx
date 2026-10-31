@@ -46,6 +46,7 @@ import {
   mapLayout,
   TOOLBAR_CONTROL_SIZES,
 } from "@/components/ui/control-geometry";
+import { SidebarNewWorkspaceMenu } from "@/components/sidebar/sidebar-new-workspace-menu";
 import { SidebarResizeHandle } from "@/components/sidebar-resize-handle";
 import { DensityIcon } from "@/components/ui/density-icon";
 import { SidebarSectionHeader } from "@/components/sidebar/sidebar-section-header";
@@ -563,6 +564,11 @@ function MobileSidebar({
     [labels.closeSidebar, closeSidebar, insets.right],
   );
 
+  const mobileWorkspacesSectionHeader = useMemo(
+    () => <WorkspacesSectionHeader onBeforeNavigate={closeSidebar} />,
+    [closeSidebar],
+  );
+
   const mobileSidebarInsetStyle = useMemo(
     () => ({
       paddingTop: insetsTop,
@@ -636,7 +642,7 @@ function MobileSidebar({
                 onImportSession={handleImportSession}
                 parentGestureRef={closeGestureRef}
                 dragGestureHostActive={active}
-                listHeaderComponent={workspacesSectionHeaderElement}
+                listHeaderComponent={mobileWorkspacesSectionHeader}
               />
             )}
           </SidebarToastRegion>
@@ -869,9 +875,10 @@ function DesktopSidebar({
   );
 }
 
-function WorkspacesSectionHeader() {
+function WorkspacesSectionHeader({ onBeforeNavigate }: { onBeforeNavigate?: () => void }) {
   return (
     <SidebarSectionHeader title="Workspaces">
+      <SidebarNewWorkspaceMenu onBeforeNavigate={onBeforeNavigate} />
       <Tooltip delayDuration={300}>
         <TooltipTrigger asChild>
           <View>
@@ -887,7 +894,7 @@ function WorkspacesSectionHeader() {
 }
 
 // Stable element so the sidebar list's listHeaderComponent prop keeps identity across
-// renders (WorkspacesSectionHeader takes no props).
+// renders. The mobile sidebar memoizes its own, which closes the sidebar on navigate.
 const workspacesSectionHeaderElement = <WorkspacesSectionHeader />;
 
 // Static styles for Animated.Views — must NOT use Unistyles dynamic theme to

@@ -82,25 +82,20 @@ export function resolveSidebarProjectLocalPath(
 // directories add a second workspace. Mirrors the gate used by the global "New
 // workspace" affordances (use-global-new-workspace-action.ts and left-sidebar's
 // SidebarNewWorkspaceHeaderRow): `canCreateWorktree || supportsMultiplicity`.
-function resolveNewWorkspaceTarget(
+export function resolveNewWorkspaceTargets(
   project: SidebarProjectEntry,
   supportsMultiplicityByServerId: ReadonlyMap<string, boolean>,
-  preferredServerId: string | null | undefined,
-): SidebarProjectHostTarget | null {
-  let fallbackTarget: SidebarProjectHostTarget | null = null;
-  for (const host of project.hosts) {
+): SidebarProjectHostTarget[] {
+  return project.hosts.flatMap((host) => {
     if (
       host.worktreeSupport === "unsupported" &&
       !supportsMultiplicityByServerId.get(host.serverId)
     ) {
-      continue;
+      return [];
     }
     const target = hostTarget(host);
-    if (!target) continue;
-    if (host.serverId === preferredServerId) return target;
-    fallbackTarget ??= target;
-  }
-  return fallbackTarget;
+    return target ? [target] : [];
+  });
 }
 
 function projectTrailingAction(
@@ -108,11 +103,8 @@ function projectTrailingAction(
   supportsMultiplicityByServerId: ReadonlyMap<string, boolean>,
   preferredServerId: string | null | undefined,
 ): SidebarProjectTrailingAction {
-  const target = resolveNewWorkspaceTarget(
-    project,
-    supportsMultiplicityByServerId,
-    preferredServerId,
-  );
+  const targets = resolveNewWorkspaceTargets(project, supportsMultiplicityByServerId);
+  const target = targets.find((t) => t.serverId === preferredServerId) ?? targets[0];
   return target ? { kind: "new_workspace", target } : { kind: "none" };
 }
 
