@@ -482,14 +482,11 @@ interface WorkspaceHeaderTitleBarProps {
   title: string;
   subtitle: string;
   isSubtitleDistinct: boolean;
-  currentBranchName: string | null;
   normalizedServerId: string;
+  normalizedWorkspaceId: string;
   showWorkspaceSetup: boolean;
   importAgentDisabled: boolean;
-  copyPathDisabled: boolean;
   onOpenImportSheet: () => void;
-  onCopyWorkspacePath: () => void;
-  onCopyBranchName: () => void;
   onOpenSetupTab: () => void;
 }
 
@@ -498,14 +495,11 @@ function WorkspaceHeaderTitleBar({
   title,
   subtitle,
   isSubtitleDistinct,
-  currentBranchName,
   normalizedServerId,
+  normalizedWorkspaceId,
   showWorkspaceSetup,
   importAgentDisabled,
-  copyPathDisabled,
   onOpenImportSheet,
-  onCopyWorkspacePath,
-  onCopyBranchName,
   onOpenSetupTab,
 }: WorkspaceHeaderTitleBarProps) {
   const actionsInBar = resolveWorkspaceActionPlacement(useWindowLayout()) === "vertical-bar";
@@ -528,13 +522,11 @@ function WorkspaceHeaderTitleBar({
       {actionsInBar ? null : (
         <View style={styles.compactHeaderMenuCluster}>
           <WorkspaceHeaderMenuDesktop
-            currentBranchName={currentBranchName}
+            serverId={normalizedServerId}
+            workspaceId={normalizedWorkspaceId}
             showWorkspaceSetup={showWorkspaceSetup}
             importAgentDisabled={importAgentDisabled}
-            copyPathDisabled={copyPathDisabled}
             onOpenImportSheet={onOpenImportSheet}
-            onCopyWorkspacePath={onCopyWorkspacePath}
-            onCopyBranchName={onCopyBranchName}
             onOpenSetupTab={onOpenSetupTab}
           />
         </View>
@@ -636,7 +628,6 @@ interface WorkspaceHeaderFields {
   workspaceHeaderSubtitle: string;
   isWorkspaceHeaderSubtitleDistinct: boolean;
   isGitCheckout: boolean;
-  currentBranchName: string | null;
 }
 
 function buildWorkspaceHeaderCheckoutState(input: {
@@ -671,7 +662,6 @@ function deriveWorkspaceHeaderFields(input: {
       workspaceHeaderSubtitle: "",
       isWorkspaceHeaderSubtitleDistinct: false,
       isGitCheckout: false,
-      currentBranchName: null,
     };
   }
   return {
@@ -680,7 +670,6 @@ function deriveWorkspaceHeaderFields(input: {
     workspaceHeaderSubtitle: renderState.subtitle,
     isWorkspaceHeaderSubtitleDistinct: renderState.isSubtitleDistinct,
     isGitCheckout: renderState.isGitCheckout,
-    currentBranchName: renderState.currentBranchName,
   };
 }
 
@@ -1310,7 +1299,6 @@ function WorkspaceScreenContent({
     workspaceHeaderSubtitle,
     isWorkspaceHeaderSubtitleDistinct,
     isGitCheckout,
-    currentBranchName,
   } = deriveWorkspaceHeaderFields({
     workspace: workspaceDescriptor,
     checkoutState: workspaceHeaderCheckoutState,
@@ -2277,34 +2265,6 @@ function WorkspaceScreenContent({
     },
     [client, isConnected, normalizedServerId, toast, t],
   );
-
-  const handleCopyWorkspacePath = useCallback(async () => {
-    if (!workspaceDirectory) {
-      toast.error(t("workspace.header.toasts.workspacePathUnavailable"));
-      return;
-    }
-
-    try {
-      await Clipboard.setStringAsync(workspaceDirectory);
-      toast.copied(t("workspace.header.toasts.workspacePathCopiedLabel"));
-    } catch {
-      toast.error(t("workspace.tabs.toasts.copyFailed"));
-    }
-  }, [toast, workspaceDirectory, t]);
-
-  const handleCopyBranchName = useCallback(async () => {
-    if (!currentBranchName) {
-      toast.error(t("workspace.header.toasts.branchNameUnavailable"));
-      return;
-    }
-
-    try {
-      await Clipboard.setStringAsync(currentBranchName);
-      toast.copied(t("workspace.header.toasts.branchNameCopiedLabel"));
-    } catch {
-      toast.error(t("workspace.tabs.toasts.copyFailed"));
-    }
-  }, [currentBranchName, toast, t]);
 
   const handleOpenSetupTab = useCallback(() => {
     if (!persistenceKey) {
@@ -3374,14 +3334,11 @@ function WorkspaceScreenContent({
                 title={workspaceHeaderTitle}
                 subtitle={workspaceHeaderSubtitle}
                 isSubtitleDistinct={isWorkspaceHeaderSubtitleDistinct}
-                currentBranchName={currentBranchName}
                 normalizedServerId={normalizedServerId}
+                normalizedWorkspaceId={normalizedWorkspaceId}
                 showWorkspaceSetup={showWorkspaceSetup}
                 importAgentDisabled={!canOpenImportSheet}
-                copyPathDisabled={!workspaceDirectory}
                 onOpenImportSheet={openImportSheet}
-                onCopyWorkspacePath={handleCopyWorkspacePath}
-                onCopyBranchName={handleCopyBranchName}
                 onOpenSetupTab={handleOpenSetupTab}
               />
             </>
@@ -3391,17 +3348,14 @@ function WorkspaceScreenContent({
       ) : null,
     [
       canOpenImportSheet,
-      currentBranchName,
-      handleCopyBranchName,
-      handleCopyWorkspacePath,
       handleOpenSetupTab,
       headerRight,
       isWorkspaceHeaderLoading,
       normalizedServerId,
+      normalizedWorkspaceId,
       openImportSheet,
       showScreenHeader,
       showWorkspaceSetup,
-      workspaceDirectory,
       workspaceHeaderSubtitle,
       workspaceHeaderTitle,
       isWorkspaceHeaderSubtitleDistinct,
@@ -3491,20 +3445,16 @@ function WorkspaceScreenContent({
           <WorkspaceHeaderMenuMobile
             pane={paneTabs?.actions.pane}
             onExitFocusMode={isFocusModeEnabled ? toggleFocusMode : undefined}
-            normalizedServerId={normalizedServerId}
-            normalizedWorkspaceId={normalizedWorkspaceId}
+            serverId={normalizedServerId}
+            workspaceId={normalizedWorkspaceId}
             scripts={compactHeaderScripts}
-            currentBranchName={currentBranchName}
             showWorkspaceSetup={showWorkspaceSetup}
             showCreateBrowserTab={showCreateBrowserTab}
             createTerminalDisabled={createTerminalDisabled}
             importAgentDisabled={!canOpenImportSheet}
-            copyPathDisabled={!workspaceDirectory}
             onCreateTerminalWithProfile={handleCreateTerminalWithProfile}
             onCreateBrowser={handleCreateBrowserTab}
             onOpenImportSheet={openImportSheet}
-            onCopyWorkspacePath={handleCopyWorkspacePath}
-            onCopyBranchName={handleCopyBranchName}
             onOpenSetupTab={handleOpenSetupTab}
           />
         </CompactWorkspaceHeader>
@@ -3519,9 +3469,6 @@ function WorkspaceScreenContent({
       canOpenImportSheet,
       compactHeaderScripts,
       createTerminalDisabled,
-      currentBranchName,
-      handleCopyBranchName,
-      handleCopyWorkspacePath,
       handleCreateBrowserTab,
       handleCreateTerminalWithProfile,
       handleOpenSetupTab,
@@ -3534,7 +3481,6 @@ function WorkspaceScreenContent({
       openImportSheet,
       showCreateBrowserTab,
       showWorkspaceSetup,
-      workspaceDirectory,
       workspaceHeaderSubtitle,
       workspaceHeaderTitle,
     ],
