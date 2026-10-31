@@ -92,9 +92,18 @@ const variants = {
       fallbackRelativePath: "./.secrets/GoogleService-Info.debug.plist",
     }),
   },
+  // The fork's iPhone build, installed with `.lg/cli.ts ios`. It takes over-the-air updates from
+  // the fork's own EAS project, which `.lg/cli.ts apply` publishes to.
+  lg: {
+    name: "Paseo LG",
+    packageId: "sh.paseo.lg",
+    appleTeamId: "FZ4YW5FZP9",
+    eas: { owner: "larry", projectId: "df5ab7e1-1a44-4784-9793-ca3dd76bb52e", channel: "lg" },
+  },
 };
 
 const variant = variants[appVariant] ?? variants.production;
+const eas = variant.eas ?? { owner: "getpaseo", projectId: "0e7f65ce-0367-46c8-a238-2b65963d235a" };
 const nativeReleaseVersion = getNativeReleaseVersion(pkg.version);
 
 export default {
@@ -107,6 +116,20 @@ export default {
     scheme: "paseo",
     userInterfaceStyle: "automatic",
     newArchEnabled: true,
+    ...(eas.channel
+      ? {
+          // An update only reaches builds with the same native code. The fingerprint changes
+          // with any native dependency or config, which then needs a new build.
+          runtimeVersion: { policy: "fingerprint" },
+          updates: {
+            url: `https://u.expo.dev/${eas.projectId}`,
+            requestHeaders: { "expo-channel-name": eas.channel },
+            // Waits this long at launch for a new update, so it shows on the first launch after
+            // publishing instead of the second.
+            fallbackToCacheTimeout: 5000,
+          },
+        }
+      : {}),
     ios: {
       supportsTablet: true,
       infoPlist: {
@@ -114,6 +137,7 @@ export default {
         ITSAppUsesNonExemptEncryption: false,
       },
       bundleIdentifier: variant.packageId,
+      ...(variant.appleTeamId ? { appleTeamId: variant.appleTeamId } : {}),
       ...(variant.googleServiceInfoPlist
         ? { googleServicesFile: variant.googleServiceInfoPlist }
         : {}),
@@ -197,9 +221,9 @@ export default {
       diagnosticBuildTime: process.env.PASEO_DIAGNOSTIC_BUILD_TIME,
       router: {},
       eas: {
-        projectId: "0e7f65ce-0367-46c8-a238-2b65963d235a",
+        projectId: eas.projectId,
       },
     },
-    owner: "getpaseo",
+    owner: eas.owner,
   },
 };
