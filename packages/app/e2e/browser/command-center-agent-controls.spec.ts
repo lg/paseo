@@ -14,9 +14,8 @@ import {
 } from "../support/helpers/command-center-agent-controls";
 import { clickNewChat, gotoWorkspace } from "../support/helpers/launcher";
 import { openAgentRoute, seedMockAgentWorkspace } from "../support/helpers/mock-agent";
-import { expectAppRoute } from "../support/helpers/route-assertions";
+import { expectScheduleFormSheetOpen } from "../support/helpers/sidebar-scheduled";
 import { seedWorkspace } from "../support/helpers/seed-client";
-import { buildSchedulesRoute } from "@/utils/host-routes";
 
 const CREATE_AGENT_PREFERENCES_KEY = "@paseo:create-agent-preferences";
 
@@ -170,7 +169,7 @@ test.describe("Command Center agent controls", () => {
       await input.fill("sched");
       await page.keyboard.press("Enter");
 
-      await expectAppRoute(page, buildSchedulesRoute(), { timeout: 30_000 });
+      await expectScheduleFormSheetOpen(page);
     } finally {
       await workspace.cleanup();
     }

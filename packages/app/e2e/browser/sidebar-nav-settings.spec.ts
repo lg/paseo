@@ -45,7 +45,7 @@ async function showDeveloperToast(page: Page): Promise<void> {
 test("developer toasts leave concurrent sidebar layout checks uninterrupted", async ({ page }) => {
   await gotoAppShell(page);
   await showDeveloperToast(page);
-  await expectSidebarOrder(page, ["new-workspace", "search", "schedules"]);
+  await expectSidebarOrder(page, ["new-workspace", "search"]);
   await expect(page.locator("#error-toast")).toBeHidden();
 });
 
@@ -81,7 +81,7 @@ test.describe("Sidebar items in Appearance settings", () => {
     await gotoAppShell(page);
 
     await test.step("the sidebar starts in the default order", async () => {
-      await expectSidebarOrder(page, ["new-workspace", "search", "schedules"]);
+      await expectSidebarOrder(page, ["new-workspace", "search"]);
     });
 
     await test.step("the Sidebar section lists every item in the same order", async () => {
@@ -90,7 +90,7 @@ test.describe("Sidebar items in Appearance settings", () => {
       await expect(page.getByTestId("sidebar-nav-section-header-info")).toHaveAccessibleName(
         "About Header",
       );
-      await expectSidebarNavSettingsOrder(page, ["new-workspace", "search", "schedules"]);
+      await expectSidebarNavSettingsOrder(page, ["new-workspace", "search"]);
       await expectSidebarNavSettingsRow(page, {
         key: "search",
         label: "Search",
@@ -103,34 +103,31 @@ test.describe("Sidebar items in Appearance settings", () => {
       ).toBeVisible();
     });
 
-    await test.step("moving Schedules up twice lifts it to the top", async () => {
-      await moveSidebarNavItemUp(page, "schedules");
-      await expectSidebarNavSettingsOrder(page, ["new-workspace", "schedules", "search"]);
-      await moveSidebarNavItemUp(page, "schedules");
-      await expectSidebarNavSettingsOrder(page, ["schedules", "new-workspace", "search"]);
+    await test.step("moving Search up lifts it to the top", async () => {
+      await moveSidebarNavItemUp(page, "search");
+      await expectSidebarNavSettingsOrder(page, ["search", "new-workspace"]);
 
       await leaveSettings(page);
-      await expectSidebarOrder(page, ["schedules", "new-workspace", "search"]);
+      await expectSidebarOrder(page, ["search", "new-workspace"]);
     });
 
     await test.step("turning Search off removes it from the sidebar", async () => {
       await openSidebarNavSettings(page);
       await setSidebarNavItemVisible(page, "search", false);
       await expectStoredSidebarNav(page, [
-        { key: "schedules", visible: true },
-        { key: "new-workspace", visible: true },
         { key: "search", visible: false },
+        { key: "new-workspace", visible: true },
       ]);
 
       await leaveSettings(page);
       await expectSidebarItemHidden(page, "search");
-      await expectSidebarOrder(page, ["schedules", "new-workspace"]);
+      await expectSidebarOrder(page, ["new-workspace"]);
     });
 
     await test.step("the sidebar keeps that shape across a reload", async () => {
       await page.reload();
       await expectSidebarItemHidden(page, "search");
-      await expectSidebarOrder(page, ["schedules", "new-workspace"]);
+      await expectSidebarOrder(page, ["new-workspace"]);
     });
   });
 
@@ -138,7 +135,6 @@ test.describe("Sidebar items in Appearance settings", () => {
     await seedSidebarNavPreferences(page, [
       { key: "new-workspace", visible: false },
       { key: "search", visible: false },
-      { key: "schedules", visible: false },
     ]);
     await gotoAppShell(page);
 
@@ -148,7 +144,6 @@ test.describe("Sidebar items in Appearance settings", () => {
     });
     await expectSidebarItemHidden(page, "new-workspace");
     await expectSidebarItemHidden(page, "search");
-    await expectSidebarItemHidden(page, "schedules");
   });
 });
 

@@ -9,7 +9,6 @@ const APP_SETTINGS_KEY = "@paseo:app-settings";
 const SHELL_ROW_TEST_IDS = {
   "new-workspace": "sidebar-global-new-workspace",
   search: "sidebar-search",
-  schedules: "sidebar-schedules",
 } as const;
 
 export type SidebarNavKey = keyof typeof SHELL_ROW_TEST_IDS;
@@ -33,7 +32,6 @@ function itemLabel(key: SidebarNavKey): string {
   return {
     "new-workspace": "New workspace",
     search: "Search",
-    schedules: "Schedules",
   }[key];
 }
 
@@ -72,8 +70,9 @@ export async function seedSidebarFooterPreferences(
 export async function openSidebarNavSettings(page: Page): Promise<void> {
   await openSettings(page);
   await openSettingsSection(page, "sidebar");
+  // The Footer card only renders when a plugin adds a footer row, so only the Header card is
+  // waited on here.
   await expect(page.getByTestId("sidebar-nav-section-header")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("sidebar-nav-section-footer")).toBeVisible();
 }
 
 export async function leaveSettings(page: Page): Promise<void> {

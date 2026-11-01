@@ -41,11 +41,10 @@ describe("resolveSidebarNavItems", () => {
     expect(summarize(items)).toEqual([
       { key: "new-workspace", visible: true },
       { key: "search", visible: true },
-      { key: "schedules", visible: true },
       { key: kanbanKey, visible: true },
       { key: notesKey, visible: true },
     ]);
-    expect(items[3]).toEqual({ kind: "plugin", key: kanbanKey, group: kanban, visible: true });
+    expect(items[2]).toEqual({ kind: "plugin", key: kanbanKey, group: kanban, visible: true });
     expect(items[0]).toEqual({
       kind: "builtin",
       key: "new-workspace",
@@ -60,14 +59,12 @@ describe("resolveSidebarNavItems", () => {
       pluginGroups: [notes, kanban],
       preferences: [
         { key: kanbanKey, visible: false },
-        { key: "schedules", visible: true },
         { key: "new-workspace", visible: false },
       ],
     });
 
     expect(summarize(items)).toEqual([
       { key: kanbanKey, visible: false },
-      { key: "schedules", visible: true },
       { key: "new-workspace", visible: false },
       { key: "search", visible: true },
       { key: notesKey, visible: true },
@@ -81,13 +78,15 @@ describe("resolveSidebarNavItems", () => {
       preferences: [
         { key: notesKey, visible: false },
         { key: "bogus", visible: true },
-        // History was a header item until the screen was removed; old settings still list it.
+        // History and Schedules were header items until their screens were removed; old
+        // settings still list them.
         { key: "history", visible: true },
         { key: "schedules", visible: true },
+        { key: "search", visible: true },
       ],
     });
 
-    expect(items.map((item) => item.key)).toEqual(["schedules", "new-workspace", "search"]);
+    expect(items.map((item) => item.key)).toEqual(["search", "new-workspace"]);
   });
 
   it("lets the first of duplicate keys win", () => {
@@ -103,7 +102,6 @@ describe("resolveSidebarNavItems", () => {
     expect(summarize(items)).toEqual([
       { key: "search", visible: false },
       { key: "new-workspace", visible: true },
-      { key: "schedules", visible: true },
     ]);
   });
 });
@@ -121,7 +119,6 @@ describe("setSidebarNavItemVisible", () => {
     expect(next).toEqual([
       { key: "new-workspace", visible: true },
       { key: "search", visible: false },
-      { key: "schedules", visible: true },
       { key: kanbanKey, visible: true },
     ]);
   });
@@ -143,7 +140,6 @@ describe("setSidebarNavItemVisible", () => {
       { key: notesKey, visible: false },
       { key: "search", visible: false },
       { key: "new-workspace", visible: true },
-      { key: "schedules", visible: true },
     ]);
   });
 
@@ -152,7 +148,6 @@ describe("setSidebarNavItemVisible", () => {
       { key: "new-workspace", visible: true },
       { key: notesKey, visible: false },
       { key: "search", visible: true },
-      { key: "schedules", visible: true },
     ];
     const items = resolveSidebarNavItems({
       section: "header",
@@ -166,7 +161,6 @@ describe("setSidebarNavItemVisible", () => {
       { key: "new-workspace", visible: true },
       { key: notesKey, visible: false },
       { key: "search", visible: false },
-      { key: "schedules", visible: true },
     ]);
     expect(
       summarize(
@@ -205,19 +199,17 @@ describe("moveSidebarNavItem", () => {
     expect(next.map((preference) => preference.key)).toEqual([
       "search",
       "new-workspace",
-      "schedules",
       kanbanKey,
     ]);
   });
 
   it("moves an item down", () => {
-    const next = moveSidebarNavItem({ items, key: "schedules", direction: "down", previous: [] });
+    const next = moveSidebarNavItem({ items, key: "search", direction: "down", previous: [] });
 
     expect(next.map((preference) => preference.key)).toEqual([
       "new-workspace",
-      "search",
       kanbanKey,
-      "schedules",
+      "search",
     ]);
   });
 
@@ -258,7 +250,6 @@ describe("builtinSidebarNavShortcutAction", () => {
   it("maps only the builtins that have a keyboard shortcut", () => {
     expect(builtinSidebarNavShortcutAction("new-workspace")).toBe("new-workspace");
     expect(builtinSidebarNavShortcutAction("search")).toBe("toggle-command-center");
-    expect(builtinSidebarNavShortcutAction("schedules")).toBeNull();
   });
 });
 
