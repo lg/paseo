@@ -1324,6 +1324,15 @@ const x = 1;
     expect(shortstat).toEqual({ additions: 2, deletions: 1 });
   });
 
+  it("reports working tree changes on a base branch without a remote", async () => {
+    writeFileSync(join(repoDir, "file.txt"), "local one\nlocal two\n");
+    writeFileSync(join(repoDir, "untracked.txt"), "new\n");
+
+    const shortstat = await getCheckoutShortstat(repoDir);
+
+    expect(shortstat).toEqual({ additions: 3, deletions: 1 });
+  });
+
   it("uses the freshest comparison base for status and shortstat when local main is stale", async () => {
     const remoteDir = join(tempDir, "remote.git");
     const cloneDir = join(tempDir, "clone");
@@ -1596,7 +1605,7 @@ const x = 1;
     expect(getCachedCheckoutShortstat(repoDir)).toBeUndefined();
 
     await warmed;
-    // A repo with no origin/main computes to null, but null should still be cached.
+    // A clean repo computes to null, but null should still be cached.
     expect(getCachedCheckoutShortstat(repoDir)).toBeNull();
   });
 
