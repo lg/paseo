@@ -1209,6 +1209,10 @@ export const ru: TranslationResources = {
       edit: "Изменить",
       delete: "Удалить",
       actions: "Действия с расписанием",
+      pausing: "Приостановка...",
+      resuming: "Возобновление...",
+      starting: "Запуск...",
+      deleting: "Удаление...",
     },
     filterEmpty: {
       title: "Нет подходящих рабочих пространств",
