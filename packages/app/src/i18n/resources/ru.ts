@@ -1199,7 +1199,6 @@ export const ru: TranslationResources = {
     },
     sections: {
       search: "Поиск",
-      schedules: "Расписания",
     },
     worktreeSetup: {
       title: "Настроить скрипты worktree",

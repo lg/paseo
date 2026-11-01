@@ -58,7 +58,7 @@ restore the same workspace and could repeat the crash.
 
 ## App-Wide Route Hops
 
-When app-wide routes such as `/new`, `/settings`, or `/schedules` navigate back
+When app-wide routes such as `/new` or `/settings` navigate back
 into a host workspace, use `navigateToWorkspace()`. Do not make the caller
 branch on its current route.
 

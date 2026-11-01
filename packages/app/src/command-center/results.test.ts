@@ -79,7 +79,7 @@ function choice(input: {
   };
 }
 
-/** The real Actions › Schedules contribution, shape-for-shape (root-registration.tsx). */
+/** An Actions contribution shaped like the ones in root-registration.tsx. */
 function schedulesAction(): CommandCenterContribution {
   return action({
     id: "schedules",
