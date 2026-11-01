@@ -1,12 +1,20 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { useShallow } from "zustand/shallow";
 import { useFetchQuery } from "@/data/query";
 import {
   getHostRuntimeStore,
   useHostRuntimeConnectionStatuses,
   useHosts,
 } from "@/runtime/host-runtime";
+import { updateAggregatedSchedulesData } from "@/hooks/use-schedule-mutations";
+import { selectHostFeature } from "@/runtime/host-features";
+import { useSessionStore } from "@/stores/session-store";
 import {
+  applyScheduleUpdate,
   fetchAggregatedSchedules,
+  type FetchAggregatedSchedulesState,
+  type ScheduleUpdatePayload,
   schedulesQueryBaseKey,
   type AggregateLoadState,
   type AggregatedSchedule,
@@ -47,6 +55,8 @@ export function useSchedules(): UseSchedulesResult {
     [connectionStatuses, serverIds],
   );
 
+  useScheduleUpdates(hostInputs);
+
   const query = useFetchQuery({
     queryKey: [...schedulesQueryKey(serverIds), connectionStatusKey],
     queryFn: () => fetchAggregatedSchedules({ hosts: hostInputs, runtime }),
@@ -73,4 +83,59 @@ export function useSchedules(): UseSchedulesResult {
     },
     isRefetching: query.isRefetching,
   };
+}
+
+/**
+ * Keeps the schedules list live on hosts that push `schedule.update`, including schedules agents
+ * create over MCP and each run moving `nextRunAt`. Other hosts refresh on mount, reconnect and the
+ * app's own edits.
+ */
+function useScheduleUpdates(hosts: readonly ScheduleHostInput[]): void {
+  const queryClient = useQueryClient();
+  // The client changes when a host reconnects with a new session, which needs a new subscription.
+  const clients = useSessionStore(
+    useShallow((state) =>
+      hosts.map((host) =>
+        selectHostFeature(state, host.serverId, "scheduleUpdates")
+          ? (state.sessions[host.serverId]?.client ?? null)
+          : null,
+      ),
+    ),
+  );
+
+  useEffect(() => {
+    const releases = hosts.flatMap((host, index) => {
+      const client = clients[index];
+      if (!client) return [];
+      const observation = client.observeEvents(["schedule.update"]);
+      observation.subscribe({
+        // Covers changes made while the subscription was down.
+        snapshot: () => {
+          void queryClient.invalidateQueries({ queryKey: schedulesQueryBaseKey });
+        },
+        update: (message) => {
+          if (message.type === "schedule.update")
+            applyScheduleUpdateToQueries(queryClient, host, message.payload);
+        },
+      });
+      return [() => void observation.release().catch(console.error)];
+    });
+    return () => {
+      for (const release of releases) release();
+    };
+  }, [clients, hosts, queryClient]);
+}
+
+function applyScheduleUpdateToQueries(
+  queryClient: QueryClient,
+  host: ScheduleHostInput,
+  update: ScheduleUpdatePayload,
+): void {
+  queryClient.setQueriesData<FetchAggregatedSchedulesState>(
+    { queryKey: schedulesQueryBaseKey },
+    (current) =>
+      updateAggregatedSchedulesData(current, (schedules) =>
+        applyScheduleUpdate(schedules, host, update),
+      ),
+  );
 }

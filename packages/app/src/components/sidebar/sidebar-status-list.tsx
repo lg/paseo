@@ -956,7 +956,7 @@ const styles = StyleSheet.create((theme) => ({
     // Keep status mode's Pinned/Workspaces boundary identical to project mode.
     paddingTop: 2,
     paddingBottom: theme.spacing[4],
-    // Fills a short list, so the Archived group can sit at the bottom or grow to it.
+    // Fills a short list, so the Scheduled and Archived drawers can sit at the bottom or grow to it.
     flexGrow: 1,
   },
   pinnedSection: {

@@ -582,7 +582,7 @@
         "packages/app/src/components/sidebar-callout.tsx",
         "packages/app/src/components/sidebar-resize-handle.tsx",
         "packages/app/src/components/sidebar-workspace-list.tsx",
-        "packages/app/src/components/sidebar/sidebar-archived-workspaces.tsx",
+        "packages/app/src/components/sidebar/sidebar-drawer-group.tsx",
         "packages/app/src/components/sidebar/sidebar-group-toggle-row.tsx",
         "packages/app/src/components/sidebar/sidebar-header-row.tsx",
         "packages/app/src/components/sidebar/sidebar-project-launcher.tsx",
