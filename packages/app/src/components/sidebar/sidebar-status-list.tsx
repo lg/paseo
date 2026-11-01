@@ -987,7 +987,7 @@ const styles = StyleSheet.create((theme) => ({
     // The sidebar toast floats over the list's end. Keep this padding the same whether or not
     // a toast shows: changing it moves the rows when the toast leaves.
     paddingBottom: theme.spacing[4],
-    // Fills a short list, so the Archived group can sit at the bottom or grow to it.
+    // Fills a short list, so the Scheduled and Archived drawers can sit at the bottom or grow to it.
     flexGrow: 1,
   },
   pinnedSection: {

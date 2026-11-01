@@ -4,6 +4,7 @@ import {
   describeCron,
   everyMsToParts,
   formatCadence,
+  shortTimeZoneName,
   formatNextRun,
   isNewAgentSchedule,
   scheduleProductName,
@@ -98,23 +99,35 @@ describe("describeCron", () => {
     expect(describeCron({ type: "cron", expression: "0 9 * * 1-5" })).toBe("Weekdays at 09:00 UTC");
     expect(describeCron({ type: "cron", expression: "0 9 * * 0,6" })).toBe("Weekends at 09:00 UTC");
     expect(describeCron({ type: "cron", expression: "0 9 * * 1" })).toBe("Mondays at 09:00 UTC");
+    expect(describeCron({ type: "cron", expression: "*/5 * * * *" })).toBe("Every 5 minutes");
+    expect(describeCron({ type: "cron", expression: "0 */2 * * *" })).toBe("Every 2 hours");
+    expect(describeCron({ type: "cron", expression: "30 */6 * * *" })).toBe("Every 6 hours at :30");
+    expect(describeCron({ type: "cron", expression: "0 10 15 * *" })).toBe(
+      "Monthly on the 15th at 10:00 UTC",
+    );
+    expect(describeCron({ type: "cron", expression: "0 10 1 * *" })).toBe(
+      "Monthly on the 1st at 10:00 UTC",
+    );
+    expect(describeCron({ type: "cron", expression: "0 10 12 * *" })).toBe(
+      "Monthly on the 12th at 10:00 UTC",
+    );
   });
 
-  it("labels fixed-time cron cadences with their stored timezone", () => {
+  it("labels fixed-time cron cadences with their stored timezone, shortened", () => {
     expect(
       describeCron({
         type: "cron",
         expression: "0 9 * * *",
         timezone: "America/New_York",
       }),
-    ).toBe("Daily at 09:00 America/New_York");
+    ).toBe("Daily at 09:00 ET");
     expect(
       formatCadence({
         type: "cron",
         expression: "0 9 * * 1-5",
-        timezone: "Europe/Madrid",
+        timezone: "Asia/Tokyo",
       }),
-    ).toBe("Weekdays at 09:00 Europe/Madrid");
+    ).toBe("Weekdays at 09:00 GMT+9");
   });
 
   it("keeps timezone-less fixed-time cron cadences labeled as UTC", () => {
@@ -123,7 +136,8 @@ describe("describeCron", () => {
 
   it("returns null for invalid or unrecognized valid cron expressions", () => {
     expect(describeCron({ type: "cron", expression: "not a cron" })).toBeNull();
-    expect(describeCron({ type: "cron", expression: "*/5 * * * *" })).toBeNull();
+    expect(describeCron({ type: "cron", expression: "*/5 9 * * *" })).toBeNull();
+    expect(describeCron({ type: "cron", expression: "0 9 1 1 *" })).toBeNull();
     expect(formatCadence({ type: "cron", expression: "0 9 * * *" })).toBe("Daily at 09:00 UTC");
   });
 });
@@ -159,5 +173,15 @@ describe("formatNextRun", () => {
     expect(formatNextRun("2026-01-01T00:30:00.000Z")).toBe("in 30m");
     expect(formatNextRun("2026-01-01T03:00:00.000Z")).toBe("in 3h");
     expect(formatNextRun("2026-01-03T00:00:00.000Z")).toBe("in 2d");
+  });
+});
+
+describe("shortTimeZoneName", () => {
+  it("uses the common abbreviation, else the offset, and keeps UTC", () => {
+    expect(shortTimeZoneName("America/Los_Angeles")).toBe("PT");
+    expect(shortTimeZoneName("America/Chicago")).toBe("CT");
+    expect(shortTimeZoneName("Asia/Kolkata")).toBe("GMT+5:30");
+    expect(shortTimeZoneName("UTC")).toBe("UTC");
+    expect(shortTimeZoneName("Not/AZone")).toBe("Not/AZone");
   });
 });
