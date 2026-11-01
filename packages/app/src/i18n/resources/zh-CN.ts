@@ -1139,6 +1139,10 @@ export const zhCN: TranslationResources = {
       edit: "编辑",
       delete: "删除",
       actions: "计划操作",
+      pausing: "正在暂停...",
+      resuming: "正在恢复...",
+      starting: "正在启动...",
+      deleting: "正在删除...",
     },
     filterEmpty: {
       title: "没有匹配的工作区",
