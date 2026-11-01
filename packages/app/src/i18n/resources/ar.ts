@@ -1931,11 +1931,6 @@ export const ar: TranslationResources = {
     title: "المهام في الخلفية",
     pillLabel: "{{count}} في الخلفية",
   },
-  progressEstimate: {
-    label: "التقدم المقدّر: {{percent}}%",
-    estimating: "جارٍ تقدير التقدم…",
-    failed: "تعذّر تقدير التقدم: {{error}}",
-  },
   panels: {
     draft: {
       newAgent: "وكيل جديد",

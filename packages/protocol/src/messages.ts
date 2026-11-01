@@ -1972,12 +1972,6 @@ export const AgentTimelineSearchRequestMessageSchema = z.object({
   cursor: z.number().int().nonnegative().optional(),
 });
 
-export const AgentProgressEstimateRequestMessageSchema = z.object({
-  type: z.literal("agent.progress.estimate.request"),
-  agentId: z.string(),
-  requestId: z.string(),
-});
-
 export const AgentTimelineListPromptsRequestMessageSchema = z.object({
   type: z.literal("agent.timeline.list_prompts.request"),
   agentId: z.string(),
@@ -3413,7 +3407,6 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   DaemonUpdateRequestMessageSchema,
   FetchAgentTimelineRequestMessageSchema,
   AgentTimelineSearchRequestMessageSchema,
-  AgentProgressEstimateRequestMessageSchema,
   AgentTimelineListPromptsRequestMessageSchema,
   ProviderSubagentListRequestMessageSchema,
   ProviderSubagentTimelineRequestMessageSchema,
@@ -3820,8 +3813,6 @@ export const ServerInfoStatusPayloadSchema = z
         fileByteWrites: z.boolean().optional(),
         // COMPAT(agentDetach): added in v0.1.98, remove gate after 2026-12-19 once daemon floor >= v0.1.98.
         agentDetach: z.boolean().optional(),
-        // COMPAT(agentProgressEstimate): added in v0.14.0, remove gate after 2027-04-30.
-        agentProgressEstimate: z.boolean().optional(),
         // COMPAT(agentThinkingUpdate): added in v0.2.4, remove gate after 2027-01-28.
         agentThinkingUpdate: z.boolean().optional(),
         // COMPAT(daemonDiagnostics): added in v0.1.100, remove gate after 2026-12-25 once daemon floor >= v0.1.100.
@@ -4852,19 +4843,6 @@ export const AgentTimelineReplacementMessageSchema = z.object({
     subscriptionId: z.string().optional(),
     agentId: z.string(),
     epoch: z.string(),
-  }),
-});
-
-export const AgentProgressEstimateResponseMessageSchema = z.object({
-  type: z.literal("agent.progress.estimate.response"),
-  payload: z.object({
-    requestId: z.string(),
-    agentId: z.string(),
-    /** Estimated completion of the running work, 0-100. Null when there was nothing to estimate. */
-    percent: z.number().int().min(0).max(100).nullable(),
-    /** One short line on what the work is doing, for the pill's panel. */
-    summary: z.string().nullable(),
-    error: z.string().nullable(),
   }),
 });
 
@@ -7051,7 +7029,6 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   FetchAgentTimelineResponseMessageSchema,
   AgentTimelineReplacementMessageSchema,
   AgentTimelineSearchResponseMessageSchema,
-  AgentProgressEstimateResponseMessageSchema,
   AgentTimelineListPromptsResponseMessageSchema,
   ProviderSubagentListResponseMessageSchema,
   ProviderSubagentTimelineResponseMessageSchema,

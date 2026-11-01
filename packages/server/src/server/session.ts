@@ -123,11 +123,6 @@ import { buildStoredAgentPayload, toAgentPayload } from "./agent/agent-projectio
 import { assertPluginTimelineDataSize } from "./agent/agent-timeline-content.js";
 import { parsePluginClientId } from "./plugins/plugin-session-identity.js";
 import { buildAgentForkContextAttachment } from "./agent/activity-curator.js";
-import {
-  buildProgressEstimatePrompt,
-  ProgressEstimateSchema,
-  type ProgressEstimateSubagent,
-} from "./agent/progress-estimate.js";
 import { buildAgentPrompt } from "./agent/prompt-attachments.js";
 import type { StructuredGenerationDaemonConfig } from "./agent/structured-generation-providers.js";
 import {
@@ -2815,8 +2810,6 @@ export class Session {
         return this.handleAgentTimelineSearchRequest(msg, source);
       case "agent.timeline.list_prompts.request":
         return this.handleAgentTimelineListPromptsRequest(msg, source);
-      case "agent.progress.estimate.request":
-        return this.handleAgentProgressEstimateRequest(msg, source);
       case "agent.provider_subagents.list.request":
         return this.handleProviderSubagentListRequest(msg);
       case "agent.provider_subagents.timeline.get.request":
@@ -8090,87 +8083,6 @@ export class Session {
       type: "agent.timeline.append.response",
       payload: { requestId: msg.requestId, seq, epoch },
     });
-  }
-
-  private async handleAgentProgressEstimateRequest(
-    msg: Extract<SessionInboundMessage, { type: "agent.progress.estimate.request" }>,
-    source?: object,
-  ): Promise<void> {
-    const respond = (payload: {
-      percent: number | null;
-      summary: string | null;
-      error: string | null;
-    }) =>
-      this.emitForSource(
-        {
-          type: "agent.progress.estimate.response",
-          payload: { requestId: msg.requestId, agentId: msg.agentId, ...payload },
-        },
-        source,
-      );
-    try {
-      const agent = this.agentManager.getAgent(msg.agentId);
-      if (!agent) {
-        respond({ percent: null, summary: null, error: "Agent not found" });
-        return;
-      }
-      const prompt = await buildProgressEstimatePrompt({
-        cwd: agent.cwd,
-        rows: await this.agentManager.getTimelineRows(msg.agentId),
-        backgroundTasks: agent.backgroundTasks ?? [],
-        subagents: this.listProgressEstimateSubagents(msg.agentId),
-        now: new Date(),
-      });
-      const generation = createAgentStructuredTextGeneration({
-        agentManager: this.agentManager,
-        providerSnapshotManager: this.providerSnapshotManager,
-        readDaemonConfig: () => this.readStructuredGenerationDaemonConfig(),
-        getFocusedSelection: () => undefined,
-        logger: this.sessionLogger,
-      });
-      const estimate = await generation.generate({
-        cwd: agent.cwd,
-        prompt,
-        schema: ProgressEstimateSchema,
-        schemaName: "ProgressEstimate",
-        agentTitle: "Progress estimator",
-      });
-      respond({ percent: estimate.percent, summary: estimate.summary, error: null });
-    } catch (error) {
-      this.sessionLogger.warn(
-        { err: error, agentId: msg.agentId },
-        "session: agent.progress.estimate.request error",
-      );
-      respond({
-        percent: null,
-        summary: null,
-        error: getErrorMessageOr(error, "Failed to estimate progress"),
-      });
-    }
-  }
-
-  private listProgressEstimateSubagents(agentId: string): ProgressEstimateSubagent[] {
-    const tail = { direction: "tail" as const, limit: 8 };
-    const managed = this.agentManager
-      .listAgents()
-      .filter(
-        (child) =>
-          child.lifecycle === "running" && getParentAgentIdFromLabels(child.labels) === agentId,
-      )
-      .map((child) => ({
-        title: child.config.title ?? child.id,
-        startedAt: child.activeTurnStartedAt ?? child.createdAt,
-        rows: this.agentManager.fetchTimeline(child.id, tail).rows,
-      }));
-    const provider = this.agentManager
-      .listProviderSubagents(agentId)
-      .filter((subagent) => subagent.status === "running")
-      .map((subagent) => ({
-        title: subagent.title ?? subagent.description ?? subagent.id,
-        startedAt: new Date(subagent.createdAt),
-        rows: this.agentManager.fetchProviderSubagentTimeline(agentId, subagent.id, tail).rows,
-      }));
-    return [...managed, ...provider];
   }
 
   private async handleAgentTimelineSearchRequest(
