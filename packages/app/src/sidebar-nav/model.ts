@@ -8,7 +8,7 @@ export type SidebarSection = PluginSidebarSection;
  * (Add project and the Hosts, Help and support, Settings icons) is fixed.
  */
 export const BUILTIN_SIDEBAR_ITEM_IDS = {
-  header: ["new-workspace", "search", "schedules"],
+  header: ["new-workspace", "search"],
   footer: [],
 } as const satisfies Record<SidebarSection, readonly string[]>;
 
@@ -43,7 +43,6 @@ export type SidebarNavItem<Section extends SidebarSection = SidebarSection> =
 const BUILTIN_LABEL_KEYS: Record<BuiltinSidebarItemId, string> = {
   "new-workspace": "sidebar.actions.newWorkspace",
   search: "sidebar.sections.search",
-  schedules: "sidebar.sections.schedules",
 };
 
 export function builtinSidebarNavLabelKey(id: BuiltinSidebarItemId): string {
@@ -58,7 +57,6 @@ export function builtinSidebarNavLabelKey(id: BuiltinSidebarItemId): string {
 const BUILTIN_SHORTCUT_ACTIONS: Record<BuiltinSidebarItemId, string | null> = {
   "new-workspace": "new-workspace",
   search: "toggle-command-center",
-  schedules: null,
 };
 
 export function builtinSidebarNavShortcutAction(id: BuiltinSidebarItemId): string | null {

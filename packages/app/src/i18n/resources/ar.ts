@@ -1233,7 +1233,6 @@ export const ar: TranslationResources = {
     },
     sections: {
       search: "بحث",
-      schedules: "الجداول",
     },
     worktreeSetup: {
       title: "إعداد البرامج النصية لشجرة العمل",
