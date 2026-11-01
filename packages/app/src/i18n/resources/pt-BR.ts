@@ -1224,6 +1224,10 @@ export const ptBR: TranslationResources = {
       edit: "Editar",
       delete: "Excluir",
       actions: "Ações do agendamento",
+      pausing: "Pausando...",
+      resuming: "Retomando...",
+      starting: "Iniciando...",
+      deleting: "Excluindo...",
     },
     filterEmpty: {
       title: "Nenhum espaço de trabalho corresponde",

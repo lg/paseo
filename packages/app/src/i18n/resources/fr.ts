@@ -1227,6 +1227,10 @@ export const fr: TranslationResources = {
       edit: "Modifier",
       delete: "Supprimer",
       actions: "Actions de la planification",
+      pausing: "Mise en pause...",
+      resuming: "Reprise...",
+      starting: "Démarrage...",
+      deleting: "Suppression...",
     },
     filterEmpty: {
       title: "Aucun espace de travail ne correspond",

@@ -399,6 +399,7 @@ function ScheduledRowMenu({
             <DropdownMenuItem
               leading={paused ? resumeMenuIcon : pauseMenuIcon}
               status={pending === "toggle" ? "pending" : "idle"}
+              pendingLabel={t(paused ? "sidebar.scheduled.resuming" : "sidebar.scheduled.pausing")}
               onSelect={onToggle}
               testID={`sidebar-scheduled-menu-${paused ? "resume" : "pause"}-${key}`}
             >
@@ -407,6 +408,7 @@ function ScheduledRowMenu({
             <DropdownMenuItem
               leading={runNowMenuIcon}
               status={pending === "run" ? "pending" : "idle"}
+              pendingLabel={t("sidebar.scheduled.starting")}
               onSelect={onRunNow}
               testID={`sidebar-scheduled-menu-run-${key}`}
             >
@@ -419,6 +421,7 @@ function ScheduledRowMenu({
           leading={deleteMenuIcon}
           destructive
           status={pending === "delete" ? "pending" : "idle"}
+          pendingLabel={t("sidebar.scheduled.deleting")}
           onSelect={onDelete}
           testID={`sidebar-scheduled-menu-delete-${key}`}
         >
