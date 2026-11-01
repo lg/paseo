@@ -1,28 +1,28 @@
 appId: sh.paseo.debug
 ---
-# Establish Schedules with the sidebar closed. Its status filter then proves a close
+# Establish New workspace with the sidebar closed. Its project picker then proves a close
 # swipe did not activate the row below it.
 - tapOn:
     id: "menu-button"
 - tapOn:
-    id: "sidebar-schedules"
+    id: "sidebar-global-new-workspace"
 - assertVisible:
-    id: "schedules-filter-active"
+    id: "new-workspace-project-picker-trigger"
 
 # A close swipe over a semantic header row must close without navigating.
 - swipe:
     direction: RIGHT
     duration: 300
 - assertVisible:
-    id: "sidebar-schedules"
+    id: "sidebar-global-new-workspace"
 - swipe:
     start: "85%,19%"
     end: "10%,19%"
     duration: 300
 - assertNotVisible:
-    id: "sidebar-schedules"
+    id: "sidebar-global-new-workspace"
 - assertVisible:
-    id: "schedules-filter-active"
+    id: "new-workspace-project-picker-trigger"
 
 # A close swipe over the workspace list must beat horizontal list intent.
 - swipe:
@@ -37,4 +37,4 @@ appId: sh.paseo.debug
 - assertNotVisible:
     id: "sidebar-status-list-scroll"
 - assertVisible:
-    id: "schedules-filter-active"
+    id: "new-workspace-project-picker-trigger"

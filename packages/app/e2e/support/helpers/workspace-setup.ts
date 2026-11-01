@@ -5,6 +5,7 @@ import { expect, type Page } from "@playwright/test";
 import type { DaemonClient as InternalDaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { parseHostWorkspaceRouteFromPathname } from "../../../src/utils/host-routes";
 import { gotoAppShell } from "./app";
+import { openGlobalNewWorkspaceComposer } from "./new-workspace";
 import { connectDaemonClient } from "./daemon-client-loader";
 import { getServerId } from "./server-id";
 import { withProjectOwnership } from "./project-ownership";
@@ -278,9 +279,9 @@ export async function navigateToWorkspaceViaSidebar(
   });
 }
 
-export async function leaveWorkspaceViaSchedules(page: Page): Promise<void> {
-  await page.getByTestId("sidebar-schedules").first().click();
-  await expect(page).toHaveURL(/\/schedules$/, { timeout: 30_000 });
+/** Leaves the workspace for the app-wide New workspace route, which unmounts its screen. */
+export async function leaveWorkspaceViaNewWorkspace(page: Page): Promise<void> {
+  await openGlobalNewWorkspaceComposer(page);
 }
 
 export async function openWorkspaceScriptsMenu(page: Page): Promise<void> {

@@ -221,11 +221,6 @@ async function openAppWideNewWorkspace(page: Page): Promise<void> {
   await page.waitForURL((url) => url.pathname === "/new", { timeout: 30_000 });
 }
 
-async function openAppWideSchedules(page: Page): Promise<void> {
-  await page.getByTestId("sidebar-schedules").first().click();
-  await page.waitForURL((url) => url.pathname === "/schedules", { timeout: 30_000 });
-}
-
 async function openSettingsThenBackToWorkspace(page: Page): Promise<void> {
   await page.getByTestId("sidebar-settings").filter({ visible: true }).first().click();
   await expect(page).toHaveURL(/\/settings\/general$/, { timeout: 30_000 });
@@ -595,7 +590,7 @@ test.describe("Composer autocomplete", () => {
         workspaceId: second.workspaceId,
       });
 
-      await openAppWideSchedules(page);
+      await openAppWideNewWorkspace(page);
       await switchWorkspaceViaSidebar({ page, serverId, workspaceId: third.workspaceId });
       await expectComposerVisible(page, { timeout: 30_000 });
       await expectSingleCurrentWorkspaceDeckEntry(page, {
@@ -822,7 +817,7 @@ test.describe("Composer autocomplete", () => {
     const agent = await openReadyMockAgent(page);
 
     try {
-      await expect(page.getByTestId("sidebar-schedules")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId("sidebar-search")).toBeVisible({ timeout: 30_000 });
       const input = composerLocator(page);
       await expect(input).toBeEditable({ timeout: 30_000 });
 

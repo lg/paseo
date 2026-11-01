@@ -27,11 +27,8 @@ import { useKeyboardShortcutsStore } from "@/stores/keyboard-shortcuts-store";
 import { usePanelStore } from "@/stores/panel-store";
 import { clearCommandCenterFocusRestoreElement } from "@/utils/command-center-focus-restore";
 import { copyToClipboard } from "@/utils/copy-to-clipboard";
-import {
-  buildOpenProjectRoute,
-  buildSchedulesRoute,
-  buildSettingsRoute,
-} from "@/utils/host-routes";
+import { buildOpenProjectRoute, buildSettingsRoute } from "@/utils/host-routes";
+import { useScheduleFormStore } from "@/stores/schedule-form-store";
 import { getShortcutOs } from "@/utils/shortcut-platform";
 import type { CommandCenterContribution, CommandCenterIconProps } from "./contributions";
 import { getCommandCenterIcon } from "./icon";
@@ -100,7 +97,7 @@ export function CommandCenterRootActions() {
   const { open: openImportSession, sheet: importSessionSheet } = useImportSession();
   const settingsRoute = useMemo<Href>(() => buildSettingsRoute(), []);
   const homeRoute = useMemo<Href>(() => buildOpenProjectRoute(), []);
-  const schedulesRoute = useMemo<Href>(() => buildSchedulesRoute(), []);
+  const openNewSchedule = useScheduleFormStore((state) => state.openCreate);
   const setShortcutsDialogOpen = useKeyboardShortcutsStore((state) => state.setShortcutsDialogOpen);
   const isCompact = useIsCompactFormFactor();
   const toggleMobileAgentList = usePanelStore((state) => state.toggleMobileAgentList);
@@ -189,19 +186,21 @@ export function CommandCenterRootActions() {
         },
       },
       {
-        id: "schedules",
+        id: "new-schedule",
         group: "actions",
         groupRank: 0,
         rank: 5,
-        keywords: ["schedules", "scheduled", "automation", "recurring"],
+        keywords: ["new", "schedule", "schedules", "scheduled", "automation", "recurring"],
         visibility: "always",
         run: () => {
           clearCommandCenterFocusRestoreElement();
-          router.push(schedulesRoute);
+          // The palette closes in the same batch. Opening a frame later keeps the sheet from
+          // mounting under it, like `WorkspaceRenameHost`.
+          requestAnimationFrame(openNewSchedule);
         },
         presentation: {
           kind: "action",
-          title: t("sidebar.sections.schedules"),
+          title: t("sidebar.scheduled.newSchedule"),
           sectionTitle: t("shell.commandCenter.actions"),
           icon: SchedulesIcon,
         },
@@ -310,8 +309,8 @@ export function CommandCenterRootActions() {
     keyboardActionDispatcher,
     openAddProject,
     openImportSession,
+    openNewSchedule,
     overrides,
-    schedulesRoute,
     setShortcutsDialogOpen,
     settingsRoute,
     shortcutPlatform,

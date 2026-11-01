@@ -1297,7 +1297,6 @@ export const ja: TranslationResources = {
     },
     sections: {
       search: "検索",
-      schedules: "スケジュール",
     },
     worktreeSetup: {
       title: "ワークツリースクリプトを設定",
