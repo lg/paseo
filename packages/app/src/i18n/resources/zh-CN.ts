@@ -1218,7 +1218,6 @@ export const zhCN: TranslationResources = {
     },
     sections: {
       search: "搜索",
-      schedules: "计划",
     },
     worktreeSetup: {
       title: "设置 worktree scripts",

@@ -412,10 +412,6 @@ export function buildHostOpenProjectRoute(serverId: string) {
   return `${base}/open-project` as const;
 }
 
-export function buildSchedulesRoute() {
-  return "/schedules" as const;
-}
-
 export function buildOpenProjectRoute() {
   return "/open-project" as const;
 }
