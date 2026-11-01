@@ -58,6 +58,8 @@ export async function acquireNpm(source: string, installRoot: string, target?: N
       "install",
       "--ignore-scripts",
       "--legacy-peer-deps",
+      // A reviewed update pins the root dependency to its tarball URL, which npm 12 refuses by default.
+      "--allow-remote=root",
       "--no-audit",
       "--no-fund",
       "--package-lock=true",

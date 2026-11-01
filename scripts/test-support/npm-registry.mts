@@ -69,14 +69,15 @@ export async function startNpmRegistry(packages: FixturePackage[]) {
       prepared.push({ directory, manifest, pkg, index });
     }
     // Pack all fixtures in one npm process instead of paying startup once per package.
-    const { stdout } = await execCommand(
+    await execCommand(
       "npm",
-      ["pack", "--ignore-scripts", "--json", ...prepared.map(({ directory }) => directory)],
+      ["pack", "--ignore-scripts", ...prepared.map(({ directory }) => directory)],
       { cwd: root },
     );
-    const packed: Array<{ filename: string }> = JSON.parse(stdout);
     for (const { manifest, pkg, index } of prepared) {
-      const artifact = await readFile(path.join(root, packed[index].filename));
+      // npm 12's `pack --json` keys results by package name, so name the tarball the way npm does.
+      const filename = `${manifest.name.replace(/^@/, "").replace("/", "-")}-${manifest.version}.tgz`;
+      const artifact = await readFile(path.join(root, filename));
       const artifactPath = `/artifacts/${index}.tgz`;
       artifacts.set(artifactPath, artifact);
       const published = {
