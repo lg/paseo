@@ -100,8 +100,6 @@ export const fr: TranslationResources = {
       openInFocusedPane: "Ouvrir {{name}} dans le panneau actif",
       addProject: "Ajouter un projet",
       home: "Accueil",
-      groupByProject: "Grouper par projet",
-      groupByStatus: "Grouper par statut",
       modelGroupLabel: "Modèle",
       modelSearchKeywords:
         "changer de modèle modifier le modèle définir le modèle sélectionner le modèle model",
@@ -1166,54 +1164,6 @@ export const fr: TranslationResources = {
       done: "Terminé",
       archived: "Archivé",
     },
-    display: {
-      showBackground: "Afficher les espaces en arrière-plan",
-      trigger: "Préférences d’affichage",
-      heading: "Affichage",
-      sort: {
-        label: "Tri",
-        created: "Création",
-        manual: "Manuel",
-        lastPrompt: "Dernier prompt",
-        updateHost: "Mettez les hôtes à jour pour trier les espaces de travail",
-      },
-      grouping: {
-        label: "Regroupement",
-        project: "Projet",
-        status: "Statut",
-        labels: "Libellés",
-      },
-      titleSource: {
-        label: "Titre",
-        title: "Titre",
-        branch: "Nom de branche",
-      },
-      show: {
-        label: "Afficher",
-        branch: "Branche",
-        project: "Projet",
-        host: "Hôte",
-        changeRequest: "Pull request",
-        checks: "Vérifications",
-        services: "Services",
-        labels: "Libellés",
-        diff: "Statistiques du diff",
-        timestamp: "Dernière activité",
-      },
-      checks: {
-        iconAndText: "Icône et texte",
-        icon: "Icône seule",
-        none: "Masqué",
-      },
-      hostFilter: {
-        label: "Hôte",
-        all: "Tous les hôtes",
-      },
-      projectFilter: {
-        label: "Projet",
-        all: "Tous les projets",
-      },
-    },
     filterEmpty: {
       title: "Aucun espace de travail ne correspond",
       description:
@@ -1281,7 +1231,6 @@ export const fr: TranslationResources = {
       },
       empty: {
         title: "Aucun projet pour l’instant",
-        description: "Ajoutez un projet pour commencer",
       },
     },
     workspace: {
@@ -2517,6 +2466,15 @@ export const fr: TranslationResources = {
         },
         moveUp: "Monter",
         moveDown: "Descendre",
+        workspaces: {
+          title: "Espaces de travail",
+          showBackground: "Afficher les espaces en arrière-plan",
+          showBackgroundHint: "Inclure les espaces créés en arrière-plan par les agents",
+        },
+        labels: {
+          description:
+            "N’afficher que les espaces portant l’une des étiquettes sélectionnées. Sans sélection, tous les espaces s’affichent",
+        },
       },
       fonts: {
         title: "Polices",

@@ -231,7 +231,6 @@ function BadgePreview({
       </Text>
       <WorkspaceMetaRow
         currentBranch={null}
-        projectName={null}
         hostBadge={hostBadge}
         prHint={null}
         serviceSummary={null}

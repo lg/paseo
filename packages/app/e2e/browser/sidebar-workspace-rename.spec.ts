@@ -75,10 +75,12 @@ test.describe("Sidebar workspace rename", () => {
   });
 });
 
+// The switch lives in Settings > Sidebar.
 async function toggleBackgroundWorkspaces(page: Page): Promise<void> {
-  await page.getByLabel("Display preferences", { exact: true }).click();
-  await page.getByRole("menuitem", { name: "Show background", exact: true }).click();
-  await page.keyboard.press("Escape");
+  await page.goto("/settings/sidebar");
+  await page.getByTestId("sidebar-show-background-toggle").click();
+  await page.getByTestId("settings-back-to-workspace").filter({ visible: true }).first().click();
+  await expect(page.getByTestId("sidebar-show-background-toggle")).toHaveCount(0);
 }
 
 async function expectWorkspaceInSidebar(page: Page, workspaceId: string): Promise<void> {
@@ -92,7 +94,9 @@ async function expectWorkspaceHidden(page: Page, workspaceId: string): Promise<v
 
 async function reconnectApp(page: Page): Promise<void> {
   await page.reload();
-  await expect(page.getByLabel("Display preferences", { exact: true })).toBeVisible();
+  await expect(page.locator('[data-testid="sidebar-settings"]:visible')).toBeVisible({
+    timeout: 30_000,
+  });
 }
 
 async function expectWorkerOpen(page: Page): Promise<void> {

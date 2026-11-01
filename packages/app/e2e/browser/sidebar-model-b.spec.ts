@@ -1,28 +1,23 @@
+import type { Locator } from "@playwright/test";
 import { test, expect, type Page } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import { gotoWorkspace, clickNewTerminal } from "../support/helpers/launcher";
 import { seedWorkspace, type SeededWorkspace } from "../support/helpers/seed-client";
 import { seedMockAgentWorkspace } from "../support/helpers/mock-agent";
 import { getServerId } from "../support/helpers/server-id";
-import { projectEquivalenceViewKey } from "../support/helpers/project-view-key";
-import { selectSidebarStatusGrouping } from "../support/helpers/sidebar";
-import { waitForSidebarHydration } from "../support/helpers/workspace-ui";
+import { openNewWorkspaceMenu, waitForSidebarHydration } from "../support/helpers/workspace-ui";
 
-// Model B sidebar shape: every project — git or non-git, single- or
-// multi-workspace — renders as the same expandable parent, the deepest sidebar
-// level is the workspace row, and tabs/agents/terminals NEVER appear in the
-// sidebar. These specs prove all three invariants end to end.
+// Model B sidebar shape: every project — git or non-git — gets a button in the
+// `+` menu at the top of the sidebar, the deepest sidebar level is the workspace row, and
+// tabs/agents/terminals NEVER appear in the sidebar. These specs prove all three
+// invariants end to end.
 
 function workspaceRow(page: Page, workspaceId: string) {
   return page.getByTestId(`sidebar-workspace-row-${getServerId()}:${workspaceId}`);
 }
 
-function projectRow(page: Page, projectKey: string) {
-  return page.getByTestId(`sidebar-project-row-${projectEquivalenceViewKey(projectKey)}`);
-}
-
-function projectNewWorktreeIcon(page: Page, projectKey: string) {
-  return page.getByTestId(`sidebar-project-new-worktree-${projectEquivalenceViewKey(projectKey)}`);
+function projectLauncherButton(menu: Locator, project: SeededWorkspace) {
+  return menu.getByTestId(`sidebar-project-launcher-${getServerId()}-${project.projectId}`);
 }
 
 async function seedSecondWorkspace(seeded: SeededWorkspace, title: string): Promise<string> {
@@ -39,7 +34,7 @@ async function seedSecondWorkspace(seeded: SeededWorkspace, title: string): Prom
 test.describe("Model B sidebar shape", () => {
   test.describe.configure({ timeout: 180_000 });
 
-  test("git and non-git projects both render as expandable parents, both show a per-row New workspace icon, and the global button covers both", async ({
+  test("git and non-git projects both show every workspace row and a launcher button, and the global button covers both", async ({
     page,
   }) => {
     const gitProject = await seedWorkspace({ repoPrefix: "model-b-git-" });
@@ -52,28 +47,19 @@ test.describe("Model B sidebar shape", () => {
       await gotoAppShell(page);
       await waitForSidebarHydration(page);
 
-      // Both projects are expandable parents — the non-git one is NOT flattened
-      // into a bare workspace link.
-      await expect(projectRow(page, gitProject.projectKey)).toBeVisible({ timeout: 30_000 });
-      await expect(projectRow(page, nonGitProject.projectKey)).toBeVisible({ timeout: 30_000 });
-
-      // Each parent shows both of its workspace rows underneath.
+      // Every workspace row of both projects shows.
       await expect(workspaceRow(page, gitProject.workspaceId)).toBeVisible({ timeout: 30_000 });
       await expect(workspaceRow(page, gitSecondId)).toBeVisible({ timeout: 30_000 });
       await expect(workspaceRow(page, nonGitProject.workspaceId)).toBeVisible({ timeout: 30_000 });
       await expect(workspaceRow(page, nonGitSecondId)).toBeVisible({ timeout: 30_000 });
 
-      // Both projects show a per-row New workspace icon (revealed on hover): the
-      // git project can branch off a worktree, and the non-git project can add
-      // another workspace because the host supports workspaceMultiplicity.
-      await projectRow(page, gitProject.projectKey).hover();
-      await expect(projectNewWorktreeIcon(page, gitProject.projectKey)).toBeVisible({
-        timeout: 30_000,
-      });
-      await projectRow(page, nonGitProject.projectKey).hover();
-      await expect(projectNewWorktreeIcon(page, nonGitProject.projectKey)).toBeVisible({
-        timeout: 30_000,
-      });
+      // Both projects get a launcher button: the git project can branch off a
+      // worktree, and the non-git project can add another workspace because the
+      // host supports workspaceMultiplicity.
+      const menu = await openNewWorkspaceMenu(page);
+      await expect(projectLauncherButton(menu, gitProject)).toBeVisible({ timeout: 30_000 });
+      await expect(projectLauncherButton(menu, nonGitProject)).toBeVisible({ timeout: 30_000 });
+      await page.keyboard.press("Escape");
 
       // The global new-workspace button is the universal entry — present for both
       // kinds regardless of their per-row affordance.
@@ -116,7 +102,7 @@ test.describe("Model B sidebar shape", () => {
     }
   });
 
-  test("status grouping shows only workspace rows and moves a single row when its status changes", async ({
+  test("the sidebar shows only workspace rows and moves a single row when its status changes", async ({
     page,
   }) => {
     const idleProject = await seedWorkspace({ repoPrefix: "model-b-status-idle-" });
@@ -131,9 +117,6 @@ test.describe("Model B sidebar shape", () => {
       await gotoAppShell(page);
       await waitForSidebarHydration(page);
       await expect(workspaceRow(page, idleProject.workspaceId)).toBeVisible({ timeout: 30_000 });
-
-      // Switch to status grouping.
-      await selectSidebarStatusGrouping(page);
 
       const sidebar = page.getByTestId("left-sidebar").filter({ visible: true }).first();
 
@@ -160,7 +143,7 @@ test.describe("Model B sidebar shape", () => {
       // the status view.
       await expect(sidebar.locator('[data-testid^="workspace-tab-"]')).toHaveCount(0);
 
-      // Status mode drops the project grouping, so each row leads its subtitle
+      // The sidebar has no project grouping, so each row leads its subtitle
       // with the project's icon to keep projects distinguishable.
       for (const workspaceId of [idleProject.workspaceId, activeMock.workspaceId]) {
         await expect(

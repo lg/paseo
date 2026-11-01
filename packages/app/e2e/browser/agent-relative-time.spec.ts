@@ -33,8 +33,6 @@ test("command center says just now for a fresh agent and ages advance", async ({
     await expect(page.getByTestId(`workspace-tab-tooltip-agent_${session.agentId}`)).toContainText(
       "3m ago",
     );
-
-    await expect(page.getByTestId("sidebar-workspace-timestamp").first()).toHaveText("3m");
   } finally {
     await session.cleanup();
   }

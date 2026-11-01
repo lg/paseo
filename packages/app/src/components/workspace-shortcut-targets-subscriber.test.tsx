@@ -12,7 +12,6 @@ import { useSessionStore, type WorkspaceDescriptor } from "@/stores/session-stor
 import { seedRuntimeWorkspaces } from "@/test/seed-session";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import { useSidebarOrderStore } from "@/stores/sidebar-order-store";
-import { useSidebarViewStore } from "@/stores/sidebar-view-store";
 import type { HostProfile } from "@/types/host-connection";
 import { WorkspaceShortcutTargetsSubscriber } from "./workspace-shortcut-targets-subscriber";
 import { SidebarModelProvider } from "./sidebar/sidebar-model";
@@ -89,10 +88,6 @@ describe("WorkspaceShortcutTargetsSubscriber", () => {
     useSidebarOrderStore.setState({
       projectOrder: [],
     });
-    useSidebarViewStore.setState({
-      groupMode: "project",
-      hostFilters: [],
-    });
 
     act(() => {
       setHostProfiles([hostProfile()]);
@@ -140,9 +135,8 @@ describe("WorkspaceShortcutTargetsSubscriber", () => {
     ]);
   });
 
-  it("publishes status-mode shortcut targets in visual status order", async () => {
+  it("publishes shortcut targets in visual status order", async () => {
     act(() => {
-      useSidebarViewStore.getState().setGroupMode("status");
       seedRuntimeWorkspaces(
         "srv",
         new Map([
@@ -207,45 +201,6 @@ describe("WorkspaceShortcutTargetsSubscriber", () => {
       { serverId: "srv", workspaceId: "ws-running-new" },
       { serverId: "srv", workspaceId: "ws-running-old" },
       { serverId: "srv", workspaceId: "ws-done" },
-    ]);
-  });
-
-  it("publishes shortcut targets from the visible host filter in project and status modes", async () => {
-    act(() => {
-      setHostProfiles([hostProfile("host-a"), hostProfile("host-b")]);
-      useSessionStore.getState().initializeSession("host-a", null as unknown as DaemonClient);
-      useSessionStore.getState().initializeSession("host-b", null as unknown as DaemonClient);
-      seedRuntimeWorkspaces(
-        "host-a",
-        new Map([["a-1", workspaceDescriptor({ id: "a-1", name: "Host A" })]]),
-      );
-      seedRuntimeWorkspaces(
-        "host-b",
-        new Map([["b-1", workspaceDescriptor({ id: "b-1", name: "Host B" })]]),
-      );
-      useSessionStore.getState().setHasHydratedWorkspaces("host-a", true);
-      useSessionStore.getState().setHasHydratedWorkspaces("host-b", true);
-      useSidebarViewStore.getState().toggleHostFilter("host-b");
-    });
-
-    await act(async () => {
-      root?.render(
-        <SidebarModelProvider>
-          <WorkspaceShortcutTargetsSubscriber enabled={true} />
-        </SidebarModelProvider>,
-      );
-    });
-
-    expect(useKeyboardShortcutsStore.getState().sidebarShortcutWorkspaceTargets).toEqual([
-      { serverId: "host-b", workspaceId: "b-1" },
-    ]);
-
-    await act(async () => {
-      useSidebarViewStore.getState().setGroupMode("status");
-    });
-
-    expect(useKeyboardShortcutsStore.getState().sidebarShortcutWorkspaceTargets).toEqual([
-      { serverId: "host-b", workspaceId: "b-1" },
     ]);
   });
 

@@ -100,8 +100,6 @@ export const ru: TranslationResources = {
       openInFocusedPane: "Открыть {{name}} в активной области",
       addProject: "Добавить проект",
       home: "Главная",
-      groupByProject: "Группировать по проекту",
-      groupByStatus: "Группировать по статусу",
       modelGroupLabel: "Модель",
       modelSearchKeywords: "Сменить, изменить, выбрать или установить модель",
       thinkingGroupLabel: "Мышление",
@@ -1154,54 +1152,6 @@ export const ru: TranslationResources = {
       done: "Готово",
       archived: "В архиве",
     },
-    display: {
-      showBackground: "Показать фоновые пространства",
-      trigger: "Настройки отображения",
-      heading: "Отображение",
-      sort: {
-        label: "Сортировка",
-        created: "Дата создания",
-        manual: "Вручную",
-        lastPrompt: "Последний запрос",
-        updateHost: "Обновите хосты для сортировки рабочих пространств",
-      },
-      grouping: {
-        label: "Группировка",
-        project: "Проект",
-        status: "Статус",
-        labels: "Метки",
-      },
-      titleSource: {
-        label: "Заголовок",
-        title: "Заголовок",
-        branch: "Имя ветки",
-      },
-      show: {
-        label: "Показывать",
-        branch: "Ветка",
-        project: "Проект",
-        host: "Хост",
-        changeRequest: "PR",
-        checks: "Проверки",
-        services: "Сервисы",
-        labels: "Метки",
-        diff: "Статистика изменений",
-        timestamp: "Последняя активность",
-      },
-      checks: {
-        iconAndText: "Значок и текст",
-        icon: "Только значок",
-        none: "Скрыто",
-      },
-      hostFilter: {
-        label: "Хост",
-        all: "Все хосты",
-      },
-      projectFilter: {
-        label: "Проект",
-        all: "Все проекты",
-      },
-    },
     filterEmpty: {
       title: "Нет подходящих рабочих пространств",
       description:
@@ -1269,7 +1219,6 @@ export const ru: TranslationResources = {
       },
       empty: {
         title: "Пока нет проектов",
-        description: "Добавьте проект, чтобы начать работу",
       },
     },
     workspace: {
@@ -2504,6 +2453,15 @@ export const ru: TranslationResources = {
         },
         moveUp: "Переместить вверх",
         moveDown: "Переместить вниз",
+        workspaces: {
+          title: "Рабочие пространства",
+          showBackground: "Показать фоновые пространства",
+          showBackgroundHint: "Включать пространства, которые агенты создали в фоне",
+        },
+        labels: {
+          description:
+            "Показывать только пространства с одной из выбранных меток. Если ничего не выбрано, показываются все",
+        },
       },
       fonts: {
         title: "Шрифты",
