@@ -1,0 +1,608 @@
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { View } from "react-native";
+import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import {
+  Bot,
+  CalendarClock,
+  Repeat,
+  Server,
+  MoreVertical,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  RotateCw,
+  Trash2,
+} from "lucide-react-native";
+import type { ScheduleTarget } from "@getpaseo/protocol/schedule/types";
+import { ProjectIconView } from "@/components/project-icon-view";
+import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
+import { ScheduleFormSheet } from "@/components/schedules/schedule-form-sheet";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useIsCompactFormFactor } from "@/constants/layout";
+import { isNative, isWeb } from "@/constants/platform";
+import { confirmScheduleDelete } from "@/schedules/confirm-schedule-delete";
+import {
+  sidebarDrawerRowActionStyle,
+  type SidebarDrawerDetailItem,
+  SidebarDrawerGroup,
+  SidebarDrawerRow,
+  SidebarDrawerRowAction,
+} from "@/components/sidebar/sidebar-drawer-group";
+import { useScheduleMutations } from "@/hooks/use-schedule-mutations";
+import { useSchedules, type AggregatedSchedule } from "@/hooks/use-schedules";
+import type { SidebarProjectEntry } from "@/hooks/use-sidebar-workspaces-list";
+import type { HostBadgeModel } from "@/hosts/appearance";
+import { HostCornerBadge } from "@/hosts/host-corner-badge";
+import {
+  resolveProjectIconHostBadge,
+  useProjectIconHostBadges,
+} from "@/hosts/use-project-icon-host-badges";
+import type { ProjectIconTarget } from "@/projects/icon-target";
+import { useProjectIcons } from "@/projects/icons";
+import { ScheduledHoverCard } from "@/components/sidebar/sidebar-scheduled-hover-card";
+import { useHosts } from "@/runtime/host-runtime";
+import { formatScheduledRunTime, listScheduledForSidebar } from "@/schedules/sidebar-scheduled";
+import { useSessionStore, type SessionState } from "@/stores/session-store";
+import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
+import { densityIconProps } from "@/styles/density";
+import { ICON_SIZE, type Theme } from "@/styles/theme";
+import { projectIconPlaceholderLabelFromDisplayName } from "@/utils/project-display-name";
+import { subscribeToRelativeTimeTick } from "@/utils/relative-time-ticker";
+import { formatCadence, resolveScheduleTitle } from "@/utils/schedule-format";
+import { shortenPath } from "@/utils/shorten-path";
+import { normalizeWorkspaceOpaqueId } from "@/utils/workspace-identity";
+
+const HOST_BADGE_SIZE = 10;
+
+const ThemedCalendarClock = withUnistyles(CalendarClock);
+const ThemedPlus = withUnistyles(Plus);
+const ThemedRepeat = withUnistyles(Repeat);
+const ThemedBot = withUnistyles(Bot);
+const ThemedServer = withUnistyles(Server);
+const ThemedPause = withUnistyles(Pause);
+const ThemedPlay = withUnistyles(Play);
+const ThemedRotateCw = withUnistyles(RotateCw);
+const ThemedMoreVertical = withUnistyles(MoreVertical);
+const ThemedPencil = withUnistyles(Pencil);
+const ThemedTrash2 = withUnistyles(Trash2);
+const foregroundColorMapping = (theme: Theme) => ({ color: theme.colors.foreground });
+const foregroundMutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
+const destructiveColorMapping = (theme: Theme) => ({ color: theme.colors.destructive });
+const editMenuIcon = <ThemedPencil size={ICON_SIZE.sm} uniProps={foregroundMutedColorMapping} />;
+const pauseMenuIcon = <ThemedPause size={ICON_SIZE.sm} uniProps={foregroundMutedColorMapping} />;
+const resumeMenuIcon = <ThemedPlay size={ICON_SIZE.sm} uniProps={foregroundMutedColorMapping} />;
+const runNowMenuIcon = (
+  <ThemedRotateCw size={ICON_SIZE.sm} uniProps={foregroundMutedColorMapping} />
+);
+const deleteMenuIcon = <ThemedTrash2 size={ICON_SIZE.sm} uniProps={destructiveColorMapping} />;
+const scheduledGroupIcon = (
+  <ThemedCalendarClock uniProps={densityIconProps("sm", foregroundMutedColorMapping)} />
+);
+
+type FormState =
+  | { mode: "closed" }
+  | { mode: "create" }
+  | { mode: "edit"; schedule: AggregatedSchedule };
+
+interface ScheduleProject {
+  viewKey: string;
+  projectName: string;
+}
+
+/**
+ * The active and paused schedules as the "Scheduled" drawer, above Archived: soonest run first,
+ * paused ones last. Each row shows when it next runs, and under its title how often and where.
+ * Pressing a row opens its edit sheet. Hovering one swaps its time for pause or resume, run now
+ * and a menu, and shows a card with the rest of its details. The header's + opens a new schedule.
+ */
+export function SidebarScheduled({
+  projects,
+  projectIconTargets,
+}: {
+  projects: readonly SidebarProjectEntry[];
+  projectIconTargets: readonly ProjectIconTarget[];
+}) {
+  const { t } = useTranslation();
+  const expanded = useSidebarCollapsedSectionsStore((state) => state.scheduledExpanded);
+  const toggleScheduledExpanded = useSidebarCollapsedSectionsStore(
+    (state) => state.toggleScheduledExpanded,
+  );
+  const { loadState } = useSchedules();
+  const now = useMinuteNow();
+  const schedules = useMemo(
+    () => (loadState.status === "loaded" ? listScheduledForSidebar(loadState.data, now) : []),
+    [loadState, now],
+  );
+  const showHost = useHosts().length > 1;
+  const iconByViewKey = useProjectIcons({ projects: projectIconTargets });
+  const projectIconHostBadges = useProjectIconHostBadges(projects);
+  const projectByPlacement = useMemo(() => {
+    const map = new Map<string, ScheduleProject>();
+    for (const project of projects) {
+      for (const host of project.hosts) {
+        map.set(`${host.serverId}:${host.projectId}`, {
+          viewKey: project.viewKey,
+          projectName: project.projectName,
+        });
+      }
+    }
+    return map;
+  }, [projects]);
+
+  const [form, setForm] = useState<FormState>({ mode: "closed" });
+  const openCreate = useCallback(() => setForm({ mode: "create" }), []);
+  const openEdit = useCallback(
+    (schedule: AggregatedSchedule) => setForm({ mode: "edit", schedule }),
+    [],
+  );
+  const closeForm = useCallback(() => setForm({ mode: "closed" }), []);
+  const newScheduleButton = useMemo(() => <NewScheduleButton onPress={openCreate} />, [openCreate]);
+
+  return (
+    <>
+      <SidebarDrawerGroup
+        label={t("sidebar.statusBucket.scheduled")}
+        icon={scheduledGroupIcon}
+        count={loadState.status === "loaded" ? String(schedules.length) : ""}
+        headerAction={newScheduleButton}
+        expanded={expanded}
+        onToggle={toggleScheduledExpanded}
+        rowCount={schedules.length}
+        rowsHaveDetail
+        name="scheduled"
+      >
+        {schedules.map((schedule) => (
+          <ScheduledRow
+            key={`${schedule.serverId}:${schedule.id}`}
+            schedule={schedule}
+            now={now}
+            showHost={showHost}
+            projectByPlacement={projectByPlacement}
+            iconByViewKey={iconByViewKey}
+            projectIconHostBadges={projectIconHostBadges}
+            onPress={openEdit}
+          />
+        ))}
+      </SidebarDrawerGroup>
+      <ScheduleFormSheet
+        serverId={form.mode === "edit" ? form.schedule.serverId : undefined}
+        visible={form.mode !== "closed"}
+        onClose={closeForm}
+        mode={form.mode === "edit" ? "edit" : "create"}
+        schedule={form.mode === "edit" ? form.schedule : undefined}
+      />
+    </>
+  );
+}
+
+const ScheduledRow = memo(function ScheduledRow({
+  schedule,
+  now,
+  showHost,
+  projectByPlacement,
+  iconByViewKey,
+  projectIconHostBadges,
+  onPress,
+}: {
+  schedule: AggregatedSchedule;
+  now: Date;
+  showHost: boolean;
+  projectByPlacement: ReadonlyMap<string, ScheduleProject>;
+  iconByViewKey: ReadonlyMap<string, string | null>;
+  projectIconHostBadges: ReturnType<typeof useProjectIconHostBadges>;
+  onPress: (schedule: AggregatedSchedule) => void;
+}) {
+  const { t } = useTranslation();
+  const { serverId, id } = schedule;
+  const title = resolveScheduleTitle(schedule);
+  const paused = schedule.status === "paused";
+  const projectId = useSessionStore((state) =>
+    selectScheduleProjectId(state, serverId, schedule.target),
+  );
+  const project = projectId ? (projectByPlacement.get(`${serverId}:${projectId}`) ?? null) : null;
+  const hostBadge = project
+    ? resolveProjectIconHostBadge(projectIconHostBadges, {
+        serverId,
+        projectName: project.projectName,
+      })
+    : null;
+  const iconDataUri = project ? (iconByViewKey.get(project.viewKey) ?? null) : null;
+  const targetLabel = useSessionStore((state) =>
+    selectScheduleTargetLabel(state, serverId, schedule.target, project?.projectName ?? null),
+  );
+  const cadence = formatCadence(schedule.cadence);
+  const isHeartbeat = schedule.target.type === "agent";
+  const detail = useMemo<SidebarDrawerDetailItem[]>(
+    () => [
+      // A heartbeat names the agent it wakes. A new-agent schedule's folder is left to the
+      // project icon and the hover card.
+      ...(isHeartbeat
+        ? [{ key: "agent", Icon: ThemedBot, text: targetLabel, keepWidth: true }]
+        : []),
+      { key: "cadence", Icon: ThemedRepeat, text: cadence },
+      ...(showHost ? [{ key: "host", Icon: ThemedServer, text: schedule.serverName }] : []),
+    ],
+    [cadence, isHeartbeat, schedule.serverName, showHost, targetLabel],
+  );
+
+  // Like the old Schedules screen: a heartbeat (a schedule on an existing agent) only edits and
+  // deletes, a new-agent schedule also pauses, resumes and runs now.
+  const canRun = schedule.target.type === "new-agent";
+  // Touch has no hover, so the menu stays up in place of the time, like on workspace rows.
+  const isCompact = useIsCompactFormFactor();
+  const isTouch = isNative || isCompact;
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const mutations = useScheduleMutations({ serverId });
+  const [pending, setPending] = useState<ScheduledRowAction | null>(null);
+  const runAction = useCallback((key: ScheduledRowAction, action: () => Promise<void>) => {
+    setPending(key);
+    // Mutations roll back their own optimistic writes on error and refetch on settle.
+    void action()
+      .catch(() => undefined)
+      .finally(() => setPending(null));
+  }, []);
+  const handleToggle = useCallback(
+    () =>
+      runAction("toggle", () =>
+        paused ? mutations.resumeSchedule(id) : mutations.pauseSchedule(id),
+      ),
+    [id, mutations, paused, runAction],
+  );
+  const handleRunNow = useCallback(
+    () => runAction("run", () => mutations.runScheduleNow(id)),
+    [id, mutations, runAction],
+  );
+  const handleDelete = useCallback(
+    () =>
+      runAction("delete", async () => {
+        if (await confirmScheduleDelete(schedule)) await mutations.deleteSchedule(id);
+      }),
+    [id, mutations, runAction, schedule],
+  );
+  const handlePress = useCallback(() => onPress(schedule), [onPress, schedule]);
+
+  const renderIcon = useCallback(
+    (isHovered: boolean) => (
+      <ScheduleIcon
+        project={project}
+        iconDataUri={iconDataUri}
+        hostBadge={hostBadge}
+        isHovered={isHovered}
+        testID={`sidebar-scheduled-host-badge-${serverId}:${id}`}
+      />
+    ),
+    [hostBadge, iconDataUri, id, project, serverId],
+  );
+  const showQuickActions = canRun && !isTouch;
+  const renderActions = useCallback(
+    () => (
+      <>
+        {showQuickActions ? (
+          <>
+            <SidebarDrawerRowAction
+              renderIcon={paused ? renderResumeIcon : renderPauseIcon}
+              label={t(paused ? "sidebar.scheduled.resume" : "sidebar.scheduled.pause")}
+              pending={pending === "toggle"}
+              disabled={pending !== null}
+              onPress={handleToggle}
+              testID={`sidebar-scheduled-${paused ? "resume" : "pause"}-${serverId}:${id}`}
+            />
+            <SidebarDrawerRowAction
+              renderIcon={renderRunNowIcon}
+              label={t("sidebar.scheduled.runNow")}
+              pending={pending === "run"}
+              disabled={pending !== null}
+              onPress={handleRunNow}
+              testID={`sidebar-scheduled-run-${serverId}:${id}`}
+            />
+          </>
+        ) : null}
+        <ScheduledRowMenu
+          schedule={schedule}
+          canRun={canRun}
+          pending={pending}
+          open={menuOpen}
+          onOpenChange={setMenuOpen}
+          onEdit={handlePress}
+          onToggle={handleToggle}
+          onRunNow={handleRunNow}
+          onDelete={handleDelete}
+        />
+      </>
+    ),
+    [
+      canRun,
+      handleDelete,
+      handlePress,
+      handleRunNow,
+      handleToggle,
+      id,
+      menuOpen,
+      paused,
+      pending,
+      schedule,
+      serverId,
+      showQuickActions,
+      t,
+    ],
+  );
+
+  return (
+    <ScheduledHoverCard
+      schedule={schedule}
+      targetLabel={targetLabel}
+      showHost={showHost}
+      disabled={menuOpen}
+    >
+      <SidebarDrawerRow
+        renderIcon={renderIcon}
+        label={title}
+        detail={detail}
+        trailingLabel={
+          paused ? t("sidebar.scheduled.paused") : formatScheduledRunTime(schedule.nextRunAt, now)
+        }
+        renderActions={renderActions}
+        actionCount={showQuickActions ? 3 : 1}
+        actionsPending={pending !== null || menuOpen || isTouch}
+        dimmed={paused}
+        onPress={handlePress}
+        accessibilityLabel={`${title}, ${paused ? t("sidebar.scheduled.paused") : t("sidebar.statusBucket.scheduled")}`}
+        testID={`sidebar-scheduled-row-${serverId}:${id}`}
+      />
+    </ScheduledHoverCard>
+  );
+});
+
+type ScheduledRowAction = "toggle" | "run" | "delete";
+
+/** Every action the old Schedules screen's row menu had. */
+function ScheduledRowMenu({
+  schedule,
+  canRun,
+  pending,
+  open,
+  onOpenChange,
+  onEdit,
+  onToggle,
+  onRunNow,
+  onDelete,
+}: {
+  schedule: AggregatedSchedule;
+  canRun: boolean;
+  pending: ScheduledRowAction | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onEdit: () => void;
+  onToggle: () => void;
+  onRunNow: () => void;
+  onDelete: () => void;
+}) {
+  const { t } = useTranslation();
+  const key = `${schedule.serverId}:${schedule.id}`;
+  const paused = schedule.status === "paused";
+  return (
+    <DropdownMenu compactMode="sheet" open={open} onOpenChange={onOpenChange}>
+      <DropdownMenuTrigger
+        hitSlop={2}
+        style={sidebarDrawerRowActionStyle}
+        accessibilityRole={isWeb ? undefined : "button"}
+        accessibilityLabel={t("sidebar.scheduled.actions")}
+        testID={`sidebar-scheduled-kebab-${key}`}
+      >
+        {renderKebabIcon}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" width={220} sheetTitle={resolveScheduleTitle(schedule)}>
+        <DropdownMenuItem
+          leading={editMenuIcon}
+          onSelect={onEdit}
+          testID={`sidebar-scheduled-menu-edit-${key}`}
+        >
+          {t("sidebar.scheduled.edit")}
+        </DropdownMenuItem>
+        {canRun ? (
+          <>
+            <DropdownMenuItem
+              leading={paused ? resumeMenuIcon : pauseMenuIcon}
+              status={pending === "toggle" ? "pending" : "idle"}
+              onSelect={onToggle}
+              testID={`sidebar-scheduled-menu-${paused ? "resume" : "pause"}-${key}`}
+            >
+              {t(paused ? "sidebar.scheduled.resume" : "sidebar.scheduled.pause")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              leading={runNowMenuIcon}
+              status={pending === "run" ? "pending" : "idle"}
+              onSelect={onRunNow}
+              testID={`sidebar-scheduled-menu-run-${key}`}
+            >
+              {t("sidebar.scheduled.runNow")}
+            </DropdownMenuItem>
+          </>
+        ) : null}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          leading={deleteMenuIcon}
+          destructive
+          status={pending === "delete" ? "pending" : "idle"}
+          onSelect={onDelete}
+          testID={`sidebar-scheduled-menu-delete-${key}`}
+        >
+          {t("sidebar.scheduled.delete")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function renderKebabIcon({ hovered }: { hovered?: boolean }) {
+  return (
+    <ThemedMoreVertical
+      size={ICON_SIZE.sm}
+      uniProps={hovered ? foregroundColorMapping : foregroundMutedColorMapping}
+    />
+  );
+}
+
+function ScheduleIcon({
+  project,
+  iconDataUri,
+  hostBadge,
+  isHovered,
+  testID,
+}: {
+  project: ScheduleProject | null;
+  iconDataUri: string | null;
+  hostBadge: HostBadgeModel | null;
+  isHovered: boolean;
+  testID: string;
+}) {
+  // A schedule whose project the sidebar doesn't know shows the group's clock instead.
+  if (!project) {
+    return (
+      <View style={styles.fallbackIcon}>
+        <ThemedCalendarClock size={ICON_SIZE.sm} uniProps={foregroundMutedColorMapping} />
+      </View>
+    );
+  }
+  return (
+    <>
+      <ProjectIconView
+        iconDataUri={iconDataUri}
+        initial={projectIconPlaceholderLabelFromDisplayName(project.projectName)
+          .charAt(0)
+          .toUpperCase()}
+        projectViewKey={project.viewKey}
+        size={ICON_SIZE.md}
+        textStyle={styles.iconFallbackText}
+      />
+      {hostBadge ? (
+        <HostCornerBadge
+          badge={hostBadge}
+          size={HOST_BADGE_SIZE}
+          backdrop={isHovered ? "surfaceSidebarHover" : "surfaceSidebar"}
+          style={styles.hostBadgePosition}
+          testID={testID}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function NewScheduleButton({ onPress }: { onPress: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <ToolbarButton
+      label={t("sidebar.scheduled.newSchedule")}
+      compact
+      hitSlop={4}
+      onPress={onPress}
+      testID="sidebar-scheduled-new"
+    >
+      <ThemedPlus size={ICON_SIZE.sm} uniProps={foregroundMutedColorMapping} />
+    </ToolbarButton>
+  );
+}
+
+function renderPauseIcon({ hovered }: { hovered?: boolean }) {
+  return (
+    <ThemedPause
+      size={ICON_SIZE.sm}
+      uniProps={hovered ? foregroundColorMapping : foregroundMutedColorMapping}
+    />
+  );
+}
+
+function renderResumeIcon({ hovered }: { hovered?: boolean }) {
+  return (
+    <ThemedPlay
+      size={ICON_SIZE.sm}
+      uniProps={hovered ? foregroundColorMapping : foregroundMutedColorMapping}
+    />
+  );
+}
+
+function renderRunNowIcon({ hovered }: { hovered?: boolean }) {
+  return (
+    <ThemedRotateCw
+      size={ICON_SIZE.sm}
+      uniProps={hovered ? foregroundColorMapping : foregroundMutedColorMapping}
+    />
+  );
+}
+
+/**
+ * The project a schedule works in: its agent's workspace for a heartbeat, or the project rooted at
+ * its directory for a new-agent schedule.
+ */
+function selectScheduleProjectId(
+  state: { sessions: Record<string, SessionState | undefined> },
+  serverId: string,
+  target: ScheduleTarget,
+): string | null {
+  const session = state.sessions[serverId];
+  if (!session) return null;
+  let cwd: string;
+  if (target.type === "agent") {
+    const agent = session.agents.get(target.agentId);
+    if (!agent) return null;
+    const workspaceId = normalizeWorkspaceOpaqueId(agent.workspaceId);
+    const workspace = workspaceId ? session.workspaces.get(workspaceId) : undefined;
+    if (workspace) return workspace.projectId;
+    cwd = agent.cwd;
+  } else {
+    cwd = target.config.cwd;
+  }
+  const root = cwd.trim();
+  for (const project of session.projects.values()) {
+    if (project.projectRootPath === root) return project.projectId;
+  }
+  return null;
+}
+
+/** What a schedule works on: its agent's title for a heartbeat, else its project or folder. */
+function selectScheduleTargetLabel(
+  state: { sessions: Record<string, SessionState | undefined> },
+  serverId: string,
+  target: ScheduleTarget,
+  projectName: string | null,
+): string {
+  if (target.type === "agent") {
+    const agent = state.sessions[serverId]?.agents.get(target.agentId);
+    if (!agent) return "Agent unavailable";
+    return agent.title?.trim() || "Untitled agent";
+  }
+  return projectName ?? shortenPath(target.config.cwd);
+}
+
+/** The current time, moved along every minute so expiry and day blocks stay current. */
+function useMinuteNow(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => subscribeToRelativeTimeTick("minute", () => setNow(new Date())), []);
+  return now;
+}
+
+const styles = StyleSheet.create({
+  // Overhangs the icon's bottom-left corner, by the same amount as the status badge on live rows.
+  hostBadgePosition: {
+    left: -4,
+    bottom: -4,
+  },
+  iconFallbackText: {
+    fontSize: 9,
+  },
+  fallbackIcon: {
+    width: ICON_SIZE.md,
+    height: ICON_SIZE.md,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+});

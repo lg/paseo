@@ -23,6 +23,19 @@ export class ScheduleSession {
     this.logger = options.logger;
   }
 
+  /** Forwards every schedule change as `schedule.update` until the returned function runs. */
+  observeChanges(): () => void {
+    return this.scheduleService.subscribe((change) => {
+      this.host.emit({
+        type: "schedule.update",
+        payload:
+          change.kind === "upsert"
+            ? { kind: "upsert", schedule: this.toScheduleSummary(change.schedule) }
+            : change,
+      });
+    });
+  }
+
   private toScheduleSummary(
     schedule: Awaited<ReturnType<ScheduleService["inspect"]>>,
   ): Extract<
