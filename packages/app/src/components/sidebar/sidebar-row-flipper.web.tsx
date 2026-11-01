@@ -31,8 +31,6 @@ function prefersReducedMotion(): boolean {
 }
 
 interface SidebarRowFlipperProps {
-  /** Changing this (e.g. the grouping mode) swaps the whole list without animating. */
-  resetKey: string;
   children: ReactNode;
 }
 
@@ -44,8 +42,8 @@ interface SidebarRowFlipperProps {
 export class SidebarRowFlipper extends Component<SidebarRowFlipperProps> {
   private readonly removedRows = new RemovedRowMemory();
 
-  getSnapshotBeforeUpdate(previous: SidebarRowFlipperProps): Map<string, number> | null {
-    if (previous.resetKey !== this.props.resetKey || prefersReducedMotion()) return null;
+  getSnapshotBeforeUpdate(): Map<string, number> | null {
+    if (prefersReducedMotion()) return null;
     return measureTops(findRows());
   }
 

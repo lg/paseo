@@ -55,15 +55,7 @@ export async function migrateAppSettings(
   }
 
   if (migrated !== settings) {
-    const storedSidebarRowItems = stored?.sidebarRowItems ?? {};
-    await storage.setItem(
-      APP_SETTINGS_KEY,
-      JSON.stringify({
-        ...stored,
-        ...migrated,
-        sidebarRowItems: { ...storedSidebarRowItems, ...migrated.sidebarRowItems },
-      }),
-    );
+    await storage.setItem(APP_SETTINGS_KEY, JSON.stringify({ ...stored, ...migrated }));
   }
 
   await storage.setItem(SETTINGS_MIGRATIONS_KEY, JSON.stringify({ applied: [...applied] }));

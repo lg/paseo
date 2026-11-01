@@ -5,7 +5,11 @@ import { decodeWorkspaceIdFromPathSegment } from "@/utils/host-routes";
 import { connectDaemonClient, loadProtocolSchemas } from "./daemon-client-loader";
 import { daemonWsRoutePattern } from "./daemon-port";
 import { projectEquivalenceViewKey } from "./project-view-key";
-import { expectWorkspaceHeader } from "./workspace-ui";
+import {
+  expectWorkspaceHeader,
+  newWorkspaceMenuProjectButton,
+  openNewWorkspaceMenu,
+} from "./workspace-ui";
 import { withProjectOwnership } from "./project-ownership";
 
 type NewWorkspaceDaemonClient = Pick<
@@ -186,12 +190,9 @@ export async function openNewWorkspaceComposer(
   page: Page,
   input: { projectKey: string; projectDisplayName: string },
 ): Promise<void> {
-  const projectViewKey = projectEquivalenceViewKey(input.projectKey);
-  const projectRow = page.getByTestId(`sidebar-project-row-${projectViewKey}`).first();
-  await expect(projectRow).toBeVisible({ timeout: 30_000 });
-  await projectRow.hover();
-
-  const button = page.getByTestId(`sidebar-project-new-worktree-${projectViewKey}`).first();
+  // The project's button in the `+` menu at the top of the sidebar.
+  const menu = await openNewWorkspaceMenu(page);
+  const button = newWorkspaceMenuProjectButton(menu, input.projectDisplayName);
   await expect(button).toBeVisible({ timeout: 30_000 });
   await button.click();
 

@@ -77,7 +77,7 @@ async function openNewWorkspaceFromContextProject(
     primaryLabel: PRIMARY_HOST_LABEL,
   });
   await expect(
-    page.getByTestId(`sidebar-project-row-${scenario.selectedProjectViewKey}`),
+    page.getByTestId(`sidebar-workspace-row-${getServerId()}:${scenario.contextWorkspaceId}`),
   ).toBeVisible();
   await switchWorkspaceViaSidebar({
     page,

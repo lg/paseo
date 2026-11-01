@@ -21,7 +21,6 @@ import {
   selectNewWorkspaceProject,
   submitNewWorkspaceEmpty,
 } from "../support/helpers/new-workspace";
-import { selectSidebarStatusGrouping } from "../support/helpers/sidebar";
 import { killProcessTree, spawnTsx } from "../support/helpers/spawn-node";
 import { waitForSidebarHydration } from "../support/helpers/workspace-ui";
 import { getVisibleWorkspaceAgentTabIds } from "../support/helpers/workspace-tabs";
@@ -360,10 +359,11 @@ async function expectWorkspaceRowDoesNotShowIndicator(
   page: Page,
   input: { serverId: string; workspaceId: string; indicator: string },
 ) {
-  const row = page.getByTestId(`sidebar-workspace-row-${input.serverId}:${input.workspaceId}`);
-  await expect(row).toBeVisible({ timeout: 30_000 });
+  const rowTestId = `sidebar-workspace-row-${input.serverId}:${input.workspaceId}`;
+  await expect(page.getByTestId(rowTestId)).toBeVisible({ timeout: 30_000 });
+  // The sidebar shows a row's status by the group it sits in.
   await expect(
-    row.locator(`[data-testid="workspace-status-indicator-${input.indicator}"]`),
+    page.getByTestId(`sidebar-status-group-rows-${input.indicator}`).getByTestId(rowTestId),
   ).toHaveCount(0, { timeout: 5_000 });
 }
 
@@ -371,7 +371,6 @@ async function expectWorkspaceRowInStatusBucket(
   page: Page,
   input: { serverId: string; workspaceId: string; bucket: string },
 ) {
-  await selectSidebarStatusGrouping(page);
   await expect(
     page
       .getByTestId(`sidebar-status-group-rows-${input.bucket}`)

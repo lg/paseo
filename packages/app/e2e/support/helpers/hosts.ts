@@ -137,34 +137,6 @@ export async function waitForConnectedHost(
   await expect(host).not.toBeVisible();
 }
 
-export async function openSidebarDisplayPreferences(page: Page): Promise<void> {
-  await page.getByTestId("sidebar-display-preferences-menu").click();
-  await expect(page.getByTestId("sidebar-display-preferences-content")).toBeVisible({
-    timeout: 10_000,
-  });
-}
-
-// Host filters live a page below the display-preferences root, so the filter rows only exist
-// after walking into that branch.
-export async function openSidebarHostFilter(page: Page): Promise<void> {
-  await openSidebarDisplayPreferences(page);
-  await page.getByTestId("sidebar-display-host-filter").click();
-}
-
-// A host's filter row carries a status dot on the left next to its label.
-export async function expectHostFilterRow(page: Page, serverId: string): Promise<void> {
-  await expect(page.getByTestId(`sidebar-host-filter-${serverId}`)).toBeVisible();
-  await expect(page.getByTestId(`sidebar-host-filter-status-${serverId}`)).toBeVisible();
-}
-
-export async function toggleHostFilter(page: Page, serverId: string): Promise<void> {
-  await page.getByTestId(`sidebar-host-filter-${serverId}`).click();
-}
-
-export async function selectAllHostsFilter(page: Page): Promise<void> {
-  await page.getByTestId("sidebar-host-filter-all").click();
-}
-
 export async function openHostAppearanceSettings(page: Page, serverId: string): Promise<void> {
   await openSettings(page);
   await selectSettingsHost(page, serverId);
