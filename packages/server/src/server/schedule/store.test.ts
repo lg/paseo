@@ -5,7 +5,7 @@ import { Writable } from "node:stream";
 import pino from "pino";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { createTestLogger } from "../../test-utils/test-logger.js";
-import { ScheduleStore } from "./store.js";
+import { ScheduleStore, type ScheduleChange } from "./store.js";
 
 describe("ScheduleStore", () => {
   let tempDir: string;
@@ -168,6 +168,40 @@ describe("ScheduleStore", () => {
 
     expect(await store.get(created.id)).toBeNull();
     expect(await store.list()).toEqual([]);
+  });
+
+  test("reports each write and delete to its change listener", async () => {
+    const changes: ScheduleChange[] = [];
+    const observed = new ScheduleStore(tempDir, createTestLogger(), (change) =>
+      changes.push(change),
+    );
+    const created = await observed.create({
+      name: null,
+      prompt: "Check status",
+      cadence: { type: "every", everyMs: 30_000 },
+      target: { type: "new-agent", config: { provider: "claude", cwd: tempDir } },
+      status: "active",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      nextRunAt: "2026-01-01T00:00:30.000Z",
+      lastRunAt: null,
+      pausedAt: null,
+      expiresAt: null,
+      maxRuns: null,
+      runs: [],
+    });
+    const paused = await observed.update(created.id, (schedule) => ({
+      ...schedule,
+      status: "paused",
+    }));
+    await observed.update(created.id, (schedule) => schedule);
+    await observed.delete(created.id);
+
+    expect(changes).toEqual([
+      { kind: "upsert", schedule: created },
+      { kind: "upsert", schedule: paused },
+      { kind: "remove", scheduleId: created.id },
+    ]);
   });
 
   test("serializes concurrent updates on one schedule without losing writes", async () => {

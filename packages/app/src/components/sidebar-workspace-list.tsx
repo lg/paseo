@@ -14,6 +14,8 @@ import { type GestureType } from "react-native-gesture-handler";
 import { ExternalLink } from "lucide-react-native";
 import { SidebarRowFlipper } from "@/components/sidebar/sidebar-row-flipper";
 import { SidebarArchivedWorkspaces } from "@/components/sidebar/sidebar-archived-workspaces";
+import { SidebarDrawers } from "@/components/sidebar/sidebar-drawer-group";
+import { SidebarScheduled } from "@/components/sidebar/sidebar-scheduled";
 import { useArchivedWorkspaces } from "@/workspace/use-archived-workspaces";
 import { useHosts } from "@/runtime/host-runtime";
 import type { PinnedSidebarGroups } from "@/hooks/use-sidebar-pins";
@@ -217,15 +219,18 @@ export function SidebarWorkspaceList({
   const footer = (
     <>
       {listFooterComponent}
-      <SidebarArchivedWorkspaces
-        workspaces={archived.workspaces}
-        hasMore={archived.hasMore}
-        total={archived.total}
-        projects={projects}
-        projectIconTargets={projectIconTargets}
-        onWorkspacePress={onWorkspacePress}
-        onEndVisibleChange={archived.setEndVisible}
-      />
+      <SidebarDrawers>
+        <SidebarScheduled projects={projects} projectIconTargets={projectIconTargets} />
+        <SidebarArchivedWorkspaces
+          workspaces={archived.workspaces}
+          hasMore={archived.hasMore}
+          total={archived.total}
+          projects={projects}
+          projectIconTargets={projectIconTargets}
+          onWorkspacePress={onWorkspacePress}
+          onEndVisibleChange={archived.setEndVisible}
+        />
+      </SidebarDrawers>
     </>
   );
 

@@ -4,7 +4,7 @@ import { Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { ChevronDown, ChevronRight } from "lucide-react-native";
 import { PressHighlight as Pressable } from "@/components/ui/press-highlight";
-import { isWeb as platformIsWeb } from "@/constants/platform";
+import { isNative, isWeb as platformIsWeb } from "@/constants/platform";
 import { density, densityIconBox, densityIconProps } from "@/styles/density";
 
 const mutedIconProps = densityIconProps("sm", (theme) => ({
@@ -18,6 +18,7 @@ export function SidebarStatusGroupHeader({
   label,
   icon,
   count,
+  hoverAction,
   collapsed,
   onToggle,
   testID,
@@ -25,6 +26,8 @@ export function SidebarStatusGroupHeader({
   label: string;
   icon: ReactNode;
   count: string;
+  /** A button shown next to the count on hover, and always on native. */
+  hoverAction?: ReactNode;
   collapsed: boolean;
   onToggle: () => void;
   testID: string;
@@ -57,6 +60,9 @@ export function SidebarStatusGroupHeader({
             </Text>
           </View>
         </View>
+        {hoverAction && (isHovered || isNative) ? (
+          <View style={styles.hoverActionSlot}>{hoverAction}</View>
+        ) : null}
         <Text style={styles.count}>{count}</Text>
       </Pressable>
     </View>
@@ -117,6 +123,11 @@ const styles = StyleSheet.create((theme) => ({
     fontWeight: "400",
     minWidth: 0,
     flexShrink: 1,
+  },
+  // No height of its own, so a button taller than the row overhangs it instead of growing it.
+  hoverActionSlot: {
+    height: 0,
+    justifyContent: "center",
   },
   count: {
     color: theme.colors.foregroundExtraMuted,

@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import type { AggregatedSchedule } from "@/schedules/aggregated-schedules";
+import { formatScheduledRunTime, listScheduledForSidebar } from "@/schedules/sidebar-scheduled";
+
+const NOW = new Date(2026, 9, 31, 10, 0);
+
+function scheduleId(entry: AggregatedSchedule): string {
+  return entry.id;
+}
+
+function schedule(
+  id: string,
+  fields: Partial<Pick<AggregatedSchedule, "name" | "status" | "nextRunAt" | "expiresAt">>,
+): AggregatedSchedule {
+  return {
+    id,
+    name: id,
+    prompt: "Check status",
+    cadence: { type: "cron", expression: "0 9 * * *" },
+    target: { type: "new-agent", config: { provider: "claude", cwd: "/repo" } },
+    status: "active",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    updatedAt: "2026-10-01T00:00:00.000Z",
+    nextRunAt: null,
+    lastRunAt: null,
+    pausedAt: null,
+    expiresAt: null,
+    maxRuns: null,
+    serverId: "srv",
+    serverName: "Host",
+    ...fields,
+  };
+}
+
+describe("listScheduledForSidebar", () => {
+  it("lists active schedules soonest first, then paused ones by title", () => {
+    const list = listScheduledForSidebar(
+      [
+        schedule("later", { nextRunAt: new Date(2026, 10, 3, 9).toISOString() }),
+        schedule("b-paused", {
+          status: "paused",
+          nextRunAt: new Date(2026, 9, 31, 11).toISOString(),
+        }),
+        schedule("today", { nextRunAt: new Date(2026, 9, 31, 11).toISOString() }),
+        schedule("due", { nextRunAt: new Date(2026, 9, 31, 9).toISOString() }),
+        schedule("a-paused", { status: "paused" }),
+      ],
+      NOW,
+    );
+
+    expect(list.map(scheduleId)).toEqual(["due", "today", "later", "a-paused", "b-paused"]);
+  });
+
+  it("leaves out finished and expired schedules", () => {
+    const list = listScheduledForSidebar(
+      [
+        schedule("finished", { status: "completed" }),
+        schedule("expired", { expiresAt: new Date(2026, 9, 31, 9).toISOString() }),
+        schedule("expiring", {
+          expiresAt: new Date(2026, 9, 31, 12).toISOString(),
+          nextRunAt: new Date(2026, 9, 31, 11).toISOString(),
+        }),
+      ],
+      NOW,
+    );
+
+    expect(list.map(scheduleId)).toEqual(["expiring"]);
+  });
+});
+
+describe("formatScheduledRunTime", () => {
+  function time(date: Date): string {
+    return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  }
+
+  it("shows the time today, the weekday within the week and the date after", () => {
+    const today = new Date(2026, 9, 31, 20);
+    const sunday = new Date(2026, 10, 1, 9);
+    const friday = new Date(2026, 10, 6, 9);
+    // Today's weekday again a week out, so it shows the date instead.
+    const nextSaturday = new Date(2026, 10, 7, 9);
+
+    expect(formatScheduledRunTime(today.toISOString(), NOW)).toBe(time(today));
+    expect(formatScheduledRunTime(new Date(2026, 9, 31, 9).toISOString(), NOW)).toBe(
+      time(new Date(2026, 9, 31, 9)),
+    );
+    expect(formatScheduledRunTime(sunday.toISOString(), NOW)).toBe(
+      `${sunday.toLocaleDateString(undefined, { weekday: "short" })} ${time(sunday)}`,
+    );
+    expect(formatScheduledRunTime(friday.toISOString(), NOW)).toBe(
+      `${friday.toLocaleDateString(undefined, { weekday: "short" })} ${time(friday)}`,
+    );
+    expect(formatScheduledRunTime(nextSaturday.toISOString(), NOW)).toBe(
+      nextSaturday.toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+    );
+    expect(formatScheduledRunTime(null, NOW)).toBe("");
+  });
+});

@@ -7,6 +7,7 @@ import {
   toggleArchivedExpanded,
   togglePinnedCollapsed,
   toggleProjectCollapsed,
+  toggleScheduledExpanded,
   toggleWorkspaceGroupCollapsed,
 } from "@/stores/sidebar-collapsed-sections-store/state";
 
@@ -16,6 +17,7 @@ function emptyState(): CollapsedProjectsState {
     collapsedWorkspaceGroupKeys: new Set(),
     collapsedPinned: false,
     archivedExpanded: false,
+    scheduledExpanded: false,
   };
 }
 
@@ -38,6 +40,7 @@ describe("sidebar collapsed projects transitions", () => {
       collapsedWorkspaceGroupKeys: new Set(["running"]),
       collapsedPinned: true,
       archivedExpanded: true,
+      scheduledExpanded: false,
     };
 
     expect(serializeCollapsedProjects(state)).toEqual({
@@ -45,6 +48,7 @@ describe("sidebar collapsed projects transitions", () => {
       collapsedWorkspaceGroupKeys: ["running"],
       collapsedPinned: true,
       archivedExpanded: true,
+      scheduledExpanded: false,
     });
   });
 
@@ -62,6 +66,26 @@ describe("sidebar collapsed projects transitions", () => {
 
     const restored = mergePersistedCollapsedProjects({ archivedExpanded: true }, emptyState());
     expect(restored.archivedExpanded).toBe(true);
+  });
+
+  it("keeps at most one bottom drawer open", () => {
+    const archived = toggleArchivedExpanded(emptyState());
+    const scheduled = toggleScheduledExpanded(archived);
+    expect(scheduled).toMatchObject({ scheduledExpanded: true, archivedExpanded: false });
+    expect(toggleArchivedExpanded(scheduled)).toMatchObject({
+      scheduledExpanded: false,
+      archivedExpanded: true,
+    });
+    expect(toggleScheduledExpanded(scheduled)).toMatchObject({
+      scheduledExpanded: false,
+      archivedExpanded: false,
+    });
+
+    const restored = mergePersistedCollapsedProjects(
+      { archivedExpanded: true, scheduledExpanded: true },
+      emptyState(),
+    );
+    expect(restored).toMatchObject({ scheduledExpanded: false, archivedExpanded: true });
   });
 
   it("rejects the complete value when a persisted project key is invalid", () => {
