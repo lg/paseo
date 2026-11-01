@@ -100,8 +100,6 @@ export const ptBR: TranslationResources = {
       openInFocusedPane: "Abrir {{name}} no painel em foco",
       addProject: "Adicionar projeto",
       home: "Início",
-      groupByProject: "Agrupar por projeto",
-      groupByStatus: "Agrupar por status",
       modelGroupLabel: "Modelo",
       modelSearchKeywords: "trocar modelo mudar modelo definir modelo selecionar modelo",
       thinkingGroupLabel: "Raciocínio",
@@ -1162,54 +1160,6 @@ export const ptBR: TranslationResources = {
       done: "Concluído",
       archived: "Arquivado",
     },
-    display: {
-      showBackground: "Mostrar espaços em segundo plano",
-      trigger: "Preferências de exibição",
-      heading: "Exibição",
-      sort: {
-        label: "Ordenação",
-        created: "Criação",
-        manual: "Manual",
-        lastPrompt: "Último prompt",
-        updateHost: "Atualize os hosts para ordenar os espaços de trabalho",
-      },
-      grouping: {
-        label: "Agrupamento",
-        project: "Projeto",
-        status: "Status",
-        labels: "Etiquetas",
-      },
-      titleSource: {
-        label: "Título",
-        title: "Título",
-        branch: "Nome da branch",
-      },
-      show: {
-        label: "Mostrar",
-        branch: "Branch",
-        project: "Projeto",
-        host: "Host",
-        changeRequest: "Pull request",
-        checks: "Verificações",
-        services: "Serviços",
-        labels: "Etiquetas",
-        diff: "Estatísticas de diff",
-        timestamp: "Última atividade",
-      },
-      checks: {
-        iconAndText: "Ícone e texto",
-        icon: "Somente ícone",
-        none: "Oculto",
-      },
-      hostFilter: {
-        label: "Host",
-        all: "Todos os hosts",
-      },
-      projectFilter: {
-        label: "Projeto",
-        all: "Todos os projetos",
-      },
-    },
     filterEmpty: {
       title: "Nenhum espaço de trabalho corresponde",
       description: "Altere ou limpe os filtros da barra lateral para ver espaços de trabalho.",
@@ -1276,7 +1226,6 @@ export const ptBR: TranslationResources = {
       },
       empty: {
         title: "Nenhum projeto ainda",
-        description: "Adicione um projeto para começar",
       },
     },
     workspace: {
@@ -2432,6 +2381,15 @@ export const ptBR: TranslationResources = {
         },
         moveUp: "Mover para cima",
         moveDown: "Mover para baixo",
+        workspaces: {
+          title: "Espaços de trabalho",
+          showBackground: "Mostrar espaços em segundo plano",
+          showBackgroundHint: "Incluir espaços que os agentes criaram em segundo plano",
+        },
+        labels: {
+          description:
+            "Mostra só os espaços com alguma das etiquetas selecionadas. Sem nenhuma selecionada, todos aparecem",
+        },
       },
       fonts: {
         title: "Fontes",

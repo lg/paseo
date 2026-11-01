@@ -1,6 +1,5 @@
 import { expect, type Page } from "@playwright/test";
 import { getServerId } from "./server-id";
-import { projectEquivalenceViewKey } from "./project-view-key";
 
 interface ContextMenuAnchor {
   x: number;
@@ -114,29 +113,6 @@ export async function expectWorkspaceContextMenuActions(
   await expect(menu.getByRole("menuitem", { name: "Archive" })).toBeVisible();
 }
 
-export async function openProjectContextMenu(page: Page, projectViewKey: string): Promise<void> {
-  const menuTestID = `sidebar-project-context-menu-${projectViewKey}`;
-  const anchor = await openContextMenuAtRowPoint(
-    page,
-    `sidebar-project-row-${projectViewKey}`,
-    menuTestID,
-  );
-  await expectContextMenuAtPointer(page, menuTestID, anchor);
-}
-
-export async function closeProjectContextMenu(page: Page, projectViewKey: string): Promise<void> {
-  await page.getByTestId(`sidebar-project-context-menu-${projectViewKey}-backdrop`).click();
-}
-
-export async function expectProjectContextMenuActions(
-  page: Page,
-  projectViewKey: string,
-): Promise<void> {
-  const menu = page.getByTestId(`sidebar-project-context-menu-${projectViewKey}`);
-  await expect(menu.getByRole("menuitem", { name: "Open project settings" })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "Remove project" })).toBeVisible();
-}
-
 export async function selectWorkspaceInSidebar(page: Page, workspaceId: string): Promise<void> {
   const row = page.getByTestId(`sidebar-workspace-row-${getServerId()}:${workspaceId}`);
   await expect(row).toBeVisible({ timeout: 30_000 });
@@ -196,40 +172,6 @@ export async function expectWorkspaceAbsentFromSidebar(
   await expect(
     page.getByTestId(`sidebar-workspace-row-${getServerId()}:${workspaceId}`),
   ).toHaveCount(0, { timeout: 30_000 });
-}
-
-// The display-preferences menu is one row per decision, and the options sit a page below that
-// row. Every caller has to walk the same path, so it lives here: when the menu's shape moves
-// again, this is the only place that has to follow.
-export async function openSidebarDisplayPage(page: Page, branchTestID: string): Promise<void> {
-  await page.getByTestId("sidebar-display-preferences-menu").click();
-  await page.getByTestId(branchTestID).click();
-}
-
-// Project filters live a page below the display-preferences root, like the host filters.
-export async function openSidebarProjectFilter(page: Page): Promise<void> {
-  await openSidebarDisplayPage(page, "sidebar-display-project-filter");
-}
-
-// The filter rows are keyed by the project's sidebar view key. A project seeded from its own temp
-// repo has a `projectKey` unique on the host, so the view key IS that key — see
-// `buildWorkspaceStructureProjects`.
-export async function toggleProjectFilter(page: Page, projectViewKey: string): Promise<void> {
-  await page.getByTestId(`sidebar-project-filter-${projectViewKey}`).click();
-}
-
-export async function selectAllProjectsFilter(page: Page): Promise<void> {
-  await page.getByTestId("sidebar-project-filter-all").click();
-}
-
-export async function closeSidebarDisplayPreferences(page: Page): Promise<void> {
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("sidebar-display-preferences-content")).toHaveCount(0);
-}
-
-export async function selectSidebarStatusGrouping(page: Page): Promise<void> {
-  await openSidebarDisplayPage(page, "sidebar-display-grouping");
-  await page.getByTestId("sidebar-grouping-status").click();
 }
 
 export async function openMobileAgentSidebar(page: Page): Promise<void> {
@@ -297,11 +239,11 @@ export async function expectMobileExplorerHidden(page: Page): Promise<void> {
   });
 }
 
-export async function revealSidebarProjectWorkspaces(
-  page: Page,
-  projectKey: string,
-): Promise<void> {
+// Status groups show their first rows and hide the rest behind Show more. Seeded workspaces
+// without agents land in Done.
+export async function revealSidebarStatusGroup(page: Page, groupKey = "done"): Promise<void> {
   await page
-    .getByTestId(`sidebar-project-show-more-${projectEquivalenceViewKey(projectKey)}`)
+    .getByTestId(`sidebar-status-group-show-more-${groupKey}`)
+    .filter({ visible: true })
     .click();
 }

@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from "react";
+import { useMemo } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react-native";
 import { Pressable, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -7,20 +7,17 @@ import { useIsCompactFormFactor } from "@/constants/layout";
 import { isNative } from "@/constants/platform";
 import { density } from "@/styles/density";
 
-/** A sidebar section label such as "Pinned" or "Workspaces". A section with `onToggle`
- * collapses from its title; children sit at the trailing edge as its actions. */
+/** A sidebar section label such as "Pinned". A section with `onToggle` collapses from its title. */
 export function SidebarSectionHeader({
   title,
   collapsed,
   onToggle,
   testID,
-  children,
 }: {
   title: string;
   collapsed?: boolean;
   onToggle?: () => void;
   testID?: string;
-  children?: ReactNode;
 }) {
   return (
     <View style={styles.header}>
@@ -36,7 +33,6 @@ export function SidebarSectionHeader({
           {title}
         </Text>
       )}
-      {children ? <View style={styles.actions}>{children}</View> : null}
     </View>
   );
 }
@@ -86,9 +82,7 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     justifyContent: "space-between",
     gap: theme.spacing[2],
-    // The title lands at spacing[2] to align with the rows' leading icons. Trailing actions
-    // are icon buttons whose painted glyph stops inside the SVG box, so 4px aligns the ink
-    // rather than the box to the row rail.
+    // The title lands at spacing[2] to align with the rows' leading icons.
     paddingLeft: theme.spacing[2],
     paddingRight: 4,
     userSelect: "none",
@@ -106,10 +100,5 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
     fontWeight: theme.fontWeight.normal,
-  },
-  actions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: theme.spacing[1],
   },
 }));

@@ -81,8 +81,8 @@ test("canceling Browse returns to the Add Project methods", async ({
   });
   await expect(browse).toBeVisible();
   await expect(
-    page
-      .locator('[data-testid^="sidebar-project-row-"]')
-      .filter({ hasText: projectPickerFixture.projectName }),
+    page.getByRole("button", {
+      name: `Create a new workspace for ${projectPickerFixture.projectName}`,
+    }),
   ).toHaveCount(0);
 });

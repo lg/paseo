@@ -3,14 +3,19 @@ import { test, expect } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import { seedWorkspace } from "../support/helpers/seed-client";
 import { getServerId } from "../support/helpers/server-id";
-import { revealSidebarProjectWorkspaces } from "../support/helpers/sidebar";
+import { revealSidebarStatusGroup } from "../support/helpers/sidebar";
 import {
   expectSidebarWorkspaceSelected,
   switchWorkspaceViaSidebar,
 } from "../support/helpers/workspace-ui";
 
+// Rows are named "<project>, <title>".
+function workspaceRows(page: Page) {
+  return page.getByRole("button", { name: /, Workspace \d{2}$/ });
+}
+
 async function readVisibleWorkspaceOrder(page: Page): Promise<string[]> {
-  const rows = page.getByRole("button", { name: /^Workspace \d{2}$/ });
+  const rows = workspaceRows(page);
   await expect(rows).toHaveCount(12);
   return rows.evaluateAll(
     (elements, prefix) =>
@@ -47,7 +52,7 @@ test("previous and next traverse every visible workspace while digit shortcuts s
     }
     await page.setViewportSize({ width: 1440, height: 1100 });
     await gotoAppShell(page);
-    await revealSidebarProjectWorkspaces(page, project.projectKey);
+    await revealSidebarStatusGroup(page);
     const order = await readVisibleWorkspaceOrder(page);
 
     await test.step("next crosses the ninth workspace and previous returns to it", async () => {
@@ -70,7 +75,7 @@ test("previous and next traverse every visible workspace while digit shortcuts s
         workspaceId: order[8],
       });
     });
-    await test.step("hidden Done rows remain shortcut targets without expanding the project", async () => {
+    await test.step("hidden Done rows remain shortcut targets without expanding the group", async () => {
       await expectHiddenWorkspaceShortcuts(page, order);
     });
   } finally {
@@ -80,7 +85,7 @@ test("previous and next traverse every visible workspace while digit shortcuts s
 
 async function expectHiddenWorkspaceShortcuts(page: Page, order: string[]) {
   await page.getByLabel("Show less", { exact: true }).click();
-  const rows = page.getByRole("button", { name: /^Workspace \d{2}$/ });
+  const rows = workspaceRows(page);
   await expect(rows).toHaveCount(7);
   await switchWorkspaceViaSidebar({ page, serverId: getServerId(), workspaceId: order[0] });
   await page.keyboard.press("Alt+9");

@@ -51,7 +51,6 @@ import {
   type LocalGhPrFixture,
 } from "../support/helpers/github-fixtures";
 import { getServerId } from "../support/helpers/server-id";
-import { selectSidebarStatusGrouping } from "../support/helpers/sidebar";
 import { getE2EDaemonPort } from "../support/helpers/daemon-port";
 import { chooseAddProjectMethod, expectAddProjectPage } from "../support/helpers/add-project-flow";
 import { seedSavedSettingsHosts } from "../support/helpers/settings";
@@ -73,13 +72,12 @@ const BACKGROUND_RESOLUTION_FILE = {
 interface WorkspaceStatusGroupEvent {
   rowTestId: string;
   bucket: string;
-  indicatorTestId: string | null;
+  statusBadgeLabel: string | null;
   label: string;
   at: number;
 }
 
-async function switchSidebarToStatusGrouping(page: import("@playwright/test").Page) {
-  await selectSidebarStatusGrouping(page);
+async function waitForSidebarStatusGroups(page: import("@playwright/test").Page) {
   await expect(page.getByTestId("sidebar-status-group-done")).toBeVisible({ timeout: 30_000 });
 }
 
@@ -88,7 +86,7 @@ async function startTrackingSidebarStatusGroups(page: import("@playwright/test")
     interface StatusGroupEvent {
       rowTestId: string;
       bucket: string;
-      indicatorTestId: string | null;
+      statusBadgeLabel: string | null;
       label: string;
       at: number;
     }
@@ -115,19 +113,20 @@ async function startTrackingSidebarStatusGroups(page: import("@playwright/test")
         for (const row of rows) {
           const rowTestId = row.getAttribute("data-testid");
           if (!rowTestId) continue;
-          const indicatorTestId =
+          // A busy row carries a status badge on its project icon, named for its status.
+          const statusBadgeLabel =
             row
-              .querySelector<HTMLElement>('[data-testid^="workspace-status-indicator-"]')
-              ?.getAttribute("data-testid") ?? null;
+              .querySelector<HTMLElement>('[data-testid="project-status-badge"]')
+              ?.getAttribute("aria-label") ?? null;
           const last = events.at(-1);
           if (
             last?.rowTestId === rowTestId &&
             last.bucket === bucket &&
-            last.indicatorTestId === indicatorTestId
+            last.statusBadgeLabel === statusBadgeLabel
           ) {
             continue;
           }
-          events.push({ rowTestId, bucket, indicatorTestId, label, at: performance.now() });
+          events.push({ rowTestId, bucket, statusBadgeLabel, label, at: performance.now() });
         }
       }
     };
@@ -197,7 +196,7 @@ async function expectWorkspaceStatusGroupEvents(input: {
   expect(createdWorkspaceEvents.filter((event) => event.bucket === input.excludes)).toEqual([]);
   if (input.excludesIndicator) {
     expect(
-      createdWorkspaceEvents.filter((event) => event.indicatorTestId === input.excludesIndicator),
+      createdWorkspaceEvents.filter((event) => event.statusBadgeLabel === input.excludesIndicator),
     ).toEqual([]);
   }
 }
@@ -607,7 +606,7 @@ test.describe("New workspace flow", () => {
         subtitle: openedProject.projectDisplayName,
       });
 
-      await switchSidebarToStatusGrouping(page);
+      await waitForSidebarStatusGroups(page);
       await startTrackingSidebarStatusGroups(page);
 
       await openGlobalNewWorkspaceComposer(page);
@@ -660,7 +659,7 @@ test.describe("New workspace flow", () => {
         subtitle: openedProject.projectDisplayName,
       });
 
-      await switchSidebarToStatusGrouping(page);
+      await waitForSidebarStatusGroups(page);
       await startTrackingSidebarStatusGroups(page);
 
       await openGlobalNewWorkspaceComposer(page);
@@ -681,14 +680,8 @@ test.describe("New workspace flow", () => {
         rowTestId,
         includes: "done",
         excludes: "running",
-        excludesIndicator: "workspace-status-indicator-loading",
-      });
-      await expectWorkspaceStatusGroupEvents({
-        page,
-        rowTestId,
-        includes: "done",
-        excludes: "running",
-        excludesIndicator: "workspace-status-indicator-running",
+        // Starting up and working share the Working badge.
+        excludesIndicator: "Working",
       });
     } finally {
       await tempRepo.cleanup();

@@ -56,9 +56,6 @@ vi.mock("@/workspace/use-workspace-delete", () => ({
 vi.mock("@/utils/navigate-to-agent", () => ({ navigateToAgent }));
 vi.mock("@/projects/icons", () => ({ useProjectIcons: () => new Map() }));
 vi.mock("@/hosts/use-host-badges", () => ({ useHostBadges: () => hostBadges }));
-vi.mock("@/hooks/use-settings", () => ({
-  useAppSettings: () => ({ settings: { workspaceTitleSource: "title" } }),
-}));
 vi.mock("@/components/sidebar/sidebar-archived-end", () => ({ SidebarArchivedEnd: () => null }));
 
 const WORKSPACE: ArchivedWorkspace = {

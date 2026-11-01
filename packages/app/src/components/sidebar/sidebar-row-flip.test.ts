@@ -53,27 +53,19 @@ describe("isSidebarFlipRow", () => {
     expect(
       [
         "sidebar-workspace-row-srv:wks_1",
-        "sidebar-project-row-proj-a",
-        "sidebar-project-new-workspace-row-proj-a",
-        "sidebar-project-show-more-proj-a",
         "sidebar-status-group-running",
         "sidebar-status-group-show-more-running",
         "sidebar-pinned-section-header",
         "sidebar-pinned-show-more",
       ].filter(isSidebarFlipRow),
-    ).toHaveLength(8);
+    ).toHaveLength(5);
   });
 
   it("skips containers that hold rows, so no row moves twice", () => {
     expect(
-      [
-        "sidebar-status-group-rows-running",
-        "sidebar-workspace-list-proj-a",
-        "sidebar-pinned-section",
-        "sidebar-pinned-list",
-        "sidebar-project-list",
-        "sidebar-project-kebab-proj-a",
-      ].filter(isSidebarFlipRow),
+      ["sidebar-status-group-rows-running", "sidebar-pinned-section", "sidebar-pinned-list"].filter(
+        isSidebarFlipRow,
+      ),
     ).toEqual([]);
   });
 });

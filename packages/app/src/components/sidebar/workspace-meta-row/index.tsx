@@ -2,7 +2,7 @@ import { Fragment, useCallback, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, Text, View, type GestureResponderEvent } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { ExternalLink, Folder, GitBranch, Globe } from "lucide-react-native";
+import { ExternalLink, GitBranch, Globe } from "lucide-react-native";
 import {
   workspaceLabelKey,
   type WorkspaceLabelDefinition,
@@ -13,7 +13,6 @@ import { WorkspaceLabelChip, WORKSPACE_LABEL_CHIP_INSET } from "@/workspace-labe
 import type { PrHint } from "@/git/pr-hint";
 import { getForgePresentation, normalizeForge } from "@/git/forge";
 import { openExternalUrl } from "@/utils/open-external-url";
-import { useSidebarMetaPreferences } from "@/components/sidebar/display-preferences/model";
 import type { Theme } from "@/styles/theme";
 import { PullRequestStateIcon } from "@/git/pull-request-state-icon";
 import { CheckIndicator } from "./check-indicator";
@@ -35,7 +34,6 @@ export {
 const META_ICON_SIZE = HOST_BADGE_ICON_SIZE;
 
 const ThemedExternalLink = withUnistyles(ExternalLink);
-const ThemedFolder = withUnistyles(Folder);
 const ThemedGitBranch = withUnistyles(GitBranch);
 const ThemedGlobe = withUnistyles(Globe);
 
@@ -63,7 +61,6 @@ const dangerMapping = (theme: Theme) => ({ color: theme.colors.statusDanger });
 export function WorkspaceMetaRow({
   currentBranch,
   worktreeSlug,
-  projectName,
   hostBadge,
   prHint,
   serviceSummary,
@@ -71,23 +68,18 @@ export function WorkspaceMetaRow({
 }: {
   currentBranch: string | null;
   worktreeSlug?: string | null;
-  projectName: string | null;
   hostBadge: HostBadgeModel | null;
   prHint: PrHint | null;
   serviceSummary: WorkspaceServiceSummary | null;
   labels?: readonly WorkspaceLabelDefinition[];
 }) {
-  const { rowItems, checksDisplay } = useSidebarMetaPreferences();
   const items = selectMetaRowItems({
     currentBranch,
     worktreeSlug,
-    projectName,
     hasHostBadge: hostBadge !== null,
     prHint,
     serviceSummary,
     labels,
-    visible: rowItems,
-    checksDisplay,
   });
 
   if (items.length === 0) return null;
@@ -115,10 +107,7 @@ function MetaItemNode({
   leading: boolean;
 }): ReactNode {
   if (item.kind === "branch") {
-    return <IdentityItem kind="branch" name={item.name} worktreeSlug={item.worktreeSlug} />;
-  }
-  if (item.kind === "project") {
-    return <IdentityItem kind="project" name={item.name} />;
+    return <BranchItem name={item.name} worktreeSlug={item.worktreeSlug} />;
   }
   if (item.kind === "host") {
     return hostBadge ? <HostBadge badge={hostBadge} /> : null;
@@ -127,7 +116,7 @@ function MetaItemNode({
     return <PullRequestItem hint={item.hint} />;
   }
   if (item.kind === "checks") {
-    return <ChecksItem summary={item.summary} label={item.label} />;
+    return <ChecksItem summary={item.summary} />;
   }
   if (item.kind === "labels") {
     return <LabelsItem labels={item.labels} leading={leading} />;
@@ -135,20 +124,11 @@ function MetaItemNode({
   return <ServiceItem summary={item.summary} />;
 }
 
-function IdentityItem({
-  kind,
-  name,
-  worktreeSlug = null,
-}: {
-  kind: "branch" | "project";
-  name: string;
-  worktreeSlug?: string | null;
-}) {
-  const Icon = kind === "branch" ? ThemedGitBranch : ThemedFolder;
+function BranchItem({ name, worktreeSlug }: { name: string; worktreeSlug: string | null }) {
   return (
-    <View style={styles.identityItem} testID={`sidebar-workspace-${kind}`}>
+    <View style={styles.identityItem} testID="sidebar-workspace-branch">
       <View style={styles.identityIcon}>
-        <Icon size={META_ICON_SIZE} uniProps={mutedMapping} />
+        <ThemedGitBranch size={META_ICON_SIZE} uniProps={mutedMapping} />
       </View>
       <Text style={styles.identityText} numberOfLines={1}>
         {name}
@@ -243,19 +223,15 @@ function PullRequestItem({ hint }: { hint: PrHint }) {
 }
 
 /**
- * By default every state says its own name. A tick on its own has no subject — the reader has to
- * already know the glyph is about CI to read it at all, and sitting after a host and a change
- * request it reads as something left over. One short word costs less than that ambiguity, which
- * is why icon-and-text is the default and dropping the word is something you ask for.
+ * Every state says its own name. A tick on its own has no subject — the reader has to already
+ * know the glyph is about CI to read it at all, and sitting after a host and a change request it
+ * reads as something left over. One short word costs less than that ambiguity.
  *
  * The words are the outcome, not the noun: "passed" against "failed", both naming how a finished
  * run ended, "running" for one still deciding. Repeating the subject on every healthy row —
  * "checks passed" — is the noise worth avoiding; naming the outcome is not.
- *
- * The accessible name is on the wrapper either way, so turning the word off shrinks the row
- * without taking the state away from a screen reader.
  */
-function ChecksItem({ summary, label }: { summary: CheckSummary; label: boolean }) {
+function ChecksItem({ summary }: { summary: CheckSummary }) {
   const { t } = useTranslation();
   return (
     <View
@@ -264,11 +240,9 @@ function ChecksItem({ summary, label }: { summary: CheckSummary; label: boolean 
       testID={`sidebar-workspace-checks-${summary.state}`}
     >
       <CheckIndicator summary={summary} size={META_ICON_SIZE} />
-      {label ? (
-        <Text style={checksTextStyle(summary.state)} numberOfLines={1}>
-          {t(CHECK_STATE_LABEL_KEYS[summary.state])}
-        </Text>
-      ) : null}
+      <Text style={checksTextStyle(summary.state)} numberOfLines={1}>
+        {t(CHECK_STATE_LABEL_KEYS[summary.state])}
+      </Text>
     </View>
   );
 }

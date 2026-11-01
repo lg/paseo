@@ -73,37 +73,6 @@ function labelRow(page: import("@playwright/test").Page, name: string) {
   return page.getByTestId(`workspace-label-picker-row-${name}`);
 }
 
-async function box(locator: import("@playwright/test").Locator) {
-  const measured = await locator.boundingBox();
-  if (!measured) throw new Error("expected a visible element to measure");
-  return measured;
-}
-
-async function size(locator: import("@playwright/test").Locator) {
-  await settled(locator);
-  const { width, height } = await box(locator);
-  return { width, height };
-}
-
-/**
- * Waits until an element stops moving.
- *
- * The flyout scales in and the sidebar behind it re-lays out as the filter changes, so a rail
- * measured mid-animation is not a rail — and a measurement built from two `boundingBox()` calls
- * would take its two halves from two different frames.
- */
-async function settled(locator: import("@playwright/test").Locator) {
-  let previous = "";
-  await expect
-    .poll(async () => {
-      const current = JSON.stringify(await box(locator));
-      const stable = current === previous;
-      previous = current;
-      return stable;
-    })
-    .toBe(true);
-}
-
 async function expectAssigned(
   page: import("@playwright/test").Page,
   name: string,
@@ -141,10 +110,25 @@ async function createLabel(
   await page.keyboard.press("Escape");
 }
 
+// The label filter and the label manager live in Settings > Sidebar.
+async function openSidebarSettings(page: import("@playwright/test").Page) {
+  await page.goto("/settings/sidebar");
+  await expect(page.getByTestId("sidebar-label-filter-section")).toBeVisible({ timeout: 30_000 });
+}
+
+async function backToWorkspaces(page: import("@playwright/test").Page) {
+  await page.getByTestId("settings-back-to-workspace").filter({ visible: true }).first().click();
+  await expect(page.getByTestId("sidebar-label-filter-section")).toHaveCount(0);
+}
+
+function labelFilterToggle(page: import("@playwright/test").Page, option: string) {
+  return page.getByTestId(`sidebar-label-filter-option-${option}-toggle`);
+}
+
 test.describe("Workspace labels", () => {
   test.describe.configure({ timeout: 180_000 });
 
-  test("keeps label filters reachable when no workspaces match", async ({ page }) => {
+  test("a label filter that matches nothing can be cleared from the sidebar", async ({ page }) => {
     const seeded = await seedWorkspace({ repoPrefix: "workspace-labels-no-matches-" });
     try {
       await seeded.client.setWorkspaceLabel({
@@ -158,21 +142,17 @@ test.describe("Workspace labels", () => {
         assigned: false,
       });
       await gotoAppShell(page);
-
-      await page.getByTestId("sidebar-display-preferences-menu").click();
-      await page.getByTestId("sidebar-display-label-filter").click();
+      await openSidebarSettings(page);
       // Clear only exists once something is filtered, so the row has to be selected first.
       await expect(page.getByTestId("sidebar-label-filter-clear")).toBeHidden();
-      await page.getByTestId("sidebar-label-filter-option-Unused").click();
-
-      await expect(page.getByText("No workspaces match", { exact: true })).toBeVisible();
-      await expect(page.getByTestId("sidebar-project-empty-state")).toBeHidden();
-      await expect(page.getByTestId("sidebar-display-preferences-menu")).toBeVisible();
-
-      // Emptying the sidebar swaps the list's body and nothing above it, so the page the filter
-      // was set on is still up over the empty state and clearing it is one press away.
+      await labelFilterToggle(page, "Unused").click();
       await expect(page.getByTestId("sidebar-label-filter-clear")).toBeVisible();
-      await page.getByTestId("sidebar-label-filter-clear").click();
+      await backToWorkspaces(page);
+
+      // A sidebar the filter empties says so and offers to clear it in place.
+      const emptyState = page.getByTestId("sidebar-filter-empty-state").filter({ visible: true });
+      await expect(emptyState).toContainText("No workspaces match");
+      await emptyState.getByRole("button", { name: "Clear filters" }).click();
       await expect(
         page.getByTestId(`sidebar-workspace-row-${getServerId()}:${seeded.workspaceId}`),
       ).toBeVisible();
@@ -224,62 +204,53 @@ test.describe("Workspace labels", () => {
         await page.keyboard.press("Escape");
       });
 
-      await test.step("a label row filters on one press and clears on the next", async () => {
+      await test.step("a label filter narrows the sidebar and clears", async () => {
         const labelledRow = page.getByTestId(
           `sidebar-workspace-row-${getServerId()}:${seeded.workspaceId}`,
         );
         const unlabelledRow = page.getByTestId(
           `sidebar-workspace-row-${getServerId()}:${unlabelled.workspaceId}`,
         );
-        await page.getByTestId("sidebar-display-preferences-menu").click();
-        await page.getByTestId("sidebar-display-label-filter").click();
+        const urgent = labelFilterToggle(page, "Urgent");
+        const frontend = labelFilterToggle(page, "Frontend");
+        const unlabelledLabel = labelFilterToggle(page, "unlabelled");
 
-        const urgent = page.getByTestId("sidebar-label-filter-option-Urgent");
-        const frontend = page.getByTestId("sidebar-label-filter-option-Frontend");
-        const unlabelledLabel = page.getByTestId("sidebar-label-filter-option-unlabelled");
-        // A row is one control, so the only thing on it that could move is the check the engine
-        // draws — measured before anything is filtered, and again once a row carries one.
-        const atRest = await size(urgent);
-
-        // One press in, one press out, and the row is the whole target either way.
+        await openSidebarSettings(page);
         await urgent.click();
         await expect(urgent).toHaveAttribute("aria-checked", "true");
+        await backToWorkspaces(page);
         await expect(labelledRow).toBeVisible();
         await expect(unlabelledRow).toBeHidden();
-        expect(await size(urgent)).toEqual(atRest);
-
-        await urgent.click();
-        await expect(urgent).toHaveAttribute("aria-checked", "false");
-        await expect(labelledRow).toBeVisible();
-        await expect(unlabelledRow).toBeVisible();
-        expect(await size(urgent)).toEqual(atRest);
 
         // Unlabelled is a first-class filter option.
+        await openSidebarSettings(page);
+        await urgent.click();
         await unlabelledLabel.click();
+        await backToWorkspaces(page);
         await expect(labelledRow).toBeHidden();
         await expect(unlabelledRow).toBeVisible();
 
         // Selection is deliberately OR-only: labels and Unlabelled together include both rows.
+        await openSidebarSettings(page);
         await urgent.click();
+        await backToWorkspaces(page);
         await expect(labelledRow).toBeVisible();
         await expect(unlabelledRow).toBeVisible();
 
-        // Clear restores the complete sidebar without leaving the filter page.
+        // Clear switches every option off and restores the complete sidebar.
+        await openSidebarSettings(page);
         await page.getByTestId("sidebar-label-filter-clear").click();
-        await expect(page.getByTestId("sidebar-filter-empty-state")).toBeHidden();
         await expect(page.getByTestId("sidebar-label-filter-clear")).toBeHidden();
-        await expect(labelledRow).toBeVisible();
-        await expect(unlabelledRow).toBeVisible();
         await expect(urgent).toHaveAttribute("aria-checked", "false");
         await expect(frontend).toHaveAttribute("aria-checked", "false");
         await expect(unlabelledLabel).toHaveAttribute("aria-checked", "false");
-
-        await page.keyboard.press("Escape");
+        await backToWorkspaces(page);
+        await expect(labelledRow).toBeVisible();
+        await expect(unlabelledRow).toBeVisible();
       });
 
       await test.step("editing a label is one operation and preserves its assignments", async () => {
-        await page.getByTestId("sidebar-display-preferences-menu").click();
-        await page.getByTestId("sidebar-display-label-filter").click();
+        await openSidebarSettings(page);
         await page.getByTestId("sidebar-label-manage").click();
         await expect(page.getByText("Manage labels", { exact: true })).toBeVisible();
 
@@ -319,6 +290,7 @@ test.describe("Workspace labels", () => {
 
       await test.step("a rejected creation keeps the draft and retries in place", async () => {
         await page.keyboard.press("Escape");
+        await backToWorkspaces(page);
         await openWorkspaceLabels(page, seeded.workspaceId);
         await page.getByTestId("workspace-label-picker-create").click();
         await page.getByTestId("workspace-label-picker-create-name").fill("Retry");

@@ -5,11 +5,12 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
-import { projectEquivalenceViewKey } from "../support/helpers/project-view-key";
+import { getServerId } from "../support/helpers/server-id";
 import { connectSeedClient } from "../support/helpers/seed-client";
+import { openNewWorkspaceMenu, waitForSidebarHydration } from "../support/helpers/workspace-ui";
 
 interface SeededProject {
-  projectKey: string;
+  projectId: string;
   cleanup(): Promise<void>;
 }
 
@@ -35,7 +36,7 @@ async function seedProjectNamedWithTrailingSpace(): Promise<SeededProject> {
       throw new Error(`The daemon added ${directoryPath} without a project key`);
     }
     return {
-      projectKey: project.projectKey,
+      projectId: project.projectId,
       cleanup: async () => {
         await client.removeProject(project.projectId).catch(() => undefined);
         await client.close().catch(() => undefined);
@@ -49,9 +50,13 @@ async function seedProjectNamedWithTrailingSpace(): Promise<SeededProject> {
   }
 }
 
-async function expectProjectRow(page: Page, projectKey: string): Promise<void> {
-  const row = page.getByTestId(`sidebar-project-row-${projectEquivalenceViewKey(projectKey)}`);
-  await expect(row).toBeVisible({ timeout: 60_000 });
+// The project's button in the `+` menu at the top of the sidebar.
+async function expectProjectInSidebar(page: Page, projectId: string): Promise<void> {
+  await waitForSidebarHydration(page);
+  const menu = await openNewWorkspaceMenu(page);
+  await expect(
+    menu.getByTestId(`sidebar-project-launcher-${getServerId()}-${projectId}`),
+  ).toBeVisible({ timeout: 60_000 });
 }
 
 async function expectAppShellRendered(page: Page): Promise<void> {
@@ -69,7 +74,7 @@ test("a project whose folder name ends in a space renders in the sidebar", async
   try {
     await gotoAppShell(page);
 
-    await expectProjectRow(page, project.projectKey);
+    await expectProjectInSidebar(page, project.projectId);
     await expectAppShellRendered(page);
   } finally {
     await project.cleanup();
