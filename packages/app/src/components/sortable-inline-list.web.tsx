@@ -100,9 +100,12 @@ function SortableItem<T>({
       : undefined,
   };
 
-  const wrapperProps = useDragHandle
-    ? { ref: setNodeRef }
-    : { ref: setNodeRef, ...attributes, ...listeners };
+  // With sorting off there is nothing to drag, so the wrapper stays a plain box. Spreading the
+  // sortable attributes would mark it as an aria-disabled button around the item's own control.
+  const wrapperProps =
+    useDragHandle || disabled
+      ? { ref: setNodeRef }
+      : { ref: setNodeRef, ...attributes, ...listeners };
 
   return (
     <div {...wrapperProps} style={style}>

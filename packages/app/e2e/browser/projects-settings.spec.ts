@@ -54,6 +54,11 @@ import {
   buildSettingsRoute,
 } from "@/utils/host-routes";
 import { getServerId } from "../support/helpers/server-id";
+import {
+  newWorkspaceMenuProjectButton,
+  openNewWorkspaceMenu,
+  waitForSidebarHydration,
+} from "../support/helpers/workspace-ui";
 
 const updatedSetup = ["npm install", "npm run build"];
 
@@ -168,57 +173,39 @@ async function addProjectFromSidebar(page: Page, projectPath: string): Promise<s
   await input.fill(projectPath);
   await page.keyboard.press("Enter");
 
-  const projectRow = page
-    .locator('[data-testid^="sidebar-project-row-"]')
-    .filter({ hasText: path.basename(projectPath) })
-    .first();
-  await expect(projectRow).toBeVisible({ timeout: 30_000 });
-
-  const testId = await projectRow.getAttribute("data-testid");
-  expect(testId).not.toBeNull();
-  return testId!.replace("sidebar-project-row-", "");
-}
-
-async function openProjectSettingsFromSidebar(page: Page, projectId: string): Promise<void> {
-  const projectRow = page.getByTestId(`sidebar-project-row-${projectId}`);
-  await expect(projectRow).toBeVisible({ timeout: 30_000 });
-  await projectRow.hover();
-
-  const kebab = page.getByTestId(`sidebar-project-kebab-${projectId}`);
-  await expect(kebab).toBeVisible({ timeout: 10_000 });
-  await kebab.click();
-
-  const openSettingsItem = page.getByTestId(`sidebar-project-menu-open-settings-${projectId}`);
-  await expect(openSettingsItem).toBeVisible({ timeout: 10_000 });
-  await openSettingsItem.click();
+  // A new project shows up as a button in the `+` menu at the top of the sidebar, keyed by host
+  // and project.
+  await waitForSidebarHydration(page);
+  const menu = await openNewWorkspaceMenu(page);
+  const button = newWorkspaceMenuProjectButton(menu, path.basename(projectPath));
+  await expect(button).toBeVisible({ timeout: 30_000 });
+  const testId = await button.getAttribute("data-testid");
+  await page.keyboard.press("Escape");
+  const prefix = `sidebar-project-launcher-${getServerId()}-`;
+  expect(testId?.startsWith(prefix)).toBe(true);
+  return testId!.slice(prefix.length);
 }
 
 test.describe("Projects settings", () => {
-  test("freshly-added project with no workspace is editable from the sidebar without a reload", async ({
-    page,
-  }) => {
+  test("freshly-added project with no workspace is editable without a reload", async ({ page }) => {
     const repo = await createTempGitRepo("projects-settings-empty-");
     const client = await connectSeedClient();
-    let projectViewKey: string | null = null;
+    let projectId: string | null = null;
 
     try {
       await gotoAppShell(page);
 
-      projectViewKey = await addProjectFromSidebar(page, repo.path);
-      await openProjectSettingsFromSidebar(page, projectViewKey);
+      projectId = await addProjectFromSidebar(page, repo.path);
+      await openProjects(page);
+      await openProjectSettings(page, path.basename(repo.path));
 
       await expectProjectSettingsFormVisible(page);
-      await expect(page.getByTestId("project-settings-back-button")).not.toBeVisible();
     } finally {
-      if (projectViewKey) {
-        const project = (await client.listProjects()).projects.find(
-          (entry) => entry.projectKey === projectViewKey,
-        );
-        expect(project).toBeDefined();
-        await client.removeProject(project!.projectId);
+      if (projectId) {
+        await client.removeProject(projectId);
         expect(
-          (await client.listProjects()).projects.map((entry) => entry.projectKey),
-        ).not.toContain(projectViewKey);
+          (await client.listProjects()).projects.map((entry) => entry.projectId),
+        ).not.toContain(projectId);
       }
       await client.close().catch(() => undefined);
       await repo.cleanup().catch(() => undefined);

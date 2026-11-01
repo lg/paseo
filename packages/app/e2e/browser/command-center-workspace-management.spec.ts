@@ -26,20 +26,8 @@ async function openWorkspace(page: Page, workspaceId: string): Promise<void> {
   await expect(page).toHaveURL(/\/workspace\//, { timeout: 30_000 });
 }
 
-// Collapsing the project section unmounts every workspace row under it, which is exactly the state
-// that used to make the sidebar-owned rename dialog unreachable.
-async function collapseProjectSection(page: Page, project: SeededWorkspace): Promise<void> {
-  const header = page
-    .locator('[data-testid^="sidebar-project-row-"]')
-    .filter({ hasText: project.projectDisplayName });
-  await expect(header).toHaveCount(1, { timeout: 30_000 });
-  await header.click();
-  await expect(workspaceRow(page, project.workspaceId)).toHaveCount(0, { timeout: 10_000 });
-}
-
-// The shared helper clicks the sidebar's search button, which is inside the Workspaces section
-// header — absent on /settings and once every workspace has moved to Pinned. Cmd-K is the
-// surface under test anyway, and it works from every route.
+// The shared helper clicks the sidebar's search button, which is absent on /settings. Cmd-K is
+// the surface under test anyway, and it works from every route.
 async function openCommandCenter(page: Page): Promise<Locator> {
   await page.keyboard.press("ControlOrMeta+K");
   const panel = page.getByTestId("command-center-panel");
@@ -109,13 +97,12 @@ async function rejectNextLabelAssignment(page: Page): Promise<void> {
 }
 
 test.describe("Command center workspace management", () => {
-  test("renames the active workspace while its sidebar row is unmounted", async ({ page }) => {
+  test("renames the active workspace from the command center", async ({ page }) => {
     const workspace = await seedWorkspace({ repoPrefix: "cc-rename-" });
 
     try {
       await gotoAppShell(page);
       await openWorkspace(page, workspace.workspaceId);
-      await collapseProjectSection(page, workspace);
 
       await runCommand(page, "rename", "Rename workspace");
 
@@ -130,11 +117,6 @@ test.describe("Command center workspace management", () => {
       await page.getByTestId("workspace-rename-modal-global-submit").click();
       await expect(input).toHaveCount(0, { timeout: 15_000 });
 
-      // Re-expand the section to read the row back.
-      const header = page
-        .locator('[data-testid^="sidebar-project-row-"]')
-        .filter({ hasText: workspace.projectDisplayName });
-      await header.click();
       await expect(workspaceRow(page, workspace.workspaceId)).toContainText(customTitle, {
         timeout: 15_000,
       });

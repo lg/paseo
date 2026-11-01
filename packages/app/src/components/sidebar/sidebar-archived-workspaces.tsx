@@ -8,8 +8,6 @@ import { SidebarArchivedEnd } from "@/components/sidebar/sidebar-archived-end";
 import { SidebarStatusGroupHeader } from "@/components/sidebar/sidebar-status-group-header";
 import { useArchivedSlide } from "@/components/sidebar/use-archived-slide";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
-import { resolveSidebarWorkspacePrimaryLabel } from "@/components/sidebar/sidebar-workspace-title";
-import { useAppSettings } from "@/hooks/use-settings";
 import { useCompactTimeAgo } from "@/hooks/use-time-ago";
 import type { SidebarProjectEntry } from "@/hooks/use-sidebar-workspaces-list";
 import type { HostBadgeModel } from "@/hosts/appearance";
@@ -209,15 +207,9 @@ const ArchivedWorkspaceRow = memo(function ArchivedWorkspaceRow({
   hostBadge: HostBadgeModel | null;
   onWorkspacePress?: () => void;
 }) {
-  const {
-    settings: { workspaceTitleSource },
-  } = useAppSettings();
   const { t } = useTranslation();
   const { workspace } = row;
-  const label = resolveSidebarWorkspacePrimaryLabel({
-    workspace: { name: workspace.name, currentBranch: workspace.branch },
-    workspaceTitleSource,
-  });
+  const label = workspace.name;
 
   // Opened through its agent, like History does: the workspace screen only offers to unarchive a
   // missing workspace when the route asks for one of its agents.

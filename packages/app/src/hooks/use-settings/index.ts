@@ -50,9 +50,7 @@ import {
   type SendShortcut,
   type ServiceUrlBehavior,
   type Settings,
-  type SidebarWorkspaceTrailing,
   type SettingsDeps,
-  type WorkspaceTitleSource,
 } from "./storage";
 
 export {
@@ -98,8 +96,6 @@ export type {
   ServiceUrlBehavior,
   Settings,
   SettingsDeps,
-  SidebarWorkspaceTrailing,
-  WorkspaceTitleSource,
 };
 
 /**

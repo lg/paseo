@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { buildHostWorkspaceRoute } from "@/utils/host-routes";
 import { gotoHome } from "./app";
 import { expectAppRoute } from "./route-assertions";
@@ -8,18 +8,33 @@ export async function openNewAgentComposer(page: Page): Promise<void> {
 }
 
 /**
- * Wait for the sidebar to show at least one project row. Use this after a spec
- * seeds a workspace/project; zero-project flows need their own assertion.
+ * Wait for the sidebar to show at least one project, which puts the new workspace menu's `+` at
+ * the top of the sidebar. Use this after a spec seeds a workspace/project.
  */
 export async function waitForSidebarHydration(page: Page, timeout = 60_000): Promise<void> {
-  await page
-    .locator('[data-testid^="sidebar-project-row-"]')
-    .first()
-    .waitFor({ state: "visible", timeout });
+  await newWorkspaceMenuTrigger(page).waitFor({ state: "visible", timeout });
 }
 
-export async function waitForNoProjectsInSidebar(page: Page, timeout = 60_000): Promise<void> {
-  await page.getByTestId("sidebar-project-empty-state").waitFor({ state: "visible", timeout });
+function newWorkspaceMenuTrigger(page: Page): Locator {
+  return page.getByTestId("sidebar-new-workspace-menu").filter({ visible: true }).first();
+}
+
+/** Opens the `+` menu at the top of the sidebar, which lists a button per project. */
+export async function openNewWorkspaceMenu(page: Page): Promise<Locator> {
+  const content = page.getByTestId("sidebar-new-workspace-menu-content").filter({ visible: true });
+  if ((await content.count()) === 0) {
+    await newWorkspaceMenuTrigger(page).click();
+  }
+  await expect(content.first()).toBeVisible({ timeout: 30_000 });
+  return content.first();
+}
+
+/** A project's button in the open `+` menu. Its name is the project's display name. */
+export function newWorkspaceMenuProjectButton(menu: Locator, projectName: string): Locator {
+  return menu.getByRole("button", {
+    name: `Create a new workspace for ${projectName}`,
+    exact: true,
+  });
 }
 
 function workspaceRowLocator(page: Page, serverId: string, workspaceId: string) {
@@ -49,13 +64,31 @@ export async function expectSidebarWorkspaceSelected(input: {
   });
 }
 
+// Status groups show their first rows and hide the rest behind Show more, so a row can exist
+// without being drawn. Expand every truncated group when the row isn't showing.
+async function revealWorkspaceRow(page: Page, row: Locator, timeout: number): Promise<void> {
+  const visible = await row
+    .waitFor({ state: "visible", timeout: 5_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!visible) {
+    for (const showMore of await page
+      .getByLabel("Show more", { exact: true })
+      .filter({ visible: true })
+      .all()) {
+      await showMore.click();
+    }
+  }
+  await expect(row).toBeVisible({ timeout });
+}
+
 export async function switchWorkspaceViaSidebar(input: {
   page: Page;
   serverId: string;
   workspaceId: string;
 }): Promise<void> {
   const row = workspaceRowLocator(input.page, input.serverId, input.workspaceId);
-  await expect(row).toBeVisible({ timeout: 30_000 });
+  await revealWorkspaceRow(input.page, row, 30_000);
   await row.click();
 
   const targetWorkspaceRoute = buildHostWorkspaceRoute(input.serverId, input.workspaceId);
@@ -70,10 +103,11 @@ export async function waitForWorkspaceInSidebar(
   page: Page,
   input: { serverId: string; workspaceId: string },
 ): Promise<void> {
-  await workspaceRowLocator(page, input.serverId, input.workspaceId).waitFor({
-    state: "visible",
-    timeout: 60_000,
-  });
+  await revealWorkspaceRow(
+    page,
+    workspaceRowLocator(page, input.serverId, input.workspaceId),
+    60_000,
+  );
 }
 
 export async function expectWorkspaceHeader(

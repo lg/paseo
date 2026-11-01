@@ -113,8 +113,6 @@ export const ko: TranslationResources = {
       openInFocusedPane: "포커스된 창에서 {{name}} 열기",
       addProject: "프로젝트 추가",
       home: "홈",
-      groupByProject: "프로젝트별 그룹화",
-      groupByStatus: "상태별 그룹화",
       copyBrowserHostName: "브라우저 호스트 이름 복사",
       profileGroupLabel: "프로필",
       profileSearchKeywords: "프로필 프로필 적용 에이전트 프로필 프리셋",
@@ -1244,54 +1242,6 @@ export const ko: TranslationResources = {
       done: "완료",
       archived: "보관됨",
     },
-    display: {
-      showBackground: "백그라운드 표시",
-      trigger: "표시 설정",
-      heading: "표시",
-      sort: {
-        label: "정렬",
-        created: "생성일",
-        manual: "수동",
-        lastPrompt: "마지막 프롬프트",
-        updateHost: "작업 공간을 정렬하려면 호스트를 업데이트하세요",
-      },
-      grouping: {
-        label: "그룹화",
-        project: "프로젝트",
-        status: "상태",
-        labels: "레이블",
-      },
-      titleSource: {
-        label: "제목",
-        title: "제목",
-        branch: "브랜치 이름",
-      },
-      show: {
-        label: "표시 항목",
-        branch: "브랜치",
-        project: "프로젝트",
-        host: "호스트",
-        changeRequest: "풀 리퀘스트",
-        checks: "검사",
-        services: "서비스",
-        labels: "레이블",
-        diff: "Diff 통계",
-        timestamp: "마지막 활동",
-      },
-      checks: {
-        iconAndText: "아이콘 및 텍스트",
-        icon: "아이콘만",
-        none: "숨김",
-      },
-      hostFilter: {
-        label: "호스트",
-        all: "모든 호스트",
-      },
-      projectFilter: {
-        label: "프로젝트",
-        all: "모든 프로젝트",
-      },
-    },
     filterEmpty: {
       title: "일치하는 워크스페이스가 없습니다",
       description: "워크스페이스를 보려면 사이드바 필터를 변경하거나 지우세요.",
@@ -1359,7 +1309,6 @@ export const ko: TranslationResources = {
       },
       empty: {
         title: "아직 프로젝트가 없습니다",
-        description: "시작하려면 프로젝트를 추가하세요",
       },
     },
     workspace: {
@@ -2742,6 +2691,15 @@ export const ko: TranslationResources = {
         },
         moveUp: "위로 이동",
         moveDown: "아래로 이동",
+        workspaces: {
+          title: "워크스페이스",
+          showBackground: "백그라운드 표시",
+          showBackgroundHint: "에이전트가 백그라운드에서 만든 워크스페이스도 표시합니다",
+        },
+        labels: {
+          description:
+            "선택한 라벨 중 하나가 있는 워크스페이스만 표시합니다. 아무것도 선택하지 않으면 모두 표시됩니다",
+        },
       },
       fonts: {
         title: "글꼴",

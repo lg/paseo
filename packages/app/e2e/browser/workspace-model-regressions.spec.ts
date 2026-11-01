@@ -16,7 +16,6 @@ import {
   submitNewWorkspacePrompt,
 } from "../support/helpers/new-workspace";
 import { getServerId } from "../support/helpers/server-id";
-import { selectSidebarStatusGrouping } from "../support/helpers/sidebar";
 import { seedWorkspace, type SeededWorkspace } from "../support/helpers/seed-client";
 import {
   expectSubagentRowVisible,
@@ -82,8 +81,7 @@ async function fetchAgentStatus(seeded: SeededWorkspace, agentId: string): Promi
   return result.entries.find((entry) => entry.agent.id === agentId)?.agent.status ?? null;
 }
 
-async function switchSidebarToStatusGrouping(page: import("@playwright/test").Page) {
-  await selectSidebarStatusGrouping(page);
+async function waitForSidebarStatusGroups(page: import("@playwright/test").Page) {
   await expect(page.locator('[data-testid^="sidebar-status-group-"]').first()).toBeVisible({
     timeout: 30_000,
   });
@@ -113,38 +111,35 @@ async function expectWorkspaceRowNotInStatusBuckets(
   }
 }
 
+const STATUS_BUCKETS = ["needs_input", "failed", "running", "attention", "done"] as const;
+
+// The sidebar shows a row's status by the group it sits in. A workspace that is still starting up
+// counts as Working.
+function bucketForIndicator(indicator: WorkspaceIndicator): (typeof STATUS_BUCKETS)[number] {
+  return indicator === "loading" ? "running" : indicator;
+}
+
 async function expectWorkspaceRowHasOnlyIndicator(
   page: import("@playwright/test").Page,
   input: { rowTestId: string; indicator: WorkspaceIndicator },
 ) {
-  const row = page.getByTestId(input.rowTestId);
-  await expect(row).toBeVisible({ timeout: 30_000 });
-  for (const indicator of [
-    "attention",
-    "done",
-    "failed",
-    "loading",
-    "needs_input",
-    "running",
-  ] satisfies WorkspaceIndicator[]) {
-    const locator = row.locator(`[data-testid="workspace-status-indicator-${indicator}"]`);
-    if (indicator === input.indicator) {
-      await expect(locator).toBeVisible({ timeout: 30_000 });
-    } else {
-      await expect(locator).toHaveCount(0);
-    }
-  }
+  const bucket = bucketForIndicator(input.indicator);
+  await expectWorkspaceRowInStatusBucket(page, { rowTestId: input.rowTestId, bucket });
+  await expectWorkspaceRowNotInStatusBuckets(page, {
+    rowTestId: input.rowTestId,
+    buckets: STATUS_BUCKETS.filter((entry) => entry !== bucket),
+  });
 }
 
 async function expectWorkspaceRowDoesNotShowIndicator(
   page: import("@playwright/test").Page,
   input: { rowTestId: string; indicator: WorkspaceIndicator },
 ) {
-  const row = page.getByTestId(input.rowTestId);
-  await expect(row).toBeVisible({ timeout: 30_000 });
-  await expect(
-    row.locator(`[data-testid="workspace-status-indicator-${input.indicator}"]`),
-  ).toHaveCount(0, { timeout: 5_000 });
+  await expect(page.getByTestId(input.rowTestId)).toBeVisible({ timeout: 30_000 });
+  await expectWorkspaceRowNotInStatusBuckets(page, {
+    rowTestId: input.rowTestId,
+    buckets: [bucketForIndicator(input.indicator)],
+  });
 }
 
 test.describe("Workspace model regressions", () => {
@@ -400,7 +395,7 @@ test.describe("Workspace model regressions", () => {
         indicator: "running",
       });
 
-      await switchSidebarToStatusGrouping(page);
+      await waitForSidebarStatusGroups(page);
       await expectWorkspaceRowInStatusBucket(page, {
         rowTestId: firstRowTestId,
         bucket: "running",
@@ -512,7 +507,7 @@ test.describe("Workspace model regressions", () => {
         indicator: "needs_input",
       });
 
-      await switchSidebarToStatusGrouping(page);
+      await waitForSidebarStatusGroups(page);
       await expectWorkspaceRowInStatusBucket(page, {
         rowTestId: firstRowTestId,
         bucket: "needs_input",

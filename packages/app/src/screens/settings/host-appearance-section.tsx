@@ -348,7 +348,6 @@ function BadgePreview({
       <WorkspaceMetaRow
         backdrop="surfaceSidebar"
         currentBranch={null}
-        projectName={null}
         hostBadge={hostBadge}
         prHint={null}
         serviceSummary={null}

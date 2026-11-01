@@ -36,9 +36,6 @@ describe("plugin host navigation", () => {
 
   it("focuses the destination host and clears filters that could hide its workspace", () => {
     useSidebarViewStore.setState({
-      groupMode: "status",
-      hostFilters: ["selected", "other"],
-      projectFilters: ["old-project"],
       labelFilter: { labels: ["urgent"] },
     });
     const { navigation, destinations, focusedHosts } = setup(false);
@@ -46,9 +43,6 @@ describe("plugin host navigation", () => {
     expect(focusedHosts).toEqual(["remote"]);
     expect(destinations).toEqual([{ serverId: "remote", agentId: "agent-2" }]);
     expect(useSidebarViewStore.getState()).toMatchObject({
-      groupMode: "status",
-      hostFilters: ["remote"],
-      projectFilters: [],
       labelFilter: { labels: [] },
     });
   });

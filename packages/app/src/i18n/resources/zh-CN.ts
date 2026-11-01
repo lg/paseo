@@ -113,8 +113,6 @@ export const zhCN: TranslationResources = {
       openInFocusedPane: "在当前窗格中打开{{name}}",
       addProject: "添加 project",
       home: "首页",
-      groupByProject: "按项目分组",
-      groupByStatus: "按状态分组",
       copyBrowserHostName: "复制浏览器宿主名称",
       profileGroupLabel: "配置文件",
       profileSearchKeywords: "配置文件 应用配置文件 代理配置文件 预设",
@@ -1229,54 +1227,6 @@ export const zhCN: TranslationResources = {
       done: "已完成",
       archived: "已归档",
     },
-    display: {
-      showBackground: "显示后台工作区",
-      trigger: "显示偏好",
-      heading: "显示",
-      sort: {
-        label: "排序",
-        created: "创建时间",
-        manual: "手动",
-        lastPrompt: "最近提示词",
-        updateHost: "请更新主机以排序工作区",
-      },
-      grouping: {
-        label: "分组",
-        project: "项目",
-        status: "状态",
-        labels: "标签",
-      },
-      titleSource: {
-        label: "标题",
-        title: "标题",
-        branch: "分支名称",
-      },
-      show: {
-        label: "显示",
-        branch: "分支",
-        project: "项目",
-        host: "主机",
-        changeRequest: "拉取请求",
-        checks: "检查",
-        services: "服务",
-        labels: "标签",
-        diff: "差异统计",
-        timestamp: "最近活动",
-      },
-      checks: {
-        iconAndText: "图标和文字",
-        icon: "仅图标",
-        none: "隐藏",
-      },
-      hostFilter: {
-        label: "主机",
-        all: "所有主机",
-      },
-      projectFilter: {
-        label: "项目",
-        all: "所有项目",
-      },
-    },
     filterEmpty: {
       title: "没有匹配的工作区",
       description: "更改或清除侧边栏筛选以查看工作区。",
@@ -1342,7 +1292,6 @@ export const zhCN: TranslationResources = {
       },
       empty: {
         title: "还没有 projects",
-        description: "添加 project 以开始",
       },
     },
     workspace: {
@@ -2697,6 +2646,14 @@ export const zhCN: TranslationResources = {
         },
         moveUp: "上移",
         moveDown: "下移",
+        workspaces: {
+          title: "工作区",
+          showBackground: "显示后台工作区",
+          showBackgroundHint: "包括智能体在后台创建的工作区",
+        },
+        labels: {
+          description: "只显示带有任一所选标签的工作区。未选择时显示全部",
+        },
       },
       fonts: {
         title: "字体",
