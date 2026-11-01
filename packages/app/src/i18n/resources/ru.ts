@@ -1905,11 +1905,6 @@ export const ru: TranslationResources = {
     title: "Фоновые задачи",
     pillLabel: "В фоне: {{count}}",
   },
-  progressEstimate: {
-    label: "Оценка прогресса: {{percent}}%",
-    estimating: "Оцениваем прогресс…",
-    failed: "Не удалось оценить прогресс: {{error}}",
-  },
   panels: {
     draft: {
       newAgent: "Новый агент",

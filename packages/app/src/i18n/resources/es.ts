@@ -1921,11 +1921,6 @@ export const es: TranslationResources = {
     title: "Tareas en segundo plano",
     pillLabel: "{{count}} en segundo plano",
   },
-  progressEstimate: {
-    label: "Progreso estimado: {{percent}}%",
-    estimating: "Estimando el progreso…",
-    failed: "No se pudo estimar el progreso: {{error}}",
-  },
   panels: {
     draft: {
       newAgent: "Nuevo agente",

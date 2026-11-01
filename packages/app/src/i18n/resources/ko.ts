@@ -1883,11 +1883,6 @@ export const ko: TranslationResources = {
     title: "백그라운드 작업",
     pillLabel: "백그라운드 {{count}}개",
   },
-  progressEstimate: {
-    label: "예상 진행률: {{percent}}%",
-    estimating: "진행률 추정 중…",
-    failed: "진행률을 추정하지 못했습니다: {{error}}",
-  },
   panels: {
     draft: {
       newAgent: "새 에이전트",
