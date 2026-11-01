@@ -32,6 +32,10 @@ vi.mock("@/stores/session-store", () => ({
     selector({ sessions: {} }),
 }));
 
+vi.mock("@/hooks/use-agent-history", () => ({
+  useAgentHistory: () => ({ agents: [] }),
+}));
+
 vi.mock("@/runtime/host-runtime", () => ({
   useHosts: () => hostsState.value,
 }));

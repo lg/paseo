@@ -42,6 +42,15 @@ vi.mock("@/stores/session-store", async () => {
   };
 });
 
+// Archived agents from History, each given as [project view key, created at].
+const { historyState } = vi.hoisted(() => ({
+  historyState: { agents: [] as unknown[] },
+}));
+
+vi.mock("@/hooks/use-agent-history", () => ({
+  useAgentHistory: () => ({ agents: historyState.agents }),
+}));
+
 vi.mock("expo-router", () => ({
   router: { navigate: vi.fn() },
 }));
@@ -105,6 +114,15 @@ function setWorkspaces(entries: Array<[string, string | null]>): void {
   act(() => sessionStore.setState({ sessions: { "srv-1": { workspaces } } }));
 }
 
+function setArchivedHistory(entries: Array<[string, string]>): void {
+  historyState.agents = entries.map(([viewKey, createdAt]) => ({
+    serverId: "srv-1",
+    archivedAt: new Date("2026-10-30T00:00:00.000Z"),
+    createdAt: new Date(createdAt),
+    projectPlacement: { projectKey: `proj-${viewKey}` },
+  }));
+}
+
 function renderLauncher(projects: SidebarProjectEntry[]): void {
   act(() => {
     root?.render(<SidebarProjectLauncher projects={projects} projectIconTargets={[]} />);
@@ -123,6 +141,7 @@ beforeEach(() => {
   vi.stubGlobal("React", React);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   sessionStore.setState({ sessions: {} });
+  historyState.agents = [];
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -188,6 +207,18 @@ describe("SidebarProjectLauncher order", () => {
       ["beta", "2026-10-01T00:00:00.000Z"],
       ["beta", "2026-10-03T00:00:00.000Z"],
     ]);
+
+    expect(launcherOrder()).toEqual(["beta", "alpha", "gamma"]);
+  });
+
+  it("counts archived workspaces from History", () => {
+    setWorkspaces([["alpha", "2026-10-02T00:00:00.000Z"]]);
+    setArchivedHistory([
+      ["beta", "2026-10-03T00:00:00.000Z"],
+      ["gamma", "2026-10-01T00:00:00.000Z"],
+    ]);
+
+    renderLauncher([alpha, beta, gamma]);
 
     expect(launcherOrder()).toEqual(["beta", "alpha", "gamma"]);
   });
