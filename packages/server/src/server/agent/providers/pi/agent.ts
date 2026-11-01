@@ -850,7 +850,11 @@ function piAssistantText(message: Extract<PiAgentMessage, { role: "assistant" }>
 }
 
 function formatPiErrorMessage(message: Extract<PiAgentMessage, { role: "assistant" }>): string {
-  const headline = message.errorMessage?.trim() || "Pi turn failed";
+  const headline =
+    message.errorMessage?.trim() ||
+    (isPiLengthStop(message)
+      ? "Reached the output token limit before finishing"
+      : "Pi turn failed");
   const details = [
     message.stopReason ? `stopReason=${message.stopReason}` : null,
     message.provider && message.model ? `model=${message.provider}/${message.model}` : null,
@@ -864,9 +868,17 @@ function formatPiErrorMessage(message: Extract<PiAgentMessage, { role: "assistan
   return details.length > 0 ? `${headline} (${details.join(", ")})` : headline;
 }
 
+// Providers report a length stop without an errorMessage, and Pi ends the run there, so the work is cut off
+function isPiLengthStop(message: Extract<PiAgentMessage, { role: "assistant" }>): boolean {
+  return message.stopReason?.toLowerCase() === "length";
+}
+
 function latestPiErrorMessage(messages: PiAgentMessage[]): string | null {
   const latestAssistant = messages.findLast((message) => message.role === "assistant");
-  if (!latestAssistant || !latestAssistant.errorMessage?.trim()) {
+  if (!latestAssistant) {
+    return null;
+  }
+  if (!latestAssistant.errorMessage?.trim() && !isPiLengthStop(latestAssistant)) {
     return null;
   }
   return formatPiErrorMessage(latestAssistant);
