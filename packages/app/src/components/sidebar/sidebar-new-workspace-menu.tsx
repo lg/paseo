@@ -17,7 +17,7 @@ const ThemedPlus = withUnistyles(Plus);
 const foregroundMutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
 /**
- * The `+` beside the Workspaces heading. It opens the project launcher below it, and picking a
+ * The `+` at the top of the sidebar. It opens the project launcher below it, and picking a
  * project closes the menu before navigating. Absent while no project can start a workspace.
  */
 export function SidebarNewWorkspaceMenu({ onBeforeNavigate }: { onBeforeNavigate?: () => void }) {
@@ -65,7 +65,6 @@ export function SidebarNewWorkspaceMenu({ onBeforeNavigate }: { onBeforeNavigate
 }
 
 const styles = StyleSheet.create((theme) => ({
-  // Matches the display preferences trigger beside it.
   trigger: {
     width: 28,
     height: 28,

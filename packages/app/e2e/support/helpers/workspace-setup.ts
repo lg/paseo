@@ -8,7 +8,11 @@ import { gotoAppShell } from "./app";
 import { connectDaemonClient } from "./daemon-client-loader";
 import { getServerId } from "./server-id";
 import { withProjectOwnership } from "./project-ownership";
-import { switchWorkspaceViaSidebar } from "./workspace-ui";
+import {
+  newWorkspaceMenuProjectButton,
+  openNewWorkspaceMenu,
+  switchWorkspaceViaSidebar,
+} from "./workspace-ui";
 import type { SessionOutboundMessage } from "@getpaseo/protocol/messages";
 
 type WorkspaceSetupDaemonClient = Pick<
@@ -83,31 +87,17 @@ export function projectNameFromPath(repoPath: string): string {
 
 export async function openHomeWithProject(page: Page, repoPath: string): Promise<void> {
   await gotoAppShell(page);
-  await expect(
-    page
-      .locator('[data-testid^="sidebar-project-row-"]')
-      .filter({ hasText: projectNameFromPath(repoPath) })
-      .first(),
-  ).toBeVisible({ timeout: 30_000 });
-}
-
-function createWorkspaceButton(page: Page, repoPath: string) {
-  return page.getByRole("button", {
-    name: `Create a new workspace for ${projectNameFromPath(repoPath)}`,
+  const menu = await openNewWorkspaceMenu(page);
+  await expect(newWorkspaceMenuProjectButton(menu, projectNameFromPath(repoPath))).toBeVisible({
+    timeout: 30_000,
   });
+  await page.keyboard.press("Escape");
 }
 
-async function revealWorkspaceButton(page: Page, repoPath: string): Promise<void> {
-  await page
-    .locator('[data-testid^="sidebar-project-row-"]')
-    .filter({ hasText: projectNameFromPath(repoPath) })
-    .first()
-    .hover();
-}
-
+// The project's button in the `+` menu at the top of the sidebar.
 export async function createWorkspaceFromSidebar(page: Page, repoPath: string): Promise<void> {
-  const button = createWorkspaceButton(page, repoPath);
-  await revealWorkspaceButton(page, repoPath);
+  const menu = await openNewWorkspaceMenu(page);
+  const button = newWorkspaceMenuProjectButton(menu, projectNameFromPath(repoPath));
   await expect(button).toBeVisible({ timeout: 30_000 });
   await expect(button).toBeEnabled({ timeout: 30_000 });
   await button.click();

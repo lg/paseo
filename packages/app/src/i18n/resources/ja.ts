@@ -114,8 +114,6 @@ export const ja: TranslationResources = {
       openInFocusedPane: "{{name}}をフォーカス中のペインで開く",
       addProject: "プロジェクトを追加",
       home: "ホーム",
-      groupByProject: "プロジェクトでグループ化",
-      groupByStatus: "ステータスでグループ化",
       modelGroupLabel: "モデル",
       modelSearchKeywords: "モデルを切り替え モデルを変更 モデルを設定 モデルを選択",
       thinkingGroupLabel: "思考",
@@ -1194,54 +1192,6 @@ export const ja: TranslationResources = {
       done: "完了",
       archived: "アーカイブ済み",
     },
-    display: {
-      showBackground: "バックグラウンドを表示",
-      trigger: "表示設定",
-      heading: "表示",
-      sort: {
-        label: "並び順",
-        created: "作成日時",
-        manual: "手動",
-        lastPrompt: "最後のプロンプト",
-        updateHost: "ワークスペースを並べ替えるにはホストを更新してください",
-      },
-      grouping: {
-        label: "グループ化",
-        project: "プロジェクト",
-        status: "ステータス",
-        labels: "ラベル",
-      },
-      titleSource: {
-        label: "タイトル",
-        title: "タイトル",
-        branch: "ブランチ名",
-      },
-      show: {
-        label: "表示項目",
-        branch: "ブランチ",
-        project: "プロジェクト",
-        host: "ホスト",
-        changeRequest: "プルリクエスト",
-        checks: "チェック",
-        services: "サービス",
-        labels: "ラベル",
-        diff: "差分統計",
-        timestamp: "最終アクティビティ",
-      },
-      checks: {
-        iconAndText: "アイコンとテキスト",
-        icon: "アイコンのみ",
-        none: "非表示",
-      },
-      hostFilter: {
-        label: "ホスト",
-        all: "すべてのホスト",
-      },
-      projectFilter: {
-        label: "プロジェクト",
-        all: "すべてのプロジェクト",
-      },
-    },
     filterEmpty: {
       title: "一致するワークスペースがありません",
       description:
@@ -1310,7 +1260,6 @@ export const ja: TranslationResources = {
       },
       empty: {
         title: "プロジェクトがまだありません",
-        description: "始めるにはプロジェクトを追加してください",
       },
     },
     workspace: {
@@ -2534,6 +2483,15 @@ export const ja: TranslationResources = {
         },
         moveUp: "上に移動",
         moveDown: "下に移動",
+        workspaces: {
+          title: "ワークスペース",
+          showBackground: "バックグラウンドを表示",
+          showBackgroundHint: "エージェントがバックグラウンドで作成したワークスペースも表示します",
+        },
+        labels: {
+          description:
+            "選択したラベルのいずれかが付いたワークスペースだけを表示します。何も選択しないと、すべて表示されます",
+        },
       },
       fonts: {
         title: "フォント",
