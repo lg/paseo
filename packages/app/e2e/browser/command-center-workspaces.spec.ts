@@ -210,19 +210,6 @@ test.describe("Compact sidebar inspection", () => {
     await expect(page.getByTestId("command-center-panel")).not.toBeVisible();
     await expectSidebarPreserved(page);
   });
-  test("canceling Import session retains the compact sidebar", async ({ page }) => {
-    await gotoAppShell(page);
-    await openSidebar(page);
-    await page
-      .getByTestId("sidebar-project-empty-state")
-      .getByRole("button", { name: "Import session", exact: true })
-      .click();
-    await expect(page.getByTestId("import-session-sheet")).toBeVisible();
-    await page.getByRole("button", { name: "Close", exact: true }).click();
-    await expect(page.getByTestId("import-session-sheet")).not.toBeVisible();
-    await expectSidebarPreserved(page);
-  });
-
   test("Search reveals the same workspace and a selected root agent", async ({ page }) => {
     const seeded = await seedWorkspace({
       repoPrefix: "compact-search-destination-",

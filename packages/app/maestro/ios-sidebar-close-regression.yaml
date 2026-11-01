@@ -24,17 +24,17 @@ appId: sh.paseo.debug
 - assertVisible:
     id: "schedules-filter-active"
 
-# A close swipe over the nested workspace list must beat horizontal list intent.
+# A close swipe over the workspace list must beat horizontal list intent.
 - swipe:
     direction: RIGHT
     duration: 300
 - assertVisible:
-    id: "sidebar-project-workspace-list-scroll"
+    id: "sidebar-status-list-scroll"
 - swipe:
     start: "85%,46%"
     end: "10%,46%"
     duration: 300
 - assertNotVisible:
-    id: "sidebar-project-workspace-list-scroll"
+    id: "sidebar-status-list-scroll"
 - assertVisible:
     id: "schedules-filter-active"

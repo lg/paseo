@@ -4,12 +4,7 @@ import type { Locator, Page, TestInfo } from "@playwright/test";
 import { expect, test } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import { seedWorkspace, type SeededWorkspace } from "../support/helpers/seed-client";
-import {
-  closeSidebarDisplayPreferences,
-  openMobileAgentSidebar,
-  openSidebarDisplayPage,
-  selectSidebarStatusGrouping,
-} from "../support/helpers/sidebar";
+import { openMobileAgentSidebar } from "../support/helpers/sidebar";
 
 const TITLE = "Linux desktop sandbox launch support";
 
@@ -47,31 +42,12 @@ async function titleWidth(row: Locator) {
     .evaluate((element) => element.getBoundingClientRect().width);
 }
 
-async function toggleTrailing(page: Page, label: "Diff stats" | "Last activity", touch = false) {
-  await openSidebarDisplayPage(page, "sidebar-display-show");
-  await page.getByRole("menuitem", { name: label, exact: true }).click();
-  if (touch) {
-    await page
-      .getByRole("button", { name: "Bottom sheet backdrop", exact: true })
-      .click({ position: { x: 5, y: 5 } });
-    await expect(
-      page.getByRole("button", { name: "Bottom sheet backdrop", exact: true }),
-    ).toHaveCount(0);
-  } else {
-    await closeSidebarDisplayPreferences(page);
-  }
-  await page.mouse.move(0, 0);
-}
-
-async function expectTouchTitleWidth(page: Page) {
+// Touch rows always show the kebab, which takes the trailing slot, so the diff stat is not drawn
+// and the title keeps that space.
+async function expectTouchRowHidesStats(page: Page) {
   const row = workspaceRow(page);
-  const withDiff = await titleWidth(row);
-  await toggleTrailing(page, "Diff stats", true);
-  const withoutStats = await titleWidth(row);
-  expect(withDiff).toBeCloseTo(withoutStats, 0);
-  await toggleTrailing(page, "Last activity", true);
-  expect(await titleWidth(row)).toBeCloseTo(withoutStats, 0);
-  await toggleTrailing(page, "Diff stats", true);
+  await expect(row.getByText(TITLE, { exact: true })).toBeVisible();
+  await expect(row.getByText("+12.3k", { exact: true })).toHaveCount(0);
 }
 
 let workspace: SeededWorkspace;
@@ -88,7 +64,6 @@ async function openTouchWorkspaceList(page: Page, testInfo: TestInfo) {
   await gotoAppShell(page);
   await openMobileAgentSidebar(page);
   await expect(workspaceRow(page)).toBeVisible();
-  await toggleTrailing(page, "Diff stats", true);
   await page.mouse.move(0, 0);
   await page.screenshot({ path: testInfo.outputPath("sidebar.png") });
 }
@@ -98,16 +73,14 @@ async function pinWorkspaceForLayout(page: Page) {
   await expect(page.getByTestId("sidebar-pinned-section")).toBeVisible();
 }
 
-async function moveWorkspaceToStatusGrouping(page: Page) {
+async function unpinWorkspace() {
   await workspace.client.setWorkspacePinned(workspace.workspaceId, false);
-  await selectSidebarStatusGrouping(page);
 }
 
 async function openDesktopWorkspaceList(page: Page) {
   await gotoAppShell(page);
   const row = workspaceRow(page);
   await expect(row).toBeVisible();
-  await toggleTrailing(page, "Diff stats");
   await page.mouse.move(0, 0);
   await expect(row.getByText("+12.3k", { exact: true })).toBeVisible();
   return titleWidth(row);
@@ -131,25 +104,19 @@ async function expectShortcutHintsKeepTitleWidth(page: Page, width: number, test
   await expect(row.getByText("1", { exact: true })).toHaveCount(0);
 }
 
-async function expectDisablingStatsExpandsTitle(page: Page, width: number) {
-  await toggleTrailing(page, "Diff stats");
-  expect(await titleWidth(workspaceRow(page))).toBeGreaterThan(width);
-}
-
-test("touch titles use the space occupied by hidden stats in every grouping", async ({
+test("touch rows give the hidden stats' space to the title in every section", async ({
   page,
 }, testInfo) => {
   await openTouchWorkspaceList(page, testInfo);
-  await expectTouchTitleWidth(page);
+  await expectTouchRowHidesStats(page);
   await pinWorkspaceForLayout(page);
-  await expectTouchTitleWidth(page);
-  await moveWorkspaceToStatusGrouping(page);
-  await expectTouchTitleWidth(page);
+  await expectTouchRowHidesStats(page);
+  await unpinWorkspace();
+  await expectTouchRowHidesStats(page);
 });
 
 test("desktop hover and shortcut hints preserve title width", async ({ page }, testInfo) => {
   const width = await openDesktopWorkspaceList(page);
   await expectHoverKeepsTitleWidth(page, width, testInfo);
   await expectShortcutHintsKeepTitleWidth(page, width, testInfo);
-  await expectDisablingStatsExpandsTitle(page, width);
 });
