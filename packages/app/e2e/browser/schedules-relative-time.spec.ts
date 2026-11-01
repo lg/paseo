@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "../support/fixtures";
+import { gotoAppShell } from "../support/helpers/app";
 import { seedWorkspace, type SeededWorkspace } from "../support/helpers/seed-client";
-import { buildSchedulesRoute } from "../../src/utils/host-routes";
+import { getServerId } from "../support/helpers/server-id";
+import { scheduledHoverCard, showScheduledHoverCard } from "../support/helpers/sidebar-scheduled";
 
 interface ScheduleSeedClient {
   scheduleCreate(input: {
@@ -68,18 +70,27 @@ async function deleteSeededSchedule(workspace: SeededWorkspace, id: string): Pro
   }
 }
 
-/** Opens Schedules with the browser clock frozen at `time`, so the page cannot age it. */
-async function openSchedulesAt(page: Page, time: number): Promise<void> {
+/** Opens the app with the browser clock set to `time`, then shows the schedule's hover card. */
+async function showScheduleHoverCardAt(
+  page: Page,
+  scheduleId: string,
+  time: number,
+): Promise<void> {
   await page.clock.install({ time });
-  await page.goto(buildSchedulesRoute());
+  await gotoAppShell(page);
+  await showScheduledHoverCard(page, getServerId(), scheduleId);
 }
 
 async function letTimePass(page: Page, duration: string): Promise<void> {
   await page.clock.fastForward(duration);
 }
 
-async function expectScheduleRowText(page: Page, scheduleId: string, text: string): Promise<void> {
-  await expect(page.getByTestId(`schedule-row-${scheduleId}`)).toContainText(text, {
+async function expectScheduleHoverCardText(
+  page: Page,
+  scheduleId: string,
+  text: string,
+): Promise<void> {
+  await expect(scheduledHoverCard(page, getServerId(), scheduleId)).toContainText(text, {
     timeout: 30_000,
   });
 }
@@ -102,17 +113,17 @@ test.describe("Schedule relative timestamps", () => {
     }
   });
 
-  test("an idle schedule row keeps its created age current", async ({ page }) => {
+  test("an idle schedule's hover card keeps its created age current", async ({ page }) => {
     const workspace = await seedWorkspace({ repoPrefix: "schedule-relative-time-", git: false });
     cleanupTasks.push(() => workspace.cleanup());
     const schedule = await seedPausedSchedule(workspace, `Relative time ${Date.now()}`);
     cleanupTasks.push(() => deleteSeededSchedule(workspace, schedule.id));
 
-    await openSchedulesAt(page, schedule.createdAt);
-    await expectScheduleRowText(page, schedule.id, "Created just now");
+    await showScheduleHoverCardAt(page, schedule.id, schedule.createdAt);
+    await expectScheduleHoverCardText(page, schedule.id, "Created just now");
 
     await letTimePass(page, "03:00");
 
-    await expectScheduleRowText(page, schedule.id, "Created 3m ago");
+    await expectScheduleHoverCardText(page, schedule.id, "Created 3m ago");
   });
 });

@@ -1189,7 +1189,6 @@ export const en = {
     },
     sections: {
       search: "Search",
-      schedules: "Schedules",
     },
     worktreeSetup: {
       title: "Set up worktree scripts",

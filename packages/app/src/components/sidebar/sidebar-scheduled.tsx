@@ -18,7 +18,6 @@ import {
 import type { ScheduleTarget } from "@getpaseo/protocol/schedule/types";
 import { ProjectIconView } from "@/components/project-icon-view";
 import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
-import { ScheduleFormSheet } from "@/components/schedules/schedule-form-sheet";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -51,6 +50,7 @@ import { ScheduledHoverCard } from "@/components/sidebar/sidebar-scheduled-hover
 import { useHosts } from "@/runtime/host-runtime";
 import { formatScheduledRunTime, listScheduledForSidebar } from "@/schedules/sidebar-scheduled";
 import { useSessionStore, type SessionState } from "@/stores/session-store";
+import { useScheduleFormStore } from "@/stores/schedule-form-store";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import { densityIconProps } from "@/styles/density";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
@@ -86,11 +86,6 @@ const deleteMenuIcon = <ThemedTrash2 size={ICON_SIZE.sm} uniProps={destructiveCo
 const scheduledGroupIcon = (
   <ThemedCalendarClock uniProps={densityIconProps("sm", foregroundMutedColorMapping)} />
 );
-
-type FormState =
-  | { mode: "closed" }
-  | { mode: "create" }
-  | { mode: "edit"; schedule: AggregatedSchedule };
 
 interface ScheduleProject {
   viewKey: string;
@@ -137,49 +132,35 @@ export function SidebarScheduled({
     return map;
   }, [projects]);
 
-  const [form, setForm] = useState<FormState>({ mode: "closed" });
-  const openCreate = useCallback(() => setForm({ mode: "create" }), []);
-  const openEdit = useCallback(
-    (schedule: AggregatedSchedule) => setForm({ mode: "edit", schedule }),
-    [],
-  );
-  const closeForm = useCallback(() => setForm({ mode: "closed" }), []);
+  const openCreate = useScheduleFormStore((state) => state.openCreate);
+  const openEdit = useScheduleFormStore((state) => state.openEdit);
   const newScheduleButton = useMemo(() => <NewScheduleButton onPress={openCreate} />, [openCreate]);
 
   return (
-    <>
-      <SidebarDrawerGroup
-        label={t("sidebar.statusBucket.scheduled")}
-        icon={scheduledGroupIcon}
-        count={loadState.status === "loaded" ? String(schedules.length) : ""}
-        headerAction={newScheduleButton}
-        expanded={expanded}
-        onToggle={toggleScheduledExpanded}
-        rowCount={schedules.length}
-        rowsHaveDetail
-        name="scheduled"
-      >
-        {schedules.map((schedule) => (
-          <ScheduledRow
-            key={`${schedule.serverId}:${schedule.id}`}
-            schedule={schedule}
-            now={now}
-            showHost={showHost}
-            projectByPlacement={projectByPlacement}
-            iconByViewKey={iconByViewKey}
-            projectIconHostBadges={projectIconHostBadges}
-            onPress={openEdit}
-          />
-        ))}
-      </SidebarDrawerGroup>
-      <ScheduleFormSheet
-        serverId={form.mode === "edit" ? form.schedule.serverId : undefined}
-        visible={form.mode !== "closed"}
-        onClose={closeForm}
-        mode={form.mode === "edit" ? "edit" : "create"}
-        schedule={form.mode === "edit" ? form.schedule : undefined}
-      />
-    </>
+    <SidebarDrawerGroup
+      label={t("sidebar.statusBucket.scheduled")}
+      icon={scheduledGroupIcon}
+      count={loadState.status === "loaded" ? String(schedules.length) : ""}
+      headerAction={newScheduleButton}
+      expanded={expanded}
+      onToggle={toggleScheduledExpanded}
+      rowCount={schedules.length}
+      rowsHaveDetail
+      name="scheduled"
+    >
+      {schedules.map((schedule) => (
+        <ScheduledRow
+          key={`${schedule.serverId}:${schedule.id}`}
+          schedule={schedule}
+          now={now}
+          showHost={showHost}
+          projectByPlacement={projectByPlacement}
+          iconByViewKey={iconByViewKey}
+          projectIconHostBadges={projectIconHostBadges}
+          onPress={openEdit}
+        />
+      ))}
+    </SidebarDrawerGroup>
   );
 }
 

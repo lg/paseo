@@ -2,15 +2,7 @@ import { useCallback, useMemo, type ComponentType, type ReactElement } from "rea
 import { Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import {
-  ArrowDown,
-  ArrowUp,
-  Blocks,
-  CalendarClock,
-  Plus,
-  Search,
-  type LucideIcon,
-} from "lucide-react-native";
+import { ArrowDown, ArrowUp, Blocks, Plus, Search, type LucideIcon } from "lucide-react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { Button } from "@/components/ui/button";
 import { Shortcut } from "@/components/ui/shortcut";
@@ -41,7 +33,6 @@ const moveDownIcon = <ThemedArrowDown size={ICON_SIZE.sm} uniProps={mutedColorMa
 const BUILTIN_ICONS: Record<BuiltinSidebarItemId, LucideIcon> = {
   "new-workspace": Plus,
   search: Search,
-  schedules: CalendarClock,
 };
 
 /** Plugin items register no icon, so they share this one; a legacy `addSidebarItem` keeps its own. */
