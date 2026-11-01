@@ -1,5 +1,4 @@
-import { type ReactNode, useCallback } from "react";
-import { Import, Plus } from "lucide-react-native";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -29,9 +28,9 @@ function SidebarEmptyStateCard({
 }
 
 /**
- * The two things the sidebar's workspace list says when it has no rows.
+ * What the sidebar's workspace list says when a filter leaves it with no rows.
  *
- * Both are bodies, not screens: a list mode renders one where its groups would go, inside its own
+ * It is a body, not a screen: the list renders it where its groups would go, inside its own
  * scroll and below the section header it already owns. The header carries the display menu's
  * trigger, and an empty state that replaces the list rather than its body takes the header with
  * it — which is how filtering the last row away used to close the menu you were filtering from.
@@ -39,14 +38,6 @@ function SidebarEmptyStateCard({
 export function SidebarFilterEmptyState() {
   const { t } = useTranslation();
   const clearLabelFilter = useSidebarViewStore((state) => state.clearLabelFilter);
-  const clearProjectFilters = useSidebarViewStore((state) => state.clearProjectFilters);
-  // Clears every filter that can empty the list, not just the one that did. The card names no
-  // filter, so a Clear that undid only one of two active filters would leave it on screen looking
-  // like it had failed.
-  const clearFilters = useCallback(() => {
-    clearLabelFilter();
-    clearProjectFilters();
-  }, [clearLabelFilter, clearProjectFilters]);
 
   return (
     <SidebarEmptyStateCard
@@ -59,48 +50,9 @@ export function SidebarFilterEmptyState() {
         size="sm"
         style={styles.action}
         textStyle={styles.actionText}
-        onPress={clearFilters}
+        onPress={clearLabelFilter}
       >
         {t("sidebar.filterEmpty.clear")}
-      </Button>
-    </SidebarEmptyStateCard>
-  );
-}
-
-export function SidebarProjectEmptyState({
-  onAddProject,
-  onImportSession,
-}: {
-  onAddProject?: () => void;
-  onImportSession?: () => void;
-}) {
-  const { t } = useTranslation();
-
-  return (
-    <SidebarEmptyStateCard
-      testID="sidebar-project-empty-state"
-      title={t("sidebar.project.empty.title")}
-      description={t("sidebar.project.empty.description")}
-    >
-      <Button
-        variant="secondary"
-        size="sm"
-        leftIcon={Plus}
-        style={styles.action}
-        textStyle={styles.actionText}
-        onPress={onAddProject}
-      >
-        {t("sidebar.actions.addProject")}
-      </Button>
-      <Button
-        variant="outline"
-        size="sm"
-        leftIcon={Import}
-        style={styles.action}
-        textStyle={styles.actionText}
-        onPress={onImportSession}
-      >
-        {t("importSession.title")}
       </Button>
     </SidebarEmptyStateCard>
   );

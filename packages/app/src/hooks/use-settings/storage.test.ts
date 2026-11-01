@@ -21,10 +21,6 @@ import {
   type SettingsDeps,
 } from "./storage";
 import { createFakeDesktopBridge, createInMemoryKeyValueStorage } from "./fakes";
-import {
-  DEFAULT_SIDEBAR_ROW_ITEMS,
-  SIDEBAR_ROW_ITEMS,
-} from "@/components/sidebar/display-preferences/row-items";
 import { DEFAULT_CONTENT_MAX_WIDTH, THEME_OPTIONS } from "@/styles/theme";
 
 const LEGACY_SETTINGS_KEY = "@paseo:settings";
@@ -87,7 +83,6 @@ describe("loadAppSettingsFromStorage", () => {
       contentFontSize: 16,
       sendBehavior: "future-mode",
       futureSetting: { enabled: true },
-      sidebarRowItems: { host: false, futureRowItem: true },
     };
     const deps = makeDeps({
       storage: createInMemoryKeyValueStorage({
@@ -99,7 +94,6 @@ describe("loadAppSettingsFromStorage", () => {
 
     expect(result.theme).toBe("dark");
     expect(result.sendBehavior).toBe(DEFAULT_CLIENT_SETTINGS.sendBehavior);
-    expect(result.sidebarRowItems.host).toBe(false);
     expect(JSON.parse(deps.storage.entries.get(APP_SETTINGS_KEY) ?? "null")).toEqual(stored);
   });
   it("migrates a stored interrupt to steer and persists it", async () => {
@@ -118,29 +112,6 @@ describe("loadAppSettingsFromStorage", () => {
     expect(JSON.parse(deps.storage.entries.get(APP_SETTINGS_KEY) ?? "{}")).not.toHaveProperty(
       "needsWrite",
     );
-  });
-
-  it("keeps an explicit services choice over the legacy scripts fallback", async () => {
-    const deps = makeDeps({
-      storage: createInMemoryKeyValueStorage({
-        [APP_SETTINGS_KEY]: JSON.stringify({
-          contentFontSize: 16,
-          sidebarRowItems: { scripts: false, services: true },
-        }),
-      }),
-    });
-
-    expect((await loadAppSettingsFromStorage(deps)).sidebarRowItems.services).toBe(true);
-
-    await saveAppSettings({
-      queryClient: new QueryClient(),
-      updates: {
-        sidebarRowItems: { ...DEFAULT_SIDEBAR_ROW_ITEMS, services: true },
-      },
-      deps,
-    });
-
-    expect((await loadAppSettingsFromStorage(deps)).sidebarRowItems.services).toBe(true);
   });
 
   it("keeps an interrupt the user picked after the migration ran", async () => {
@@ -198,14 +169,6 @@ describe("loadAppSettingsFromStorage", () => {
     const result = await loadAppSettingsFromStorage(deps);
 
     expect(result.language).toBe("system");
-  });
-
-  it("defaults workspace title source to title when storage is empty", async () => {
-    const deps = makeDeps();
-
-    const result = await loadAppSettingsFromStorage(deps);
-
-    expect(result.workspaceTitleSource).toBe("title");
   });
 
   it("enables the chat outline by default", async () => {
@@ -367,30 +330,6 @@ describe("loadAppSettingsFromStorage", () => {
     const result = await loadAppSettingsFromStorage(deps);
 
     expect(result.terminalScrollbackLines).toBe(42_000);
-  });
-
-  it("loads configured workspace title source from app settings", async () => {
-    const deps = makeDeps({
-      storage: createInMemoryKeyValueStorage({
-        [APP_SETTINGS_KEY]: JSON.stringify({ workspaceTitleSource: "branch" }),
-      }),
-    });
-
-    const result = await loadAppSettingsFromStorage(deps);
-
-    expect(result.workspaceTitleSource).toBe("branch");
-  });
-
-  it("drops an unknown workspace title source back to title", async () => {
-    const deps = makeDeps({
-      storage: createInMemoryKeyValueStorage({
-        [APP_SETTINGS_KEY]: JSON.stringify({ workspaceTitleSource: "directory" }),
-      }),
-    });
-
-    const result = await loadAppSettingsFromStorage(deps);
-
-    expect(result.workspaceTitleSource).toBe("title");
   });
 
   it("normalizes terminal scrollback lines from storage", async () => {
@@ -643,7 +582,6 @@ describe("saveAppSettings", () => {
           contentFontSize: 16,
           sendBehavior: "future-mode",
           futureSetting: { enabled: true },
-          sidebarRowItems: { host: false, futureRowItem: true },
         }),
       }),
     });
@@ -658,10 +596,6 @@ describe("saveAppSettings", () => {
     expect(JSON.parse(deps.storage.entries.get(APP_SETTINGS_KEY) ?? "null")).toMatchObject({
       theme: "light",
       futureSetting: { enabled: true },
-      sidebarRowItems: {
-        host: false,
-        futureRowItem: true,
-      },
     });
   });
 
@@ -722,18 +656,6 @@ describe("saveAppSettings", () => {
     const loaded = await loadAppSettingsFromStorage(deps);
     expect(loaded.theme).toBe("plugin");
     expect(loaded.pluginThemeId).toBe("catppuccin/theme/mocha");
-  });
-
-  // The row items are written as one object through one strict schema, so an item the schema
-  // does not know does not just fail to persist itself — it takes every sibling toggle with it.
-  it.each(SIDEBAR_ROW_ITEMS)("persists the %s row item being switched off", async (item) => {
-    const deps = makeDeps();
-    const queryClient = new QueryClient();
-    const sidebarRowItems = { ...DEFAULT_SIDEBAR_ROW_ITEMS, [item]: false };
-
-    await saveAppSettings({ queryClient, updates: { sidebarRowItems }, deps });
-
-    expect((await loadAppSettingsFromStorage(deps)).sidebarRowItems).toEqual(sidebarRowItems);
   });
 });
 
@@ -799,29 +721,6 @@ describe("appearance settings", () => {
     });
 
     expect((await loadAppSettingsFromStorage(deps)).chatDisplay).toBe("collapseTurns");
-  });
-
-  it("migrates a switched-off checks row item to the hidden checks display", async () => {
-    const deps = makeDeps({
-      storage: createInMemoryKeyValueStorage({
-        [APP_SETTINGS_KEY]: JSON.stringify({ sidebarRowItems: { checks: false } }),
-      }),
-    });
-
-    expect((await loadAppSettingsFromStorage(deps)).sidebarChecksDisplay).toBe("none");
-  });
-
-  it("lets a stored checks display win over the row item it replaced", async () => {
-    const deps = makeDeps({
-      storage: createInMemoryKeyValueStorage({
-        [APP_SETTINGS_KEY]: JSON.stringify({
-          sidebarChecksDisplay: "icon",
-          sidebarRowItems: { checks: false },
-        }),
-      }),
-    });
-
-    expect((await loadAppSettingsFromStorage(deps)).sidebarChecksDisplay).toBe("icon");
   });
 
   it("uses a 15px mobile base and a 14px web base", () => {

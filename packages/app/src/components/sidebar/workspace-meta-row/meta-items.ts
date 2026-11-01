@@ -1,7 +1,5 @@
 import type { WorkspaceLabelDefinition } from "@getpaseo/protocol/workspace-labels";
 import type { PrHint } from "@/git/pr-hint";
-import type { SidebarChecksDisplay } from "@/components/sidebar/display-preferences/checks-display";
-import type { SidebarRowItems } from "@/components/sidebar/display-preferences/row-items";
 import { selectCheckSummary, type CheckSummary } from "./check-summary";
 import type { WorkspaceServiceSummary } from "./service-summary";
 
@@ -17,10 +15,9 @@ import type { WorkspaceServiceSummary } from "./service-summary";
  */
 export type MetaRowItem =
   | { kind: "branch"; name: string; worktreeSlug: string | null }
-  | { kind: "project"; name: string }
   | { kind: "host" }
   | { kind: "changeRequest"; hint: PrHint }
-  | { kind: "checks"; summary: CheckSummary; label: boolean }
+  | { kind: "checks"; summary: CheckSummary }
   | { kind: "services"; summary: WorkspaceServiceSummary }
   | { kind: "labels"; labels: readonly WorkspaceLabelDefinition[] };
 
@@ -33,11 +30,7 @@ export function selectWorktreeSlugHint(
 }
 
 /**
- * Which peers a row should draw, given what it knows and what the user left switched on.
- *
- * Kept out of the component because this — not the markup — is the part with rules in it: every
- * toggle answers for itself, so a row can end up showing checks with no change request beside
- * them, and CI resolves from the hint even when the hint itself is not drawn.
+ * Which peers a row should draw, given what it knows.
  *
  * The host is filtered upstream, where the badge map is built: a host that should show nothing
  * has no badge to hand down, so by the time a row sees one it is meant to be drawn.
@@ -45,59 +38,38 @@ export function selectWorktreeSlugHint(
 export function selectMetaRowItems(input: {
   currentBranch: string | null;
   worktreeSlug?: string | null;
-  projectName: string | null;
   hasHostBadge: boolean;
   prHint: PrHint | null;
   serviceSummary: WorkspaceServiceSummary | null;
   labels: readonly WorkspaceLabelDefinition[];
-  visible: SidebarRowItems;
-  checksDisplay: SidebarChecksDisplay;
 }): MetaRowItem[] {
-  const {
-    currentBranch,
-    projectName,
-    hasHostBadge,
-    prHint,
-    serviceSummary,
-    labels,
-    visible,
-    checksDisplay,
-  } = input;
+  const { currentBranch, hasHostBadge, prHint, serviceSummary, labels } = input;
   const items: MetaRowItem[] = [];
 
-  if (currentBranch && visible.branch) {
+  if (currentBranch) {
     items.push({
       kind: "branch",
       name: currentBranch,
       worktreeSlug: selectWorktreeSlugHint(currentBranch, input.worktreeSlug),
     });
   }
-  if (projectName && visible.project) {
-    items.push({ kind: "project", name: projectName });
-  }
   if (hasHostBadge) {
     items.push({ kind: "host" });
   }
-  if (prHint && visible.changeRequest) {
+  if (prHint) {
     items.push({ kind: "changeRequest", hint: prHint });
   }
 
-  // Independent of the change request, even though checks are read off one. Tying them together
-  // meant the checks setting could sit on a value while nothing was drawn, which is a control that
-  // lies about its own state. Showing checks without the change request beside them is the
-  // stranger combination, but it is the one you asked for and it is what you get.
-  if (checksDisplay !== "none") {
-    const summary = selectCheckSummary(prHint);
-    if (summary) {
-      items.push({ kind: "checks", summary, label: checksDisplay === "iconAndText" });
-    }
+  const summary = selectCheckSummary(prHint);
+  if (summary) {
+    items.push({ kind: "checks", summary });
   }
 
-  if (serviceSummary && visible.services) {
+  if (serviceSummary) {
     items.push({ kind: "services", summary: serviceSummary });
   }
 
-  if (labels.length > 0 && visible.labels) {
+  if (labels.length > 0) {
     items.push({ kind: "labels", labels });
   }
 

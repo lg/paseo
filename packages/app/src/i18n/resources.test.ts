@@ -244,7 +244,6 @@ describe("translation resources", () => {
     expect(fr.common.states.starting).toBe("Démarrage…");
     expect(fr.common.connectionStatus.connecting).toBe("Connexion…");
     expect(fr.workspace.git.pr.sections.checks).toBe("Vérifications");
-    expect(fr.sidebar.display.show.checks).toBe("Vérifications");
   });
 
   it("separates French interpolation placeholders from neighboring words", () => {
@@ -538,7 +537,6 @@ describe("translation resources", () => {
       pending: "Pending: {{count}}",
     });
     expect(en.sidebar.project.empty.title).toBe("No projects yet");
-    expect(en.sidebar.project.empty.description).toBe("Add a project to get started");
     expect(en.settings.projectList.hostLoadFailed).toBe(
       "Couldn't load projects from host {{hostName}}: {{message}}",
     );

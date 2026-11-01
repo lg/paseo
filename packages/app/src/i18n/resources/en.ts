@@ -111,8 +111,6 @@ export const en = {
       openInFocusedPane: "Open {{name}} in focused pane",
       addProject: "Add project",
       home: "Home",
-      groupByProject: "Group by project",
-      groupByStatus: "Group by status",
       copyBrowserHostName: "Copy browser host name",
       profileGroupLabel: "Profile",
       profileSearchKeywords: "profile apply profile agent profile preset",
@@ -1225,54 +1223,6 @@ export const en = {
       done: "Done",
       archived: "Archived",
     },
-    display: {
-      showBackground: "Show background",
-      trigger: "Display preferences",
-      heading: "Display",
-      sort: {
-        label: "Sort",
-        created: "Created",
-        manual: "Manual",
-        lastPrompt: "Last prompt",
-        updateHost: "Update hosts to sort workspaces",
-      },
-      grouping: {
-        label: "Grouping",
-        project: "Project",
-        status: "Status",
-        labels: "Labels",
-      },
-      titleSource: {
-        label: "Title",
-        title: "Title",
-        branch: "Branch name",
-      },
-      show: {
-        label: "Show",
-        branch: "Branch",
-        project: "Project",
-        host: "Host",
-        changeRequest: "Pull request",
-        checks: "Checks",
-        services: "Services",
-        labels: "Labels",
-        diff: "Diff stats",
-        timestamp: "Last activity",
-      },
-      checks: {
-        iconAndText: "Icon and text",
-        icon: "Icon only",
-        none: "Hidden",
-      },
-      hostFilter: {
-        label: "Host",
-        all: "All hosts",
-      },
-      projectFilter: {
-        label: "Project",
-        all: "All projects",
-      },
-    },
     filterEmpty: {
       title: "No workspaces match",
       description: "Change or clear the sidebar filters to see workspaces.",
@@ -1340,7 +1290,6 @@ export const en = {
       },
       empty: {
         title: "No projects yet",
-        description: "Add a project to get started",
       },
     },
     workspace: {
@@ -2832,6 +2781,15 @@ export const en = {
         },
         moveUp: "Move up",
         moveDown: "Move down",
+        workspaces: {
+          title: "Workspaces",
+          showBackground: "Show background workspaces",
+          showBackgroundHint: "Include workspaces that agents created in the background",
+        },
+        labels: {
+          description:
+            "Only show workspaces with one of the selected labels. With none selected, every workspace shows",
+        },
       },
       fonts: {
         title: "Fonts",

@@ -10,9 +10,12 @@ import {
 import { expectOpenedProject } from "../support/helpers/project-picker-ui";
 import { connectSeedClient, seedWorkspace } from "../support/helpers/seed-client";
 import { getServerId } from "../support/helpers/server-id";
-import { projectEquivalenceViewKey } from "../support/helpers/project-view-key";
 import { createTempGitRepo } from "../support/helpers/workspace";
-import { waitForSidebarHydration } from "../support/helpers/workspace-ui";
+import {
+  newWorkspaceMenuProjectButton,
+  openNewWorkspaceMenu,
+  waitForSidebarHydration,
+} from "../support/helpers/workspace-ui";
 
 function workspaceRowTestId(workspaceId: string): string {
   return `sidebar-workspace-row-${getServerId()}:${workspaceId}`;
@@ -33,24 +36,18 @@ async function archiveWorkspaceFromSidebar(page: Page, workspaceId: string): Pro
   await archiveItem.click();
 }
 
-async function removeProjectFromSidebar(page: Page, projectViewKey: string): Promise<void> {
-  const projectRow = page.getByTestId(`sidebar-project-row-${projectViewKey}`);
-  await expect(projectRow).toBeVisible({ timeout: 30_000 });
-  await projectRow.hover();
-
-  const kebab = page.getByTestId(`sidebar-project-kebab-${projectViewKey}`);
-  await expect(kebab).toBeVisible({ timeout: 10_000 });
-  await kebab.click();
-
-  // Removing a project raises a browser confirm; accept it so the
-  // user-confirmed removal proceeds deterministically.
-  page.once("dialog", (dialog) => void dialog.accept());
-
-  const removeItem = page.getByTestId(`sidebar-project-menu-remove-${projectViewKey}`);
-  await expect(removeItem).toBeVisible({ timeout: 10_000 });
-  await removeItem.click();
+// A project's button in the `+` menu at the top of the sidebar, keyed by host and project.
+function launcherTestId(projectId: string): string {
+  return `sidebar-project-launcher-${getServerId()}-${projectId}`;
 }
 
+async function expectProjectInNewWorkspaceMenu(page: Page, projectId: string): Promise<void> {
+  const menu = await openNewWorkspaceMenu(page);
+  await expect(menu.getByTestId(launcherTestId(projectId))).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("Escape");
+}
+
+/** Adds the project through the picker and returns its id, read off its `+` menu button. */
 async function addProjectFromPicker(page: Page, projectPath: string): Promise<string> {
   await openAddProjectFlow(page);
 
@@ -58,20 +55,23 @@ async function addProjectFromPicker(page: Page, projectPath: string): Promise<st
   await input.fill(projectPath);
   await page.keyboard.press("Enter");
 
-  const projectRow = page
-    .locator('[data-testid^="sidebar-project-row-"]')
-    .filter({ hasText: path.basename(projectPath) })
-    .first();
-  await expect(projectRow).toBeVisible({ timeout: 30_000 });
-
-  const testId = await projectRow.getAttribute("data-testid");
-  expect(testId).not.toBeNull();
-  return testId!.replace("sidebar-project-row-", "");
+  await waitForSidebarHydration(page);
+  const menu = await openNewWorkspaceMenu(page);
+  const button = newWorkspaceMenuProjectButton(menu, path.basename(projectPath));
+  await expect(button).toBeVisible({ timeout: 30_000 });
+  const testId = await button.getAttribute("data-testid");
+  await page.keyboard.press("Escape");
+  const prefix = `sidebar-project-launcher-${getServerId()}-`;
+  expect(testId?.startsWith(prefix)).toBe(true);
+  return testId!.slice(prefix.length);
 }
 
+// The workspace list replaces its loading skeleton once the host's directory has loaded, with or
+// without projects.
 async function waitForSidebarProjectListReady(page: Page): Promise<void> {
   await page
-    .locator('[data-testid="sidebar-project-empty-state"], [data-testid^="sidebar-project-row-"]')
+    .locator('[data-testid="sidebar-status-list-scroll"]')
+    .filter({ visible: true })
     .first()
     .waitFor({ state: "visible", timeout: 60_000 });
 }
@@ -111,10 +111,10 @@ test.describe("Project picker search", () => {
   });
 });
 
-// Projects are parents in the sidebar. Archiving the last workspace leaves the
-// project row in place with a ghost "+ New workspace" child row.
+// A project stays in the `+` menu, where you start its next workspace, even with no workspaces
+// left.
 test.describe("Project with no workspaces persists", () => {
-  test("adding a project starts with only a new-workspace child row", async ({ page }) => {
+  test("adding a project puts it in the + menu with no workspaces", async ({ page }) => {
     const repo = await createTempGitRepo("empty-project-add-");
     const client = await connectSeedClient();
     let projectId: string | null = null;
@@ -124,15 +124,6 @@ test.describe("Project with no workspaces persists", () => {
       await waitForSidebarProjectListReady(page);
 
       projectId = await addProjectFromPicker(page, repo.path);
-      const projectRow = page.getByTestId(`sidebar-project-row-${projectId}`);
-      await expect(projectRow).toBeVisible({ timeout: 30_000 });
-      await expect(projectRow).toContainText(path.basename(repo.path));
-      await expect(page.getByTestId(`sidebar-workspace-list-${projectId}`)).toHaveCount(0);
-
-      const newWorkspaceRow = page.getByTestId(`sidebar-project-new-workspace-row-${projectId}`);
-      await expect(newWorkspaceRow).toBeVisible({ timeout: 30_000 });
-      await expect(newWorkspaceRow).toContainText("New workspace");
-
       const workspaces = await client.fetchWorkspaces({ filter: { projectId } });
       expect(workspaces.entries).toEqual([]);
     } finally {
@@ -144,22 +135,17 @@ test.describe("Project with no workspaces persists", () => {
     }
   });
 
-  test("archiving the only workspace keeps the project row with creation still reachable", async ({
+  test("archiving the only workspace keeps the project with creation still reachable", async ({
     page,
   }) => {
     const workspace = await seedWorkspace({ repoPrefix: "empty-project-persists-" });
 
     try {
-      const projectViewKey = projectEquivalenceViewKey(workspace.projectKey);
-      const projectRow = page.getByTestId(`sidebar-project-row-${projectViewKey}`);
-      const newWorkspaceRow = page.getByTestId(
-        `sidebar-project-new-workspace-row-${projectViewKey}`,
-      );
       const globalNewWorkspace = page.getByTestId("sidebar-global-new-workspace");
 
       await gotoAppShell(page);
       await waitForSidebarHydration(page);
-      await expect(projectRow).toBeVisible({ timeout: 30_000 });
+      await expectProjectInNewWorkspaceMenu(page, workspace.projectId);
       const workspaceRow = page.getByTestId(workspaceRowTestId(workspace.workspaceId));
       await expect(workspaceRow).toBeVisible({
         timeout: 30_000,
@@ -169,78 +155,18 @@ test.describe("Project with no workspaces persists", () => {
 
       await archiveWorkspaceFromSidebar(page, workspace.workspaceId);
 
-      // The workspace row goes away, but its project parent stays and exposes a
-      // child row for creating the next workspace.
       await expect(page.getByTestId(workspaceRowTestId(workspace.workspaceId))).toHaveCount(0, {
         timeout: 30_000,
       });
       expect(existsSync(workspace.repoPath)).toBe(true);
-      await expect(projectRow).toBeVisible({ timeout: 30_000 });
-      await expect(newWorkspaceRow).toBeVisible({ timeout: 30_000 });
-      await expect(newWorkspaceRow).toContainText("New workspace");
+      await expectProjectInNewWorkspaceMenu(page, workspace.projectId);
       await expect(globalNewWorkspace).toBeVisible({ timeout: 30_000 });
 
       // The project survives a reload after its last workspace is archived.
       await page.reload();
       await waitForSidebarHydration(page);
-      await expect(projectRow).toBeVisible({ timeout: 30_000 });
-      await expect(newWorkspaceRow).toBeVisible({ timeout: 30_000 });
+      await expectProjectInNewWorkspaceMenu(page, workspace.projectId);
     } finally {
-      await workspace.cleanup();
-    }
-  });
-});
-
-test.describe("Project remove", () => {
-  test("removing a project from project actions removes it from the sidebar", async ({ page }) => {
-    const workspace = await seedWorkspace({ repoPrefix: "project-remove-sidebar-" });
-    let readdedProjectId: string | null = null;
-
-    try {
-      const projectViewKey = projectEquivalenceViewKey(workspace.projectKey);
-      const projectRow = page.getByTestId(`sidebar-project-row-${projectViewKey}`);
-
-      await gotoAppShell(page);
-      await waitForSidebarHydration(page);
-      await expect(projectRow).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByTestId(workspaceRowTestId(workspace.workspaceId))).toBeVisible({
-        timeout: 30_000,
-      });
-
-      await removeProjectFromSidebar(page, projectViewKey);
-
-      await expect(page.getByTestId(workspaceRowTestId(workspace.workspaceId))).toHaveCount(0, {
-        timeout: 30_000,
-      });
-      await expect(projectRow).toHaveCount(0, { timeout: 30_000 });
-
-      await page.reload();
-      await waitForSidebarProjectListReady(page);
-      await expect(projectRow).toHaveCount(0, { timeout: 30_000 });
-
-      const readded = await workspace.client.addProject(workspace.repoPath);
-      expect(readded.error).toBeNull();
-      expect(readded.project).not.toBeNull();
-      readdedProjectId = readded.project?.projectId ?? "";
-      const readdedProjectKey = readded.project?.projectKey ?? "";
-      expect(readdedProjectId).not.toBe(workspace.projectId);
-      expect(readdedProjectKey).toBe(workspace.projectKey);
-      expect(readded.project?.projectDisplayName).toBe(workspace.projectDisplayName);
-
-      await page.reload();
-      await waitForSidebarHydration(page);
-      await expect(projectRow).toBeVisible({ timeout: 30_000 });
-      await expect(projectRow).toContainText(workspace.projectDisplayName);
-      await expect(projectRow).not.toContainText(workspace.repoPath);
-      await expect(
-        page.getByTestId(
-          `sidebar-project-new-workspace-row-${projectEquivalenceViewKey(readdedProjectKey)}`,
-        ),
-      ).toBeVisible({ timeout: 30_000 });
-    } finally {
-      if (readdedProjectId) {
-        await workspace.client.removeProject(readdedProjectId).catch(() => undefined);
-      }
       await workspace.cleanup();
     }
   });

@@ -14,14 +14,19 @@ import {
   movePointerAwayFromWorkspaceHoverCard,
   openMobileAgentSidebar,
   pinWorkspaceFromSidebar,
+  revealSidebarStatusGroup,
   scrollWorkspaceList,
   sweepPointerAcrossWorkspaceRows,
 } from "../support/helpers/sidebar";
 import { seedWorkspace } from "../support/helpers/seed-client";
-import { expectWorkspaceHeader } from "../support/helpers/workspace-ui";
+import {
+  expectWorkspaceHeader,
+  newWorkspaceMenuProjectButton,
+  openNewWorkspaceMenu,
+  waitForSidebarHydration,
+} from "../support/helpers/workspace-ui";
 import { getServerId } from "../support/helpers/server-id";
 import { getE2EDaemonPort } from "../support/helpers/daemon-port";
-import { projectEquivalenceViewKey } from "../support/helpers/project-view-key";
 import { escapeRegex } from "../support/helpers/regex";
 import { openFilesPanel } from "../support/helpers/workspace-tabs";
 import { seedMockAgentWorkspace } from "../support/helpers/mock-agent";
@@ -352,13 +357,11 @@ test.describe("Sidebar workspace list", () => {
       await waitForSidebarProject(page, projectName);
       await waitForSidebarWorkspace(page, workspace.workspaceId);
 
-      const projectRow = page
-        .locator('[data-testid^="sidebar-project-row-"]')
-        .filter({ hasText: projectName })
-        .first();
-
-      await expect(projectRow).toBeVisible({ timeout: 30_000 });
-      await expect(projectRow).not.toContainText("test-owner/test-repo");
+      // The project's button in the `+` menu is named for the folder, not the remote.
+      const menu = await openNewWorkspaceMenu(page);
+      await expect(newWorkspaceMenuProjectButton(menu, projectName)).toBeVisible({
+        timeout: 30_000,
+      });
     } finally {
       await workspace.cleanup();
     }
@@ -371,8 +374,11 @@ test.describe("Sidebar workspace list", () => {
       await gotoAppShell(page);
 
       const directoryName = path.basename(workspace.repoPath);
-      const projectRow = await waitForSidebarProject(page, directoryName);
-      await expect(projectRow).toContainText(directoryName);
+      await waitForSidebarHydration(page);
+      const menu = await openNewWorkspaceMenu(page);
+      await expect(newWorkspaceMenuProjectButton(menu, directoryName)).toBeVisible({
+        timeout: 30_000,
+      });
     } finally {
       await workspace.cleanup();
     }
@@ -550,8 +556,12 @@ test.describe("Sidebar workspace list", () => {
       expect(workspace.client.getLastServerInfoMessage()?.features?.workspaceMarkUnread).toBe(true);
       await gotoAppShell(page);
 
-      const row = await waitForSidebarWorkspace(page, workspace.workspaceId);
-      await expect(row.getByTestId("workspace-status-indicator-done")).toBeVisible();
+      await waitForSidebarWorkspace(page, workspace.workspaceId);
+      await expect(
+        page
+          .getByTestId("sidebar-status-group-rows-done")
+          .getByTestId(getWorkspaceRowTestId(workspace.workspaceId)),
+      ).toBeVisible();
       await (await openWorkspaceReadAction(page, workspace.workspaceId, "unread")).click();
       await openWorkspaceReadAction(page, workspace.workspaceId, "read");
 
@@ -646,12 +656,12 @@ test.describe("Half-screen desktop layout", () => {
       }
 
       await gotoAppShell(page);
-      await page
-        .getByTestId(`sidebar-project-show-more-${projectEquivalenceViewKey(workspace.projectKey)}`)
-        .click();
+      await revealSidebarStatusGroup(page);
       await waitForSidebarWorkspace(page, lastWorkspaceId);
 
-      const sidebarScroll = page.getByTestId("sidebar-project-workspace-list-scroll");
+      const sidebarScroll = page
+        .getByTestId("sidebar-status-list-scroll")
+        .filter({ visible: true });
       const scrollTop = await sidebarScroll.evaluate((element) => {
         element.scrollTop = 160;
         return element.scrollTop;

@@ -18,7 +18,7 @@ describe("archived sidebar rows", () => {
     expect(sidebarFlipKey("sidebar-archived-row-srv:wks_1")).toBe(
       sidebarFlipKey("sidebar-workspace-row-srv:wks_1"),
     );
-    expect(sidebarFlipKey("sidebar-project-row-proj-a")).toBe("sidebar-project-row-proj-a");
+    expect(sidebarFlipKey("sidebar-status-group-done")).toBe("sidebar-status-group-done");
   });
 });
 
