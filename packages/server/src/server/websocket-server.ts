@@ -2059,6 +2059,8 @@ export class VoiceAssistantWebSocketServer {
         ...(this.workspaceLabelService ? { workspaceLabels: true } : {}),
         // COMPAT(archivedWorkspaceCount): added in v0.13.0, remove gate after 2027-04-26.
         archivedWorkspaceCount: true,
+        // COMPAT(scheduleUpdates): added in v0.14.1, remove gate after 2027-05-01.
+        scheduleUpdates: true,
         // COMPAT(workspaceSetupRun): added in v0.7.3, remove gate after 2027-09-02.
         workspaceSetupRun: true,
         workspaceSetupObservation: true,

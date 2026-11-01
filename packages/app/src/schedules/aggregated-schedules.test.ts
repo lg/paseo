@@ -1,6 +1,7 @@
 import type { ScheduleSummary } from "@getpaseo/protocol/schedule/types";
 import { describe, expect, it } from "vitest";
 import {
+  applyScheduleUpdate,
   fetchAggregatedSchedules,
   type ScheduleRuntime,
   type ScheduleRuntimeSnapshot,
@@ -126,5 +127,29 @@ describe("fetchAggregatedSchedules load state", () => {
       data: [{ ...schedule, serverId: "host-a", serverName: "Host A" }],
       hostErrors: [],
     });
+  });
+});
+
+describe("applyScheduleUpdate", () => {
+  const host = { serverId: "host-a", serverName: "Host A" };
+  const other = { serverId: "host-b", serverName: "Host B" };
+
+  it("adds, replaces and removes one host's schedule without touching another host's", () => {
+    const fromOther = { ...makeSchedule(), ...other };
+    const added = applyScheduleUpdate([fromOther], host, {
+      kind: "upsert",
+      schedule: makeSchedule(),
+    });
+    expect(added).toEqual([fromOther, { ...makeSchedule(), ...host }]);
+
+    const paused = applyScheduleUpdate(added, host, {
+      kind: "upsert",
+      schedule: makeSchedule({ status: "paused" }),
+    });
+    expect(paused).toEqual([fromOther, { ...makeSchedule({ status: "paused" }), ...host }]);
+
+    expect(applyScheduleUpdate(paused, host, { kind: "remove", scheduleId: "schedule-1" })).toEqual(
+      [fromOther],
+    );
   });
 });

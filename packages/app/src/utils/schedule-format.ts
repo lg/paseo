@@ -100,39 +100,102 @@ export function describeCron(cadence: CronCadence): string | null {
   if (validateCron(trimmed) !== null) {
     return null;
   }
-
   const [minute, hour, dayOfMonth, month, dayOfWeek] = trimmed.split(/\s+/);
-
-  // Only humanize the simple "fixed time" family: literal minute/hour with the
-  // date fields either wildcarded or a recognized day-of-week constraint.
-  const minuteNum = Number.parseInt(minute, 10);
-  const isLiteralMinute = /^\d+$/.test(minute);
-  const isWildcardMonth = month === "*";
-  const isWildcardDom = dayOfMonth === "*";
-
-  if (minute === "*" && hour === "*" && isWildcardMonth && isWildcardDom && dayOfWeek === "*") {
-    return "Every minute";
+  const fields: CronFields = { minute, hour, dayOfMonth, month, dayOfWeek };
+  const timezone = shortTimeZoneName(cadence.timezone ?? "UTC");
+  for (const describe of CRON_SHAPES) {
+    const label = describe(fields, timezone);
+    if (label) return label;
   }
+  return null;
+}
 
-  if (!isLiteralMinute || !isWildcardMonth || !isWildcardDom) {
-    return null;
-  }
+interface CronFields {
+  minute: string;
+  hour: string;
+  dayOfMonth: string;
+  month: string;
+  dayOfWeek: string;
+}
 
-  // "Every hour" / "Every hour at :MM"
-  if (hour === "*") {
-    if (dayOfWeek !== "*") {
+/** The cron shapes worth naming, tried in order. Anything else shows the raw expression. */
+const CRON_SHAPES: ((fields: CronFields, timezone: string) => string | null)[] = [
+  // "Every minute" / "Every 5 minutes"
+  ({ minute, hour, dayOfMonth, month, dayOfWeek }) => {
+    if (hour !== "*" || dayOfMonth !== "*" || month !== "*" || dayOfWeek !== "*") return null;
+    if (minute === "*") return "Every minute";
+    const step = parseStep(minute);
+    return step ? `Every ${step} minutes` : null;
+  },
+  // "Every hour" / "Every hour at :MM" / "Every 2 hours" / "Every 2 hours at :MM"
+  ({ minute, hour, dayOfMonth, month, dayOfWeek }) => {
+    if (!isLiteral(minute) || dayOfMonth !== "*" || month !== "*" || dayOfWeek !== "*") {
       return null;
     }
-    return minuteNum === 0 ? "Every hour" : `Every hour at :${pad2(minuteNum)}`;
-  }
+    const step = hour === "*" ? 1 : parseStep(hour);
+    if (!step) return null;
+    const every = step === 1 ? "Every hour" : `Every ${step} hours`;
+    const minuteNum = Number.parseInt(minute, 10);
+    return minuteNum === 0 ? every : `${every} at :${pad2(minuteNum)}`;
+  },
+  // "Monthly on the 15th at HH:MM"
+  ({ minute, hour, dayOfMonth, month, dayOfWeek }, timezone) => {
+    if (!isLiteral(minute) || !isLiteral(hour) || !isLiteral(dayOfMonth)) return null;
+    if (month !== "*" || dayOfWeek !== "*") return null;
+    const day = ordinal(Number.parseInt(dayOfMonth, 10));
+    return `Monthly on the ${day} at ${formatCronTime(hour, minute)} ${timezone}`;
+  },
+  // "Daily at HH:MM" / "Weekdays at HH:MM" / "Mondays at HH:MM"
+  ({ minute, hour, dayOfMonth, month, dayOfWeek }, timezone) => {
+    if (!isLiteral(minute) || !isLiteral(hour) || dayOfMonth !== "*" || month !== "*") return null;
+    const dayLabel = describeCronDay(dayOfWeek);
+    return dayLabel ? `${dayLabel} at ${formatCronTime(hour, minute)} ${timezone}` : null;
+  },
+];
 
-  if (!/^\d+$/.test(hour)) {
+const shortTimeZoneNames = new Map<string, string>();
+
+/**
+ * A time zone as people say it: "PT", "ET" for zones with a common abbreviation, else the offset
+ * ("GMT+1"), since names like "Spain Time" are too long for a row. English like the rest of the
+ * cadence text.
+ */
+export function shortTimeZoneName(timeZone: string): string {
+  if (timeZone === "UTC" || timeZone === "Etc/UTC") return "UTC";
+  let name = shortTimeZoneNames.get(timeZone);
+  if (name === undefined) {
+    const generic = timeZoneNamePart(timeZone, "shortGeneric");
+    name =
+      generic && /^[A-Z]{1,5}$/.test(generic)
+        ? generic
+        : (timeZoneNamePart(timeZone, "short") ?? timeZone);
+    shortTimeZoneNames.set(timeZone, name);
+  }
+  return name;
+}
+
+function timeZoneNamePart(
+  timeZone: string,
+  style: Intl.DateTimeFormatOptions["timeZoneName"],
+): string | null {
+  try {
+    return (
+      new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: style })
+        .formatToParts(new Date())
+        .find((part) => part.type === "timeZoneName")?.value ?? null
+    );
+  } catch {
+    // An unknown zone, or an engine without this name style.
     return null;
   }
-  const time = `${pad2(Number.parseInt(hour, 10))}:${pad2(minuteNum)}`;
-  const timezone = cadence.timezone ?? "UTC";
-  const dayLabel = describeCronDay(dayOfWeek);
-  return dayLabel ? `${dayLabel} at ${time} ${timezone}` : null;
+}
+
+function isLiteral(field: string): boolean {
+  return /^\d+$/.test(field);
+}
+
+function formatCronTime(hour: string, minute: string): string {
+  return `${pad2(Number.parseInt(hour, 10))}:${pad2(Number.parseInt(minute, 10))}`;
 }
 
 function describeCronDay(dayOfWeek: string): string | null {
@@ -160,6 +223,20 @@ export function validateCron(expr: string): string | null {
 
   const error = validateCronExpression(trimmed);
   return error?.replace(/^Invalid cron /, "Invalid ") ?? null;
+}
+
+// The step of a stepped field like every-N (a star, a slash and N), when it's more than 1.
+function parseStep(field: string): number | null {
+  const match = /^\*\/(\d+)$/.exec(field);
+  const step = match ? Number.parseInt(match[1], 10) : Number.NaN;
+  return step > 1 ? step : null;
+}
+
+function ordinal(day: number): string {
+  const tens = day % 100;
+  if (tens >= 11 && tens <= 13) return `${day}th`;
+  const suffix = ["th", "st", "nd", "rd"][day % 10] ?? "th";
+  return `${day}${suffix}`;
 }
 
 function pad2(value: number): string {

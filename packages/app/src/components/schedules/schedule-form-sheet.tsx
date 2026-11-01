@@ -54,6 +54,7 @@ import type {
   ScheduleFormSnapshot,
   ScheduleFormState,
 } from "@/schedules/schedule-form-model";
+import { confirmScheduleDelete } from "@/schedules/confirm-schedule-delete";
 import { validateCron } from "@/utils/schedule-format";
 import { toErrorMessage } from "@/utils/error-messages";
 import { getDeviceTimeZone } from "@/utils/device-timezone";
@@ -268,11 +269,10 @@ function OpenScheduleFormSheet({
   const providerSnapshot = useScheduleFormProviderSnapshot(model, state);
   const { agents } = useAggregatedAgents({ includeArchived: true });
   const mutationServerId = state.selectedServerId ?? serverId ?? "";
-  const { createSchedule, updateSchedule, isCreating, isUpdating } = useScheduleMutations({
-    serverId: mutationServerId,
-  });
+  const { createSchedule, updateSchedule, deleteSchedule, isCreating, isUpdating, isDeleting } =
+    useScheduleMutations({ serverId: mutationServerId });
 
-  const isSubmitting = isCreating || isUpdating;
+  const isSubmitting = isCreating || isUpdating || isDeleting;
   const cadenceError =
     state.cadence.type === "cron" ? validateCron(state.cadence.expression) : null;
   const canSubmit = state.canSubmit && cadenceError === null && !isSubmitting;
@@ -400,6 +400,19 @@ function OpenScheduleFormSheet({
     void handleSubmit();
   }, [handleSubmit]);
 
+  const handleDeletePress = useCallback(() => {
+    if (!schedule) return;
+    void (async () => {
+      if (!(await confirmScheduleDelete(schedule))) return;
+      try {
+        await deleteSchedule(schedule.id);
+        onClose();
+      } catch (error) {
+        model.setSubmitError(toErrorMessage(error));
+      }
+    })();
+  }, [deleteSchedule, model, onClose, schedule]);
+
   const header = useMemo<SheetHeader>(() => {
     if (mode !== "edit") {
       return { title: "New schedule" };
@@ -410,6 +423,17 @@ function OpenScheduleFormSheet({
   const footer = useMemo(
     () => (
       <View style={styles.footer}>
+        {mode === "edit" ? (
+          <Button
+            variant="ghost"
+            onPress={handleDeletePress}
+            disabled={isSubmitting}
+            loading={isDeleting}
+            testID="schedule-form-delete"
+          >
+            Delete
+          </Button>
+        ) : null}
         <Button
           style={styles.footerButton}
           variant="secondary"
@@ -430,7 +454,7 @@ function OpenScheduleFormSheet({
         </Button>
       </View>
     ),
-    [canSubmit, handleSubmitPress, isSubmitting, mode, onClose],
+    [canSubmit, handleDeletePress, handleSubmitPress, isDeleting, isSubmitting, mode, onClose],
   );
 
   return (

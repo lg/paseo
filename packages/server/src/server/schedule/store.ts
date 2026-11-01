@@ -13,6 +13,10 @@ function generateScheduleId(): string {
   return randomBytes(4).toString("hex");
 }
 
+export type ScheduleChange =
+  | { kind: "upsert"; schedule: StoredSchedule }
+  | { kind: "remove"; scheduleId: string };
+
 type ScheduleUpdater = (schedule: StoredSchedule) => StoredSchedule | Promise<StoredSchedule>;
 
 interface ScheduleNameTargetUpsert {
@@ -108,6 +112,7 @@ export class ScheduleStore {
   constructor(
     private readonly dir: string,
     private readonly logger: Logger,
+    private readonly onChange: (change: ScheduleChange) => void = () => {},
   ) {}
 
   private filePath(id: string): string {
@@ -219,6 +224,7 @@ export class ScheduleStore {
   private async write(schedule: StoredSchedule): Promise<void> {
     await this.ensureDir();
     await writeJsonFileAtomic(this.filePath(schedule.id), schedule);
+    this.onChange({ kind: "upsert", schedule });
   }
 
   async delete(id: string): Promise<void> {
@@ -226,6 +232,7 @@ export class ScheduleStore {
       await this.ensureDir();
       await rm(this.filePath(id), { force: true });
     });
+    this.onChange({ kind: "remove", scheduleId: id });
   }
 
   private async serializeScheduleMutation<T>(
