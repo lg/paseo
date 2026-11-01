@@ -1154,6 +1154,10 @@ export const ko: TranslationResources = {
       edit: "편집",
       delete: "삭제",
       actions: "일정 작업",
+      pausing: "일시 중지하는 중...",
+      resuming: "재개하는 중...",
+      starting: "시작하는 중...",
+      deleting: "삭제하는 중...",
     },
     filterEmpty: {
       title: "일치하는 워크스페이스가 없습니다",

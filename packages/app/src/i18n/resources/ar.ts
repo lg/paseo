@@ -1147,6 +1147,10 @@ export const ar: TranslationResources = {
       edit: "تعديل",
       delete: "حذف",
       actions: "إجراءات الجدول",
+      pausing: "جارٍ الإيقاف المؤقت...",
+      resuming: "جارٍ الاستئناف...",
+      starting: "جارٍ البدء...",
+      deleting: "جارٍ الحذف...",
     },
     filterEmpty: {
       title: "لا توجد مساحات عمل مطابقة",
