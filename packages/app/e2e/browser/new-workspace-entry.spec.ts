@@ -25,14 +25,14 @@ import {
 } from "../support/helpers/workspace-ui";
 
 // Model B entry points into the New Workspace screen. The surviving entries are
-// the global button (universal) and each project's per-row New workspace icon
-// (preselects that project) — shown for git projects and for non-git projects on
-// a multiplicity-capable host. These specs prove the global entry opens the
+// the global button (universal) and each project's icon in the `+` menu at the
+// top of the sidebar (preselects that project) — shown for git projects and for
+// non-git projects on a multiplicity-capable host. These specs prove the global entry opens the
 // screen, the project icon preselects the right project across the reused 'new'
 // screen, and non-git projects never offer the worktree Isolation control.
 
-function projectRow(page: import("@playwright/test").Page, projectKey: string) {
-  return page.getByTestId(`sidebar-project-row-${projectEquivalenceViewKey(projectKey)}`);
+function workspaceRow(page: import("@playwright/test").Page, seeded: SeededWorkspace) {
+  return page.getByTestId(`sidebar-workspace-row-${getServerId()}:${seeded.workspaceId}`);
 }
 
 test.describe("New workspace entry points", () => {
@@ -224,7 +224,7 @@ test.describe("New workspace entry points", () => {
     }
   });
 
-  test("each project's row icon preselects that project, and the reused screen resets a stale manual choice across projects", async ({
+  test("each project's icon preselects that project, and the reused screen resets a stale manual choice across projects", async ({
     page,
   }) => {
     const projectA: SeededWorkspace = await seedWorkspace({ repoPrefix: "entry-preselect-a-" });
@@ -234,11 +234,17 @@ test.describe("New workspace entry points", () => {
     try {
       await gotoAppShell(page);
       await waitForSidebarHydration(page);
-      await expect(projectRow(page, projectA.projectKey)).toBeVisible({ timeout: 30_000 });
-      await expect(projectRow(page, projectB.projectKey)).toBeVisible({ timeout: 30_000 });
-      await expect(projectRow(page, projectC.projectKey)).toBeVisible({ timeout: 30_000 });
+      await expect(workspaceRow(page, projectA)).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(workspaceRow(page, projectB)).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(workspaceRow(page, projectC)).toBeVisible({
+        timeout: 30_000,
+      });
 
-      // Project A's row icon opens New Workspace with A preselected.
+      // Project A's icon in the `+` menu opens New Workspace with A preselected.
       await openNewWorkspaceComposer(page, {
         projectKey: projectA.projectKey,
         projectDisplayName: projectA.projectDisplayName,
@@ -256,7 +262,7 @@ test.describe("New workspace entry points", () => {
       await optionC.click();
       await expectNewWorkspaceProjectSelected(page, projectC.projectDisplayName);
 
-      // Navigate via B's row icon. B must be preselected — the route project wins
+      // Navigate via B's icon. B must be preselected — the route project wins
       // because the stale manual choice (C) was reset on the route change. If the
       // reset were missing, the trigger would still read C.
       await openNewWorkspaceComposer(page, {
@@ -283,11 +289,15 @@ test.describe("New workspace entry points", () => {
     try {
       await gotoAppShell(page);
       await waitForSidebarHydration(page);
-      await expect(projectRow(page, gitProject.projectKey)).toBeVisible({ timeout: 30_000 });
-      await expect(projectRow(page, nonGitProject.projectKey)).toBeVisible({ timeout: 30_000 });
+      await expect(workspaceRow(page, gitProject)).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(workspaceRow(page, nonGitProject)).toBeVisible({
+        timeout: 30_000,
+      });
 
       // Open New Workspace for the non-git project via the global button, then
-      // select it in the picker (the per-row icon would preselect it too).
+      // select it in the picker (its icon in the `+` menu would preselect it too).
       await openGlobalNewWorkspaceComposer(page);
       const trigger = page.getByTestId("new-workspace-project-picker-trigger");
       await expect(trigger).toBeVisible({ timeout: 30_000 });

@@ -4,15 +4,6 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { DesktopSettings } from "@/desktop/settings/desktop-settings";
 import type { AppLanguage } from "@/i18n/locales";
 import type { SidebarNavPreference } from "@/sidebar-nav/model";
-import {
-  DEFAULT_SIDEBAR_CHECKS_DISPLAY,
-  type SidebarChecksDisplay,
-} from "@/components/sidebar/display-preferences/checks-display";
-import {
-  DEFAULT_SIDEBAR_ROW_ITEMS,
-  isChecksHiddenByLegacyRowItem,
-  type SidebarRowItems,
-} from "@/components/sidebar/display-preferences/row-items";
 import { isNative } from "@/constants/platform";
 import {
   DEFAULT_CONTENT_MAX_WIDTH,
@@ -33,10 +24,7 @@ export type SendShortcut = "enter" | "mod-enter";
 export type SendBehavior = ActiveTurnBehavior | "queue";
 export type ReleaseChannel = "stable" | "beta";
 export type ServiceUrlBehavior = "ask" | "in-app" | "external";
-export type WorkspaceTitleSource = "title" | "branch";
 export type PullRequestOpenLocation = "main" | "side" | "explorer";
-/** What a sidebar workspace row shows in the space to the right of its title. */
-export type SidebarWorkspaceTrailing = "diff" | "timestamp" | "none";
 /** How much of an agent's work the chat shows between the user's message and the reply. */
 export type ChatDisplay = "full" | "collapseToolCalls" | "collapseTurns";
 
@@ -87,10 +75,6 @@ export interface AppSettings {
   /** Max width of chat and markdown content in px; null follows the current default. */
   contentMaxWidth: number | null;
   syntaxTheme: SyntaxThemeId; // default "one"
-  workspaceTitleSource: WorkspaceTitleSource;
-  sidebarWorkspaceTrailing: SidebarWorkspaceTrailing;
-  sidebarRowItems: SidebarRowItems;
-  sidebarChecksDisplay: SidebarChecksDisplay;
   /** Plugin workspace row badge items by `<pluginId>/<itemId>`; a missing key shows. */
   sidebarPluginRowBadgeItems: Record<string, boolean>;
   /** Top-level sidebar rows in display order; empty means the default order, all visible. */
@@ -147,10 +131,6 @@ export const DEFAULT_CLIENT_SETTINGS: AppSettings = {
   codeFontSize: DEFAULT_CODE_FONT_SIZE,
   contentMaxWidth: null,
   syntaxTheme: "one",
-  workspaceTitleSource: "title",
-  sidebarWorkspaceTrailing: "timestamp",
-  sidebarRowItems: DEFAULT_SIDEBAR_ROW_ITEMS,
-  sidebarChecksDisplay: DEFAULT_SIDEBAR_CHECKS_DISPLAY,
   sidebarPluginRowBadgeItems: {},
   sidebarNavItems: [],
   sidebarFooterItems: [],
@@ -180,21 +160,6 @@ function clampedNumber(min: number, max: number) {
 function sanitizedFontFamily() {
   return z.unknown().transform(sanitizeFontFamily).pipe(z.string());
 }
-
-const SidebarRowItemsSchema = z
-  .looseObject({
-    branch: z.boolean().catch(DEFAULT_SIDEBAR_ROW_ITEMS.branch),
-    project: z.boolean().catch(DEFAULT_SIDEBAR_ROW_ITEMS.project),
-    host: z.boolean().catch(DEFAULT_SIDEBAR_ROW_ITEMS.host),
-    changeRequest: z.boolean().catch(DEFAULT_SIDEBAR_ROW_ITEMS.changeRequest),
-    services: z.boolean().optional().catch(undefined),
-    labels: z.boolean().catch(DEFAULT_SIDEBAR_ROW_ITEMS.labels),
-    // COMPAT(sidebarRowItemsChecks): migrated in v0.3.0, remove after 2027-08-05.
-    checks: z.boolean().optional().catch(undefined),
-    // COMPAT(sidebarRowItemsScripts): migrated in v0.3.0, remove after 2027-08-05.
-    scripts: z.boolean().optional().catch(undefined),
-  })
-  .catch(DEFAULT_SIDEBAR_ROW_ITEMS);
 
 type StoredAppSettingsFallback = AppSettings & {
   uiFontSize?: number;
@@ -241,13 +206,6 @@ const StoredAppSettingsSchema = z
       .or(clampedNumber(MIN_CONTENT_MAX_WIDTH, MAX_CONTENT_MAX_WIDTH))
       .catch(null),
     syntaxTheme: z.string().refine(isSyntaxThemeId).catch("one"),
-    workspaceTitleSource: z.enum(["title", "branch"]).catch("title"),
-    sidebarWorkspaceTrailing: z.enum(["diff", "timestamp", "none"]).catch("timestamp"),
-    sidebarRowItems: SidebarRowItemsSchema,
-    sidebarChecksDisplay: z
-      .enum(["iconAndText", "icon", "none"])
-      .optional()
-      .catch(DEFAULT_SIDEBAR_CHECKS_DISPLAY),
     sidebarPluginRowBadgeItems: z.record(z.string(), z.boolean()).catch({}),
     sidebarNavItems: z.array(z.object({ key: z.string(), visible: z.boolean() })).catch([]),
     sidebarFooterItems: z.array(z.object({ key: z.string(), visible: z.boolean() })).catch([]),
@@ -304,11 +262,6 @@ const StoredAppSettingsSchema = z
       (stored.uiFontSize === undefined
         ? DEFAULT_UI_BASE_FONT_SIZE
         : Math.round((FONT_SIZE.base * stored.uiFontSize) / 16));
-    const sidebarChecksDisplay =
-      stored.sidebarChecksDisplay ??
-      (isChecksHiddenByLegacyRowItem(stored.sidebarRowItems)
-        ? "none"
-        : DEFAULT_SIDEBAR_CHECKS_DISPLAY);
     const groupsToolCalls = stored.toolCallDetailLevel
       ? stored.toolCallDetailLevel === "overview"
       : stored.compactToolCalls === true;
@@ -320,13 +273,6 @@ const StoredAppSettingsSchema = z
         stored.pullRequestOpenLocation ?? (legacyPullRequestsInSidePane ? "side" : "explorer"),
       uiBaseFontSize,
       contentFontSize: stored.contentFontSize ?? uiBaseFontSize,
-      sidebarChecksDisplay,
-      sidebarRowItems: {
-        ...stored.sidebarRowItems,
-        services:
-          stored.sidebarRowItems.services ??
-          (stored.sidebarRowItems.scripts === false ? false : DEFAULT_SIDEBAR_ROW_ITEMS.services),
-      },
       chatDisplay,
       needsWrite,
     };
@@ -610,13 +556,5 @@ async function writeAppSettings(
   settings: AppSettings,
 ): Promise<void> {
   const { needsWrite: _needsWrite, ...persistedStored } = stored;
-  const storedSidebarRowItems = persistedStored.sidebarRowItems;
-  await storage.setItem(
-    APP_SETTINGS_KEY,
-    JSON.stringify({
-      ...persistedStored,
-      ...settings,
-      sidebarRowItems: { ...storedSidebarRowItems, ...settings.sidebarRowItems },
-    }),
-  );
+  await storage.setItem(APP_SETTINGS_KEY, JSON.stringify({ ...persistedStored, ...settings }));
 }

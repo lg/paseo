@@ -113,8 +113,6 @@ export const ar: TranslationResources = {
       openInFocusedPane: "فتح {{name}} في الجزء النشط",
       addProject: "إضافة مشروع",
       home: "بيت",
-      groupByProject: "تجميع حسب المشروع",
-      groupByStatus: "تجميع حسب الحالة",
       modelGroupLabel: "النموذج",
       modelSearchKeywords: "تبديل النموذج تغيير النموذج تعيين النموذج اختيار النموذج",
       thinkingGroupLabel: "التفكير",
@@ -1181,54 +1179,6 @@ export const ar: TranslationResources = {
       done: "تم",
       archived: "مؤرشف",
     },
-    display: {
-      showBackground: "إظهار مساحات العمل في الخلفية",
-      trigger: "تفضيلات العرض",
-      heading: "العرض",
-      sort: {
-        label: "الترتيب",
-        created: "تاريخ الإنشاء",
-        manual: "يدوي",
-        lastPrompt: "آخر طلب",
-        updateHost: "حدّث المضيفين لترتيب مساحات العمل",
-      },
-      grouping: {
-        label: "التجميع",
-        project: "المشروع",
-        status: "الحالة",
-        labels: "التسميات",
-      },
-      titleSource: {
-        label: "العنوان",
-        title: "العنوان",
-        branch: "اسم الفرع",
-      },
-      show: {
-        label: "إظهار",
-        branch: "الفرع",
-        project: "المشروع",
-        host: "المضيف",
-        changeRequest: "طلب السحب",
-        checks: "الفحوصات",
-        services: "الخدمات",
-        labels: "التسميات",
-        diff: "إحصائيات الفروق",
-        timestamp: "آخر نشاط",
-      },
-      checks: {
-        iconAndText: "أيقونة ونص",
-        icon: "أيقونة فقط",
-        none: "مخفي",
-      },
-      hostFilter: {
-        label: "المضيف",
-        all: "كل المضيفين",
-      },
-      projectFilter: {
-        label: "المشروع",
-        all: "كل المشاريع",
-      },
-    },
     filterEmpty: {
       title: "لا توجد مساحات عمل مطابقة",
       description: "غيّر عوامل تصفية الشريط الجانبي أو امسحها لعرض مساحات العمل.",
@@ -1296,7 +1246,6 @@ export const ar: TranslationResources = {
       },
       empty: {
         title: "لا توجد مشاريع حتى الآن",
-        description: "أضف مشروعًا للبدء",
       },
     },
     workspace: {
@@ -2508,6 +2457,15 @@ export const ar: TranslationResources = {
         },
         moveUp: "نقل لأعلى",
         moveDown: "نقل لأسفل",
+        workspaces: {
+          title: "مساحات العمل",
+          showBackground: "إظهار مساحات العمل في الخلفية",
+          showBackgroundHint: "تضمين مساحات العمل التي أنشأها الوكلاء في الخلفية",
+        },
+        labels: {
+          description:
+            "اعرض فقط مساحات العمل التي تحمل أحد التصنيفات المحددة. إذا لم تحدد أيًا منها، تظهر كل مساحات العمل",
+        },
       },
       fonts: {
         title: "الخطوط",

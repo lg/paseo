@@ -11,11 +11,7 @@ import {
 import { WorkspaceHoverCard } from "@/components/workspace-hover-card";
 import type { HostBadgeModel } from "@/hosts/appearance";
 import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
-import {
-  hasSidebarWorkspaceTrailing,
-  type SidebarWorkspaceTrailing,
-} from "@/components/sidebar/workspace-trailing";
-import { useAppSettings } from "@/hooks/use-settings";
+import { hasSidebarWorkspaceTrailing } from "@/components/sidebar/workspace-trailing";
 import { densityIconBox } from "@/styles/density";
 import type { Theme } from "@/styles/theme";
 import type { SidebarStateBucket } from "@/utils/sidebar-agent-state";
@@ -27,10 +23,6 @@ import {
 } from "@/utils/status-indicator-geometry";
 import { shouldRenderSyncedStatusLoader } from "@/utils/status-loader";
 import { StatusRing } from "@/components/status-ring";
-import {
-  resolveSidebarWorkspacePrimaryLabel,
-  resolveSidebarWorkspaceTitleSlugHint,
-} from "@/components/sidebar/sidebar-workspace-title";
 import { DensityIcon } from "@/components/ui/density-icon";
 import { SCRIM_WIDTH, TrailingActionScrim } from "@/components/ui/trailing-action-scrim";
 import {
@@ -130,11 +122,6 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   titleEditor?: ReactNode;
   children?: ReactNode;
 }) {
-  const {
-    settings: { workspaceTitleSource },
-  } = useAppSettings();
-  const workspaceLabel = resolveSidebarWorkspacePrimaryLabel({ workspace, workspaceTitleSource });
-  const titleSlugHint = resolveSidebarWorkspaceTitleSlugHint({ workspace, workspaceTitleSource });
   // The workspace carries label names; their colors live in its host's catalog, so the row is
   // where the two meet — the meta line is handed finished definitions.
   const labels = useWorkspaceLabelDefinitions(workspace.serverId, workspace.labels);
@@ -178,10 +165,7 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
                 numberOfLines={1}
                 testID={`sidebar-workspace-title-${workspace.workspaceKey}`}
               >
-                {workspaceLabel}
-                {titleSlugHint ? (
-                  <Text style={styles.workspaceTitleSlug}> ({titleSlugHint})</Text>
-                ) : null}
+                {workspace.name}
               </Text>
             )}
             <View style={sidebarWorkspaceRowStyles.rowRight}>{children}</View>
@@ -190,7 +174,6 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
             backdrop={backdrop}
             currentBranch={workspace.currentBranch}
             worktreeSlug={workspace.worktreeSlug}
-            projectName={leadingProjectName}
             hostBadge={hostBadge ?? null}
             prHint={workspace.prHint}
             serviceSummary={serviceSummary}
@@ -374,10 +357,7 @@ export function SidebarWorkspaceShortcutBadge({ number }: { number: number }) {
 export type SidebarWorkspaceTrailingPresentation = "visible" | "hidden" | "absent";
 
 /**
- * What the trailing slot shows for a row. Derived in one place because three row renderers
- * share it: the two project-mode rows and the status-mode row. The rule used to be copied
- * into each of them and immediately drifted — one call site kept hiding the diff after the
- * others stopped.
+ * What the trailing slot shows for a row.
  *
  * The trailing content survives the kebab on hover and fades under the scrim instead of
  * blinking out. Touch has no hover, so its permanent kebab still hides the content outright
@@ -385,14 +365,12 @@ export type SidebarWorkspaceTrailingPresentation = "visible" | "hidden" | "absen
  */
 export function resolveTrailingActionVisibility({
   workspace,
-  trailing,
   hasArchiveAction,
   isHovered,
   isTouchPlatform,
   showShortcut,
 }: {
   workspace: SidebarWorkspaceEntry;
-  trailing: SidebarWorkspaceTrailing;
   hasArchiveAction: boolean;
   isHovered: boolean;
   isTouchPlatform: boolean;
@@ -405,7 +383,7 @@ export function resolveTrailingActionVisibility({
   renderSlot: boolean;
   reserveSlotWidth: boolean;
 } {
-  const hasTrailing = hasSidebarWorkspaceTrailing({ workspace, trailing });
+  const hasTrailing = hasSidebarWorkspaceTrailing(workspace);
   const showKebab = Boolean(hasArchiveAction && (isHovered || isTouchPlatform)) && !showShortcut;
   // Touch permanently replaces the stats with the menu. Only temporary shortcut hints
   // conceal content while retaining its width, so desktop rows do not shift.
@@ -577,9 +555,6 @@ const styles = StyleSheet.create((theme) => ({
     opacity: 0.76,
     flex: 1,
     minWidth: 0,
-  },
-  workspaceTitleSlug: {
-    color: theme.colors.foregroundMuted,
   },
   workspaceTitleEditorSlot: {
     height: TITLE_LINE_HEIGHT,

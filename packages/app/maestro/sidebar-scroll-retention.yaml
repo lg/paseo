@@ -26,7 +26,7 @@ appId: sh.paseo.debug
     id: sidebar-workspace-row-${SCROLLED_WORKSPACE}
 - waitForAnimationToEnd
 - assertNotVisible:
-    id: sidebar-project-workspace-list-scroll
+    id: sidebar-status-list-scroll
 - swipe:
     start: "5%,50%"
     end: "90%,50%"

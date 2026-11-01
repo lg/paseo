@@ -69,8 +69,11 @@ async function markAsRead(page: Page, workspaceId: string) {
 }
 
 async function expectStatus(page: Page, workspaceId: string, status: "done" | "attention") {
+  // The sidebar shows a row's status by the group it sits in.
   await expect(
-    workspaceRow(page, workspaceId).getByTestId(`workspace-status-indicator-${status}`),
+    page
+      .getByTestId(`sidebar-status-group-rows-${status}`)
+      .getByTestId(`sidebar-workspace-row-${getServerId()}:${workspaceId}`),
   ).toBeVisible();
 }
 
