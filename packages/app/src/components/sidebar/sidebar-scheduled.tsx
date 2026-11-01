@@ -31,6 +31,7 @@ import { confirmScheduleDelete } from "@/schedules/confirm-schedule-delete";
 import {
   sidebarDrawerRowActionStyle,
   type SidebarDrawerDetailItem,
+  SidebarDrawerRowTime,
   SidebarDrawerGroup,
   SidebarDrawerRow,
   SidebarDrawerRowAction,
@@ -217,7 +218,7 @@ const ScheduledRow = memo(function ScheduledRow({
   // Like the old Schedules screen: a heartbeat (a schedule on an existing agent) only edits and
   // deletes, a new-agent schedule also pauses, resumes and runs now.
   const canRun = schedule.target.type === "new-agent";
-  // Touch has no hover, so the menu stays up in place of the time, like on workspace rows.
+  // Touch has no hover, so the menu always shows, after the time.
   const isCompact = useIsCompactFormFactor();
   const isTouch = isNative || isCompact;
   const [menuOpen, setMenuOpen] = useState(false);
@@ -263,6 +264,34 @@ const ScheduledRow = memo(function ScheduledRow({
     ),
     [hostBadge, iconDataUri, id, project, serverId],
   );
+  const menu = useMemo(
+    () => (
+      <ScheduledRowMenu
+        schedule={schedule}
+        canRun={canRun}
+        pending={pending}
+        open={menuOpen}
+        onOpenChange={setMenuOpen}
+        onEdit={handlePress}
+        onToggle={handleToggle}
+        onRunNow={handleRunNow}
+        onDelete={handleDelete}
+      />
+    ),
+    [canRun, handleDelete, handlePress, handleRunNow, handleToggle, menuOpen, pending, schedule],
+  );
+  const runTime = paused
+    ? t("sidebar.scheduled.paused")
+    : formatScheduledRunTime(schedule.nextRunAt, now);
+  const renderTouchTrailing = useCallback(
+    () => (
+      <View style={styles.touchTrailing}>
+        <SidebarDrawerRowTime label={runTime} />
+        {menu}
+      </View>
+    ),
+    [menu, runTime],
+  );
   const showQuickActions = canRun && !isTouch;
   const renderActions = useCallback(
     () => (
@@ -287,34 +316,10 @@ const ScheduledRow = memo(function ScheduledRow({
             />
           </>
         ) : null}
-        <ScheduledRowMenu
-          schedule={schedule}
-          canRun={canRun}
-          pending={pending}
-          open={menuOpen}
-          onOpenChange={setMenuOpen}
-          onEdit={handlePress}
-          onToggle={handleToggle}
-          onRunNow={handleRunNow}
-          onDelete={handleDelete}
-        />
+        {menu}
       </>
     ),
-    [
-      canRun,
-      handleDelete,
-      handlePress,
-      handleRunNow,
-      handleToggle,
-      id,
-      menuOpen,
-      paused,
-      pending,
-      schedule,
-      serverId,
-      showQuickActions,
-      t,
-    ],
+    [handleRunNow, handleToggle, id, menu, paused, pending, serverId, showQuickActions, t],
   );
 
   return (
@@ -328,12 +333,12 @@ const ScheduledRow = memo(function ScheduledRow({
         renderIcon={renderIcon}
         label={title}
         detail={detail}
-        trailingLabel={
-          paused ? t("sidebar.scheduled.paused") : formatScheduledRunTime(schedule.nextRunAt, now)
-        }
+        trailingLabel={runTime}
+        renderTrailing={isTouch ? renderTouchTrailing : undefined}
         renderActions={renderActions}
         actionCount={showQuickActions ? 3 : 1}
-        actionsPending={pending !== null || menuOpen || isTouch}
+        actionsPending={!isTouch && (pending !== null || menuOpen)}
+        showActionsOnHover={!isTouch}
         dimmed={paused}
         onPress={handlePress}
         accessibilityLabel={`${title}, ${paused ? t("sidebar.scheduled.paused") : t("sidebar.statusBucket.scheduled")}`}
@@ -579,6 +584,11 @@ const styles = StyleSheet.create({
   },
   iconFallbackText: {
     fontSize: 9,
+  },
+  touchTrailing: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
   },
   fallbackIcon: {
     width: ICON_SIZE.md,

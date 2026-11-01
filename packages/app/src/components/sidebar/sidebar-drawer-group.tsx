@@ -171,6 +171,7 @@ export function SidebarDrawerRow({
   renderActions,
   actionCount = 2,
   actionsPending,
+  showActionsOnHover = true,
   dimmed = false,
   onPress,
   accessibilityLabel,
@@ -187,6 +188,8 @@ export function SidebarDrawerRow({
   actionCount?: number;
   /** Keeps the actions up instead of the time, while one runs or a menu of them is open. */
   actionsPending: boolean;
+  /** Off for touch layouts, whose trailing already holds the actions they need. */
+  showActionsOnHover?: boolean;
   dimmed?: boolean;
   onPress: () => void;
   accessibilityLabel: string;
@@ -196,7 +199,7 @@ export function SidebarDrawerRow({
   const [isHovered, setIsHovered] = useState(false);
   const handlePointerEnter = useCallback(() => setIsHovered(true), []);
   const handlePointerLeave = useCallback(() => setIsHovered(false), []);
-  const showActions = isHovered || actionsPending;
+  const showActions = (showActionsOnHover && isHovered) || actionsPending;
   const rowStyle = useCallback(
     ({ pressed }: PressableStateCallbackType) => [
       styles.row,
