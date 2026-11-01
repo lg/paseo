@@ -1238,6 +1238,10 @@ export const ja: TranslationResources = {
       edit: "編集",
       delete: "削除",
       actions: "スケジュールの操作",
+      pausing: "一時停止中...",
+      resuming: "再開中...",
+      starting: "開始中...",
+      deleting: "削除中...",
     },
     filterEmpty: {
       title: "一致するワークスペースがありません",
