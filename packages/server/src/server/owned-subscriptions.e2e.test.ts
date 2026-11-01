@@ -2088,3 +2088,49 @@ test.each([
     }
   },
 );
+
+test("schedule changes reach schedule.update subscribers and skip legacy clients", async () => {
+  const daemon = await createTestPaseoDaemon({ mcpEnabled: false });
+  const client = new DaemonClient({ url: `ws://127.0.0.1:${daemon.port}/ws` });
+  const legacy = new DaemonClient({
+    url: `ws://127.0.0.1:${daemon.port}/ws`,
+    capabilities: { owned_subscriptions: false, explicit_event_subscriptions: false },
+  });
+  const updates: Extract<SessionOutboundMessage, { type: "schedule.update" }>["payload"][] = [];
+  const legacyRaw: SessionOutboundMessage[] = [];
+  try {
+    await client.connect();
+    await legacy.connect();
+    legacy.subscribeRawMessages((message) => legacyRaw.push(message));
+    const owner = client.observeEvents(["schedule.update"]);
+    owner.subscribe({
+      snapshot: () => {},
+      update: (message) => {
+        if (message.type === "schedule.update") updates.push(message.payload);
+      },
+    });
+    await owner.ready;
+
+    const created = await client.scheduleCreate({
+      prompt: "Check status",
+      cadence: { type: "cron", expression: "0 9 * * *" },
+      target: { type: "new-agent", config: { provider: "codex", cwd: daemon.staticDir } },
+    });
+    const id = created.schedule?.id;
+    if (!id) throw new Error(created.error ?? "schedule/create returned no schedule");
+    await client.schedulePause({ id });
+    await client.scheduleDelete({ id });
+
+    await expect
+      .poll(() => updates.map((update) => update.kind))
+      .toEqual(["upsert", "upsert", "remove"]);
+    expect(updates[0]).toMatchObject({ kind: "upsert", schedule: { id, status: "active" } });
+    expect(updates[1]).toMatchObject({ kind: "upsert", schedule: { id, status: "paused" } });
+    expect(updates[2]).toMatchObject({ kind: "remove", scheduleId: id });
+    expect(updates[0]).not.toHaveProperty("schedule.runs");
+    expect(legacyRaw.filter((message) => message.type === "schedule.update")).toEqual([]);
+  } finally {
+    await Promise.all([client.close(), legacy.close()]);
+    await daemon.close();
+  }
+});

@@ -1,0 +1,505 @@
+import { type ComponentType, Fragment, type ReactNode, useCallback, useState } from "react";
+import {
+  type LayoutChangeEvent,
+  Pressable,
+  type PressableStateCallbackType,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
+import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { SidebarStatusGroupHeader } from "@/components/sidebar/sidebar-status-group-header";
+import { useSidebarDrawerSlide } from "@/components/sidebar/use-sidebar-drawer-slide";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { HOST_BADGE_ICON_SIZE } from "@/hosts/host-badge";
+import { ICON_SIZE, type Theme } from "@/styles/theme";
+
+/** Rows a drawer keeps on screen when the sidebar has no room left below it. */
+const VISIBLE_ROWS = 10;
+const ROW_LINE_HEIGHT = 20;
+/** The optional second line under a row's label. */
+const DETAIL_LINE_HEIGHT = 16;
+const DAY_LABEL_LINE_HEIGHT = 12;
+/** The day pill's vertical padding plus its 1px border. */
+const DAY_PILL_INSET_Y = 2;
+/** How far below the top of a day divider its line is: half the pill, which sits on the line. */
+const DAY_LINE_TOP = DAY_LABEL_LINE_HEIGHT / 2 + DAY_PILL_INSET_Y;
+/** A row action button's 14px icon plus its padding. */
+const ACTION_BUTTON_SIZE = 18;
+const ACTION_BUTTON_GAP = 2;
+
+const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
+
+/** A themed lucide icon, e.g. `withUnistyles(Repeat)`. */
+export type SidebarDrawerDetailIcon = ComponentType<{
+  size: number;
+  uniProps: (theme: Theme) => { color: string };
+}>;
+
+/** One item on a row's detail line: an icon and its text, like the meta line on workspace rows. */
+export interface SidebarDrawerDetailItem {
+  key: string;
+  Icon: SidebarDrawerDetailIcon;
+  text: string;
+  /** Keeps its width, up to most of the line, while the other items truncate. */
+  keepWidth?: boolean;
+}
+const foregroundMutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
+
+/**
+ * Stacks the drawers at the bottom of the sidebar, which the list's content fills. An expanded
+ * drawer grows into the room above it, as far as its rows need, and the collapsed ones stay pinned
+ * below.
+ */
+export function SidebarDrawers({ children }: { children: ReactNode }) {
+  return <View style={styles.drawers}>{children}</View>;
+}
+
+/**
+ * A group pinned to the bottom of the sidebar, collapsed until you open it: Scheduled and
+ * Archived. Inside, each item is one gray line.
+ *
+ * Collapsed, the header sits at the bottom of the sidebar. Expanded, the group grows up toward the
+ * other groups until all its rows show, and scrolls once they no longer fit. Toggling slides it
+ * between the two as one piece on web.
+ */
+export function SidebarDrawerGroup({
+  label,
+  icon,
+  count,
+  headerAction,
+  expanded,
+  onToggle,
+  rowCount,
+  dividerCount = 0,
+  rowsHaveDetail = false,
+  name,
+  children,
+}: {
+  label: string;
+  icon: ReactNode;
+  count: string;
+  /** Shown in the header on hover, next to the count. */
+  headerAction?: ReactNode;
+  expanded: boolean;
+  onToggle: () => void;
+  rowCount: number;
+  /** The `SidebarDrawerDivider`s among the rows. With `rowCount`, sizes the open group. */
+  dividerCount?: number;
+  /** Every row has a `detail` line, which makes it taller. */
+  rowsHaveDetail?: boolean;
+  /** The section, header and scroll view derive their test ids from it. */
+  name: string;
+  children: ReactNode;
+}) {
+  const slide = useSidebarDrawerSlide({ expanded, onToggle });
+  // The header is measured while collapsed, so the open group knows its full height before it
+  // first lays out and the slide starts from the right place.
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const handleHeaderLayout = useCallback(
+    (event: LayoutChangeEvent) => setHeaderHeight(event.nativeEvent.layout.height),
+    [],
+  );
+
+  return (
+    <View
+      ref={slide.sectionRef}
+      style={[
+        styles.section,
+        expanded && styles.sectionExpanded(headerHeight, rowCount, dividerCount, rowsHaveDetail),
+      ]}
+      testID={`sidebar-${name}-section`}
+    >
+      <View onLayout={handleHeaderLayout}>
+        <SidebarStatusGroupHeader
+          label={label}
+          icon={icon}
+          count={count}
+          hoverAction={headerAction}
+          collapsed={!expanded}
+          onToggle={slide.toggle}
+          testID={`sidebar-status-group-${name}`}
+        />
+      </View>
+      <ScrollView
+        // Mounted while collapsed, so expanding only shows it and the slide starts at once.
+        style={[
+          styles.rows(Math.min(rowCount, VISIBLE_ROWS), rowsHaveDetail),
+          !expanded && styles.collapsedRows,
+        ]}
+        showsVerticalScrollIndicator={false}
+        nestedScrollEnabled
+        testID={`sidebar-${name}-rows-scroll`}
+      >
+        {children}
+      </ScrollView>
+    </View>
+  );
+}
+
+/**
+ * Starts a block of rows, "Today" or a date. Sticks to the top of the stack while you scroll
+ * through its block (web only). Only the strip above the line is opaque, so while it's stuck the
+ * rows scroll right up to the line, and the label sits on top of them in a pill.
+ */
+export function SidebarDrawerDivider({ label, testID }: { label: string; testID: string }) {
+  return (
+    <View style={styles.dayDivider} testID={testID}>
+      <View style={styles.dayLine} />
+      <View style={styles.dayLabelRow} pointerEvents="none">
+        <View style={styles.dayPill}>
+          <Text style={styles.dayLabel} numberOfLines={1}>
+            {label}
+          </Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/**
+ * One gray line: an icon, a label and a trailing time. Hovering swaps the time for the row's
+ * action buttons, which stay up while one of them is pending. A time that ticks passes
+ * `renderTrailing`, so only its own component re-renders.
+ */
+export function SidebarDrawerRow({
+  renderIcon,
+  label,
+  detail,
+  trailingLabel = "",
+  renderTrailing,
+  renderActions,
+  actionCount = 2,
+  actionsPending,
+  dimmed = false,
+  onPress,
+  accessibilityLabel,
+  testID,
+}: {
+  renderIcon: (isHovered: boolean) => ReactNode;
+  label: string;
+  /** A smaller second line under the label. Its group passes `rowsHaveDetail`. */
+  detail?: readonly SidebarDrawerDetailItem[];
+  trailingLabel?: string;
+  renderTrailing?: () => ReactNode;
+  renderActions: () => ReactNode;
+  /** How many buttons `renderActions` draws, so the row keeps room for them. */
+  actionCount?: number;
+  /** Keeps the actions up instead of the time, while one runs or a menu of them is open. */
+  actionsPending: boolean;
+  dimmed?: boolean;
+  onPress: () => void;
+  accessibilityLabel: string;
+  testID: string;
+}) {
+  // Hover is tracked on the outer View, since the action buttons are Pressables inside the row.
+  const [isHovered, setIsHovered] = useState(false);
+  const handlePointerEnter = useCallback(() => setIsHovered(true), []);
+  const handlePointerLeave = useCallback(() => setIsHovered(false), []);
+  const showActions = isHovered || actionsPending;
+  const rowStyle = useCallback(
+    ({ pressed }: PressableStateCallbackType) => [
+      styles.row,
+      isHovered && styles.rowHovered,
+      pressed && styles.rowPressed,
+    ],
+    [isHovered],
+  );
+
+  return (
+    <View
+      style={styles.rowContainer}
+      onPointerEnter={handlePointerEnter}
+      onPointerLeave={handlePointerLeave}
+    >
+      <Pressable
+        style={rowStyle}
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        testID={testID}
+      >
+        <View style={[styles.icon, dimmed && styles.iconDimmed]}>{renderIcon(isHovered)}</View>
+        {/* Like live workspace rows: the time and actions end the title line, and the detail line
+            runs the full width under both. */}
+        <View style={styles.content}>
+          <View style={styles.titleLine}>
+            <Text style={[styles.label, dimmed && styles.labelDimmed]} numberOfLines={1}>
+              {label}
+            </Text>
+            <View style={styles.trailing(actionCount)}>
+              <View style={showActions && styles.hidden}>
+                {renderTrailing ? renderTrailing() : <SidebarDrawerRowTime label={trailingLabel} />}
+              </View>
+              {showActions ? <View style={styles.actions}>{renderActions()}</View> : null}
+            </View>
+          </View>
+          {detail && detail.length > 0 ? <SidebarDrawerDetail items={detail} /> : null}
+        </View>
+      </Pressable>
+    </View>
+  );
+}
+
+/** Matches the meta line under live workspace rows: muted icons and text, dot separated. */
+function SidebarDrawerDetail({ items }: { items: readonly SidebarDrawerDetailItem[] }) {
+  return (
+    <View style={styles.detail}>
+      {items.map(({ key, Icon, text, keepWidth }, index) => (
+        <Fragment key={key}>
+          {index > 0 ? <Text style={styles.detailSeparator}>·</Text> : null}
+          <View style={[styles.detailItem, keepWidth && styles.detailItemKept]}>
+            <Icon size={HOST_BADGE_ICON_SIZE} uniProps={foregroundMutedColorMapping} />
+            <Text style={styles.detailText} numberOfLines={1}>
+              {text}
+            </Text>
+          </View>
+        </Fragment>
+      ))}
+    </View>
+  );
+}
+
+/** Matches the time on live workspace rows. */
+export function SidebarDrawerRowTime({ label }: { label: string }) {
+  return (
+    <Text style={styles.timestamp} numberOfLines={1}>
+      {label}
+    </Text>
+  );
+}
+
+export function SidebarDrawerRowAction({
+  renderIcon,
+  label,
+  pending,
+  disabled,
+  onPress,
+  testID,
+}: {
+  renderIcon: (state: { hovered?: boolean }) => ReactNode;
+  label: string;
+  pending: boolean;
+  disabled: boolean;
+  onPress: () => void;
+  testID: string;
+}) {
+  return (
+    <Pressable
+      hitSlop={2}
+      style={sidebarDrawerRowActionStyle}
+      disabled={disabled}
+      onPress={onPress}
+      accessibilityLabel={label}
+      testID={testID}
+    >
+      {pending ? (
+        <ThemedLoadingSpinner size={ICON_SIZE.sm} uniProps={foregroundMutedColorMapping} />
+      ) : (
+        renderIcon
+      )}
+    </Pressable>
+  );
+}
+
+function rowHeight(paddingY: number, hasDetail: boolean): number {
+  return ROW_LINE_HEIGHT + (hasDetail ? DETAIL_LINE_HEIGHT : 0) + paddingY * 2;
+}
+
+/** The look of a row action button, for menu triggers that sit among them. */
+export function sidebarDrawerRowActionStyle({
+  hovered = false,
+}: PressableStateCallbackType & { hovered?: boolean }) {
+  return [styles.actionButton, hovered && styles.actionButtonHovered];
+}
+
+const styles = StyleSheet.create((theme) => ({
+  drawers: {
+    flexGrow: 1,
+    justifyContent: "flex-end",
+  },
+  section: {},
+  // Expanded, it grows up toward the groups, but no taller than its rows: rows and dividers have
+  // fixed heights. The bottom padding matches `statusGroupBlockExpanded` in sidebar-status-list.tsx.
+  sectionExpanded: (
+    headerHeight: number,
+    rowCount: number,
+    dividerCount: number,
+    rowsHaveDetail: boolean,
+  ) => ({
+    flexGrow: 1,
+    paddingBottom: theme.spacing[1],
+    maxHeight:
+      headerHeight > 0
+        ? headerHeight +
+          rowCount * rowHeight(theme.spacing[1], rowsHaveDetail) +
+          dividerCount * (DAY_LINE_TOP * 2 + 1) +
+          theme.spacing[1]
+        : undefined,
+  }),
+  // Takes the room left below the groups and scrolls inside it. With no room left it keeps up to
+  // 10 rows, which the whole list then scrolls to.
+  collapsedRows: {
+    display: "none",
+  },
+  rows: (minRows: number, rowsHaveDetail: boolean) => ({
+    flexGrow: 1,
+    flexBasis: 0,
+    minHeight: minRows * rowHeight(theme.spacing[1], rowsHaveDetail),
+  }),
+  // Only the hover target. Layout lives on the Pressable inside it.
+  rowContainer: {
+    position: "relative",
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: theme.spacing[2],
+    paddingVertical: theme.spacing[1],
+    // Indented under the group header, like `rowIndented` on live rows under a status header.
+    paddingLeft: theme.spacing[2] + theme.spacing[2],
+    paddingRight: theme.spacing[3],
+    borderRadius: theme.borderRadius.lg,
+    userSelect: "none",
+  },
+  rowHovered: {
+    backgroundColor: theme.colors.surfaceSidebarHover,
+  },
+  rowPressed: {
+    backgroundColor: theme.colors.surface2,
+  },
+  // Centered on the title line.
+  icon: {
+    height: ROW_LINE_HEIGHT,
+    justifyContent: "center",
+    opacity: 0.6,
+  },
+  iconDimmed: {
+    opacity: 0.35,
+  },
+  content: {
+    flex: 1,
+    minWidth: 0,
+  },
+  titleLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[2],
+  },
+  label: {
+    flex: 1,
+    minWidth: 0,
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.base,
+    lineHeight: ROW_LINE_HEIGHT,
+  },
+  // The spacing matches `WorkspaceMetaRow`.
+  detail: {
+    height: DETAIL_LINE_HEIGHT,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1.5],
+    minWidth: 0,
+  },
+  detailItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    minWidth: 0,
+    flexShrink: 1,
+  },
+  detailItemKept: {
+    flexShrink: 0,
+    maxWidth: "60%",
+  },
+  detailText: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    lineHeight: 14,
+    flexShrink: 1,
+  },
+  detailSeparator: {
+    color: theme.colors.foregroundExtraMuted,
+    fontSize: theme.fontSize.sm,
+    lineHeight: 14,
+    flexShrink: 0,
+  },
+  labelDimmed: {
+    color: theme.colors.foregroundExtraMuted,
+  },
+  // Holds the time and, on hover, the action buttons over it, so the row keeps its width.
+  trailing: (actionCount: number) => ({
+    minWidth: ACTION_BUTTON_SIZE * actionCount + ACTION_BUTTON_GAP * (actionCount - 1),
+    alignItems: "flex-end" as const,
+    justifyContent: "center" as const,
+  }),
+  hidden: {
+    opacity: 0,
+  },
+  actions: {
+    position: "absolute",
+    right: 0,
+    flexDirection: "row",
+    gap: ACTION_BUTTON_GAP,
+  },
+  actionButton: {
+    width: ACTION_BUTTON_SIZE,
+    height: ACTION_BUTTON_SIZE,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 4,
+  },
+  // Matches the kebab on live rows.
+  actionButtonHovered: {
+    backgroundColor: theme.colors.surface2,
+  },
+  timestamp: {
+    lineHeight: ROW_LINE_HEIGHT,
+    color: theme.colors.foregroundExtraMuted,
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.normal,
+    flexShrink: 0,
+  },
+  dayDivider: {
+    height: DAY_LINE_TOP + 1,
+    // Matches the strip above the line, so a block's first row sits as far below the line as the
+    // previous block's last row sits above it. Margin keeps the gap out of the opaque sticky strip.
+    marginBottom: DAY_LINE_TOP,
+    justifyContent: "flex-end",
+    paddingLeft: theme.spacing[2] + theme.spacing[2],
+    paddingRight: theme.spacing[2],
+    backgroundColor: theme.colors.surfaceSidebar,
+    userSelect: "none",
+    // Above the rows so the label overlaps them.
+    zIndex: 1,
+    _web: {
+      position: "sticky",
+      top: 0,
+    },
+  },
+  dayLine: {
+    height: 1,
+    backgroundColor: theme.colors.border,
+  },
+  // Centered on the line, so the pill's lower half overlaps the row below.
+  dayLabelRow: {
+    position: "absolute",
+    top: DAY_LINE_TOP + 0.5 - DAY_LABEL_LINE_HEIGHT / 2 - DAY_PILL_INSET_Y,
+    left: 0,
+    right: 0,
+    alignItems: "center",
+  },
+  dayPill: {
+    paddingHorizontal: theme.spacing[1.5],
+    paddingVertical: DAY_PILL_INSET_Y - 1,
+    borderWidth: 1,
+    borderColor: "transparent",
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.surfaceSidebar,
+  },
+  dayLabel: {
+    color: theme.colors.foregroundExtraMuted,
+    fontSize: 11,
+    lineHeight: DAY_LABEL_LINE_HEIGHT,
+  },
+}));
