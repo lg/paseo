@@ -1754,6 +1754,25 @@ describe("PiRpcAgentSession", () => {
     });
   });
 
+  test("fails the turn when the model stops at its output token limit", async () => {
+    const { pi, session, events } = await createSession();
+
+    await session.startTurn("add a dropdown");
+    pi.latestSession().finishTurn({
+      role: "assistant",
+      provider: "lg-llm",
+      model: "qwen3.8-27b-uncensored-int8",
+      stopReason: "length",
+      content: [{ type: "thinking", thinking: "Now the server side of the version param." }],
+    });
+
+    await expect(events.nextTurnFailure()).resolves.toMatchObject({
+      error: expect.stringContaining(
+        'Reached the output token limit before finishing (stopReason=length, model=lg-llm/qwen3.8-27b-uncensored-int8, partial="Now the server side of the version param.")',
+      ),
+    });
+  });
+
   test("shows retry activity while keeping the original Pi turn active through recovery", async () => {
     const { pi, session, events } = await createSession();
     const fakeSession = pi.latestSession();
