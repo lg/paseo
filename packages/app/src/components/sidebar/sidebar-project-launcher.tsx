@@ -21,6 +21,7 @@ import {
 } from "@/hosts/use-project-icon-host-badges";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import { useAgentHistory } from "@/hooks/use-agent-history";
 import type { SidebarProjectEntry } from "@/hooks/use-sidebar-workspaces-list";
 import { createProjectIconTarget } from "@/projects/icon-target";
 import { useProjectIcons } from "@/projects/icons";
@@ -50,37 +51,45 @@ function targetKey(serverId: string, projectId: string): string {
 }
 
 /**
- * Project and host keys, ordered by when their newest workspace was created, newest first. It
- * reads every workspace the hosts report, so workspaces made from the CLI or by agents count.
+ * When each project and host pair last had a workspace created, from every workspace the hosts
+ * report, so workspaces made from the CLI or by agents count.
  */
-function selectRecentlyCreatedKeys(state: {
+function selectWorkspaceCreatedAt(state: {
   sessions: Record<string, { workspaces: Map<string, WorkspaceDescriptor> } | undefined>;
-}): string[] {
-  const latestByKey = new Map<string, number>();
+}): Record<string, number> {
+  const latestByKey: Record<string, number> = {};
   for (const [serverId, session] of Object.entries(state.sessions)) {
     if (!session) continue;
     for (const workspace of session.workspaces.values()) {
       const createdAt = workspace.createdAt?.getTime();
       if (createdAt === undefined) continue;
       const key = targetKey(serverId, workspace.projectId);
-      if (createdAt > (latestByKey.get(key) ?? Number.NEGATIVE_INFINITY)) {
-        latestByKey.set(key, createdAt);
-      }
+      latestByKey[key] = Math.max(latestByKey[key] ?? 0, createdAt);
     }
   }
-  return [...latestByKey].sort((a, b) => b[1] - a[1]).map(([key]) => key);
+  return latestByKey;
 }
 
 /**
  * The project and host pairs that can start a workspace, the one with the most recently created
- * workspace first. Pairs with no workspaces fill the remaining slots in sidebar order.
+ * workspace first, archived or not. Pairs with no workspaces fill the remaining slots in sidebar
+ * order.
  */
 export function useLaunchableProjects(projects: SidebarProjectEntry[]): LaunchableProject[] {
   const hosts = useHosts();
   const serverIds = useMemo(() => hosts.map((host) => host.serverId), [hosts]);
   const supportsMultiplicityByServerId = useHostFeatureMap(serverIds, "workspaceMultiplicity");
-  const recentKeys = useSessionStore(useShallow(selectRecentlyCreatedKeys));
+  const workspaceCreatedAt = useSessionStore(useShallow(selectWorkspaceCreatedAt));
+  const { agents: history } = useAgentHistory();
   return useMemo(() => {
+    // Hosts only report active workspaces, so archived ones come from History, dated by when
+    // their agents started.
+    const createdAtByKey = { ...workspaceCreatedAt };
+    for (const agent of history) {
+      if (!agent.archivedAt || !agent.projectPlacement) continue;
+      const key = targetKey(agent.serverId, agent.projectPlacement.projectKey);
+      createdAtByKey[key] = Math.max(createdAtByKey[key] ?? 0, agent.createdAt.getTime());
+    }
     const items = projects.flatMap((project): LaunchableProject[] =>
       resolveNewWorkspaceTargets(project, supportsMultiplicityByServerId).map((target) => ({
         key: targetKey(target.serverId, target.projectId),
@@ -89,10 +98,9 @@ export function useLaunchableProjects(projects: SidebarProjectEntry[]): Launchab
       })),
     );
     // A stable sort, so pairs with no workspaces keep their sidebar order behind the rest.
-    const rank = new Map(recentKeys.map((key, index) => [key, index]));
-    const rankOf = (item: LaunchableProject) => rank.get(item.key) ?? recentKeys.length;
-    return items.sort((a, b) => rankOf(a) - rankOf(b)).slice(0, MAX_LAUNCHABLE);
-  }, [projects, recentKeys, supportsMultiplicityByServerId]);
+    const createdAtOf = (item: LaunchableProject) => createdAtByKey[item.key] ?? 0;
+    return items.sort((a, b) => createdAtOf(b) - createdAtOf(a)).slice(0, MAX_LAUNCHABLE);
+  }, [history, projects, supportsMultiplicityByServerId, workspaceCreatedAt]);
 }
 
 /**
