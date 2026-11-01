@@ -1,4 +1,5 @@
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
+import type { SessionOutboundMessage } from "@getpaseo/protocol/messages";
 import type { ScheduleSummary } from "@getpaseo/protocol/schedule/types";
 import { toErrorMessage } from "@/utils/error-messages";
 
@@ -130,4 +131,23 @@ function isScheduleHostConnectionSettling(
     return true;
   }
   return snapshot.connectionStatus === "connecting" || snapshot.connectionStatus === "idle";
+}
+
+export type ScheduleUpdatePayload = Extract<
+  SessionOutboundMessage,
+  { type: "schedule.update" }
+>["payload"];
+
+/** Applies one host's `schedule.update` push to the merged list. */
+export function applyScheduleUpdate(
+  schedules: readonly AggregatedSchedule[],
+  host: ScheduleHostInput,
+  update: ScheduleUpdatePayload,
+): AggregatedSchedule[] {
+  const scheduleId = update.kind === "upsert" ? update.schedule.id : update.scheduleId;
+  const rest = schedules.filter(
+    (schedule) => !(schedule.serverId === host.serverId && schedule.id === scheduleId),
+  );
+  if (update.kind === "remove") return rest;
+  return [...rest, { ...update.schedule, serverId: host.serverId, serverName: host.serverName }];
 }

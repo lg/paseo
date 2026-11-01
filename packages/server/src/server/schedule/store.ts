@@ -13,6 +13,10 @@ function generateScheduleId(): string {
   return randomBytes(4).toString("hex");
 }
 
+export type ScheduleChange =
+  | { kind: "upsert"; schedule: StoredSchedule }
+  | { kind: "remove"; scheduleId: string };
+
 type ScheduleUpdater = (schedule: StoredSchedule) => StoredSchedule | Promise<StoredSchedule>;
 
 interface ScheduleNameTargetUpsert {
@@ -126,7 +130,8 @@ export class ScheduleStore {
   constructor(
     private readonly dir: string,
     private readonly logger: Logger,
-    private readonly onChange?: (schedule: StoredSchedule, change: "write" | "delete") => void,
+    private readonly onChange: (change: ScheduleChange, previous?: StoredSchedule) => void =
+      () => {},
   ) {}
 
   private filePath(id: string): string {
@@ -242,23 +247,23 @@ export class ScheduleStore {
   private async write(schedule: StoredSchedule): Promise<void> {
     await this.ensureDir();
     await writeJsonFileAtomic(this.filePath(schedule.id), schedule);
-    this.onChange?.(schedule, "write");
+    this.onChange({ kind: "upsert", schedule });
   }
 
   async delete(
     id: string,
     assertDeletable?: (schedule: StoredSchedule | null) => void,
   ): Promise<void> {
+    let deleted: StoredSchedule | null = null;
     await this.serializeScheduleMutation(id, async () => {
       const content = await readScheduleFile(this.filePath(id));
       const parsed = content === null ? null : parseStoredSchedule(content);
       const schedule = parsed?.success ? parsed.data : null;
       assertDeletable?.(schedule);
       await rm(this.filePath(id), { force: true });
-      if (schedule) {
-        this.onChange?.(schedule, "delete");
-      }
+      deleted = schedule;
     });
+    this.onChange({ kind: "remove", scheduleId: id }, deleted ?? undefined);
   }
 
   private async serializeScheduleMutation<T>(

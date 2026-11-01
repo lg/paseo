@@ -1092,7 +1092,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingTop: 2,
     // Room for the sidebar toast comes from SidebarToastClearance at the end of the content.
     paddingBottom: theme.spacing[4],
-    // Fills a short list, so the Archived group can sit at the bottom or grow to it.
+    // Fills a short list, so the Scheduled and Archived drawers can sit at the bottom or grow to it.
     flexGrow: 1,
   },
   pinnedSection: {

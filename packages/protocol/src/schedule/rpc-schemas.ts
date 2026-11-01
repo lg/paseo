@@ -179,3 +179,23 @@ export const ScheduleUpdateResponseSchema = z.object({
     error: z.string().nullable(),
   }),
 });
+
+/**
+ * Pushed to clients subscribed to the `schedule.update` event whenever a schedule is created,
+ * changed (including each run's bookkeeping) or deleted.
+ */
+export const ScheduleUpdateMessageSchema = z.object({
+  type: z.literal("schedule.update"),
+  payload: z.discriminatedUnion("kind", [
+    z.object({
+      subscriptionId: z.string().optional(),
+      kind: z.literal("upsert"),
+      schedule: ScheduleSummarySchema,
+    }),
+    z.object({
+      subscriptionId: z.string().optional(),
+      kind: z.literal("remove"),
+      scheduleId: z.string(),
+    }),
+  ]),
+});

@@ -99,6 +99,7 @@ import {
   ScheduleDeleteResponseSchema,
   ScheduleRunOnceResponseSchema,
   ScheduleUpdateResponseSchema,
+  ScheduleUpdateMessageSchema,
 } from "./schedule/rpc-schemas.js";
 import {
   SpeechLocalModelsDeleteRequestSchema,
@@ -3570,6 +3571,8 @@ export const SessionEventSubscriptionSchema = z.enum([
   "activity_log",
   "hub.execution.agent.update",
   "hub.execution.agent.stream",
+  // COMPAT(scheduleUpdates): added in v0.14.1. Only subscribe when the host advertises it.
+  "schedule.update",
 ]);
 export type SessionEventSubscription = z.infer<typeof SessionEventSubscriptionSchema>;
 export const SessionEventsSetSubscriptionRequestSchema = z.object({
@@ -4056,6 +4059,8 @@ export const ServerInfoStatusPayloadSchema = z
         worktreeRefActions: z.boolean().optional(),
         // COMPAT(archivedWorkspaceCount): added in v0.13.0, remove gate after 2027-04-26.
         archivedWorkspaceCount: z.boolean().optional(),
+        // COMPAT(scheduleUpdates): added in v0.14.1, remove gate after 2027-05-01.
+        scheduleUpdates: z.boolean().optional(),
         // COMPAT(workspaceSetupRun): added in v0.8.0, remove gate after 2027-09-02.
         workspaceSetupRun: z.boolean().optional(),
         // COMPAT(workspaceTerminals): added in v0.8.0, remove gate after 2027-09-05.
@@ -7926,6 +7931,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   ScheduleDeleteResponseSchema,
   ScheduleRunOnceResponseSchema,
   ScheduleUpdateResponseSchema,
+  ScheduleUpdateMessageSchema,
   LoopRunResponseSchema,
   LoopListResponseSchema,
   LoopInspectResponseSchema,
