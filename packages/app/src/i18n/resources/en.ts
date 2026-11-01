@@ -1258,6 +1258,10 @@ export const en = {
       edit: "Edit",
       delete: "Delete",
       actions: "Schedule actions",
+      pausing: "Pausing...",
+      resuming: "Resuming...",
+      starting: "Starting...",
+      deleting: "Deleting...",
     },
     filterEmpty: {
       title: "No workspaces match",
