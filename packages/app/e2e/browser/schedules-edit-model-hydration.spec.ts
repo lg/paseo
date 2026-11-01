@@ -7,9 +7,15 @@ import {
   SECONDARY_MODEL_LABEL,
 } from "../support/helpers/schedule-host";
 import { seedWorkspace, type SeededWorkspace } from "../support/helpers/seed-client";
+import { getServerId } from "../support/helpers/server-id";
 import { expectSettled, expectStableHeight } from "../support/helpers/settled";
+import {
+  openNewScheduleSheetFromSidebar,
+  openScheduleEditSheet,
+  scheduleFormSheet,
+  showScheduledHoverCard,
+} from "../support/helpers/sidebar-scheduled";
 import { waitForSidebarHydration } from "../support/helpers/workspace-ui";
-import { buildSchedulesRoute } from "../../src/utils/host-routes";
 
 interface ScheduleSeedClient {
   scheduleCreate(input: {
@@ -88,13 +94,14 @@ test.describe("Schedules", () => {
     const scheduleId = await seedMockSchedule(workspace, scheduleName);
     cleanupTasks.push(() => deleteSeededSchedule(workspace, scheduleId));
 
-    await page.goto(buildSchedulesRoute());
-    const row = page.getByTestId(`schedule-row-${scheduleId}`);
-    await expect(row).toBeVisible({ timeout: 30_000 });
-    await expect(row).toContainText(workspace.projectDisplayName, { timeout: 30_000 });
+    const serverId = getServerId();
+    await gotoAppShell(page);
+    await waitForSidebarHydration(page);
+    const hoverCard = await showScheduledHoverCard(page, serverId, scheduleId);
+    await expect(hoverCard).toContainText(workspace.projectDisplayName, { timeout: 30_000 });
 
-    await row.click();
-    const formSheet = page.getByTestId("schedule-form-sheet");
+    await openScheduleEditSheet(page, serverId, scheduleId);
+    const formSheet = scheduleFormSheet(page);
     const hostTrigger = page.getByTestId("schedule-host-trigger");
     const projectTrigger = page.getByTestId("schedule-project-trigger");
     const modelTrigger = page.getByTestId("schedule-model-trigger");
@@ -125,8 +132,7 @@ test.describe("Schedules", () => {
       await page.getByRole("button", { name: "Cancel" }).click();
       await expect(formSheet).toHaveCount(0, { timeout: 30_000 });
 
-      await page.getByTestId("schedules-new").click();
-      await expect(formSheet).toBeVisible({ timeout: 10_000 });
+      await openNewScheduleSheetFromSidebar(page);
       await expect(projectTrigger).toContainText(/select project/i);
       await expectSettled(projectTrigger);
       await expect(page.getByTestId("schedule-model-trigger")).toHaveCount(0);
@@ -150,7 +156,6 @@ test.describe("Schedules", () => {
 
     await gotoAppShell(page);
     await waitForSidebarHydration(page);
-    await page.goto(buildSchedulesRoute());
     await addScheduleHostAndReload({
       page,
       serverId: secondary.serverId,
@@ -159,13 +164,7 @@ test.describe("Schedules", () => {
     });
     await page.reload();
 
-    const row = page.getByTestId(`schedule-row-${scheduleId}`);
-    await expect(row).toBeVisible({ timeout: 30_000 });
-    await row.click();
-
-    const formSheet = page.getByTestId("schedule-form-sheet");
-    await expect(formSheet).toBeVisible({ timeout: 10_000 });
-    await expectStableHeight(formSheet);
+    await openScheduleEditSheet(page, secondary.serverId, scheduleId);
     const hostTrigger = page.getByTestId("schedule-host-trigger");
     const projectTrigger = page.getByTestId("schedule-project-trigger");
     const modelTrigger = page.getByTestId("schedule-model-trigger");

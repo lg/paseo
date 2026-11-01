@@ -64,7 +64,7 @@ Overview. Do not send callers to Settings with an `addHost` query parameter: a
 retained route replays that request when appearance changes remount its content.
 The flow provider and sheet host stay outside appearance keys so open drafts survive.
 
-When app-wide routes such as `/new`, `/settings`, or `/schedules` navigate back
+When app-wide routes such as `/new` or `/settings` navigate back
 into a host workspace, use `navigateToWorkspace()`. Do not make the caller
 branch on its current route.
 

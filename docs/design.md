@@ -62,7 +62,7 @@ The button is `<Button>` (`packages/app/src/components/ui/button.tsx`). It has f
 
 `outline` is the low-frequency action that lives on a row — transparent with `borderAccent`. Restart, Remove, Update on host detail (`packages/app/src/screens/settings/host-page.tsx:585-594`).
 
-`ghost` is structural and non-committal — no border, no fill. Back arrows, header toggles, retry buttons (`packages/app/src/screens/schedules-screen.tsx:238`), more-affordances. Ghost is used when the affordance is part of the chrome, not a decision.
+`ghost` is structural and non-committal — no border, no fill. Back arrows, header toggles, more-affordances. Ghost is used when the affordance is part of the chrome, not a decision.
 
 Header and toolbar controls use `interactionHighlight` for hovered, pressed, open, and selected
 backgrounds. It is a translucent semantic fill so the same control works over the main surface and
@@ -189,7 +189,7 @@ Sentence case. "Pair a device", "Danger zone", "Restart daemon", "Inject Paseo t
 
 No trailing periods on row titles, labels, or buttons. No trailing period on a single-clause hint: "What happens when you press Enter while the agent is running" (`packages/app/src/screens/settings-screen.tsx:271-272`). Periods exist inside multi-sentence prose: "Restarts the daemon process. The app will reconnect automatically."
 
-Empty-state strings are short noun phrases or short sentences: "No projects yet", "Select a project", "No active schedules" (`packages/app/src/screens/schedules-screen.tsx:322`), "Host not found".
+Empty-state strings are short noun phrases or short sentences: "No projects yet", "Select a project", "No matching hosts" (`packages/app/src/hosts/host-chooser.tsx:270`), "Host not found".
 
 Buttons are imperative: Save, Cancel, Restart, Remove, Update, Install update, Add host, Load more. In-flight labels are present-participle with a literal three-dot ellipsis: "Saving...", "Restarting...", "Removing...", "Loading...".
 
@@ -206,7 +206,7 @@ Terminology:
 
 ## 11. States
 
-Loading is inline by default. `<LoadingSpinner size={14} color={foregroundMuted} />` leads the line it relates to, never trails a label: a settings row's hint takes `hintStatus="busy"` while its work runs, and `hintStatus="pending"` holds the line with a skeleton until its value is read (`packages/app/src/components/settings/row-header.tsx`). Page-level loading is a centered `<LoadingSpinner size="large">` (`packages/app/src/screens/schedules-screen.tsx:229`). Card-level loading is a single short line, not a spinner. In-row dropdown items use `<DropdownMenuItem status="pending" pendingLabel="Removing...">`; the menu item handles its own pending state.
+Loading is inline by default. `<LoadingSpinner size={14} color={foregroundMuted} />` leads the line it relates to, never trails a label: a settings row's hint takes `hintStatus="busy"` while its work runs, and `hintStatus="pending"` holds the line with a skeleton until its value is read (`packages/app/src/components/settings/row-header.tsx`). Page-level loading is a centered `<LoadingSpinner size="large">` (`packages/app/src/changelog/internal/changelog-sheet.tsx:106`). Card-level loading is a single short line, not a spinner. In-row dropdown items use `<DropdownMenuItem status="pending" pendingLabel="Removing...">`; the menu item handles its own pending state.
 
 Screen-level empty states use a centered, muted noun phrase and at most one ghost button. Sidebar list empty states use a quiet bordered card with a left-aligned `sm` title, a muted `sm` description, and `sm` `<Button>` actions. Use `secondary` for the primary action and `outline` for a secondary action (`packages/app/src/components/sidebar/empty-states.tsx`). Keep both forms short and free of illustrations.
 
