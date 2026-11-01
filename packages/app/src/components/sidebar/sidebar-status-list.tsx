@@ -984,9 +984,9 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.spacing[2],
     // Keep status mode's Pinned/Workspaces boundary identical to project mode.
     paddingTop: 2,
-    // The sidebar toast floats over the list's end. Keep this padding the same whether or not
-    // a toast shows: changing it moves the rows when the toast leaves.
-    paddingBottom: theme.spacing[4],
+    // The Archived drawer ends the list. With its header's margin, this puts its label as far
+    // above the footer line as Scheduled's label is above Archived's.
+    paddingBottom: theme.spacing[1],
     // Fills a short list, so the Scheduled and Archived drawers can sit at the bottom or grow to it.
     flexGrow: 1,
   },
