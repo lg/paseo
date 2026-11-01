@@ -1918,11 +1918,6 @@ export const fr: TranslationResources = {
     title: "Tâches en arrière-plan",
     pillLabel: "{{count}} en arrière-plan",
   },
-  progressEstimate: {
-    label: "Progression estimée : {{percent}} %",
-    estimating: "Estimation de la progression…",
-    failed: "Impossible d'estimer la progression : {{error}}",
-  },
   panels: {
     draft: {
       newAgent: "Nouvel agent",
