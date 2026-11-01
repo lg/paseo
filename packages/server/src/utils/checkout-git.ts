@@ -3071,7 +3071,7 @@ async function resolveShortstatComparisonRef(input: {
   }
 
   const hasOrigin = await doesGitRefExist(cwd, `refs/remotes/origin/${currentBranch}`, context);
-  return hasOrigin ? `origin/${currentBranch}` : null;
+  return hasOrigin ? `origin/${currentBranch}` : "HEAD";
 }
 
 function getOrLoadCheckoutShortstat(
