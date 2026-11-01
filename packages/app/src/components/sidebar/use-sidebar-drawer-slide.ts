@@ -1,8 +1,8 @@
 import { type RefObject, useRef } from "react";
 import type { View } from "react-native";
 
-/** The Archived group's open and close slide is web-only, see `use-archived-slide.web.ts`. */
-export function useArchivedSlide(input: { expanded: boolean; onToggle: () => void }): {
+/** A drawer's open and close slide is web-only, see `use-sidebar-drawer-slide.web.ts`. */
+export function useSidebarDrawerSlide(input: { expanded: boolean; onToggle: () => void }): {
   sectionRef: RefObject<View | null>;
   toggle: () => void;
 } {

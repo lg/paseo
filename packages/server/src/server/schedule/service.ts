@@ -13,7 +13,7 @@ import { resolveCreateAgentTitles } from "../agent/create-agent-title.js";
 import { type BoundCreateAgentCommand, formatProviderModel } from "../agent/create-agent/create.js";
 import type { PersistedWorkspaceRecord } from "../workspace-registry.js";
 import type { CreatePaseoWorktreeWorkflowResult } from "../worktree-session.js";
-import { ScheduleStore } from "./store.js";
+import { ScheduleStore, type ScheduleChange } from "./store.js";
 import { computeNextRunAt, validateScheduleCadence } from "./cron.js";
 import { foldFeatureValues } from "../agent/option-controls.js";
 import type {
@@ -290,6 +290,7 @@ export class ScheduleService {
   private readonly runningScheduleIds = new Set<string>();
   private readonly heartbeatStops = new Map<string, () => Promise<void>>();
   private recovering = false;
+  private readonly changeListeners = new Set<(change: ScheduleChange) => void>();
   private tickTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(options: ScheduleServiceOptions) {
@@ -298,7 +299,14 @@ export class ScheduleService {
     this.store = new ScheduleStore(
       join(options.paseoHome, "schedules"),
       this.logger,
-      (schedule, change) => this.syncHeartbeat(schedule, change),
+      (change, previous) => {
+        if (change.kind === "upsert") {
+          this.syncHeartbeat(change.schedule, "write");
+        } else if (previous) {
+          this.syncHeartbeat(previous, "delete");
+        }
+        for (const listener of this.changeListeners) listener(change);
+      },
     );
     this.agentStorage = options.agentStorage;
     this.createAgent = options.createAgent;
@@ -307,6 +315,14 @@ export class ScheduleService {
     this.archiveWorkspace = options.archiveWorkspace;
     this.now = options.now ?? (() => new Date());
     this.runner = options.runner ?? ((schedule, runId) => this.executeSchedule(schedule, runId));
+  }
+
+  /** Every write and delete, including each run's bookkeeping. */
+  subscribe(listener: (change: ScheduleChange) => void): () => void {
+    this.changeListeners.add(listener);
+    return () => {
+      this.changeListeners.delete(listener);
+    };
   }
 
   async start(): Promise<void> {
