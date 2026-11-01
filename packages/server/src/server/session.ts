@@ -8070,6 +8070,7 @@ export class Session {
         return;
       }
       const prompt = await buildProgressEstimatePrompt({
+        cwd: agent.cwd,
         rows: await this.agentManager.getTimelineRows(msg.agentId),
         backgroundTasks: agent.backgroundTasks ?? [],
         subagents: this.listProgressEstimateSubagents(msg.agentId),

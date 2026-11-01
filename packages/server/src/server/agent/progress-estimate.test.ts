@@ -36,6 +36,7 @@ describe("buildProgressEstimatePrompt", () => {
     ];
 
     const prompt = await buildProgressEstimatePrompt({
+      cwd: "/repo",
       rows,
       backgroundTasks: [{ id: "b1", type: "local_bash", description: "Build the app" }],
       subagents: [],
@@ -50,8 +51,56 @@ describe("buildProgressEstimatePrompt", () => {
     expect(prompt).toContain("Output tail of /tmp/b1.output:\n[3/5] bundling");
   });
 
+  it("reads the files a running command writes to and lists how long earlier runs took", async () => {
+    const shell = (callId: string, command: string, status: "running" | "completed") =>
+      ({
+        type: "tool_call",
+        callId,
+        name: "Bash",
+        status,
+        error: null,
+        detail: { type: "shell", command },
+      }) as const;
+    const rows: AgentTimelineRow[] = [
+      row(1, 400, { type: "assistant_message", text: "Deploying." }),
+      row(2, 260, shell("first", "bun .lg/cli.ts deploy > /tmp/deploy.txt 2>&1", "completed")),
+      row(3, 258, shell("quick", "git status", "completed")),
+      row(4, 60, { type: "assistant_message", text: "Deploying again." }),
+      row(
+        5,
+        60,
+        shell(
+          "now",
+          "bun .lg/cli.ts deploy > /tmp/deploy.txt 2>&1 | tee -a logs/deploy.log",
+          "running",
+        ),
+      ),
+    ];
+    const reads: string[] = [];
+
+    const prompt = await buildProgressEstimatePrompt({
+      cwd: "/repo",
+      rows,
+      backgroundTasks: [],
+      subagents: [],
+      now: NOW,
+      readOutputTail: async (path) => {
+        reads.push(path);
+        return path === "/tmp/deploy.txt" ? "$ bunx expo export --platform web" : null;
+      },
+    });
+
+    expect(reads).toEqual(["/tmp/deploy.txt", "/repo/logs/deploy.log"]);
+    expect(prompt).toContain("Output tail of /tmp/deploy.txt:\n$ bunx expo export --platform web");
+    expect(prompt).toContain(
+      "## Earlier commands and how long they took\n- about 140s: bun .lg/cli.ts deploy > /tmp/deploy.txt 2>&1",
+    );
+    expect(prompt).not.toContain("s: git status");
+  });
+
   it("lists running subagents with their recent activity", async () => {
     const prompt = await buildProgressEstimatePrompt({
+      cwd: "/repo",
       rows: [row(1, 10, { type: "user_message", text: "Review the PR" })],
       backgroundTasks: [],
       subagents: [
