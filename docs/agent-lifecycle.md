@@ -243,6 +243,8 @@ children.
 
 `create_agent_request` can opt an agent into `autoArchive`. In that mode the daemon archives the agent after the first terminal turn event (`turn_completed`, `turn_failed`, or `turn_canceled`). When the agent owns an isolated workspace, auto-archive archives that workspace too; the managed worktree is removed when its final workspace reference is gone.
 
+An agent that archives itself with the MCP `archive_agent` tool is finishing its thread, usually because the user asked it to. When that leaves its workspace with no agents and no terminals, the tool archives the workspace as well. Otherwise the sidebar keeps a row that opens onto an empty workspace, and the Archived group skips it because the workspace is still listed. Pinned workspaces stay, and so do worktrees with uncommitted or unpushed work, since nobody is there to answer the warning the app shows before archiving one. Archiving another agent or closing a tab archives only the agent.
+
 Archiving runs through `AgentManager.archiveAgent` (`packages/server/src/server/agent/agent-manager.ts`):
 
 1. Snapshot the current session into the registry
