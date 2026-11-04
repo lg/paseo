@@ -12,7 +12,7 @@ import type { ComposerOptionControls } from "@/agent-controls/option-controls";
 import { useFetchQuery } from "@/data/query";
 import { useHostRuntimeClient, useHostRuntimeIsConnected } from "@/runtime/host-runtime";
 import { checkDraftFeatureValue } from "./check-draft-feature-value";
-import { mergeProviderPreferences, useFormPreferences } from "./use-form-preferences";
+import { mergeProviderPreferences, useProjectFormPreferences } from "./use-form-preferences";
 
 /**
  * Adapter between a draft's options model and the screen: it sends the model's complete options
@@ -24,6 +24,7 @@ export function useDraftProviderOptions(input: {
   /** The form's provider as it is now, which a render may not have reached yet. */
   getProvider: () => AgentProvider | null;
   cwd: string | null | undefined;
+  projectScope?: string | null;
   modeId: string | null | undefined;
   modelId: string | null | undefined;
   thinkingOptionId: string | null | undefined;
@@ -46,7 +47,7 @@ export function useDraftProviderOptions(input: {
   const state = useSyncExternalStore(model.subscribe, model.getState, model.getState);
   const client = useHostRuntimeClient(serverId ?? "");
   const isConnected = useHostRuntimeIsConnected(serverId ?? "");
-  const { preferences, updatePreferences } = useFormPreferences();
+  const { preferences, updatePreferences } = useProjectFormPreferences(input.projectScope ?? null);
   const normalizedCwd = cwd?.trim() || "";
   const persisted = preferences.providerPreferences?.[provider ?? ""]?.options;
 

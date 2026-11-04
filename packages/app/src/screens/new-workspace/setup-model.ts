@@ -169,12 +169,14 @@ export function createNewWorkspaceSetup(
     chooseIsolation,
     syncInputs: (next) => {
       inputs = next;
-      // A branch and metadata are chosen for one project on one host. A project id can repeat
-      // across hosts (a remote repository keeps its key everywhere), so the host is part of the
-      // target. An absent project is a screen that is still resolving, not a switch.
+      // A branch, metadata and isolation are chosen for one project on one host. A project id can
+      // repeat across hosts (a remote repository keeps its key everywhere), so the host is part of
+      // the target. An absent project is a screen that is still resolving, not a switch.
       if (!next.project) return;
       const nextTarget = `${next.serverId}\n${next.project.id}`;
-      if (screenTarget && screenTarget !== nextTarget) update({ branch: null, metadata: {} });
+      if (screenTarget && screenTarget !== nextTarget) {
+        update({ branch: null, metadata: {}, manualIsolation: null });
+      }
       screenTarget = nextTarget;
     },
     commandsFor,

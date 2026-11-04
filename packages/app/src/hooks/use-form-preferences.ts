@@ -1,8 +1,10 @@
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   DEFAULT_FORM_PREFERENCES,
+  applyProjectPreferenceUpdate,
   mergeProviderPreferences,
+  resolveProjectPreferences,
   type FormPreferences,
   type ProviderPreferences,
 } from "@/create-agent-preferences/preferences";
@@ -51,5 +53,30 @@ export function useFormPreferences(): UseFormPreferencesReturn {
     preferences,
     isLoading: isPending,
     updatePreferences,
+  };
+}
+
+// Preferences as seen from one project: reads include the project's remembered
+// choices and writes record them. A null scope reads and writes the global ones.
+export function useProjectFormPreferences(projectScope: string | null): UseFormPreferencesReturn {
+  const { preferences, isLoading, updatePreferences } = useFormPreferences();
+  const projectPreferences = useMemo(
+    () => resolveProjectPreferences(preferences, projectScope),
+    [preferences, projectScope],
+  );
+  const updateProjectPreferences = useCallback(
+    async (updates: FormPreferenceUpdate) =>
+      resolveProjectPreferences(
+        await updatePreferences((current) =>
+          applyProjectPreferenceUpdate(current, projectScope, updates),
+        ),
+        projectScope,
+      ),
+    [projectScope, updatePreferences],
+  );
+  return {
+    preferences: projectPreferences,
+    isLoading,
+    updatePreferences: updateProjectPreferences,
   };
 }

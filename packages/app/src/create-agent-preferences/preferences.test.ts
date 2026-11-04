@@ -2,9 +2,14 @@ import { describe, expect, it } from "vitest";
 import { CreateAgentPreferencesService } from "./service";
 import {
   applyAgentProfilePreferences,
+  applyProjectPreferenceUpdate,
   mergeCreateAgentSelectionPreferences,
   mergeProviderPreferences,
   parseFormPreferences,
+  rememberProjectIsolation,
+  resolveProjectIsolation,
+  resolveProjectPreferences,
+  type FormPreferences,
 } from "./preferences";
 import { FakeCreateAgentPreferenceStorage } from "./test-utils/fake-preference-storage";
 
@@ -329,5 +334,86 @@ describe("create agent preferences", () => {
 
   it("rejects an unknown launch target kind as invalid stored preferences", () => {
     expect(parseFormPreferences({ launchTarget: { kind: "shell" } })).toEqual({});
+  });
+});
+
+describe("project preferences", () => {
+  const pickModel = (provider: string, model: string) => (current: FormPreferences) =>
+    mergeProviderPreferences({ preferences: current, provider, updates: { model } });
+
+  it("remembers the last model per project and falls back to the global choice", () => {
+    let preferences: FormPreferences = {};
+    preferences = applyProjectPreferenceUpdate(
+      preferences,
+      "host:prj_a",
+      pickModel("claude", "opus"),
+    );
+    preferences = applyProjectPreferenceUpdate(
+      preferences,
+      "host:prj_b",
+      pickModel("codex", "gpt-5.5"),
+    );
+
+    expect(resolveProjectPreferences(preferences, "host:prj_a")).toMatchObject({
+      provider: "claude",
+      providerPreferences: { claude: { model: "opus" } },
+    });
+    expect(resolveProjectPreferences(preferences, "host:prj_b")).toMatchObject({
+      provider: "codex",
+      providerPreferences: { codex: { model: "gpt-5.5" } },
+    });
+    expect(resolveProjectPreferences(preferences, "host:prj_new")).toMatchObject({
+      provider: "codex",
+    });
+    expect(parseFormPreferences(preferences)).toEqual(preferences);
+  });
+
+  it("remembers mode and feature values per project while thinking stays global", () => {
+    const pick =
+      (updates: Parameters<typeof mergeProviderPreferences>[0]["updates"]) =>
+      (current: FormPreferences) =>
+        mergeProviderPreferences({ preferences: current, provider: "claude", updates });
+    let preferences: FormPreferences = {};
+    preferences = applyProjectPreferenceUpdate(
+      preferences,
+      "host:prj_a",
+      pick({ model: "opus", mode: "plan", featureValues: { fast: true } }),
+    );
+    preferences = applyProjectPreferenceUpdate(
+      preferences,
+      "host:prj_b",
+      pick({
+        model: "haiku",
+        mode: "bypassPermissions",
+        featureValues: { fast: false },
+        thinkingByModel: { opus: "max" },
+      }),
+    );
+
+    expect(
+      resolveProjectPreferences(preferences, "host:prj_a").providerPreferences?.claude,
+    ).toEqual({
+      model: "opus",
+      mode: "plan",
+      featureValues: { fast: true },
+      thinkingByModel: { opus: "max" },
+    });
+    expect(
+      resolveProjectPreferences(preferences, "host:prj_new").providerPreferences?.claude,
+    ).toMatchObject({ model: "haiku", mode: "bypassPermissions", featureValues: { fast: false } });
+  });
+
+  it("remembers isolation per project with no global fallback", () => {
+    let preferences: FormPreferences = {};
+    preferences = rememberProjectIsolation(preferences, "host:prj_a", "worktree");
+    preferences = applyProjectPreferenceUpdate(
+      preferences,
+      "host:prj_a",
+      pickModel("claude", "opus"),
+    );
+
+    expect(resolveProjectIsolation(preferences, "host:prj_a")).toBe("worktree");
+    expect(resolveProjectIsolation(preferences, "host:prj_b")).toBeNull();
+    expect(parseFormPreferences(preferences)).toEqual(preferences);
   });
 });
