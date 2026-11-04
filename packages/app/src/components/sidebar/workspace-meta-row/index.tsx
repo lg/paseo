@@ -61,6 +61,7 @@ const dangerMapping = (theme: Theme) => ({ color: theme.colors.statusDanger });
 export function WorkspaceMetaRow({
   currentBranch,
   worktreeSlug,
+  isCompact = false,
   hostBadge,
   prHint,
   serviceSummary,
@@ -68,6 +69,8 @@ export function WorkspaceMetaRow({
 }: {
   currentBranch: string | null;
   worktreeSlug?: string | null;
+  /** Phone width: the branch drops its worktree folder and stops at 100px, see `BranchItem`. */
+  isCompact?: boolean;
   hostBadge: HostBadgeModel | null;
   prHint: PrHint | null;
   serviceSummary: WorkspaceServiceSummary | null;
@@ -76,6 +79,7 @@ export function WorkspaceMetaRow({
   const items = selectMetaRowItems({
     currentBranch,
     worktreeSlug,
+    isCompact,
     hasHostBadge: hostBadge !== null,
     prHint,
     serviceSummary,
@@ -89,7 +93,12 @@ export function WorkspaceMetaRow({
       {items.map((item, index) => (
         <Fragment key={item.kind}>
           {index > 0 ? <Text style={styles.separator}>·</Text> : null}
-          <MetaItemNode item={item} hostBadge={hostBadge} leading={index === 0} />
+          <MetaItemNode
+            item={item}
+            hostBadge={hostBadge}
+            leading={index === 0}
+            isCompact={isCompact}
+          />
         </Fragment>
       ))}
     </View>
@@ -100,14 +109,16 @@ function MetaItemNode({
   item,
   hostBadge,
   leading,
+  isCompact,
 }: {
   item: MetaRowItem;
   hostBadge: HostBadgeModel | null;
   /** First on the line, so this item's ink sets the rail the title above it already uses. */
   leading: boolean;
+  isCompact: boolean;
 }): ReactNode {
   if (item.kind === "branch") {
-    return <BranchItem name={item.name} worktreeSlug={item.worktreeSlug} />;
+    return <BranchItem name={item.name} worktreeSlug={item.worktreeSlug} isCompact={isCompact} />;
   }
   if (item.kind === "host") {
     return hostBadge ? <HostBadge badge={hostBadge} /> : null;
@@ -124,13 +135,28 @@ function MetaItemNode({
   return <ServiceItem summary={item.summary} />;
 }
 
-function BranchItem({ name, worktreeSlug }: { name: string; worktreeSlug: string | null }) {
+/**
+ * On a phone the branch stops at 100px. A long branch name otherwise takes the whole line, and
+ * the host badge, which shrinks first, ends up as a bare icon.
+ */
+function BranchItem({
+  name,
+  worktreeSlug,
+  isCompact,
+}: {
+  name: string;
+  worktreeSlug: string | null;
+  isCompact: boolean;
+}) {
   return (
     <View style={styles.identityItem} testID="sidebar-workspace-branch">
       <View style={styles.identityIcon}>
         <ThemedGitBranch size={META_ICON_SIZE} uniProps={mutedMapping} />
       </View>
-      <Text style={styles.identityText} numberOfLines={1}>
+      <Text
+        style={[styles.identityText, isCompact && styles.identityTextCompact]}
+        numberOfLines={1}
+      >
         {name}
         {worktreeSlug ? <Text style={styles.worktreeSlug}> ({worktreeSlug})</Text> : null}
       </Text>
@@ -324,6 +350,9 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.sm,
     lineHeight: 14,
     flexShrink: 1,
+  },
+  identityTextCompact: {
+    maxWidth: 100,
   },
   worktreeSlug: {
     color: theme.colors.foregroundExtraMuted,
