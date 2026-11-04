@@ -19,7 +19,6 @@ const LABELS: WorkspaceLabelDefinition[] = [{ name: "Urgent", color: "red" }];
 function select(overrides: Partial<Parameters<typeof selectMetaRowItems>[0]> = {}) {
   return selectMetaRowItems({
     currentBranch: "feature/sidebar-badges",
-    isCompact: false,
     hasHostBadge: true,
     prHint: PR_HINT,
     serviceSummary: SERVICE,
@@ -31,10 +30,10 @@ function select(overrides: Partial<Parameters<typeof selectMetaRowItems>[0]> = {
 const kinds = (items: ReturnType<typeof selectMetaRowItems>) => items.map((item) => item.kind);
 
 describe("selectMetaRowItems", () => {
-  it("reads the branch, then the host, the change, its state, what is running, then labels", () => {
+  it("reads the host, then the branch, the change, its state, what is running, then labels", () => {
     expect(kinds(select())).toEqual([
-      "branch",
       "host",
+      "branch",
       "changeRequest",
       "checks",
       "services",
@@ -42,26 +41,11 @@ describe("selectMetaRowItems", () => {
     ]);
   });
 
-  it("carries the worktree slug on the branch item only when it differs", () => {
-    expect(select({ worktreeSlug: "rural-pug" })[0]).toEqual({
+  it("carries only the branch name on the branch item", () => {
+    expect(select().find((item) => item.kind === "branch")).toEqual({
       kind: "branch",
       name: "feature/sidebar-badges",
-      worktreeSlug: "rural-pug",
     });
-    expect(select({ currentBranch: "rural-pug", worktreeSlug: "rural-pug" })[0]).toMatchObject({
-      worktreeSlug: null,
-    });
-    expect(select()[0]).toMatchObject({ worktreeSlug: null });
-  });
-
-  it("leaves the worktree slug off a compact row and keeps the host after the branch", () => {
-    const items = select({ worktreeSlug: "rural-pug", isCompact: true });
-    expect(items[0]).toEqual({
-      kind: "branch",
-      name: "feature/sidebar-badges",
-      worktreeSlug: null,
-    });
-    expect(kinds(items).slice(0, 2)).toEqual(["branch", "host"]);
   });
 
   it("omits what the workspace does not have", () => {
@@ -96,6 +80,6 @@ describe("selectMetaRowItems", () => {
 
   it("keeps a change request whose forge reports no checks", () => {
     const items = select({ prHint: { ...PR_HINT, checksStatus: undefined } });
-    expect(kinds(items)).toEqual(["branch", "host", "changeRequest", "services", "labels"]);
+    expect(kinds(items)).toEqual(["host", "branch", "changeRequest", "services", "labels"]);
   });
 });
