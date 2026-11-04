@@ -138,29 +138,38 @@ describe("draft options model", () => {
 
   it("sends a remembered value to the daemon, and draws only what comes back", () => {
     const model = openDraftOptions({ provider: "codex" });
-    model.setRemembered({ service_tier: "fast", retired: true });
+    model.setRemembered({ web_search: true, retired: true });
     // Nothing is known about the provider's controls yet.
     expect(ownDraftOptions(model.getState())).toBeUndefined();
 
-    model.applyResolved(answer("codex", "k1", { service_tier: "default" }));
-    expect(ownDraftOptions(model.getState())).toEqual({ service_tier: "fast" });
+    model.applyResolved(answer("codex", "k1", { web_search: false }));
+    expect(ownDraftOptions(model.getState())).toEqual({ web_search: true });
     // The answer to the first request does not show the remembered value as if it applied.
     expect(
       viewDraftOptions(model.getState(), { provider: "codex", requestKey: "k2" })?.options,
-    ).toEqual({ service_tier: "default" });
+    ).toEqual({ web_search: false });
 
-    model.applyResolved(answer("codex", "k2", { service_tier: "priority" }));
+    model.applyResolved(answer("codex", "k2", { web_search: true }));
     expect(
       viewDraftOptions(model.getState(), { provider: "codex", requestKey: "k2" })?.options,
-    ).toEqual({ service_tier: "priority" });
+    ).toEqual({ web_search: true });
   });
 
   it("does not let a remembered value override the seed", () => {
-    const model = openDraftOptions({ provider: "codex", seed: { service_tier: "default" } });
-    model.applyResolved(answer("codex", "k1", { service_tier: "default" }));
-    model.setRemembered({ service_tier: "fast" });
+    const model = openDraftOptions({ provider: "codex", seed: { web_search: false } });
+    model.applyResolved(answer("codex", "k1", { web_search: false }));
+    model.setRemembered({ web_search: true });
 
-    expect(ownDraftOptions(model.getState())).toEqual({ service_tier: "default" });
+    expect(ownDraftOptions(model.getState())).toEqual({ web_search: false });
+  });
+
+  it("never restores a remembered fast mode", () => {
+    const fast = (key: string): AgentOptionControl => ({ type: "toggle", key, label: "Fast" });
+    const model = openDraftOptions({ provider: "codex" });
+    model.setRemembered({ fast_mode: true, fast: true, service_tier: "priority" });
+    model.applyResolved(answer("codex", "k1", {}, [fast("fast_mode"), fast("fast"), SPEED]));
+
+    expect(ownDraftOptions(model.getState())).toBeUndefined();
   });
 
   it("lays a toggle over the previous answer until the new one arrives", () => {
