@@ -19,6 +19,11 @@ export function isTimelineTurnTrigger(item: {
 }): boolean {
   return (
     item.type === "user_message" ||
-    (item.type === "tool_call" && (item.agentMessage !== undefined || item.name === "heartbeat"))
+    (item.type === "tool_call" &&
+      (item.agentMessage !== undefined ||
+        item.name === "heartbeat" ||
+        // Claude reports a finished background task between turns, so this row has no turn
+        // id. Without the trigger, the run it starts would merge into the previous turn.
+        item.name === "task_notification"))
   );
 }
