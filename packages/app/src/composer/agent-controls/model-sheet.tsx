@@ -51,6 +51,7 @@ interface CompactModelSheetProps {
   selectedModel: string;
   thinkingLabel: string | null;
   effortKeys: ReturnType<typeof useShortcutKeys>;
+  highlightThinking?: boolean;
   onSelect: (provider: string, modelId: string) => void;
   isLoading: boolean;
   profiles?: AgentProfilePicker | null;
@@ -144,6 +145,7 @@ export function CompactModelSheet({
   selectedModel,
   thinkingLabel,
   effortKeys,
+  highlightThinking = false,
   onSelect,
   isLoading,
   profiles = null,
@@ -339,6 +341,7 @@ export function CompactModelSheet({
           model: rootBrowser.selectedModelLabel,
         })}
         effortKeys={effortKeys}
+        highlightThinking={highlightThinking}
       />
 
       <AdaptiveModalSheet
@@ -434,6 +437,8 @@ interface ModelSheetTriggerProps {
   ModelIcon: ReturnType<typeof useProviderIcon> | null;
   modelLabel: string;
   thinkingLabel: string | null;
+  /** Draws the thinking label in yellow, for the expensive reasoning levels. */
+  highlightThinking: boolean;
   glyphs: ToolbarGlyphs;
   iconOnly: boolean;
   isOpen: boolean;
@@ -448,6 +453,7 @@ function ModelSheetTrigger({
   ModelIcon,
   modelLabel,
   thinkingLabel,
+  highlightThinking,
   glyphs,
   iconOnly,
   isOpen,
@@ -522,7 +528,10 @@ function ModelSheetTrigger({
             />
             {thinkingLabel && triggerLabels.labels !== "model" ? (
               <Text
-                style={styles.triggerThinking}
+                style={[
+                  styles.triggerThinking,
+                  highlightThinking && styles.triggerThinkingHighlighted,
+                ]}
                 numberOfLines={1}
                 testID="combined-model-selector-thinking-label"
               >
@@ -643,6 +652,9 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.foregroundExtraMuted,
     fontSize: theme.fontSize.base,
     fontWeight: theme.fontWeight.normal,
+  },
+  triggerThinkingHighlighted: {
+    color: theme.colors.palette.yellow[400],
   },
   providerIcon: {
     color: theme.colors.foregroundMuted,

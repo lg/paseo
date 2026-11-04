@@ -36,6 +36,8 @@ interface ComposerControlBase {
   icon: AgentControlIcon;
   /** Tints the icon; muted when absent. */
   highlight?: "blue" | "green" | "purple" | "yellow";
+  /** Draws the icon and the value in yellow, for the expensive reasoning levels. */
+  highlightValue?: boolean;
   /** Defaults to the title, or to "title: choice" on an icon-only select. */
   tooltip?: string;
   /** Defaults to the tooltip. */
@@ -292,6 +294,7 @@ export function ComposerControl({
       surface={surface}
       label={item.title}
       value={view.value}
+      highlightValue={item.highlightValue}
       showToolbarLabel={!view.iconOnly}
       showCaret={select?.showCaret === true && !isSheet}
       open={view.opensList && open}
