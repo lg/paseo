@@ -173,6 +173,21 @@ describe("collapseTurns", () => {
     expect(result.turnsByHostId.has("u1")).toBe(true);
   });
 
+  it("keeps a reply visible when a background task notification starts the next turn", () => {
+    const first = [user("u1"), shell("c1"), reply("r1")].map((item) =>
+      Object.assign(item, { turnId: "first" }),
+    );
+    // Claude reports a finished background task between turns, so the row has no turn id.
+    const notification = shell("notification");
+    if (notification.payload.source !== "agent") throw new Error("Expected agent tool");
+    notification.payload.data.name = "task_notification";
+    const autonomous = [thought("t2"), reply("r2")].map((item) =>
+      Object.assign(item, { turnId: "second" }),
+    );
+    const result = collapse([...first, notification, ...autonomous]);
+    expect(ids(result.tail)).toEqual(["u1", "r1", "notification", "t2", "r2"]);
+  });
+
   it("keeps mid-turn messages visible when work is folded", () => {
     const tail = [user("prompt"), shell("work"), user("steer"), shell("more"), reply("done")];
     for (const item of tail) item.turnId = "same-turn";

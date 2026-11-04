@@ -264,9 +264,11 @@ foreground control ownership remains a separate daemon concern. Cancellation req
 with that record rather than in a React component, so an old request cannot clear a newer one. Submissions
 remain a separate pre-turn registry and retire on canonical acknowledgement.
 
-Every canonical run owns a visible turn, including heartbeats and agent notifications.
-Notifications delivered during a run stay inside it; batched notifications share the run
-that starts or accepts them. Received messages retain sender attribution, while lifecycle
+Every canonical run owns a visible turn, including heartbeats, agent notifications and Claude
+background task notifications. A task notification arrives between runs without a turn id, so it
+counts as a trigger; otherwise the run it starts joins the previous turn, and collapse folds that
+turn's reply away. Notifications delivered during a run stay inside it; batched notifications share
+the run that starts or accepts them. Received messages retain sender attribution, while lifecycle
 notifications remain visible events. Collapse, timing and locally mounted history share
 these boundaries.
 
