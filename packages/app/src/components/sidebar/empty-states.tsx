@@ -2,10 +2,12 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import Svg, { Path } from "react-native-svg";
+import Svg, { Circle, Path } from "react-native-svg";
+import { LoopingView } from "@/components/ui/looping-view";
+import type { LoopMotion } from "@/components/ui/loop-motion";
 import { Button } from "@/components/ui/button";
 import { useSidebarViewStore } from "@/stores/sidebar-view-store";
-import { ICON_STROKE_WIDTH, type Theme } from "@/styles/theme";
+import type { Theme } from "@/styles/theme";
 
 const mutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
@@ -71,52 +73,130 @@ export function SidebarNoTasksEmptyState() {
 
   return (
     <View style={styles.noTasks} testID="sidebar-no-tasks-empty-state">
-      <ThemedHorizonSun uniProps={mutedColorMapping} />
+      <ThemedSunshine uniProps={mutedColorMapping} />
       <Text style={styles.noTasksText}>{t("sidebar.noTasks.title")}</Text>
-      <Text style={styles.noTasksDetail}>{t("sidebar.noTasks.detail")}</Text>
     </View>
   );
 }
 
-/** A sun half over the horizon, drawn on lucide's 24-unit grid so its stroke matches the icons. */
-function HorizonSun({ color }: { color: string }) {
+const SUN_SIZE = 40;
+const SUN_CENTER = SUN_SIZE / 2;
+// Finer than the icons' 1.5, so the sun reads as a drawing and not a control.
+const SUN_STROKE_WIDTH = 1.1;
+const SUN_RAYS = Array.from({ length: 12 }, (_, index) => {
+  const angle = (index * Math.PI) / 6;
+  const outer = index % 2 === 0 ? 17 : 14.5;
+  const point = (radius: number) =>
+    `${(SUN_CENTER + radius * Math.cos(angle)).toFixed(2)} ${(SUN_CENTER + radius * Math.sin(angle)).toFixed(2)}`;
+  return `M${point(10.5)}L${point(outer)}`;
+}).join("");
+const SPARKLE_PATH = "M5 0Q5.6 4.4 10 5Q5.6 5.6 5 10Q4.4 5.6 0 5Q4.4 4.4 5 0Z";
+
+const RAYS_MOTION: LoopMotion = {
+  duration: 16000,
+  keyframes: [
+    { offset: 0, rotate: 0 },
+    { offset: 1, rotate: 360 },
+  ],
+};
+const CORE_MOTION: LoopMotion = {
+  duration: 3200,
+  keyframes: [
+    { offset: 0, scale: 1 },
+    { offset: 0.5, scale: 1.12 },
+    { offset: 1, scale: 1 },
+  ],
+};
+function twinkle(duration: number, phase: number): LoopMotion {
+  return {
+    duration,
+    phase,
+    keyframes: [
+      { offset: 0, opacity: 0, scale: 0.3, rotate: 0 },
+      { offset: 0.18, opacity: 1, scale: 1, rotate: 45 },
+      { offset: 0.36, opacity: 0, scale: 0.3, rotate: 90 },
+      { offset: 1, opacity: 0, scale: 0.3, rotate: 90 },
+    ],
+  };
+}
+// Out of step and at different speeds, so the twinkles never fall into a pattern.
+const SPARKLES = [
+  { key: "top-right", motion: twinkle(2400, 0.1), size: 9, top: -2, left: 34 },
+  { key: "left", motion: twinkle(2900, 0.45), size: 7, top: 12, left: -9 },
+  { key: "bottom-right", motion: twinkle(3300, 0.75), size: 8, top: 33, left: 31 },
+];
+
+/** A sun whose rays turn slowly while its core breathes and sparkles twinkle around it. */
+function Sunshine({ color }: { color: string }) {
   return (
-    <Svg width={28} height={28} viewBox="0 0 24 24" style={styles.noTasksIcon}>
-      <Path
-        d="M16 18a4 4 0 0 0-8 0M12 10v2M6.34 12.34l1.41 1.41M17.66 12.34l-1.41 1.41M3 18h2M19 18h2M2 21h20"
-        stroke={color}
-        strokeWidth={ICON_STROKE_WIDTH}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        fill="none"
-      />
-    </Svg>
+    <View style={styles.sun}>
+      <LoopingView motion={RAYS_MOTION} style={styles.sunLayer}>
+        <Svg width={SUN_SIZE} height={SUN_SIZE}>
+          <Path
+            d={SUN_RAYS}
+            stroke={color}
+            strokeWidth={SUN_STROKE_WIDTH}
+            strokeLinecap="round"
+            fill="none"
+          />
+        </Svg>
+      </LoopingView>
+      <LoopingView motion={CORE_MOTION} style={styles.sunLayer}>
+        <Svg width={SUN_SIZE} height={SUN_SIZE}>
+          <Circle
+            cx={SUN_CENTER}
+            cy={SUN_CENTER}
+            r={6.5}
+            stroke={color}
+            strokeWidth={SUN_STROKE_WIDTH}
+            fill="none"
+          />
+        </Svg>
+      </LoopingView>
+      {SPARKLES.map((sparkle) => (
+        <LoopingView
+          key={sparkle.key}
+          motion={sparkle.motion}
+          style={[styles.sparkle, { top: sparkle.top, left: sparkle.left }]}
+        >
+          <Svg width={sparkle.size} height={sparkle.size} viewBox="0 0 10 10">
+            <Path d={SPARKLE_PATH} fill={color} />
+          </Svg>
+        </LoopingView>
+      ))}
+    </View>
   );
 }
 
-const ThemedHorizonSun = withUnistyles(HorizonSun);
+const ThemedSunshine = withUnistyles(Sunshine);
 
 const styles = StyleSheet.create((theme) => ({
-  // Splits the room above the drawers with them. Its content sits at the bottom of its half, which
-  // is the middle of the gap.
+  // Fills the list down to the drawers, which pad its end by their height, so centered is the
+  // middle of the blank space.
   noTasks: {
     flexGrow: 1,
-    justifyContent: "flex-end",
+    justifyContent: "center",
     alignItems: "center",
     opacity: 0.6,
   },
-  noTasksIcon: {
-    marginBottom: theme.spacing[2],
+  // Lighter than the text under it.
+  sun: {
+    width: SUN_SIZE,
+    height: SUN_SIZE,
+    opacity: 0.65,
+    marginBottom: theme.spacing[4],
+  },
+  sunLayer: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+  },
+  sparkle: {
+    position: "absolute",
   },
   noTasksText: {
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
-  },
-  noTasksDetail: {
-    color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.sm,
-    opacity: 0.7,
-    marginTop: 2,
   },
   card: {
     marginTop: theme.spacing[3],

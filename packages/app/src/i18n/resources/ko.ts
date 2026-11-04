@@ -1161,7 +1161,6 @@ export const ko: TranslationResources = {
     },
     noTasks: {
       title: "현재 작업이 없습니다",
-      detail: "여유를 즐기세요",
     },
     filterEmpty: {
       title: "일치하는 워크스페이스가 없습니다",
