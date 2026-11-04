@@ -9,9 +9,11 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { View, ScrollView } from "react-native";
+import { router, usePathname } from "expo-router";
 import { NestableScrollContainer } from "react-native-draggable-flatlist";
 import type { GestureType } from "react-native-gesture-handler";
 import { navigateToWorkspace } from "@/stores/navigation-active-workspace-store";
+import { buildOpenProjectRoute } from "@/utils/host-routes";
 import { useActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
 import { type SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
 import type { StatusBucket } from "@/hooks/sidebar-status-view-model";
@@ -137,6 +139,15 @@ export function SidebarStatusWorkspaceList({
     () => setPinnedWorkspacesExpanded((current) => !current),
     [],
   );
+  const isCompact = useIsCompactFormFactor();
+  const pathname = usePathname();
+  // A press on the list's blank space clears the selection by going home. Rows and controls are
+  // deeper responders, so they claim their own presses first. Desktop only: on a phone a stray
+  // tap would drop the open workspace.
+  const handleBlankPress = useCallback(() => {
+    if (pathname === buildOpenProjectRoute()) return;
+    router.navigate(buildOpenProjectRoute());
+  }, [pathname]);
   const {
     leadingItem: leadingPinnedWorkspace,
     visibleItems: visiblePinnedWorkspaces,
@@ -202,7 +213,7 @@ export function SidebarStatusWorkspaceList({
       }),
     [renderPinnedWorkspaceRow],
   );
-  const content = (
+  const rows = (
     <>
       {pinnedWorkspaces.length > 0 ? (
         <View style={styles.pinnedSection} testID="sidebar-pinned-section">
@@ -259,6 +270,18 @@ export function SidebarStatusWorkspaceList({
       )}
       {listFooterComponent}
     </>
+  );
+  const content = isCompact ? (
+    rows
+  ) : (
+    <View
+      style={styles.blankPressTarget}
+      onStartShouldSetResponder={claimBlankPress}
+      onResponderRelease={handleBlankPress}
+      testID="sidebar-blank-press-target"
+    >
+      {rows}
+    </View>
   );
 
   return (
@@ -973,6 +996,10 @@ function getStatusWorkspaceRowStyle({
   ];
 }
 
+function claimBlankPress() {
+  return true;
+}
+
 const styles = StyleSheet.create((theme) => ({
   container: {
     flex: 1,
@@ -988,6 +1015,10 @@ const styles = StyleSheet.create((theme) => ({
     // above the footer line as Scheduled's label is above Archived's.
     paddingBottom: theme.spacing[1],
     // Fills a short list, so the Scheduled and Archived drawers can sit at the bottom or grow to it.
+    flexGrow: 1,
+  },
+  // Fills the content container, so the gap above the drawers is part of it.
+  blankPressTarget: {
     flexGrow: 1,
   },
   pinnedSection: {
