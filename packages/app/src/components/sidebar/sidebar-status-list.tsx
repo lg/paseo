@@ -401,6 +401,47 @@ function WorkingDrawer({
     toggleWorkspaceGroupCollapsed(group.key);
   }, [group.key, toggleWorkspaceGroupCollapsed]);
   const icon = useMemo(() => <StatusGroupIcon bucket="running" />, []);
+  const activeWorkspaceSelection = useActiveWorkspaceSelection();
+  const renderRow = useCallback(
+    (workspace: SidebarWorkspaceEntry) => (
+      <StatusWorkspaceRow
+        key={workspace.workspaceKey}
+        workspace={workspace}
+        {...buildStatusRowProjectPresentation({
+          workspace,
+          projectIconByProjectViewKey,
+          hostBadgeByServerId,
+        })}
+        shortcutNumber={shortcutIndex.get(workspace.workspaceKey) ?? null}
+        showShortcutBadge={showShortcutBadges}
+        canPin={supportsPinningByServerId.get(workspace.serverId) === true}
+        onToggleWorkspacePin={onToggleWorkspacePin}
+        onWorkspacePress={onWorkspacePress}
+      />
+    ),
+    [
+      hostBadgeByServerId,
+      onToggleWorkspacePin,
+      onWorkspacePress,
+      projectIconByProjectViewKey,
+      shortcutIndex,
+      showShortcutBadges,
+      supportsPinningByServerId,
+    ],
+  );
+  // Collapsed, Working still lists the workspace you are on, like the groups above it.
+  const selectedWorkspace = collapsed
+    ? selectCollapsedSidebarGroupRows(group.rows, activeWorkspaceSelection)[0]
+    : undefined;
+  const collapsedChildren = useMemo(
+    () =>
+      selectedWorkspace ? (
+        <View testID={`sidebar-status-group-collapsed-rows-${group.key}`}>
+          {renderRow(selectedWorkspace)}
+        </View>
+      ) : null,
+    [group.key, renderRow, selectedWorkspace],
+  );
 
   return (
     <SidebarDrawerGroup
@@ -412,25 +453,9 @@ function WorkingDrawer({
       exclusive={false}
       rowCount={group.rows.length}
       name={group.key}
+      collapsedChildren={collapsedChildren}
     >
-      <View testID={`sidebar-status-group-rows-${group.key}`}>
-        {group.rows.map((workspace) => (
-          <StatusWorkspaceRow
-            key={workspace.workspaceKey}
-            workspace={workspace}
-            {...buildStatusRowProjectPresentation({
-              workspace,
-              projectIconByProjectViewKey,
-              hostBadgeByServerId,
-            })}
-            shortcutNumber={shortcutIndex.get(workspace.workspaceKey) ?? null}
-            showShortcutBadge={showShortcutBadges}
-            canPin={supportsPinningByServerId.get(workspace.serverId) === true}
-            onToggleWorkspacePin={onToggleWorkspacePin}
-            onWorkspacePress={onWorkspacePress}
-          />
-        ))}
-      </View>
+      <View testID={`sidebar-status-group-rows-${group.key}`}>{group.rows.map(renderRow)}</View>
     </SidebarDrawerGroup>
   );
 }
