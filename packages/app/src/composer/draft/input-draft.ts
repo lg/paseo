@@ -38,6 +38,7 @@ interface AgentInputDraftComposerOptions {
   initialFeatureValues?: Record<string, unknown>;
   isVisible?: boolean;
   lockedWorkingDir?: string;
+  projectScope?: string | null;
 }
 
 interface UseAgentInputDraftInput {
@@ -73,6 +74,7 @@ export function useAgentInputDraft(input: UseAgentInputDraftInput): AgentInputDr
   const workingDir = composerOptions?.lockedWorkingDir?.trim() || "";
   const formState = useAgentFormState({
     workingDir,
+    projectScope: composerOptions?.projectScope,
     serverId: composerOptions?.initialServerId ?? null,
     initialValues: composerOptions?.initialValues,
     isVisible: composerOptions?.isVisible ?? false,
@@ -282,6 +284,7 @@ export function useAgentInputDraft(input: UseAgentInputDraftInput): AgentInputDr
     serverId: formState.selectedServerId,
     provider: formState.selectedProvider,
     cwd: workingDir,
+    projectScope: composerOptions?.projectScope,
     modeId: formState.selectedMode,
     modelId: effectiveModelId,
     thinkingOptionId: effectiveThinkingOptionId,
