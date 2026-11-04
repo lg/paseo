@@ -17,7 +17,7 @@ import type { Theme } from "@/styles/theme";
 import { PullRequestStateIcon } from "@/git/pull-request-state-icon";
 import { CheckIndicator } from "./check-indicator";
 import type { CheckSummary, CheckSummaryState } from "./check-summary";
-import { selectMetaRowItems, type MetaRowItem } from "./meta-items";
+import { isMetaItemCapped, selectMetaRowItems, type MetaRowItem } from "./meta-items";
 import { workspaceServiceLabelKey, type WorkspaceServiceSummary } from "./service-summary";
 
 export {
@@ -32,6 +32,9 @@ export {
  * owns the size because it is the one item that also appears off this line.
  */
 const META_ICON_SIZE = HOST_BADGE_ICON_SIZE;
+
+/** Widest a name gets, glyph included, when more of the line follows it. */
+const META_ITEM_MAX_WIDTH = 120;
 
 const ThemedExternalLink = withUnistyles(ExternalLink);
 const ThemedGitBranch = withUnistyles(GitBranch);
@@ -86,7 +89,13 @@ export function WorkspaceMetaRow({
       {items.map((item, index) => (
         <Fragment key={item.kind}>
           {index > 0 ? <Text style={styles.separator}>·</Text> : null}
-          <MetaItemNode item={item} hostBadge={hostBadge} leading={index === 0} />
+          <MetaItemNode
+            item={item}
+            hostBadge={hostBadge}
+            leading={index === 0}
+            capped={isMetaItemCapped(items, index)}
+            last={index === items.length - 1}
+          />
         </Fragment>
       ))}
     </View>
@@ -97,18 +106,27 @@ function MetaItemNode({
   item,
   hostBadge,
   leading,
+  capped,
+  last,
 }: {
   item: MetaRowItem;
   hostBadge: HostBadgeModel | null;
   /** First on the line, so this item's ink sets the rail the title above it already uses. */
   leading: boolean;
+  /** Stops at `META_ITEM_MAX_WIDTH`, see `isMetaItemCapped`. */
+  capped: boolean;
+  /** Runs to the row's edge and gives up its space first, see `fill`. */
+  last: boolean;
 }): ReactNode {
+  const fit = itemFit(capped, last);
   if (item.kind === "branch") {
-    return <BranchItem name={item.name} />;
+    return <BranchItem name={item.name} fit={fit} />;
   }
   if (item.kind === "host") {
+    // The badge gives way first everywhere else, see `flexShrink` in host-badge.tsx. Here it
+    // leads the line, so the wrapper sets how it shrinks.
     return hostBadge ? (
-      <View style={styles.host}>
+      <View style={[styles.host, fit]}>
         <HostBadge badge={hostBadge} />
       </View>
     ) : null;
@@ -120,15 +138,23 @@ function MetaItemNode({
     return <ChecksItem summary={item.summary} />;
   }
   if (item.kind === "labels") {
-    return <LabelsItem labels={item.labels} leading={leading} />;
+    return <LabelsItem labels={item.labels} leading={leading} fit={fit} />;
   }
-  return <ServiceItem summary={item.summary} />;
+  return <ServiceItem summary={item.summary} fit={fit} />;
 }
 
-/** The branch stops at 100px, because its full name isn't worth the room on this line. */
-function BranchItem({ name }: { name: string }) {
+/** How a shrinkable item sits on the line: stopped at a width, filling the rest, or neither. */
+type ItemFit = typeof styles.capped | typeof styles.fill | null;
+
+function itemFit(capped: boolean, last: boolean): ItemFit {
+  if (capped) return styles.capped;
+  if (last) return styles.fill;
+  return null;
+}
+
+function BranchItem({ name, fit }: { name: string; fit: ItemFit }) {
   return (
-    <View style={styles.identityItem} testID="sidebar-workspace-branch">
+    <View style={[styles.identityItem, fit]} testID="sidebar-workspace-branch">
       <View style={styles.identityIcon}>
         <ThemedGitBranch size={META_ICON_SIZE} uniProps={mutedMapping} />
       </View>
@@ -155,12 +181,14 @@ function BranchItem({ name }: { name: string }) {
 function LabelsItem({
   labels,
   leading,
+  fit,
 }: {
   labels: readonly WorkspaceLabelDefinition[];
   leading: boolean;
+  fit: ItemFit;
 }) {
   return (
-    <View style={[styles.labels, leading && styles.labelsLeading]}>
+    <View style={[styles.labels, leading && styles.labelsLeading, fit]}>
       {labels.map((label) => (
         <WorkspaceLabelChip key={workspaceLabelKey(label.name)} label={label} />
       ))}
@@ -268,12 +296,12 @@ const CHECK_STATE_ACCESSIBLE_KEYS = {
  * A failed health check turns the whole item danger, glyph and name together. Colouring only the
  * glyph would leave the name reading as fine, and the name is the part you look at.
  */
-function ServiceItem({ summary }: { summary: WorkspaceServiceSummary }) {
+function ServiceItem({ summary, fit }: { summary: WorkspaceServiceSummary; fit: ItemFit }) {
   const { t } = useTranslation();
   const unhealthy = summary.health === "unhealthy";
   return (
     <View
-      style={styles.serviceItem}
+      style={[styles.serviceItem, fit]}
       accessibilityLabel={t(workspaceServiceLabelKey(summary), { name: summary.name })}
       testID={unhealthy ? "workspace-service-unhealthy" : "workspace-service"}
     >
@@ -310,11 +338,22 @@ const styles = StyleSheet.create((theme) => ({
     minWidth: 0,
     flexShrink: 0,
   },
-  // The host leads the line and keeps its whole name, so a crowded line takes from the branch and
-  // the labels instead. Everywhere else the badge gives way first, see `flexShrink` in
-  // host-badge.tsx, so here it sits in a wrapper that doesn't shrink.
+  // Shrinks like the branch, once the last item has given up its space, see `fill`.
   host: {
-    flexShrink: 0,
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  // A long name with more of the line after it stops here, see `isMetaItemCapped`.
+  capped: {
+    maxWidth: META_ITEM_MAX_WIDTH,
+  },
+  // The last item takes whatever the line has left. Flexbox squeezes every shrinkable item in
+  // proportion, and even a fraction of a pixel cuts a name off with an ellipsis, so this factor is
+  // large enough that an earlier item's share rounds to nothing until the last one is down to its
+  // glyph.
+  fill: {
+    flexShrink: 100000,
+    minWidth: META_ICON_SIZE,
   },
   identityItem: {
     flexDirection: "row",
@@ -331,7 +370,6 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.sm,
     lineHeight: 14,
     flexShrink: 1,
-    maxWidth: 100,
   },
   itemPressed: {
     opacity: 0.82,
@@ -345,7 +383,7 @@ const styles = StyleSheet.create((theme) => ({
   // Tighter than the line's own gap so a run of chips reads as one item — see `LabelsItem`.
   // Shrinks at the same weight as the service name: both are arbitrary text somebody chose, so
   // a crowded line takes from the two of them in proportion rather than emptying one of them.
-  // The host keeps its space, see `host`.
+  // The host and the branch shrink at this weight too, after the last item, see `fill`.
   labels: {
     flexDirection: "row",
     alignItems: "center",
