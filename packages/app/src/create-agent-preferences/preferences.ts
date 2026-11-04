@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AgentProvider } from "@getpaseo/protocol/agent-types";
+import type { FormPreferenceUpdate } from "./service";
 
 const optionsSchema = z.record(z.string(), z.json());
 
@@ -11,6 +12,15 @@ export interface ProviderPreferences {
   options?: Record<string, unknown>;
 }
 
+// What was last picked in one project. Thinking stays global, keyed by model.
+export interface ProjectPreferences {
+  provider?: string;
+  modelByProvider?: Record<string, string>;
+  modeByProvider?: Record<string, string>;
+  featureValuesByProvider?: Record<string, Record<string, unknown>>;
+  isolation?: "local" | "worktree";
+}
+
 export type LaunchTarget = { kind: "chat" } | { kind: "terminal"; profileId: string };
 
 export interface FormPreferences {
@@ -19,6 +29,7 @@ export interface FormPreferences {
   favoriteModels?: Array<{ provider: string; modelId: string }>;
   isolation?: "local" | "worktree";
   launchTarget?: LaunchTarget;
+  projectPreferences?: Record<string, ProjectPreferences>;
 }
 
 // COMPAT(providerOptionControls): added in v0.15.0, remove after 2027-05-01. Preferences written
@@ -57,6 +68,14 @@ function convertLegacyCodexOptions(
   return { ...preferences, codex: { ...codex, options } };
 }
 
+const projectPreferencesSchema: z.ZodType<ProjectPreferences> = z.strictObject({
+  provider: z.string().optional(),
+  modelByProvider: z.record(z.string(), z.string()).optional(),
+  modeByProvider: z.record(z.string(), z.string()).optional(),
+  featureValuesByProvider: z.record(z.string(), featureValuesSchema).optional(),
+  isolation: z.enum(["local", "worktree"]).optional(),
+});
+
 const launchTargetSchema: z.ZodType<LaunchTarget> = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("chat") }),
   z.strictObject({ kind: z.literal("terminal"), profileId: z.string() }),
@@ -83,6 +102,8 @@ export const FormPreferencesSchema = z.strictObject({
   // What the New workspace composer submits to: the chat agent (default) or a
   // terminal profile. See `@/new-workspace-launch` for resolution/fallback.
   launchTarget: launchTargetSchema.optional(),
+  // Keyed by `buildProjectPreferenceScope`.
+  projectPreferences: z.record(z.string(), projectPreferencesSchema).optional(),
 }) satisfies z.ZodType<FormPreferences>;
 
 const LegacyProviderPreferencesSchema = z.strictObject({
@@ -128,6 +149,123 @@ export const DEFAULT_FORM_PREFERENCES: FormPreferences = {};
 export function parseFormPreferences(value: unknown): FormPreferences {
   const result = StoredFormPreferencesSchema.safeParse(value);
   return result.success ? result.data : DEFAULT_FORM_PREFERENCES;
+}
+
+export function buildProjectPreferenceScope(
+  serverId: string | null,
+  projectId: string | null | undefined,
+): string | null {
+  return serverId && projectId ? `${serverId}:${projectId}` : null;
+}
+
+// What the composer reads in a project: the global preferences with the
+// project's remembered choices on top. A project with no entry starts from the
+// last choice made anywhere.
+export function resolveProjectPreferences(
+  preferences: FormPreferences,
+  scope: string | null,
+): FormPreferences {
+  const project = scope ? preferences.projectPreferences?.[scope] : undefined;
+  if (!project) {
+    return preferences;
+  }
+  const providerPreferences = { ...preferences.providerPreferences };
+  const providers = new Set([
+    ...Object.keys(project.modelByProvider ?? {}),
+    ...Object.keys(project.modeByProvider ?? {}),
+    ...Object.keys(project.featureValuesByProvider ?? {}),
+  ]);
+  for (const provider of providers) {
+    const global = providerPreferences[provider] ?? {};
+    const model = project.modelByProvider?.[provider] ?? global.model;
+    const mode = project.modeByProvider?.[provider] ?? global.mode;
+    const featureValues = project.featureValuesByProvider?.[provider];
+    providerPreferences[provider] = {
+      ...global,
+      ...(model !== undefined ? { model } : {}),
+      ...(mode !== undefined ? { mode } : {}),
+      ...(featureValues ? { featureValues: { ...global.featureValues, ...featureValues } } : {}),
+    };
+  }
+  return {
+    ...preferences,
+    provider: project.provider ?? preferences.provider,
+    providerPreferences,
+  };
+}
+
+function withEntry<T>(
+  record: Record<string, T> | undefined,
+  key: string,
+  value: T | undefined,
+): Record<string, T> | undefined {
+  const { [key]: _previous, ...rest } = record ?? {};
+  const next = value === undefined ? rest : { ...rest, [key]: value };
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
+function withProjectEntry(
+  preferences: FormPreferences,
+  scope: string,
+  update: (current: ProjectPreferences) => ProjectPreferences,
+): FormPreferences {
+  return {
+    ...preferences,
+    projectPreferences: {
+      ...preferences.projectPreferences,
+      [scope]: update(preferences.projectPreferences?.[scope] ?? {}),
+    },
+  };
+}
+
+// Applies an update to the global preferences, so new projects inherit it, and
+// records the resulting provider, model, mode and feature values for the project.
+export function applyProjectPreferenceUpdate(
+  preferences: FormPreferences,
+  scope: string | null,
+  update: FormPreferenceUpdate,
+): FormPreferences {
+  const apply = (current: FormPreferences) =>
+    typeof update === "function" ? update(current) : { ...current, ...update };
+  const next = apply(preferences);
+  if (!scope) {
+    return next;
+  }
+  const view = apply(resolveProjectPreferences(preferences, scope));
+  const provider = view.provider;
+  if (!provider) {
+    return next;
+  }
+  const selected = view.providerPreferences?.[provider];
+  return withProjectEntry(next, scope, (project) => ({
+    ...project,
+    provider,
+    modelByProvider: withEntry(project.modelByProvider, provider, selected?.model),
+    modeByProvider: withEntry(project.modeByProvider, provider, selected?.mode),
+    featureValuesByProvider: withEntry(
+      project.featureValuesByProvider,
+      provider,
+      selected?.featureValues,
+    ),
+  }));
+}
+
+export function resolveProjectIsolation(
+  preferences: FormPreferences,
+  scope: string | null,
+): "local" | "worktree" | null {
+  return (scope && preferences.projectPreferences?.[scope]?.isolation) || null;
+}
+
+export function rememberProjectIsolation(
+  preferences: FormPreferences,
+  scope: string | null,
+  isolation: "local" | "worktree",
+): FormPreferences {
+  if (!scope) {
+    return preferences;
+  }
+  return withProjectEntry(preferences, scope, (project) => ({ ...project, isolation }));
 }
 
 function mergeDefinedRecord<T>(
