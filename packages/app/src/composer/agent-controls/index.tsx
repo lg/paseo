@@ -26,7 +26,7 @@ import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useShallow } from "zustand/shallow";
 import { Settings2 } from "lucide-react-native";
 import { getAgentFeatureIcon, isFilledFeatureIcon, ThinkingIcon } from "@/agent-controls/icons";
-import { formatThinkingOptionLabel } from "@/agent-controls/labels";
+import { formatThinkingOptionLabel, isHighThinkingOption } from "@/agent-controls/labels";
 import { ComboboxTrigger } from "@/components/ui/combobox-trigger";
 import { CombinedModelSelector } from "@/components/combined-model-selector";
 import {
@@ -1042,6 +1042,7 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
                 surface="toolbar"
                 label={t("agentControls.thinking.title")}
                 value={displayThinking}
+                highlightValue={isHighThinkingOption(selectedThinkingOptionId)}
                 showToolbarLabel={presentation.showThinkingLabel}
                 showCaret={presentation.showCarets}
                 open={openSelector === "thinking"}
@@ -1230,6 +1231,7 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
             surface="sheet"
             label={t("agentControls.thinking.title")}
             value={displayThinking}
+            highlightValue={isHighThinkingOption(selectedThinkingOptionId)}
             open={activeSheet === "thinking"}
             onPress={handleOpenThinking}
             disabled={disabled || !canSelectThinking}
@@ -1274,6 +1276,7 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
       selectedProvider={provider}
       selectedModel={selectedModelId ?? ""}
       thinkingLabel={hasThinking ? displayThinking : null}
+      highlightThinking={isHighThinkingOption(selectedThinkingOptionId)}
       onSelect={handleSheetModelSelect}
       profiles={agentProfiles}
       onApplyProfile={onApplyAgentProfile}

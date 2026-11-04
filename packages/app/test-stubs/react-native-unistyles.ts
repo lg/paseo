@@ -33,6 +33,7 @@ const testTheme = {
       blue: { 300: "#93c5fd" },
       green: { 500: "#22c55e" },
       red: { 300: "#fca5a5" },
+      yellow: { 400: "#fbbf24" },
       white: "#ffffff",
     },
   },
