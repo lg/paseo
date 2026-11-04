@@ -862,7 +862,6 @@ function StatusWorkspaceRowInnerContent({
                 backdrop={backdrop}
                 isHovered={isHovered}
                 isLoading={isArchiving}
-                isCompact={isCompact}
                 shortcutNumber={shortcutNumber}
                 showShortcutBadge={showShortcutBadge}
                 reserveIdleStatusIndicatorSpace={reserveIdleStatusIndicatorSpace}
