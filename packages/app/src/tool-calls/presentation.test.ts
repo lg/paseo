@@ -153,3 +153,21 @@ it("shows the target agent title as context for Paseo agent tools", () => {
   expect(presentation.displayName).toBe("Kill agent");
   expect(presentation.summary).toBe("Reviewer");
 });
+
+it("shows a remote shell command without its ssh wrapper and names the host", () => {
+  const presentation = buildToolCallPresentation({
+    toolName: "Bash",
+    status: "completed",
+    error: null,
+    detail: {
+      type: "shell",
+      command: `ssh -i ~/.ssh/key root@10.0.1.240 'cd /opt/server; grep -n kv_unified server.cpp'`,
+    },
+    resolveIcon: fakeResolveIcon,
+  });
+  expect(presentation).toMatchObject({
+    displayName: "Shell",
+    shellTarget: "10.0.1.240",
+    summary: "grep -n kv_unified server.cpp",
+  });
+});
