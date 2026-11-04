@@ -901,6 +901,24 @@ const expandableBadgeStylesheet = StyleSheet.create((theme) => ({
   secondaryLabelActive: {
     color: theme.colors.foreground,
   },
+  tag: {
+    flexShrink: 0,
+    marginLeft: theme.spacing[2],
+    paddingHorizontal: theme.spacing[1.5],
+    borderRadius: theme.borderRadius.full,
+    borderWidth: theme.borderWidth[1],
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface1,
+  },
+  tagPlaceholder: {
+    opacity: 0,
+  },
+  tagText: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.normal,
+    lineHeight: 16,
+  },
   shimmerText: {
     color: "#ffffff",
     fontSize: theme.fontSize.base,
@@ -984,6 +1002,7 @@ const expandableBadgeStylesheet = StyleSheet.create((theme) => ({
 
 interface NativeExpandableBadgeShimmerProps {
   label: string;
+  tag?: string;
   secondaryLabel?: string;
   rowWidth: number;
   rowHeight: number;
@@ -994,6 +1013,7 @@ interface NativeExpandableBadgeShimmerProps {
 
 const NativeExpandableBadgeShimmer = memo(function NativeExpandableBadgeShimmer({
   label,
+  tag,
   secondaryLabel,
   rowWidth,
   rowHeight,
@@ -1064,6 +1084,7 @@ const NativeExpandableBadgeShimmer = memo(function NativeExpandableBadgeShimmer(
         <Text style={nativeLabelMaskStyle} numberOfLines={1}>
           {label}
         </Text>
+        <ExpandableBadgeTag tag={tag} placeholder />
         {secondaryLabel ? (
           <Text style={nativeSecondaryMaskStyle} numberOfLines={1}>
             {secondaryLabel}
@@ -1073,7 +1094,14 @@ const NativeExpandableBadgeShimmer = memo(function NativeExpandableBadgeShimmer(
         )}
       </View>
     ),
-    [nativeShimmerMaskStyle, nativeLabelMaskStyle, nativeSecondaryMaskStyle, label, secondaryLabel],
+    [
+      nativeShimmerMaskStyle,
+      nativeLabelMaskStyle,
+      nativeSecondaryMaskStyle,
+      label,
+      tag,
+      secondaryLabel,
+    ],
   );
 
   return (
@@ -1479,6 +1507,8 @@ export const TodoListCard = memo(function TodoListCard({
 
 interface ExpandableBadgeProps {
   label: string;
+  /** A short tag between the label and the secondary label, like the host a command runs on. */
+  tag?: string;
   secondaryLabel?: string;
   icon?: ComponentType<{ size?: number; color?: string }>;
   isExpanded: boolean;
@@ -1514,8 +1544,28 @@ function ExpandableBadgeSecondaryLabel({
   );
 }
 
+// The shimmer overlays repeat the row's layout, so they render the tag as invisible spacing.
+function ExpandableBadgeTag({ tag, placeholder = false }: { tag?: string; placeholder?: boolean }) {
+  if (!tag) {
+    return null;
+  }
+  return (
+    <View
+      style={[
+        expandableBadgeStylesheet.tag,
+        placeholder && expandableBadgeStylesheet.tagPlaceholder,
+      ]}
+    >
+      <Text style={expandableBadgeStylesheet.tagText} numberOfLines={1}>
+        {tag}
+      </Text>
+    </View>
+  );
+}
+
 interface ExpandableBadgeWebShimmerOverlayProps {
   label: string;
+  tag?: string;
   secondaryLabel?: string;
   shimmerLabelTextStyle: StyleProp<TextStyle>;
   shimmerSecondaryTextStyle: StyleProp<TextStyle>;
@@ -1525,6 +1575,7 @@ interface ExpandableBadgeWebShimmerOverlayProps {
 
 function ExpandableBadgeWebShimmerOverlay({
   label,
+  tag,
   secondaryLabel,
   shimmerLabelTextStyle,
   shimmerSecondaryTextStyle,
@@ -1539,6 +1590,7 @@ function ExpandableBadgeWebShimmerOverlay({
       <Text style={shimmerLabelTextStyle} numberOfLines={1}>
         {label}
       </Text>
+      <ExpandableBadgeTag tag={tag} placeholder />
       {secondaryLabel ? (
         <Text style={shimmerSecondaryTextStyle} numberOfLines={1}>
           {secondaryLabel}
@@ -1558,6 +1610,7 @@ function ExpandableBadgeWebShimmerOverlay({
 
 interface ExpandableBadgeLabelRowProps {
   label: string;
+  tag?: string;
   labelStyle: StyleProp<TextStyle>;
   secondaryLabel?: string;
   secondaryLabelStyle: StyleProp<TextStyle>;
@@ -1581,6 +1634,7 @@ interface ExpandableBadgeLabelRowProps {
 
 function ExpandableBadgeLabelRow({
   label,
+  tag,
   labelStyle,
   secondaryLabel,
   secondaryLabelStyle,
@@ -1610,6 +1664,7 @@ function ExpandableBadgeLabelRow({
       <Text style={labelStyle} numberOfLines={1}>
         {label}
       </Text>
+      <ExpandableBadgeTag tag={tag} />
       <ExpandableBadgeSecondaryLabel
         secondaryLabel={secondaryLabel}
         secondaryLabelStyle={secondaryLabelStyle}
@@ -1634,6 +1689,7 @@ function ExpandableBadgeLabelRow({
       {isWebShimmer ? (
         <ExpandableBadgeWebShimmerOverlay
           label={label}
+          tag={tag}
           secondaryLabel={secondaryLabel}
           shimmerLabelTextStyle={shimmerLabelTextStyle}
           shimmerSecondaryTextStyle={shimmerSecondaryTextStyle}
@@ -1644,6 +1700,7 @@ function ExpandableBadgeLabelRow({
       {isNativeShimmer ? (
         <NativeExpandableBadgeShimmer
           label={label}
+          tag={tag}
           secondaryLabel={secondaryLabel}
           rowWidth={labelRowWidth}
           rowHeight={labelRowHeight}
@@ -1782,6 +1839,7 @@ function useDetailWheelPropagationBlocker(input: {
 
 export const ExpandableBadge = memo(function ExpandableBadge({
   label,
+  tag,
   style,
   secondaryLabel,
   icon,
@@ -1980,6 +2038,7 @@ export const ExpandableBadge = memo(function ExpandableBadge({
           <View style={expandableBadgeStylesheet.iconBadge}>{iconSlotNode}</View>
           <ExpandableBadgeLabelRow
             label={label}
+            tag={tag}
             labelStyle={labelStyle}
             secondaryLabel={secondaryLabel}
             secondaryLabelStyle={secondaryLabelStyle}
@@ -2018,6 +2077,7 @@ export const ExpandableBadge = memo(function ExpandableBadge({
 
 function areExpandableBadgePropsEqual(previous: ExpandableBadgeProps, next: ExpandableBadgeProps) {
   if (previous.label !== next.label) return false;
+  if (previous.tag !== next.tag) return false;
   if (previous.secondaryLabel !== next.secondaryLabel) return false;
   if (previous.icon !== next.icon) return false;
   if (previous.isExpanded !== next.isExpanded) return false;
@@ -2047,6 +2107,8 @@ interface ToolCallProps {
   cwd?: string;
   metadata?: Record<string, unknown>;
   isLastInSequence?: boolean;
+  /** The previous shell row ran on the same machine, so this row leaves its host out. */
+  hideShellTarget?: boolean;
   disableOuterSpacing?: boolean;
   onInlineDetailsHoverChange?: (hovered: boolean) => void;
   onInlineDetailsExpandedChange?: (expanded: boolean) => void;
@@ -2071,6 +2133,7 @@ export const ToolCall = memo(function ToolCall({
   cwd,
   metadata,
   isLastInSequence = false,
+  hideShellTarget = false,
   disableOuterSpacing,
   onInlineDetailsHoverChange,
   onInlineDetailsExpandedChange,
@@ -2219,6 +2282,7 @@ export const ToolCall = memo(function ToolCall({
     <ExpandableBadge
       testID="tool-call-badge"
       label={presentation.displayName}
+      tag={hideShellTarget ? undefined : presentation.shellTarget}
       secondaryLabel={presentation.summary}
       icon={presentation.icon}
       isExpanded={shouldRenderInline && isExpanded}
@@ -2246,6 +2310,7 @@ function areToolCallPropsEqual(previous: ToolCallProps, next: ToolCallProps) {
   if (previous.cwd !== next.cwd) return false;
   if (previous.metadata !== next.metadata) return false;
   if (previous.isLastInSequence !== next.isLastInSequence) return false;
+  if (previous.hideShellTarget !== next.hideShellTarget) return false;
   if (previous.disableOuterSpacing !== next.disableOuterSpacing) return false;
   if (previous.onOpenFilePath !== next.onOpenFilePath) return false;
   if (previous.defaultExpanded !== next.defaultExpanded) return false;
