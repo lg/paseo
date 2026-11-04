@@ -23,6 +23,10 @@ interface SidebarCollapsedSectionsState extends CollapsedProjectsState {
   togglePinnedCollapsed: () => void;
   toggleArchivedExpanded: () => void;
   toggleScheduledExpanded: () => void;
+  /** Set by an unarchive, until the Archived drawer slides itself closed. Not persisted. */
+  archivedCloseRequested: boolean;
+  requestArchivedClose: () => void;
+  clearArchivedCloseRequest: () => void;
 }
 
 export const useSidebarCollapsedSectionsStore = create<SidebarCollapsedSectionsState>()(
@@ -42,6 +46,9 @@ export const useSidebarCollapsedSectionsStore = create<SidebarCollapsedSectionsS
       togglePinnedCollapsed: () => set((state) => togglePinnedCollapsed(state)),
       toggleArchivedExpanded: () => set((state) => toggleArchivedExpanded(state)),
       toggleScheduledExpanded: () => set((state) => toggleScheduledExpanded(state)),
+      archivedCloseRequested: false,
+      requestArchivedClose: () => set({ archivedCloseRequested: true }),
+      clearArchivedCloseRequest: () => set({ archivedCloseRequested: false }),
     }),
     {
       name: "sidebar-collapsed-sections",

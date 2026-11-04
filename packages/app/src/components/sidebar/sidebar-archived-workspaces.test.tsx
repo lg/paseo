@@ -14,8 +14,9 @@ import type { ArchivedWorkspace } from "@/workspace/archived-workspaces";
 
 void testI18n;
 
-const { unarchiveState, deleteState, navigateToAgent, hostBadges } = vi.hoisted(() => ({
+const { unarchiveState, deleteState, navigateToAgent, hostBadges, selection } = vi.hoisted(() => ({
   hostBadges: new Map<string, HostBadgeModel>(),
+  selection: { current: null as { serverId: string; workspaceId: string } | null },
   unarchiveState: { unarchive: vi.fn(), pending: false },
   deleteState: { deleteWorkspace: vi.fn(), pending: false },
   navigateToAgent: vi.fn(),
@@ -54,6 +55,9 @@ vi.mock("@/workspace/use-workspace-delete", () => ({
   useWorkspaceDelete: () => deleteState,
 }));
 vi.mock("@/utils/navigate-to-agent", () => ({ navigateToAgent }));
+vi.mock("@/stores/navigation-active-workspace-store", () => ({
+  useActiveWorkspaceSelection: () => selection.current,
+}));
 vi.mock("@/projects/icons", () => ({ useProjectIcons: () => new Map() }));
 vi.mock("@/hosts/use-host-badges", () => ({ useHostBadges: () => hostBadges }));
 vi.mock("@/components/sidebar/sidebar-archived-end", () => ({ SidebarArchivedEnd: () => null }));
@@ -163,6 +167,17 @@ describe("SidebarArchivedWorkspaces group", () => {
     expect(requireElement("sidebar-status-group-archived").textContent).toBe("Archived240");
   });
 
+  it("closes when an unarchive asks it to", () => {
+    render();
+    act(() => {
+      useSidebarCollapsedSectionsStore.getState().requestArchivedClose();
+    });
+
+    const state = useSidebarCollapsedSectionsStore.getState();
+    expect(state.archivedExpanded).toBe(false);
+    expect(state.archivedCloseRequested).toBe(false);
+  });
+
   it("hides the group when nothing is archived", () => {
     render([]);
     expect(query("sidebar-status-group-archived")).toBeNull();
@@ -205,7 +220,7 @@ describe("SidebarArchivedWorkspaces unarchive button", () => {
     expect(query(UNARCHIVE_TEST_ID)).toBeNull();
   });
 
-  it("unarchives without opening the workspace when pressed", () => {
+  it("unarchives without the row's own press when pressed", () => {
     render();
     act(() => {
       fireEvent.pointerEnter(hoverTarget());
@@ -217,6 +232,17 @@ describe("SidebarArchivedWorkspaces unarchive button", () => {
 
     expect(unarchiveState.unarchive).toHaveBeenCalledTimes(1);
     expect(navigateToAgent).not.toHaveBeenCalled();
+  });
+
+  it("marks the row selected while its workspace is open", () => {
+    render();
+    expect(requireElement(ROW_TEST_ID).getAttribute("aria-selected")).not.toBe("true");
+    act(() => root?.unmount());
+
+    selection.current = { serverId: "server-1", workspaceId: "workspace-1" };
+    render();
+    expect(requireElement(ROW_TEST_ID).getAttribute("aria-selected")).toBe("true");
+    selection.current = null;
   });
 
   it("still opens the workspace when the row itself is pressed", () => {
