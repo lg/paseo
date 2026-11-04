@@ -60,17 +60,12 @@ const dangerMapping = (theme: Theme) => ({ color: theme.colors.statusDanger });
  */
 export function WorkspaceMetaRow({
   currentBranch,
-  worktreeSlug,
-  isCompact = false,
   hostBadge,
   prHint,
   serviceSummary,
   labels = EMPTY_LABELS,
 }: {
   currentBranch: string | null;
-  worktreeSlug?: string | null;
-  /** Phone width: the branch drops its worktree folder and stops at 100px, see `BranchItem`. */
-  isCompact?: boolean;
   hostBadge: HostBadgeModel | null;
   prHint: PrHint | null;
   serviceSummary: WorkspaceServiceSummary | null;
@@ -78,8 +73,6 @@ export function WorkspaceMetaRow({
 }) {
   const items = selectMetaRowItems({
     currentBranch,
-    worktreeSlug,
-    isCompact,
     hasHostBadge: hostBadge !== null,
     prHint,
     serviceSummary,
@@ -93,12 +86,7 @@ export function WorkspaceMetaRow({
       {items.map((item, index) => (
         <Fragment key={item.kind}>
           {index > 0 ? <Text style={styles.separator}>·</Text> : null}
-          <MetaItemNode
-            item={item}
-            hostBadge={hostBadge}
-            leading={index === 0}
-            isCompact={isCompact}
-          />
+          <MetaItemNode item={item} hostBadge={hostBadge} leading={index === 0} />
         </Fragment>
       ))}
     </View>
@@ -109,19 +97,21 @@ function MetaItemNode({
   item,
   hostBadge,
   leading,
-  isCompact,
 }: {
   item: MetaRowItem;
   hostBadge: HostBadgeModel | null;
   /** First on the line, so this item's ink sets the rail the title above it already uses. */
   leading: boolean;
-  isCompact: boolean;
 }): ReactNode {
   if (item.kind === "branch") {
-    return <BranchItem name={item.name} worktreeSlug={item.worktreeSlug} isCompact={isCompact} />;
+    return <BranchItem name={item.name} />;
   }
   if (item.kind === "host") {
-    return hostBadge ? <HostBadge badge={hostBadge} /> : null;
+    return hostBadge ? (
+      <View style={styles.host}>
+        <HostBadge badge={hostBadge} />
+      </View>
+    ) : null;
   }
   if (item.kind === "changeRequest") {
     return <PullRequestItem hint={item.hint} />;
@@ -135,30 +125,15 @@ function MetaItemNode({
   return <ServiceItem summary={item.summary} />;
 }
 
-/**
- * On a phone the branch stops at 100px. A long branch name otherwise takes the whole line, and
- * the host badge, which shrinks first, ends up as a bare icon.
- */
-function BranchItem({
-  name,
-  worktreeSlug,
-  isCompact,
-}: {
-  name: string;
-  worktreeSlug: string | null;
-  isCompact: boolean;
-}) {
+/** The branch stops at 100px, because its full name isn't worth the room on this line. */
+function BranchItem({ name }: { name: string }) {
   return (
     <View style={styles.identityItem} testID="sidebar-workspace-branch">
       <View style={styles.identityIcon}>
         <ThemedGitBranch size={META_ICON_SIZE} uniProps={mutedMapping} />
       </View>
-      <Text
-        style={[styles.identityText, isCompact && styles.identityTextCompact]}
-        numberOfLines={1}
-      >
+      <Text style={styles.identityText} numberOfLines={1}>
         {name}
-        {worktreeSlug ? <Text style={styles.worktreeSlug}> ({worktreeSlug})</Text> : null}
       </Text>
     </View>
   );
@@ -335,6 +310,12 @@ const styles = StyleSheet.create((theme) => ({
     minWidth: 0,
     flexShrink: 0,
   },
+  // The host leads the line and keeps its whole name, so a crowded line takes from the branch and
+  // the labels instead. Everywhere else the badge gives way first, see `flexShrink` in
+  // host-badge.tsx, so here it sits in a wrapper that doesn't shrink.
+  host: {
+    flexShrink: 0,
+  },
   identityItem: {
     flexDirection: "row",
     alignItems: "center",
@@ -350,12 +331,7 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.sm,
     lineHeight: 14,
     flexShrink: 1,
-  },
-  identityTextCompact: {
     maxWidth: 100,
-  },
-  worktreeSlug: {
-    color: theme.colors.foregroundExtraMuted,
   },
   itemPressed: {
     opacity: 0.82,
@@ -369,7 +345,7 @@ const styles = StyleSheet.create((theme) => ({
   // Tighter than the line's own gap so a run of chips reads as one item — see `LabelsItem`.
   // Shrinks at the same weight as the service name: both are arbitrary text somebody chose, so
   // a crowded line takes from the two of them in proportion rather than emptying one of them.
-  // The host badge still gives up its space before either — see `flexShrink` in host-badge.tsx.
+  // The host keeps its space, see `host`.
   labels: {
     flexDirection: "row",
     alignItems: "center",
