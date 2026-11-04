@@ -1546,7 +1546,8 @@ function createToolCatalog(
     "archive_workspace",
     {
       title: "Archive workspace",
-      description: "Archive a workspace and everything it owns.",
+      description:
+        "Archive a workspace and everything it owns: its agents, its terminals, and its worktree if Paseo created it. This is what Archive does on the workspace's sidebar row, so use it when the user asks to archive a thread or a workspace.",
       inputSchema: { workspaceId: z.string().min(1) },
       outputSchema: {
         workspaceId: z.string(),
@@ -2212,12 +2213,63 @@ function createToolCatalog(
     },
   );
 
+  async function hasWorkspaceTerminals(workspaceId: string): Promise<boolean> {
+    if (!terminalManager) {
+      return false;
+    }
+    for (const cwd of terminalManager.listDirectories()) {
+      if ((await terminalManager.getTerminals(cwd, { workspaceId })).length > 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // An agent that archives itself is done with its thread. If nothing else is left in its
+  // workspace, the sidebar would keep a row that opens onto an empty workspace, so the workspace
+  // goes too. A pinned workspace stays, and so does a worktree with work to lose, since nobody is
+  // there to answer the warning the sidebar shows before archiving one.
+  async function archiveWorkspaceLeftEmpty(workspaceId: string): Promise<void> {
+    const workspace = await options.workspaceRegistry?.get(workspaceId);
+    if (!workspace || workspace.archivedAt || workspace.pinnedAt) {
+      return;
+    }
+    const hasLiveAgent = agentManager
+      .listAgents()
+      .some((agent) => agent.workspaceId === workspaceId);
+    const storedAgents = await agentStorage.listByWorkspace(workspaceId);
+    if (hasLiveAgent || storedAgents.some((record) => !record.archivedAt)) {
+      return;
+    }
+    if (await hasWorkspaceTerminals(workspaceId)) {
+      return;
+    }
+    if (workspace.kind === "worktree" || workspace.isPaseoOwnedWorktree) {
+      const snapshot = await options.workspaceGitService?.getSnapshot(workspace.cwd, {
+        force: true,
+        reason: "archive-agent",
+      });
+      if (snapshot?.git.isDirty !== false || (snapshot.git.aheadOfOrigin ?? 0) > 0) {
+        return;
+      }
+    }
+    await archiveByScope(
+      archiveWorktreeDependencies(options, {
+        agentManager,
+        agentStorage,
+        terminalManager: terminalManager ?? null,
+        logger: childLogger,
+      }),
+      { requestId: "mcp:archive_agent", scope: { kind: "workspace", workspaceId } },
+    );
+  }
+
   registerTool(
     "archive_agent",
     {
       title: "Archive agent",
       description:
-        "Archive an agent (soft-delete). The agent is interrupted if running and removed from the active list.",
+        "Archive one agent (soft-delete). The agent is interrupted if running and removed from the active list. Its workspace stays in the user's sidebar, unless you archive yourself and leave your workspace with no agents or terminals, which archives the workspace too. When the user asks to archive a thread or a workspace, use archive_workspace.",
       inputSchema: {
         agentId: z.string(),
       },
@@ -2226,7 +2278,7 @@ function createToolCatalog(
       },
     },
     async ({ agentId }) => {
-      await archiveAgentCommand(
+      const { record } = await archiveAgentCommand(
         {
           agentManager,
           agentStorage,
@@ -2234,6 +2286,16 @@ function createToolCatalog(
         },
         agentId,
       );
+      const workspaceId = record?.workspaceId;
+      if (agentId === callerAgentId && workspaceId) {
+        // The caller's runtime is already closed, so a failure here has nobody to report to.
+        await archiveWorkspaceLeftEmpty(workspaceId).catch((error) => {
+          childLogger.warn(
+            { err: error, agentId, workspaceId },
+            "Failed to archive the workspace a self-archived agent left empty",
+          );
+        });
+      }
       return {
         content: [],
         structuredContent: ensureValidJson({ success: true }),
