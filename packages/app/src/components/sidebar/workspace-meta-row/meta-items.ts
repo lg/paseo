@@ -21,6 +21,17 @@ export type MetaRowItem =
   | { kind: "services"; summary: WorkspaceServiceSummary }
   | { kind: "labels"; labels: readonly WorkspaceLabelDefinition[] };
 
+/** Items whose text nobody keeps short: the host label, the branch and a service name. */
+const OPEN_ENDED_KINDS: ReadonlySet<MetaRowItem["kind"]> = new Set(["host", "branch", "services"]);
+
+/**
+ * Whether an item stops at a fixed width. Only an open-ended one with something after it does,
+ * so one long name can't push the rest off the line. The last item runs to the row's edge.
+ */
+export function isMetaItemCapped(items: readonly MetaRowItem[], index: number): boolean {
+  return index < items.length - 1 && OPEN_ENDED_KINDS.has(items[index].kind);
+}
+
 /**
  * Which peers a row should draw, given what it knows.
  *

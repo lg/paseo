@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WorkspaceLabelDefinition } from "@getpaseo/protocol/workspace-labels";
 import type { PrHint } from "@/git/pr-hint";
-import { selectMetaRowItems } from "./meta-items";
+import { isMetaItemCapped, selectMetaRowItems } from "./meta-items";
 import type { WorkspaceServiceSummary } from "./service-summary";
 
 const PR_HINT: PrHint = {
@@ -81,5 +81,28 @@ describe("selectMetaRowItems", () => {
   it("keeps a change request whose forge reports no checks", () => {
     const items = select({ prHint: { ...PR_HINT, checksStatus: undefined } });
     expect(kinds(items)).toEqual(["host", "branch", "changeRequest", "services", "labels"]);
+  });
+});
+
+describe("isMetaItemCapped", () => {
+  const capped = (items: ReturnType<typeof selectMetaRowItems>) =>
+    items.map((_, index) => isMetaItemCapped(items, index));
+
+  it("caps the host and the branch while more of the line follows them", () => {
+    expect(capped(select({ prHint: null, serviceSummary: null, labels: [] }))).toEqual([
+      true,
+      false,
+    ]);
+  });
+
+  it("lets the last item run to the edge, whichever it is", () => {
+    expect(
+      capped(select({ currentBranch: null, prHint: null, serviceSummary: null, labels: [] })),
+    ).toEqual([false]);
+    expect(capped(select({ prHint: null, labels: [] }))).toEqual([true, true, false]);
+  });
+
+  it("never caps items that are always short", () => {
+    expect(capped(select())).toEqual([true, true, false, false, true, false]);
   });
 });
