@@ -19,6 +19,7 @@ const LABELS: WorkspaceLabelDefinition[] = [{ name: "Urgent", color: "red" }];
 function select(overrides: Partial<Parameters<typeof selectMetaRowItems>[0]> = {}) {
   return selectMetaRowItems({
     currentBranch: "feature/sidebar-badges",
+    isCompact: false,
     hasHostBadge: true,
     prHint: PR_HINT,
     serviceSummary: SERVICE,
@@ -51,6 +52,16 @@ describe("selectMetaRowItems", () => {
       worktreeSlug: null,
     });
     expect(select()[0]).toMatchObject({ worktreeSlug: null });
+  });
+
+  it("leaves the worktree slug off a compact row and keeps the host after the branch", () => {
+    const items = select({ worktreeSlug: "rural-pug", isCompact: true });
+    expect(items[0]).toEqual({
+      kind: "branch",
+      name: "feature/sidebar-badges",
+      worktreeSlug: null,
+    });
+    expect(kinds(items).slice(0, 2)).toEqual(["branch", "host"]);
   });
 
   it("omits what the workspace does not have", () => {

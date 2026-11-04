@@ -972,6 +972,7 @@ function StatusWorkspaceRowInnerContent({
                 isLoading={isArchiving}
                 isSelectionMode={isSelectionMode}
                 isBulkSelected={isBulkSelected}
+                isCompact={isCompact}
                 shortcutNumber={shortcutNumber}
                 showShortcutBadge={showShortcutBadge}
                 reserveIdleStatusIndicatorSpace={reserveIdleStatusIndicatorSpace}
