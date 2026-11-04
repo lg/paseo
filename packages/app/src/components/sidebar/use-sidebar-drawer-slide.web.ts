@@ -45,8 +45,10 @@ export function useSidebarDrawerSlide(input: {
   const collapse = useCallback(
     (section: HTMLElement) => {
       // The open group grows up from the bottom of the sidebar, so collapsing drops the header by
-      // the group's height less its own.
-      const distance = section.offsetHeight - getHeader(section).offsetHeight;
+      // the group's height less its own and the selected row's, which Working keeps collapsed.
+      const selectedRow = section.querySelector<HTMLElement>('[aria-selected="true"]');
+      const distance =
+        section.offsetHeight - getHeader(section).offsetHeight - (selectedRow?.offsetHeight ?? 0);
       const keyframes = [
         { transform: "translateY(0)" },
         { transform: `translateY(${distance}px)` },
