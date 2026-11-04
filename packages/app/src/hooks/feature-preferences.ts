@@ -39,6 +39,10 @@ export function applyFeatureValues(
   });
 }
 
+// Fast mode costs more, so a new agent never starts with it from a saved
+// preference. Claude and OMP call it fast_mode, Cursor fast, Codex service_tier.
+const FAST_MODE_FEATURE_IDS = new Set(["fast_mode", "fast", "service_tier"]);
+
 export function resolveFeatureValues(args: {
   features: AgentFeature[];
   persistedFeatureValues: Record<string, unknown>;
@@ -51,7 +55,10 @@ export function resolveFeatureValues(args: {
       next[feature.id] = args.localFeatureValues[feature.id];
       continue;
     }
-    if (Object.prototype.hasOwnProperty.call(args.persistedFeatureValues, feature.id)) {
+    if (
+      !FAST_MODE_FEATURE_IDS.has(feature.id) &&
+      Object.prototype.hasOwnProperty.call(args.persistedFeatureValues, feature.id)
+    ) {
       next[feature.id] = args.persistedFeatureValues[feature.id];
     }
   }
