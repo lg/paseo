@@ -6,8 +6,8 @@ const SLIDE_ANIMATION_ID = "sidebar-drawer-slide";
 const TIMING: KeyframeAnimationOptions = { duration: 200, easing: "cubic-bezier(0.2, 0, 0, 1)" };
 
 /**
- * Slides a sidebar drawer (Scheduled, Archived) open and closed like a drawer. Collapsed, its header
- * sits at the bottom of the sidebar. Expanding renders the open group, header at the top, then slides
+ * Slides a sidebar drawer (Working, Scheduled, Archived) open and closed like a drawer. Collapsed,
+ * its header sits at the bottom of the sidebar. Expanding renders the open group, header at the top, then slides
  * its contents up from where the header was. Collapsing slides them down until only the header
  * shows, then collapses it, so the rows leave with the header instead of vanishing first.
  *
@@ -15,16 +15,21 @@ const TIMING: KeyframeAnimationOptions = { duration: 200, easing: "cubic-bezier(
  * passing over the drawer below it. The drawers above it are pinned to it, so they slide by the same
  * amount instead of jumping when the layout changes.
  *
- * Only one drawer is open at a time. Opening one while another is open closes the other first, then
- * opens this one, so each moves like a drawer instead of the open one snapping shut.
+ * Only one exclusive drawer (Scheduled, Archived) is open at a time. Opening one while the other is
+ * open closes the other first, then opens this one, so each moves like a drawer instead of the open
+ * one snapping shut. Working isn't exclusive and stays as it is.
  *
  * The toggle stays out of the sidebar row flipper's re-renders, so this is the only animation.
  */
-export function useSidebarDrawerSlide(input: { expanded: boolean; onToggle: () => void }): {
+export function useSidebarDrawerSlide(input: {
+  expanded: boolean;
+  onToggle: () => void;
+  exclusive: boolean;
+}): {
   sectionRef: RefObject<View | null>;
   toggle: () => void;
 } {
-  const { expanded, onToggle } = input;
+  const { expanded, onToggle, exclusive } = input;
   const sectionRef = useRef<View>(null);
   const topsBeforeExpand = useRef<{ header: number; above: Map<HTMLElement, number> } | null>(null);
   const aboveSlides = useRef<Animation[]>([]);
@@ -39,12 +44,8 @@ export function useSidebarDrawerSlide(input: { expanded: boolean; onToggle: () =
 
   const collapse = useCallback(
     (section: HTMLElement) => {
-      // With room to spare the open group grows up from the bottom of the sidebar, so collapsing
-      // drops the header by the group's height less its own. A full sidebar leaves it in place.
-      if (scrollContainerOverflows(section)) {
-        onToggle();
-        return;
-      }
+      // The open group grows up from the bottom of the sidebar, so collapsing drops the header by
+      // the group's height less its own.
       const distance = section.offsetHeight - getHeader(section).offsetHeight;
       const keyframes = [
         { transform: "translateY(0)" },
@@ -77,12 +78,12 @@ export function useSidebarDrawerSlide(input: { expanded: boolean; onToggle: () =
     if (!section) return;
     // A finished collapse holds the group down until the collapsed layout replaces it, here.
     cancelAll(section);
-    if (expanded) {
+    if (exclusive && expanded) {
       openDrawers.set(section, (after) => {
         afterCollapse.current = after;
         collapse(section);
       });
-    } else {
+    } else if (exclusive) {
       openDrawers.delete(section);
       const after = afterCollapse.current;
       afterCollapse.current = null;
@@ -91,7 +92,6 @@ export function useSidebarDrawerSlide(input: { expanded: boolean; onToggle: () =
     const before = topsBeforeExpand.current;
     topsBeforeExpand.current = null;
     if (!expanded || before === null) return;
-    // Measured rather than derived, since a full sidebar leaves the header where it was.
     const offsetY = before.header - getHeader(section).getBoundingClientRect().top;
     if (Math.abs(offsetY) >= 1) {
       const slide = slideContents(section, [
@@ -110,7 +110,7 @@ export function useSidebarDrawerSlide(input: { expanded: boolean; onToggle: () =
         ),
       );
     }
-  }, [cancelAll, collapse, expanded]);
+  }, [cancelAll, collapse, exclusive, expanded]);
 
   useLayoutEffect(() => {
     const section = getAnimatableSection(sectionRef);
@@ -130,15 +130,17 @@ export function useSidebarDrawerSlide(input: { expanded: boolean; onToggle: () =
       collapse(section);
       return;
     }
-    const closeOther = [...openDrawers].find(([drawer]) => drawer !== section)?.[1];
+    const closeOther = exclusive
+      ? [...openDrawers].find(([drawer]) => drawer !== section)?.[1]
+      : undefined;
     if (closeOther) closeOther(() => expand(section));
     else expand(section);
-  }, [collapse, expand, expanded, onToggle]);
+  }, [collapse, exclusive, expand, expanded, onToggle]);
 
   return { sectionRef, toggle };
 }
 
-/** Each open drawer's close, which runs `after` once it has closed. At most one is open. */
+/** Each open exclusive drawer's close, which runs `after` once it has closed. At most one is open. */
 const openDrawers = new Map<HTMLElement, (after: () => void) => void>();
 
 /** The drawers stacked above this one, which move with its top edge. */
@@ -182,16 +184,6 @@ function cancelSlide(section: HTMLElement): void {
 
 function isSliding(section: HTMLElement): boolean {
   return slides(section).some((animation) => animation.playState === "running");
-}
-
-function scrollContainerOverflows(section: HTMLElement): boolean {
-  for (let node = section.parentElement; node; node = node.parentElement) {
-    const { overflowY } = getComputedStyle(node);
-    if (overflowY === "auto" || overflowY === "scroll") {
-      return node.scrollHeight > node.clientHeight + 1;
-    }
-  }
-  return false;
 }
 
 function prefersReducedMotion(): boolean {

@@ -6,7 +6,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { useCallback, useMemo, useState, type MutableRefObject, type ReactElement } from "react";
+import { useCallback, useMemo, useState, type MutableRefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import type { Theme } from "@/styles/theme";
@@ -14,7 +14,6 @@ import { type GestureType } from "react-native-gesture-handler";
 import { ExternalLink } from "lucide-react-native";
 import { SidebarRowFlipper } from "@/components/sidebar/sidebar-row-flipper";
 import { SidebarArchivedWorkspaces } from "@/components/sidebar/sidebar-archived-workspaces";
-import { SidebarDrawers } from "@/components/sidebar/sidebar-drawer-group";
 import { SidebarScheduled } from "@/components/sidebar/sidebar-scheduled";
 import { useArchivedWorkspaces } from "@/workspace/use-archived-workspaces";
 import { useHosts } from "@/runtime/host-runtime";
@@ -56,7 +55,6 @@ interface SidebarWorkspaceListProps {
   workspaceEntriesByKey: ReadonlyMap<string, SidebarWorkspaceEntry>;
   shortcutIndexByWorkspaceKey: Map<string, number>;
   onWorkspacePress?: () => void;
-  listFooterComponent?: ReactElement | null;
   /** Gesture ref for coordinating with parent gestures (e.g., sidebar close) */
   parentGestureRef?: MutableRefObject<GestureType | undefined>;
   dragGestureHostActive?: boolean;
@@ -153,7 +151,6 @@ export function SidebarWorkspaceList({
   workspaceEntriesByKey,
   shortcutIndexByWorkspaceKey,
   onWorkspacePress,
-  listFooterComponent,
   parentGestureRef,
   dragGestureHostActive,
 }: SidebarWorkspaceListProps) {
@@ -215,21 +212,18 @@ export function SidebarWorkspaceList({
 
   // Read here, inside the row flipper's parent, so archiving slides the row into this stack.
   const archived = useArchivedWorkspaces();
-  const footer = (
+  const drawers = (
     <>
-      {listFooterComponent}
-      <SidebarDrawers>
-        <SidebarScheduled projects={projects} projectIconTargets={projectIconTargets} />
-        <SidebarArchivedWorkspaces
-          workspaces={archived.workspaces}
-          hasMore={archived.hasMore}
-          total={archived.total}
-          projects={projects}
-          projectIconTargets={projectIconTargets}
-          onWorkspacePress={onWorkspacePress}
-          onEndVisibleChange={archived.setEndVisible}
-        />
-      </SidebarDrawers>
+      <SidebarScheduled projects={projects} projectIconTargets={projectIconTargets} />
+      <SidebarArchivedWorkspaces
+        workspaces={archived.workspaces}
+        hasMore={archived.hasMore}
+        total={archived.total}
+        projects={projects}
+        projectIconTargets={projectIconTargets}
+        onWorkspacePress={onWorkspacePress}
+        onEndVisibleChange={archived.setEndVisible}
+      />
     </>
   );
 
@@ -246,7 +240,7 @@ export function SidebarWorkspaceList({
         supportsPinningByServerId={supportsPinningByServerId}
         onToggleWorkspacePin={onToggleWorkspacePin}
         onPinnedWorkspaceReorder={handlePinnedWorkspaceReorder}
-        listFooterComponent={footer}
+        drawers={drawers}
         sidebarFilterEmpty={sidebarFilterEmpty}
         parentGestureRef={parentGestureRef}
         dragGestureHostActive={dragGestureHostActive}

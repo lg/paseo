@@ -6,6 +6,15 @@ export type StatusBucket = SidebarWorkspaceEntry["statusBucket"];
 
 export { STATUS_BUCKET_ORDER };
 
+/**
+ * The sidebar's group order. Working comes last because it sits at the bottom of the sidebar with
+ * Scheduled and Archived, and the shortcuts walk the groups in this order too.
+ */
+export const SIDEBAR_STATUS_GROUP_ORDER: readonly StatusBucket[] = [
+  ...STATUS_BUCKET_ORDER.filter((bucket) => bucket !== "running"),
+  "running",
+];
+
 const STATUS_BUCKET_LABEL_KEYS = {
   needs_input: "sidebar.statusBucket.needsInput",
   failed: "sidebar.statusBucket.failed",
@@ -43,7 +52,7 @@ export function buildStatusGroups(
 
   const groups: StatusGroup[] = [];
 
-  for (const bucket of STATUS_BUCKET_ORDER) {
+  for (const bucket of SIDEBAR_STATUS_GROUP_ORDER) {
     const rows = bucketRows.get(bucket);
     if (!rows || rows.length === 0) continue;
 
