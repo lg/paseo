@@ -48,6 +48,7 @@ import {
 import { openWorkspaceChanges } from "@/workspace-tabs/open-supporting-view";
 import { useSettings } from "@/hooks/use-settings";
 import { draftCreationKey } from "@/composer/draft/creation-key";
+import { buildProjectPreferenceScope } from "@/create-agent-preferences/preferences";
 
 interface AutoSubmitConfig {
   provider: string;
@@ -324,6 +325,7 @@ export function WorkspaceDraftComposer({
   const workspaceFields = useWorkspaceFields(serverId, workspaceId, (w) => ({
     workspaceDirectory: w.workspaceDirectory,
     id: w.id,
+    projectId: w.projectId,
   }));
   const workspaceDirectory = workspaceFields?.workspaceDirectory || null;
   const draftSetup = initialSetup ?? null;
@@ -351,6 +353,7 @@ export function WorkspaceDraftComposer({
       initialProviderOptions: draftSetup?.providerOptions,
       isVisible: true,
       lockedWorkingDir: draftWorkingDirectory ?? undefined,
+      projectScope: buildProjectPreferenceScope(serverId, workspaceFields?.projectId),
     },
   });
   const composerState = draftInput.composerState;
