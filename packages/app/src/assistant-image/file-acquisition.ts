@@ -19,7 +19,26 @@ export interface AssistantImageFileAcquisitionPort {
 
 export interface AssistantImageAcquisition {
   key: string;
-  locate: () => Promise<AttachmentMetadata>;
+  locate: () => Promise<LocatedAssistantImage>;
+}
+
+export interface LocatedAssistantImage {
+  attachment: AttachmentMetadata;
+  /** PNG, JPEG, GIF or WebP bytes, which every platform decodes without a probe. */
+  decodable: boolean;
+}
+
+function startsWith(bytes: Uint8Array, signature: readonly number[], offset = 0): boolean {
+  return signature.every((byte, index) => bytes[offset + index] === byte);
+}
+
+function isCommonRasterImage(bytes: Uint8Array): boolean {
+  return (
+    startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) ||
+    startsWith(bytes, [0xff, 0xd8, 0xff]) ||
+    startsWith(bytes, [0x47, 0x49, 0x46, 0x38]) ||
+    (startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) && startsWith(bytes, [0x57, 0x45, 0x42, 0x50], 8))
+  );
 }
 
 export function createAssistantImageFileAcquisition(input: {
@@ -48,7 +67,7 @@ export function createAssistantImageFileAcquisition(input: {
       if (file.kind !== "image") {
         throw new Error(input.unavailableMessage);
       }
-      return await port.persist({
+      const attachment = await port.persist({
         id: createAssistantImageFilePreviewAttachmentId({
           serverId: input.serverId,
           occurrenceKey: input.occurrenceKey,
@@ -62,6 +81,7 @@ export function createAssistantImageFileAcquisition(input: {
         mimeType: file.mime,
         fileName: getFileNameFromPath(file.path || resolution.path),
       });
+      return { attachment, decodable: isCommonRasterImage(file.bytes) };
     },
   };
 }
