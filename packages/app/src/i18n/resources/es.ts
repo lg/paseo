@@ -1190,7 +1190,6 @@ export const es: TranslationResources = {
     },
     noTasks: {
       title: "No hay tareas actuales",
-      detail: "Disfruta de la calma",
     },
     filterEmpty: {
       title: "Ningún espacio de trabajo coincide",

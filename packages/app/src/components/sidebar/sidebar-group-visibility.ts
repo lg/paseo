@@ -94,16 +94,20 @@ export function selectCollapsedSidebarGroupRows<
 }
 
 /**
- * Whether the top of the sidebar shows "No current tasks". A filter that empties the list has its
- * own empty state, and an open drawer grows into the room the message would take.
+ * Whether the top of the sidebar shows "No current tasks". Working is a drawer at the bottom, so
+ * only the groups above it count. A filter that empties the list has its own empty state, and an
+ * open drawer grows into the room the message would take.
  */
 export function shouldShowSidebarNoTasks(input: {
-  groupCount: number;
+  topGroupCount: number;
   pinnedCount: number;
   filterEmpty: boolean;
   drawerExpanded: boolean;
 }): boolean {
   return (
-    input.groupCount === 0 && input.pinnedCount === 0 && !input.filterEmpty && !input.drawerExpanded
+    input.topGroupCount === 0 &&
+    input.pinnedCount === 0 &&
+    !input.filterEmpty &&
+    !input.drawerExpanded
   );
 }

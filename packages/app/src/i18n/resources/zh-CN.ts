@@ -1146,7 +1146,6 @@ export const zhCN: TranslationResources = {
     },
     noTasks: {
       title: "暂无任务",
-      detail: "享受片刻宁静",
     },
     filterEmpty: {
       title: "没有匹配的工作区",
