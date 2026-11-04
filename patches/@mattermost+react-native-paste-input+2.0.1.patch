@@ -39,6 +39,51 @@ index 9e429b8..1d10014 100644
 @@ -58 +58 @@ class PasteInputEditText(context: ThemedReactContext) : ReactEditText(context) {
 -    return InputConnectionCompat.createWrapper(ic!!, outAttrs, callback)
 +    return InputConnectionCompat.createWrapper(ic, outAttrs, callback)
+diff --git a/node_modules/@mattermost/react-native-paste-input/ios/PasteInputModule.mm b/node_modules/@mattermost/react-native-paste-input/ios/PasteInputModule.mm
+index 59ff531..8166d43 100644
+--- a/node_modules/@mattermost/react-native-paste-input/ios/PasteInputModule.mm
++++ b/node_modules/@mattermost/react-native-paste-input/ios/PasteInputModule.mm
+@@ -223,6 +223,12 @@ RCT_EXPORT_MODULE()
+     }
+ #endif
+ 
++    // The host saved by +setup: is gone once expo-updates swaps in the real root view,
++    // so find the view by the tag Fabric gives every component view.
++    if (!view) {
++        view = [self findViewWithTagInWindows:[viewRef integerValue]];
++    }
++
+     if (!view) {
+         return nil;
+     }
+@@ -238,6 +244,27 @@ RCT_EXPORT_MODULE()
+     return textView;
+ }
+ 
++- (nullable UIView *)findViewWithTagInWindows:(NSInteger)tag
++{
++    if (tag == 0) {
++        return nil;
++    }
++    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
++        if (![scene isKindOfClass:[UIWindowScene class]]) {
++            continue;
++        }
++        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
++            UIView *view = [window viewWithTag:tag];
++            if (view && ([view isKindOfClass:[UITextView class]] ||
++                         [view isKindOfClass:[UITextField class]] ||
++                         [self findTextViewInHierarchy:view])) {
++                return view;
++            }
++        }
++    }
++    return nil;
++}
++
+ /**
+  * Recursively search for a view with a specific nativeID
+  */
 diff --git a/node_modules/@mattermost/react-native-paste-input/lib/commonjs/PasteInput.js b/node_modules/@mattermost/react-native-paste-input/lib/commonjs/PasteInput.js
 index 51b9dfa..501badf 100644
 --- a/node_modules/@mattermost/react-native-paste-input/lib/commonjs/PasteInput.js
