@@ -8,7 +8,6 @@ function createStore() {
     storageType: "native-file",
     baseDirectoryName: "preview-assets",
     fileSystem,
-    resolvePreviewUrl: async (attachment) => `file://${attachment.storageKey}`,
   });
   return { fileSystem, store };
 }
@@ -90,5 +89,26 @@ describe("local file attachment store", () => {
       new Uint8Array([0, 1, 2, 3]),
     );
     expect(fileSystem.directories.has("file:///cache/preview-assets")).toBe(true);
+  });
+
+  it("finds files saved before the app container moved", async () => {
+    const { fileSystem, store } = createStore();
+    fileSystem.setFile("file:///cache/preview-assets/moved.png", new Uint8Array([1, 2, 3]));
+    const attachment = {
+      id: "moved",
+      mimeType: "image/png",
+      storageType: "native-file" as const,
+      storageKey: "/old-container/Library/Caches/preview-assets/moved.png",
+      fileName: null,
+      byteSize: 3,
+      createdAt: 0,
+    };
+
+    await expect(store.resolvePreviewUrl({ attachment })).resolves.toBe(
+      "file:///cache/preview-assets/moved.png",
+    );
+    await expect(store.encodeBase64({ attachment })).resolves.toBe("AQID");
+    await store.delete({ attachment });
+    expect(fileSystem.files.has("file:///cache/preview-assets/moved.png")).toBe(false);
   });
 });
