@@ -1545,3 +1545,32 @@ it("preserves saved thinking when a legacy default-model fork resolves", () => {
   expect(resolved.model).toBe("gpt-5.3-codex");
   expect(resolved.thinkingOptionId).toBe("low");
 });
+
+it("re-resolves the selection when the project changes", () => {
+  const inputs = {
+    type: "INPUTS_CHANGED" as const,
+    serverId: "host",
+    projectScope: "host:prj_a",
+    isVisible: true,
+    isCreateFlow: true,
+    isPreferencesLoading: false,
+    hasSnapshot: true,
+    initialValues: undefined,
+    preferences: { provider: "codex", providerPreferences: { codex: { model: "astra" } } },
+    allowedProviderMap: new Map(),
+    providerModelsByProvider: new Map(),
+  };
+  let state = resolveAgentForm(makeState(), inputs);
+  state = resolveAgentForm(state, {
+    type: "SET_MODEL_FROM_USER",
+    modelId: "manual",
+    availableModels: null,
+    providerPrefs: undefined,
+  });
+  state = resolveAgentForm(state, {
+    ...inputs,
+    projectScope: "host:prj_b",
+    preferences: { provider: "codex", providerPreferences: { codex: { model: "nova" } } },
+  });
+  expect(state.form).toMatchObject({ provider: "codex", model: "nova" });
+});

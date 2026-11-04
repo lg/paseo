@@ -63,6 +63,11 @@ import {
 import { useKeyboardActionHandler } from "@/hooks/use-keyboard-action-handler";
 import type { KeyboardActionId } from "@/keyboard/keyboard-action-dispatcher";
 import { useFormPreferences } from "@/hooks/use-form-preferences";
+import {
+  buildProjectPreferenceScope,
+  rememberProjectIsolation,
+  resolveProjectIsolation,
+} from "@/create-agent-preferences/preferences";
 import type { CreateAgentInitialValues } from "@/hooks/use-agent-form-state";
 import { toErrorMessage } from "@/utils/error-messages";
 import {
@@ -221,29 +226,34 @@ interface WorkspaceIsolationState {
   showRefPicker: boolean;
 }
 
-// Isolation has no default: when a worktree is possible, the user picks Local or
-// New worktree explicitly on every new workspace before it can be created.
-// Unsupported projects skip the choice and use local.
+// Isolation has no global default: when a worktree is possible, the user picks
+// Local or New worktree before the first workspace in a project, and the project
+// remembers it after that. Unsupported projects skip the choice and use local.
 function useWorkspaceIsolation(input: {
   setup: NewWorkspaceSetup;
   supportsMultiplicity: boolean;
   canCreateWorktree: boolean;
   existingWorktrees: readonly ExistingWorktree[];
   projectDirectory: string | null;
+  rememberedIsolation: "local" | "worktree" | null;
 }): WorkspaceIsolationState {
-  const { setup, supportsMultiplicity, canCreateWorktree, existingWorktrees } = input;
+  const { setup, supportsMultiplicity, canCreateWorktree, existingWorktrees, rememberedIsolation } =
+    input;
+  // A pick applies to the project it was made in. The setup model drops it on a project switch,
+  // and the project's remembered choice takes over.
   const { manualIsolation, existingWorktreePath: chosenPath } = useNewWorkspaceSetupState(setup);
   // A worktree that left the list (removed since it was chosen) is no choice.
   const existingWorktreePath =
     canCreateWorktree && existingWorktrees.some((worktree) => worktree.path === chosenPath)
       ? chosenPath
       : null;
-  const isWorktree = manualIsolation === "worktree" && canCreateWorktree && !existingWorktreePath;
+  const isolation = manualIsolation ?? rememberedIsolation;
+  const isWorktree = isolation === "worktree" && canCreateWorktree && !existingWorktreePath;
   const choice: IsolationChoice | null = !canCreateWorktree
     ? "local"
     : existingWorktreePath
       ? "existing"
-      : manualIsolation;
+      : isolation;
 
   return {
     setIsolation: setup.chooseIsolation,
@@ -607,13 +617,21 @@ async function createWorkspaceChatAgent(input: CreateChatAgentInput): Promise<Su
   return delivery.outcome;
 }
 
+function resolveProjectScope(serverId: string, project: HostProjectListItem | null): string | null {
+  return buildProjectPreferenceScope(
+    serverId,
+    project ? getHostProjectId(project, serverId) : null,
+  );
+}
+
 function buildComposerConfig(input: {
   serverId: string;
   workspaceDirectory: string | null;
   sourceDirectory: string | null;
+  projectScope: string | null;
   initialSetup?: WorkspaceDraftTabSetup | null;
 }): Parameters<typeof useAgentInputDraft>[0]["composer"] {
-  const { serverId, workspaceDirectory, sourceDirectory, initialSetup } = input;
+  const { serverId, workspaceDirectory, sourceDirectory, projectScope, initialSetup } = input;
   const workingDir = workspaceDirectory || sourceDirectory || undefined;
   return {
     initialServerId: serverId || null,
@@ -622,6 +640,7 @@ function buildComposerConfig(input: {
     context: "new-workspace" as const,
     isVisible: true,
     lockedWorkingDir: workingDir,
+    projectScope,
   };
 }
 
@@ -1070,6 +1089,7 @@ export function NewWorkspaceScreen({
     lastActiveProject,
     allowAllProjects: supportsWorkspaceMultiplicity,
   });
+  const projectScope = resolveProjectScope(selectedServerId, selectedProject);
   const projectIconTargets = useMemo(
     () => buildNewWorkspaceProjectIconTargets(projects, selectedServerId),
     [projects, selectedServerId],
@@ -1091,6 +1111,7 @@ export function NewWorkspaceScreen({
       serverId: selectedServerId,
       workspaceDirectory: workspace?.workspaceDirectory ?? null,
       sourceDirectory: selectedSourceDirectory,
+      projectScope,
       initialSetup: forkDraftSetup?.setup,
     }),
   });
@@ -1168,6 +1189,7 @@ export function NewWorkspaceScreen({
     canCreateWorktree,
     existingWorktrees,
     projectDirectory: selectedSourceDirectory,
+    rememberedIsolation: resolveProjectIsolation(formPreferences, projectScope),
   });
 
   const {
@@ -1420,13 +1442,31 @@ export function NewWorkspaceScreen({
     throw new Error(t("newWorkspace.errors.chooseIsolation"));
   }, [choice, t]);
 
+  const persistLaunchChoices = useCallback(
+    () =>
+      updateFormPreferences((current) => ({
+        ...(canCreateWorktree && choice
+          ? rememberProjectIsolation(current, projectScope, effectiveIsolation)
+          : current),
+        launchTarget,
+      })),
+    [
+      canCreateWorktree,
+      choice,
+      effectiveIsolation,
+      launchTarget,
+      projectScope,
+      updateFormPreferences,
+    ],
+  );
+
   const handleSubmitNewWorkspace = useCallback(
     async (payload: MessagePayload) => {
       try {
         setErrorMessage(null);
         assertIsolationChosen();
         await composerState?.persistFormPreferences();
-        await updateFormPreferences({ launchTarget });
+        await persistLaunchChoices();
         if (isEmptyWorkspaceSubmission(payload)) {
           setPendingAction("empty");
           let outcome: SubmitOutcome = "background";
@@ -1492,13 +1532,12 @@ export function NewWorkspaceScreen({
       ensureWorkspace,
       forkDraftSetup,
       isStillOnCreateScreen,
-      launchTarget,
       leaveFullscreen,
       selectedServerId,
       supportsForgeSearch,
       t,
       toast,
-      updateFormPreferences,
+      persistLaunchChoices,
       withConnectedClient,
     ],
   );
@@ -1507,7 +1546,7 @@ export function NewWorkspaceScreen({
     try {
       setErrorMessage(null);
       assertIsolationChosen();
-      await updateFormPreferences({ launchTarget });
+      await persistLaunchChoices();
       setPendingAction("terminal");
       let outcome: SubmitOutcome = "background";
       await runCreateTerminalWorkspace({
@@ -1575,7 +1614,6 @@ export function NewWorkspaceScreen({
     assertIsolationChosen,
     ensureWorkspace,
     isStillOnCreateScreen,
-    launchTarget,
     queryClient,
     selectedServerId,
     selectedTerminalProfile,
@@ -1583,7 +1621,7 @@ export function NewWorkspaceScreen({
     terminalPromptText,
     toast,
     leaveFullscreen,
-    updateFormPreferences,
+    persistLaunchChoices,
     withConnectedClient,
     workingDirectory,
   ]);
