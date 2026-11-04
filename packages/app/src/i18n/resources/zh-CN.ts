@@ -1188,6 +1188,10 @@ export const zhCN: TranslationResources = {
       starting: "正在启动...",
       deleting: "正在删除...",
     },
+    noTasks: {
+      title: "暂无任务",
+      detail: "享受片刻宁静",
+    },
     filterEmpty: {
       title: "没有匹配的工作区",
       description: "更改或清除侧边栏筛选以查看工作区。",

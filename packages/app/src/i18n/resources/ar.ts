@@ -1196,6 +1196,10 @@ export const ar: TranslationResources = {
       starting: "جارٍ البدء...",
       deleting: "جارٍ الحذف...",
     },
+    noTasks: {
+      title: "لا توجد مهام حالية",
+      detail: "استمتع بالهدوء",
+    },
     filterEmpty: {
       title: "لا توجد مساحات عمل مطابقة",
       description: "غيّر عوامل تصفية الشريط الجانبي أو امسحها لعرض مساحات العمل.",
