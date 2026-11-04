@@ -1263,6 +1263,10 @@ export const en = {
       starting: "Starting...",
       deleting: "Deleting...",
     },
+    noTasks: {
+      title: "No current tasks",
+      detail: "Enjoy the quiet",
+    },
     filterEmpty: {
       title: "No workspaces match",
       description: "Change or clear the sidebar filters to see workspaces.",

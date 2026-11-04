@@ -1289,6 +1289,10 @@ export const es: TranslationResources = {
       starting: "Iniciando...",
       deleting: "Eliminando...",
     },
+    noTasks: {
+      title: "No hay tareas actuales",
+      detail: "Disfruta de la calma",
+    },
     filterEmpty: {
       title: "Ningún espacio de trabajo coincide",
       description: "Cambia o borra los filtros de la barra lateral para ver espacios de trabajo.",
