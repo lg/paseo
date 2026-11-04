@@ -1216,7 +1216,6 @@ export const ru: TranslationResources = {
     },
     noTasks: {
       title: "Нет текущих задач",
-      detail: "Наслаждайтесь тишиной",
     },
     filterEmpty: {
       title: "Нет подходящих рабочих пространств",

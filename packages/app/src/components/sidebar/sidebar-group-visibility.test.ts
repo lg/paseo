@@ -163,14 +163,14 @@ describe("selectCollapsedSidebarGroupRows", () => {
 });
 
 describe("shouldShowSidebarNoTasks", () => {
-  const empty = { groupCount: 0, pinnedCount: 0, filterEmpty: false, drawerExpanded: false };
+  const empty = { topGroupCount: 0, pinnedCount: 0, filterEmpty: false, drawerExpanded: false };
 
-  it("shows when no group or pinned row is left", () => {
+  it("shows when no group above the drawers or pinned row is left", () => {
     expect(shouldShowSidebarNoTasks(empty)).toBe(true);
   });
 
-  it("hides while a group or a pinned row is on screen", () => {
-    expect(shouldShowSidebarNoTasks({ ...empty, groupCount: 1 })).toBe(false);
+  it("hides while a group above the drawers or a pinned row is on screen", () => {
+    expect(shouldShowSidebarNoTasks({ ...empty, topGroupCount: 1 })).toBe(false);
     expect(shouldShowSidebarNoTasks({ ...empty, pinnedCount: 1 })).toBe(false);
   });
 
