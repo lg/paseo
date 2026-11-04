@@ -133,6 +133,10 @@ export function openDraftOptions(input: {
   };
 }
 
+// Fast mode costs more, so a new agent never starts with it from a last-used value. Claude and
+// OMP call it fast_mode, Cursor fast, Codex service_tier.
+const FAST_MODE_OPTION_KEYS = new Set(["fast_mode", "fast", "service_tier"]);
+
 /**
  * Everything the draft would create with, for the daemon to resolve. A last-used value applies
  * once the provider has told us it still draws a control for that key, and never over the seed.
@@ -145,7 +149,7 @@ export function ownDraftOptions(state: DraftOptionsState): ProviderOptions | und
   const controlKeys = new Set((state.resolved?.controls ?? []).map((control) => control.key));
   const remembered = Object.fromEntries(
     Object.entries(state.remembered).filter(
-      ([key]) => controlKeys.has(key) && !(key in state.seed),
+      ([key]) => controlKeys.has(key) && !(key in state.seed) && !FAST_MODE_OPTION_KEYS.has(key),
     ),
   );
   const edits = withoutLostControls(state.edits, state.drawn, controlKeys);
