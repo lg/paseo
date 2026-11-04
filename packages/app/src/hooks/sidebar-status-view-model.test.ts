@@ -5,6 +5,7 @@ import {
   buildStatusGroups,
   buildStatusShortcutIndex,
   getStatusBucketLabel,
+  SIDEBAR_STATUS_GROUP_ORDER,
   STATUS_BUCKET_ORDER,
   type StatusGroup,
 } from "./sidebar-status-view-model";
@@ -58,10 +59,10 @@ describe("buildStatusGroups", () => {
 
     const groups = buildStatusGroups(workspaces, emptyProjectNames, i18n.t);
 
-    expect(groups.map((g) => g.bucket)).toEqual(["needs_input", "running", "done"]);
+    expect(groups.map((g) => g.bucket)).toEqual(["needs_input", "done", "running"]);
     expect(groups[0]?.label).toBe("Needs input");
-    expect(groups[1]?.label).toBe("Working");
-    expect(groups[2]?.label).toBe("Done");
+    expect(groups[1]?.label).toBe("Done");
+    expect(groups[2]?.label).toBe("Working");
   });
 
   it("omits empty buckets", () => {
@@ -72,7 +73,7 @@ describe("buildStatusGroups", () => {
 
     const groups = buildStatusGroups(workspaces, emptyProjectNames, i18n.t);
 
-    expect(groups.map((g) => g.bucket)).toEqual(["running", "done"]);
+    expect(groups.map((g) => g.bucket)).toEqual(["done", "running"]);
   });
 
   it("sorts by statusEnteredAt desc within a bucket", () => {
@@ -183,9 +184,15 @@ describe("buildStatusGroups", () => {
 
     const groups = buildStatusGroups(workspaces, emptyProjectNames, i18n.t);
 
-    expect(groups.map((g) => g.bucket)).toEqual(STATUS_BUCKET_ORDER);
+    expect(groups.map((g) => g.bucket)).toEqual([
+      "needs_input",
+      "failed",
+      "attention",
+      "done",
+      "running",
+    ]);
     expect(groups.map((g) => g.label)).toEqual(
-      STATUS_BUCKET_ORDER.map((b) => getStatusBucketLabel(b, i18n.t)),
+      SIDEBAR_STATUS_GROUP_ORDER.map((b) => getStatusBucketLabel(b, i18n.t)),
     );
     // Each group has exactly one row with the matching bucket
     for (const group of groups) {

@@ -148,7 +148,6 @@ export function SidebarArchivedWorkspaces({
       expanded={expanded}
       onToggle={toggleArchivedExpanded}
       rowCount={rowCount}
-      dividerCount={days.length}
       name="archived"
     >
       {/* Each day is its own block, so its sticky divider leaves with its last row. */}
