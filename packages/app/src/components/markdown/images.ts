@@ -17,7 +17,11 @@ import { resolveMarkdownPreviewImageSource } from "./image-source";
 import { prepareMarkdownSource } from "./source";
 import { decodeMarkdownImage, getMarkdownImageStatus } from "./image-decoding";
 
-const urls = createAssistantImageAcquisitionCache<{ uri: string; attachment: AttachmentMetadata }>({
+const urls = createAssistantImageAcquisitionCache<{
+  uri: string;
+  attachment: AttachmentMetadata;
+  decodable: boolean;
+}>({
   capacity: 500,
   onRetain: ({ uri, attachment }) => {
     const release = retainAttachmentForGarbageCollection(attachment.id);
@@ -91,9 +95,9 @@ export function useMarkdownSource(
       queryFn: async () => {
         if (!acquisition) throw new Error("No image acquisition");
         return urls.acquire(acquisition.key, async () => {
-          const attachment = await acquisition.locate();
+          const { attachment, decodable } = await acquisition.locate();
           const uri = await resolveAttachmentPreviewUrl(attachment);
-          return { attachment, uri };
+          return { attachment, uri, decodable };
         });
       },
     })),
@@ -115,11 +119,14 @@ export function useMarkdownSource(
     (source) =>
       resolved.get(source) ?? (/^(https?:|data:|blob:)/i.test(source) ? source : undefined),
   );
+  // The fetched bytes already show common formats decode, so only other formats wait on an
+  // Image.getSize probe of the cached file.
+  const decodable = results.map((result) => result.data?.decodable === true);
   const decoded = useFetchQueries(
     displayUrls.map((uri, index) => ({
       queryKey: ["markdownImageDecode", occurrenceKey, uri ?? sources[index]],
       refetchOnReconnect: true,
-      enabled: uri !== undefined,
+      enabled: uri !== undefined && !decodable[index],
       immutableWhen: () => true,
       dataShape: "value",
       gcTime: 0,
@@ -135,7 +142,7 @@ export function useMarkdownSource(
       url: displayUrls[index],
       acquisitionFailed: results[index].isError,
       decodeFailed: decoded[index].isError,
-      decoded: decoded[index].data === true,
+      decoded: decodable[index] || decoded[index].data === true,
     }),
   );
   const unavailableImages = new Set(
