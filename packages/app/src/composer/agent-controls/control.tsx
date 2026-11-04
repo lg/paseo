@@ -20,6 +20,8 @@ type AgentControlTriggerProps = Omit<
   surface: "toolbar" | "sheet";
   label: string;
   value?: string;
+  // Draws the icon and value in yellow, used for the expensive reasoning levels.
+  highlightValue?: boolean;
   showToolbarLabel?: boolean;
   showCaret?: boolean;
   open?: boolean;
@@ -36,6 +38,7 @@ export const AgentControlTrigger = forwardRef<View, AgentControlTriggerProps>(
       surface,
       label,
       value,
+      highlightValue = false,
       showToolbarLabel = true,
       showCaret = false,
       open = false,
@@ -53,7 +56,9 @@ export const AgentControlTrigger = forwardRef<View, AgentControlTriggerProps>(
     const isSheet = surface === "sheet";
     const toolbarIconColor =
       glyph.tone === "foreground" ? styles.iconColorForeground.color : styles.iconColor.color;
-    const resolvedIconColor = iconColor ?? (isSheet ? styles.iconColor.color : toolbarIconColor);
+    const defaultIconColor = isSheet ? styles.iconColor.color : toolbarIconColor;
+    const resolvedIconColor =
+      iconColor ?? (highlightValue ? styles.highlightedValue.color : defaultIconColor);
     const showValue = isSheet || showToolbarLabel;
     const triggerStyle = useCallback(
       ({ pressed, hovered }: PressableStateCallbackType) => [
@@ -105,7 +110,13 @@ export const AgentControlTrigger = forwardRef<View, AgentControlTriggerProps>(
           </Text>
         ) : null}
         {showValue ? (
-          <Text style={isSheet ? styles.sheetValue : styles.toolbarValue} numberOfLines={1}>
+          <Text
+            style={[
+              isSheet ? styles.sheetValue : styles.toolbarValue,
+              highlightValue && styles.highlightedValue,
+            ]}
+            numberOfLines={1}
+          >
             {value ?? label}
           </Text>
         ) : null}
@@ -173,6 +184,9 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.base,
     fontWeight: theme.fontWeight.normal,
+  },
+  highlightedValue: {
+    color: theme.colors.palette.yellow[400],
   },
   hovered: {
     backgroundColor: theme.colors.surface2,

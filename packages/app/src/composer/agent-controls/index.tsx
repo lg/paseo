@@ -20,7 +20,7 @@ import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useShallow } from "zustand/shallow";
 import { Settings2 } from "lucide-react-native";
 import { readSelectOption, type ComposerOptionControls } from "@/agent-controls/option-controls";
-import { formatThinkingOptionLabel } from "@/agent-controls/labels";
+import { formatThinkingOptionLabel, isHighThinkingOption } from "@/agent-controls/labels";
 import { CombinedModelSelector } from "@/components/combined-model-selector";
 import {
   buildProviderSelectorProviders,
@@ -719,6 +719,7 @@ function ControlledAgentControls({
             modelSelectorProviders={effectiveModelSelectorProviders}
             openSelector={openSelector}
             displayThinking={thinking ? displayThinking : null}
+            highlightThinking={thinking !== null && isHighThinkingOption(selectedThinkingOptionId)}
             handleSheetModelSelect={handleSheetModelSelect}
             handleSheetOpenChange={setOpenSelector}
             modeControl={modeControl}
@@ -921,6 +922,7 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
 interface SheetAgentControlsContentProps extends AgentControlsContentProps {
   showLabels: boolean;
   displayThinking: string | null;
+  highlightThinking: boolean;
   handleSheetModelSelect: (providerId: string, modelId: string) => void;
   canSwitchProvider: boolean;
 }
@@ -948,6 +950,7 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
     modelSelectorProviders,
     openSelector,
     displayThinking,
+    highlightThinking,
     handleSheetModelSelect,
     handleSheetOpenChange,
     modeControl,
@@ -973,6 +976,7 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
       selectedModel={selectedModelId ?? ""}
       thinkingLabel={displayThinking}
       effortKeys={effortKeys}
+      highlightThinking={highlightThinking}
       onSelect={handleSheetModelSelect}
       profiles={agentProfiles}
       onApplyProfile={onApplyAgentProfile}
