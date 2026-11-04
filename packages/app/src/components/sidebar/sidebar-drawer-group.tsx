@@ -14,8 +14,8 @@ import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { HOST_BADGE_ICON_SIZE } from "@/hosts/host-badge";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 
-/** Rows a drawer keeps on screen when the sidebar has no room left below it. */
-const VISIBLE_ROWS = 10;
+/** Rows an open group keeps when the sidebar is too short for all of them. */
+const MIN_VISIBLE_ROWS = 2;
 const ROW_LINE_HEIGHT = 20;
 /** The optional second line under a row's label. */
 const DETAIL_LINE_HEIGHT = 16;
@@ -47,21 +47,39 @@ export interface SidebarDrawerDetailItem {
 const foregroundMutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
 /**
- * Stacks the drawers at the bottom of the sidebar, which the list's content fills. An expanded
- * drawer grows into the room above it, as far as its rows need, and the collapsed ones stay pinned
- * below.
+ * Pins Working, Scheduled and Archived to the bottom of the sidebar, over the list, which scrolls
+ * behind them. `onHeightChange` reports the stack's height, so the list can pad its end by it and
+ * scroll its last row clear of the stack.
+ *
+ * The stack takes up to 70% of the sidebar. Past that, the open groups share it and scroll inside.
+ * Only the groups paint a background, not the stack, so the list shows through the room a group
+ * slides out of instead of a blank band.
  */
-export function SidebarDrawers({ children }: { children: ReactNode }) {
-  return <View style={styles.drawers}>{children}</View>;
+export function SidebarDrawers({
+  onHeightChange,
+  children,
+}: {
+  onHeightChange: (height: number) => void;
+  children: ReactNode;
+}) {
+  const handleLayout = useCallback(
+    (event: LayoutChangeEvent) => onHeightChange(event.nativeEvent.layout.height),
+    [onHeightChange],
+  );
+  return (
+    <View style={styles.drawers} onLayout={handleLayout} testID="sidebar-drawers">
+      {children}
+      <View style={styles.drawersEnd} />
+    </View>
+  );
 }
 
 /**
- * A group pinned to the bottom of the sidebar, collapsed until you open it: Scheduled and
- * Archived. Inside, each item is one gray line.
+ * A group pinned to the bottom of the sidebar: Working, Scheduled and Archived. Scheduled and
+ * Archived start collapsed and are one gray line per item.
  *
- * Collapsed, the header sits at the bottom of the sidebar. Expanded, the group grows up toward the
- * other groups until all its rows show, and scrolls once they no longer fit. Toggling slides it
- * between the two as one piece on web.
+ * Collapsed, only the header shows. Expanded, the group grows up over the list until all its rows
+ * show, and scrolls once the stack is full. Toggling slides it between the two as one piece on web.
  */
 export function SidebarDrawerGroup({
   label,
@@ -70,9 +88,8 @@ export function SidebarDrawerGroup({
   headerAction,
   expanded,
   onToggle,
+  exclusive = true,
   rowCount,
-  dividerCount = 0,
-  rowsHaveDetail = false,
   name,
   children,
 }: {
@@ -83,34 +100,22 @@ export function SidebarDrawerGroup({
   headerAction?: ReactNode;
   expanded: boolean;
   onToggle: () => void;
+  /** Opening it closes the other exclusive drawer. Working stays open beside them. */
+  exclusive?: boolean;
   rowCount: number;
-  /** The `SidebarDrawerDivider`s among the rows. With `rowCount`, sizes the open group. */
-  dividerCount?: number;
-  /** Every row has a `detail` line, which makes it taller. */
-  rowsHaveDetail?: boolean;
   /** The section, header and scroll view derive their test ids from it. */
   name: string;
   children: ReactNode;
 }) {
-  const slide = useSidebarDrawerSlide({ expanded, onToggle });
-  // The header is measured while collapsed, so the open group knows its full height before it
-  // first lays out and the slide starts from the right place.
-  const [headerHeight, setHeaderHeight] = useState(0);
-  const handleHeaderLayout = useCallback(
-    (event: LayoutChangeEvent) => setHeaderHeight(event.nativeEvent.layout.height),
-    [],
-  );
+  const slide = useSidebarDrawerSlide({ expanded, onToggle, exclusive });
 
   return (
     <View
       ref={slide.sectionRef}
-      style={[
-        styles.section,
-        expanded && styles.sectionExpanded(headerHeight, rowCount, dividerCount, rowsHaveDetail),
-      ]}
+      style={[styles.section, expanded && styles.sectionExpanded]}
       testID={`sidebar-${name}-section`}
     >
-      <View onLayout={handleHeaderLayout}>
+      <View style={styles.header}>
         <SidebarStatusGroupHeader
           label={label}
           icon={icon}
@@ -124,9 +129,10 @@ export function SidebarDrawerGroup({
       <ScrollView
         // Mounted while collapsed, so expanding only shows it and the slide starts at once.
         style={[
-          styles.rows(Math.min(rowCount, VISIBLE_ROWS), rowsHaveDetail),
+          styles.rows(Math.min(rowCount, MIN_VISIBLE_ROWS)),
           !expanded && styles.collapsedRows,
         ]}
+        contentContainerStyle={styles.rowsContent}
         showsVerticalScrollIndicator={false}
         nestedScrollEnabled
         testID={`sidebar-${name}-rows-scroll`}
@@ -179,7 +185,7 @@ export function SidebarDrawerRow({
 }: {
   renderIcon: (isHovered: boolean) => ReactNode;
   label: string;
-  /** A smaller second line under the label. Its group passes `rowsHaveDetail`. */
+  /** A smaller second line under the label. */
   detail?: readonly SidebarDrawerDetailItem[];
   trailingLabel?: string;
   renderTrailing?: () => ReactNode;
@@ -305,10 +311,6 @@ export function SidebarDrawerRowAction({
   );
 }
 
-function rowHeight(paddingY: number, hasDetail: boolean): number {
-  return ROW_LINE_HEIGHT + (hasDetail ? DETAIL_LINE_HEIGHT : 0) + paddingY * 2;
-}
-
 /** The look of a row action button, for menu triggers that sit among them. */
 export function sidebarDrawerRowActionStyle({
   hovered = false,
@@ -318,38 +320,42 @@ export function sidebarDrawerRowActionStyle({
 
 const styles = StyleSheet.create((theme) => ({
   drawers: {
-    flexGrow: 1,
-    justifyContent: "flex-end",
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    maxHeight: "70%",
+    paddingHorizontal: theme.spacing[2],
+  },
+  // The Archived drawer ends the list. With its header's margin, this puts its label as far above
+  // the footer line as Scheduled's label is above Archived's.
+  drawersEnd: {
+    height: theme.spacing[1],
+    backgroundColor: theme.colors.surfaceSidebar,
   },
   section: {},
-  // Expanded, it grows up toward the groups, but no taller than its rows: rows and dividers have
-  // fixed heights. The bottom padding matches `statusGroupBlockExpanded` in sidebar-status-list.tsx.
-  sectionExpanded: (
-    headerHeight: number,
-    rowCount: number,
-    dividerCount: number,
-    rowsHaveDetail: boolean,
-  ) => ({
-    flexGrow: 1,
-    paddingBottom: theme.spacing[1],
-    maxHeight:
-      headerHeight > 0
-        ? headerHeight +
-          rowCount * rowHeight(theme.spacing[1], rowsHaveDetail) +
-          dividerCount * (DAY_LINE_TOP * 2 + 1) +
-          theme.spacing[1]
-        : undefined,
-  }),
-  // Takes the room left below the groups and scrolls inside it. With no room left it keeps up to
-  // 10 rows, which the whole list then scrolls to.
+  // Shrinks with the others once the stack reaches its limit.
+  sectionExpanded: {
+    flexShrink: 1,
+  },
+  // The header and rows carry the background, since they are what slides.
+  header: {
+    backgroundColor: theme.colors.surfaceSidebar,
+  },
   collapsedRows: {
     display: "none",
   },
-  rows: (minRows: number, rowsHaveDetail: boolean) => ({
-    flexGrow: 1,
-    flexBasis: 0,
-    minHeight: minRows * rowHeight(theme.spacing[1], rowsHaveDetail),
+  // As tall as its rows, until the stack runs out of room. ScrollView grows by default.
+  rows: (minRows: number) => ({
+    flexGrow: 0,
+    flexShrink: 1,
+    minHeight: minRows * (ROW_LINE_HEIGHT + theme.spacing[1] * 2),
+    backgroundColor: theme.colors.surfaceSidebar,
   }),
+  // Matches `statusGroupBlockExpanded` in sidebar-status-list.tsx.
+  rowsContent: {
+    paddingBottom: theme.spacing[1],
+  },
   // Only the hover target. Layout lives on the Pressable inside it.
   rowContainer: {
     position: "relative",
