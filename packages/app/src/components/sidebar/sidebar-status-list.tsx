@@ -18,7 +18,10 @@ import { useActiveWorkspaceSelection } from "@/stores/navigation-active-workspac
 import { type SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
 import type { StatusBucket } from "@/hooks/sidebar-status-view-model";
 import type { SidebarWorkspaceGroup } from "@/components/sidebar/sidebar-labels";
-import { SidebarFilterEmptyState } from "@/components/sidebar/empty-states";
+import {
+  SidebarFilterEmptyState,
+  SidebarNoTasksEmptyState,
+} from "@/components/sidebar/empty-states";
 import type { HostBadgeModel } from "@/hosts/appearance";
 import { isNative as platformIsNative } from "@/constants/platform";
 import { useIsCompactFormFactor } from "@/constants/layout";
@@ -53,7 +56,10 @@ import { SidebarSectionHeader } from "@/components/sidebar/sidebar-section-heade
 import { SidebarStatusGroupHeader } from "@/components/sidebar/sidebar-status-group-header";
 import { SidebarGroupToggleRow } from "@/components/sidebar/sidebar-group-toggle-row";
 import { useLimitedSidebarGroup } from "@/components/sidebar/use-limited-sidebar-group";
-import { selectCollapsedSidebarGroupRows } from "@/components/sidebar/sidebar-group-visibility";
+import {
+  selectCollapsedSidebarGroupRows,
+  shouldShowSidebarNoTasks,
+} from "@/components/sidebar/sidebar-group-visibility";
 import type { ToggleSidebarWorkspacePin } from "@/hooks/use-sidebar-workspace-pin";
 import { DraggableList, type DraggableRenderItemInfo } from "@/components/draggable-list";
 import type { DraggableListDragHandleProps } from "@/components/draggable-list.types";
@@ -131,6 +137,10 @@ export function SidebarStatusWorkspaceList({
     (state) => state.collapsedWorkspaceGroupKeys,
   );
   const pinnedCollapsed = useSidebarCollapsedSectionsStore((state) => state.collapsedPinned);
+  // An open drawer grows into the empty room, so the empty state gives it back.
+  const drawerExpanded = useSidebarCollapsedSectionsStore(
+    (state) => state.scheduledExpanded || state.archivedExpanded,
+  );
   const togglePinnedCollapsed = useSidebarCollapsedSectionsStore(
     (state) => state.togglePinnedCollapsed,
   );
@@ -213,8 +223,15 @@ export function SidebarStatusWorkspaceList({
       }),
     [renderPinnedWorkspaceRow],
   );
+  const showNoTasks = shouldShowSidebarNoTasks({
+    groupCount: groups.length,
+    pinnedCount: pinnedWorkspaces.length,
+    filterEmpty: sidebarFilterEmpty,
+    drawerExpanded,
+  });
   const rows = (
     <>
+      {showNoTasks ? <SidebarNoTasksEmptyState /> : null}
       {pinnedWorkspaces.length > 0 ? (
         <View style={styles.pinnedSection} testID="sidebar-pinned-section">
           <SidebarSectionHeader
