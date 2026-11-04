@@ -41,6 +41,7 @@ const pinnedTheme = {
       yellow: { 400: "#facc15" },
       zinc: { 600: "#52525b" },
       red: { 300: "#fca5a5" },
+      yellow: { 400: "#fbbf24" },
       white: "#ffffff",
     },
   },

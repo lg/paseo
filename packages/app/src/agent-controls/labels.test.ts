@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAgentModeLabel, formatThinkingOptionLabel } from "./labels";
+import { formatAgentModeLabel, formatThinkingOptionLabel, isHighThinkingOption } from "./labels";
 
 describe("formatAgentModeLabel", () => {
   it("sentence-cases provider mode labels", () => {
@@ -39,5 +39,17 @@ describe("formatThinkingOptionLabel", () => {
     );
     expect(formatThinkingOptionLabel({ id: "xhigh" })).toBe("Extra high");
     expect(formatThinkingOptionLabel({ id: "xhigh", label: "Extra high" })).toBe("Extra high");
+  });
+});
+
+describe("isHighThinkingOption", () => {
+  it("flags only the levels above high", () => {
+    expect(isHighThinkingOption("xhigh")).toBe(true);
+    expect(isHighThinkingOption("extra_high")).toBe(true);
+    expect(isHighThinkingOption("max")).toBe(true);
+    expect(isHighThinkingOption("ultracode")).toBe(true);
+    expect(isHighThinkingOption("high")).toBe(false);
+    expect(isHighThinkingOption("medium")).toBe(false);
+    expect(isHighThinkingOption(undefined)).toBe(false);
   });
 });
