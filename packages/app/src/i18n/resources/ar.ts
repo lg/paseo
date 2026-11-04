@@ -1254,7 +1254,6 @@ export const ar: TranslationResources = {
     },
     noTasks: {
       title: "لا توجد مهام حالية",
-      detail: "استمتع بالهدوء",
     },
     filterEmpty: {
       title: "لا توجد مساحات عمل مطابقة",
