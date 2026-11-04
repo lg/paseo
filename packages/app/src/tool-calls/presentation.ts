@@ -10,6 +10,7 @@ import {
   hasMeaningfulToolCallDetail,
   isPendingToolCallDetail,
 } from "@/utils/tool-call-detail-state";
+import { summarizeShellCommand } from "./shell-command-summary";
 
 type ToolCallStatus = "executing" | "running" | "completed" | "failed" | "canceled";
 export type ToolCallPresentationIcon = ComponentType<{ size?: number; color?: string }>;
@@ -30,6 +31,8 @@ export interface ToolCallPresentation {
   detail: ToolCallDetail | undefined;
   displayName: string;
   summary?: string;
+  /** The machine or container a shell command runs on, when it isn't this one. */
+  shellTarget?: string;
   errorText?: string;
   icon: ToolCallPresentationIcon;
   isLoadingDetails: boolean;
@@ -77,11 +80,16 @@ export function buildToolCallPresentation(
     error: input.error,
   });
   const hasDetails = Boolean(input.error) || hasMeaningfulToolCallDetail(detail);
+  const shell =
+    detail?.type === "shell" && displayModel.summary === detail.command
+      ? summarizeShellCommand(detail.command, input.cwd)
+      : undefined;
 
   return {
     detail,
     displayName: displayModel.displayName,
-    summary: displayModel.summary,
+    summary: shell?.command ?? displayModel.summary,
+    shellTarget: shell?.target,
     errorText: displayModel.errorText,
     icon: input.resolveIcon(input.toolName, detail, input.agentMessage),
     isLoadingDetails,
