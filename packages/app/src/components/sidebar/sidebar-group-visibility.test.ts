@@ -4,6 +4,7 @@ import type { ActiveWorkspaceSelection } from "@/stores/last-workspace-selection
 import {
   selectCollapsedSidebarGroupRows,
   selectSidebarGroupVisibility,
+  shouldShowSidebarNoTasks,
   type SidebarGroupItem,
   type SidebarGroupVisibilityPolicy,
 } from "./sidebar-group-visibility";
@@ -158,5 +159,26 @@ describe("selectCollapsedSidebarGroupRows", () => {
 
   it("shows nothing when no workspace is selected", () => {
     expect(selectCollapsedSidebarGroupRows(collapsedRows, null)).toEqual([]);
+  });
+});
+
+describe("shouldShowSidebarNoTasks", () => {
+  const empty = { groupCount: 0, pinnedCount: 0, filterEmpty: false, drawerExpanded: false };
+
+  it("shows when no group or pinned row is left", () => {
+    expect(shouldShowSidebarNoTasks(empty)).toBe(true);
+  });
+
+  it("hides while a group or a pinned row is on screen", () => {
+    expect(shouldShowSidebarNoTasks({ ...empty, groupCount: 1 })).toBe(false);
+    expect(shouldShowSidebarNoTasks({ ...empty, pinnedCount: 1 })).toBe(false);
+  });
+
+  it("leaves a filtered-out list to the filter's empty state", () => {
+    expect(shouldShowSidebarNoTasks({ ...empty, filterEmpty: true })).toBe(false);
+  });
+
+  it("gives the room to an open drawer", () => {
+    expect(shouldShowSidebarNoTasks({ ...empty, drawerExpanded: true })).toBe(false);
   });
 });
