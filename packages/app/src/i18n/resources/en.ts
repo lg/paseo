@@ -1242,7 +1242,6 @@ export const en = {
     },
     noTasks: {
       title: "No current tasks",
-      detail: "Enjoy the quiet",
     },
     filterEmpty: {
       title: "No workspaces match",

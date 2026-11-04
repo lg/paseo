@@ -1258,7 +1258,6 @@ export const ptBR: TranslationResources = {
     },
     noTasks: {
       title: "Nenhuma tarefa no momento",
-      detail: "Aproveite a calmaria",
     },
     filterEmpty: {
       title: "Nenhum espaço de trabalho corresponde",
