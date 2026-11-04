@@ -42,3 +42,12 @@ export function formatThinkingOptionLabel(option: ControlLabelInput): string {
 
   return formatControlLabel(option, true);
 }
+
+const HIGH_THINKING_OPTION_IDS = new Set(["xhigh", "extrahigh", "max", "ultracode"]);
+
+export function isHighThinkingOption(optionId: string | null | undefined): boolean {
+  if (!optionId) {
+    return false;
+  }
+  return HIGH_THINKING_OPTION_IDS.has(optionId.replace(/[\s_-]+/g, "").toLowerCase());
+}
