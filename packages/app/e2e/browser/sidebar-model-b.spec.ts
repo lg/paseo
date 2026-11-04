@@ -204,9 +204,8 @@ test.describe("Model B sidebar shape", () => {
       const drawers = page.getByTestId("sidebar-drawers").filter({ visible: true }).first();
       const workingHeader = page.getByTestId("sidebar-status-group-running").first();
       const workingRows = page.getByTestId("sidebar-running-rows-scroll").first();
-      await expect(
-        workingRows.getByTestId(`sidebar-workspace-row-${getServerId()}:${activeMock.workspaceId}`),
-      ).toBeVisible({ timeout: 60_000 });
+      const activeRowTestId = `sidebar-workspace-row-${getServerId()}:${activeMock.workspaceId}`;
+      await expect(workingRows.getByTestId(activeRowTestId)).toBeVisible({ timeout: 60_000 });
       await expect(drawers.getByTestId("sidebar-status-group-archived")).toBeVisible({
         timeout: 30_000,
       });
@@ -232,9 +231,16 @@ test.describe("Model B sidebar shape", () => {
         })
         .toBe(true);
 
-      // Working collapses to its header like the other drawers.
+      // Working collapses to its header like the other drawers, and keeps the workspace you're on.
+      await workingRows.getByTestId(activeRowTestId).click();
       await workingHeader.click();
       await expect(workingRows).toBeHidden();
+      await expect(
+        page
+          .getByTestId("sidebar-status-group-collapsed-rows-running")
+          .first()
+          .getByTestId(activeRowTestId),
+      ).toBeVisible();
       await workingHeader.click();
       await expect(workingRows).toBeVisible();
 
