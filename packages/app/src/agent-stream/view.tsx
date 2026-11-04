@@ -68,6 +68,7 @@ import {
 } from "@/tool-calls/expansion-context";
 import { ToolCallSheetProvider } from "@/components/tool-call-sheet";
 import { createStreamPresentation } from "./presentation";
+import { createShellTargetRuns, findRepeatedShellTargets } from "./shell-target-runs";
 import { OverviewToolCallGroupView } from "@/tool-calls/detail-level/overview/view";
 import { IndentRail } from "@/components/indent-rail";
 import { TurnSummaryLine } from "./turn-collapse/summary-line";
@@ -548,6 +549,12 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         effectiveTurnPresentation.turnId,
       ],
     );
+    const shellTargetRuns = useMemo(() => createShellTargetRuns(), []);
+    const repeatsShellTarget = useMemo(
+      () => shellTargetRuns(effectiveStreamItems, effectiveStreamHead ?? EMPTY_STREAM_HEAD),
+      [shellTargetRuns, effectiveStreamItems, effectiveStreamHead],
+    );
+    const isShellTargetRepeated = useStableEvent((id: string) => repeatsShellTarget(id));
     const {
       start: historyWindowStart,
       hasLocalHistory,
@@ -809,7 +816,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       (
         item: Extract<StreamItem, { kind: "tool_call" }>,
         isLastInSequence: boolean,
-        options: { maxDetailHeight?: number; standalone?: boolean } = {},
+        options: { maxDetailHeight?: number; standalone?: boolean; hideShellTarget?: boolean } = {},
       ) => {
         const { payload } = item;
 
@@ -839,6 +846,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
               serverId={resolvedServerId}
               metadata={data.metadata}
               agentMessage={data.agentMessage}
+              hideShellTarget={options.hideShellTarget ?? isShellTargetRepeated(item.id)}
               isLastInSequence={isLastInSequence}
               onOpenFilePath={handleToolCallOpenFile}
               standalone={options.standalone}
@@ -863,7 +871,13 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
           />
         );
       },
-      [context.cwd, resolvedServerId, setInlineDetailsExpanded, handleToolCallOpenFile],
+      [
+        context.cwd,
+        resolvedServerId,
+        setInlineDetailsExpanded,
+        handleToolCallOpenFile,
+        isShellTargetRepeated,
+      ],
     );
 
     // Read through a stable event so live group updates do not change the renderer identity
@@ -883,6 +897,8 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
             : renderSingleToolCallItem(item, layoutItem.isLastInToolSequence);
         }
         const expanded = expandedToolCallGroups.has(group.run.id);
+        // An opened group starts its own run: the call before it may be hidden in another group.
+        const repeatedInGroup = expanded ? findRepeatedShellTargets(group.run.calls) : null;
         return (
           <OverviewToolCallGroupView
             group={group}
@@ -909,6 +925,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
                       renderSingleToolCallItem(call, index === group.run.calls.length - 1, {
                         maxDetailHeight: GROUPED_TOOL_CALL_DETAIL_MAX_HEIGHT,
                         standalone: false,
+                        hideShellTarget: repeatedInGroup?.has(call.id) ?? false,
                       })
                     )}
                   </React.Fragment>
