@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { AgentProvider, AgentSessionConfig } from "@getpaseo/protocol/agent-types";
 import { useHostRuntimeClient, useHostRuntimeIsConnected } from "@/runtime/host-runtime";
-import { mergeProviderPreferences, useFormPreferences } from "./use-form-preferences";
+import { mergeProviderPreferences, useProjectFormPreferences } from "./use-form-preferences";
 import { checkDraftFeatureValue } from "./check-draft-feature-value";
 import {
   applyFeatureValues,
@@ -20,6 +20,7 @@ export function useDraftAgentFeatures(input: {
   serverId: string | null | undefined;
   provider: AgentProvider | null;
   cwd: string | null | undefined;
+  projectScope?: string | null;
   modeId: string | null | undefined;
   modelId: string | null | undefined;
   thinkingOptionId: string | null | undefined;
@@ -33,7 +34,7 @@ export function useDraftAgentFeatures(input: {
   );
   const client = useHostRuntimeClient(serverId ?? "");
   const isConnected = useHostRuntimeIsConnected(serverId ?? "");
-  const { preferences, updatePreferences } = useFormPreferences();
+  const { preferences, updatePreferences } = useProjectFormPreferences(input.projectScope ?? null);
   const normalizedCwd = cwd?.trim() || "";
   const normalizedProvider = provider ?? null;
   const previousProviderRef = useRef<AgentProvider | null>(normalizedProvider);
