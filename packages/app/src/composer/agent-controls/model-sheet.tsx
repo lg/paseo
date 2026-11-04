@@ -28,6 +28,7 @@ interface CompactModelSheetProps {
   selectedProvider: string;
   selectedModel: string;
   thinkingLabel: string | null;
+  highlightThinking?: boolean;
   onSelect: (provider: string, modelId: string) => void;
   isLoading: boolean;
   profiles?: AgentProfilePicker | null;
@@ -80,6 +81,7 @@ export function CompactModelSheet({
   selectedProvider,
   selectedModel,
   thinkingLabel,
+  highlightThinking = false,
   onSelect,
   isLoading,
   profiles = null,
@@ -285,7 +287,13 @@ export function CompactModelSheet({
             {shortModelLabel(rootBrowser.triggerLabel)}
           </Text>
           {thinkingLabel ? (
-            <Text style={styles.triggerThinking} numberOfLines={1}>
+            <Text
+              style={[
+                styles.triggerThinking,
+                highlightThinking && styles.triggerThinkingHighlighted,
+              ]}
+              numberOfLines={1}
+            >
               {thinkingLabel}
             </Text>
           ) : null}
@@ -412,6 +420,9 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.foregroundExtraMuted,
     fontSize: theme.fontSize.base,
     fontWeight: theme.fontWeight.normal,
+  },
+  triggerThinkingHighlighted: {
+    color: theme.colors.palette.yellow[400],
   },
   providerIcon: {
     color: theme.colors.foregroundMuted,
