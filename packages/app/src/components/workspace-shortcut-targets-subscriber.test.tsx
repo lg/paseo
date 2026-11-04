@@ -198,9 +198,9 @@ describe("WorkspaceShortcutTargetsSubscriber", () => {
 
     expect(useKeyboardShortcutsStore.getState().sidebarShortcutWorkspaceTargets).toEqual([
       { serverId: "srv", workspaceId: "ws-needs-input" },
+      { serverId: "srv", workspaceId: "ws-done" },
       { serverId: "srv", workspaceId: "ws-running-new" },
       { serverId: "srv", workspaceId: "ws-running-old" },
-      { serverId: "srv", workspaceId: "ws-done" },
     ]);
   });
 
