@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useFetchQuery } from "@/data/query";
 import { useHostRuntimeClient, useHostRuntimeIsConnected } from "@/runtime/host-runtime";
 import { useSessionStore } from "@/stores/session-store";
+import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import { toErrorMessage } from "@/utils/error-messages";
 import { resolveWorkspaceRecoveryModel, type WorkspaceRecoveryController } from "./model";
 
@@ -57,6 +58,7 @@ export function useWorkspaceRecovery(input: {
       await waitForRecoveryLoadingPresentation();
       await waitForMinimumRecoveryLoadingTime();
       await client.restoreWorkspace(input.workspaceId);
+      useSidebarCollapsedSectionsStore.getState().requestArchivedClose();
     },
   });
 

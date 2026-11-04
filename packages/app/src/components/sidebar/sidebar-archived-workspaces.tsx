@@ -12,6 +12,7 @@ import {
   SidebarDrawerRowAction,
   SidebarDrawerRowTime,
 } from "@/components/sidebar/sidebar-drawer-group";
+import { useActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import { useCompactTimeAgo } from "@/hooks/use-time-ago";
 import type { SidebarProjectEntry } from "@/hooks/use-sidebar-workspaces-list";
@@ -64,7 +65,8 @@ interface ArchivedDay {
 /**
  * The archived workspaces as the "Archived" drawer at the bottom of the sidebar. Pressing a row
  * opens its workspace screen, which offers to unarchive it. Hovering one swaps its time for delete
- * and unarchive buttons.
+ * and unarchive buttons. Unarchiving opens the workspace too, so the row stays selected as it
+ * moves back into the live list, and then the drawer slides closed.
  *
  * A row's testID ends in the same workspace key as its live row, so the web row flipper slides
  * it from where the live row was into the top of this stack. Scrolling near the stack's end loads
@@ -95,6 +97,10 @@ export function SidebarArchivedWorkspaces({
   const expanded = useSidebarCollapsedSectionsStore((state) => state.archivedExpanded);
   const toggleArchivedExpanded = useSidebarCollapsedSectionsStore(
     (state) => state.toggleArchivedExpanded,
+  );
+  const closeRequested = useSidebarCollapsedSectionsStore((state) => state.archivedCloseRequested);
+  const clearArchivedCloseRequest = useSidebarCollapsedSectionsStore(
+    (state) => state.clearArchivedCloseRequest,
   );
   const today = useToday();
   const { days, iconTargets } = useMemo(() => {
@@ -147,6 +153,8 @@ export function SidebarArchivedWorkspaces({
       count={formatArchivedCount({ total, loaded: workspaces.length, hasMore })}
       expanded={expanded}
       onToggle={toggleArchivedExpanded}
+      closeRequested={closeRequested}
+      onCloseRequestHandled={clearArchivedCloseRequest}
       rowCount={rowCount}
       name="archived"
     >
@@ -196,9 +204,14 @@ const ArchivedWorkspaceRow = memo(function ArchivedWorkspaceRow({
       pin: true,
     });
   }, [onWorkspacePress, workspace.agentId, workspace.serverId, workspace.workspaceId]);
+  const activeWorkspaceSelection = useActiveWorkspaceSelection();
+  const selected =
+    activeWorkspaceSelection?.serverId === workspace.serverId &&
+    activeWorkspaceSelection?.workspaceId === workspace.workspaceId;
   const { unarchive, pending } = useWorkspaceUnarchive({
     serverId: workspace.serverId,
     workspaceId: workspace.workspaceId,
+    agentId: workspace.agentId,
   });
   const { deleteWorkspace, pending: deletePending } = useWorkspaceDelete({
     serverId: workspace.serverId,
@@ -268,6 +281,7 @@ const ArchivedWorkspaceRow = memo(function ArchivedWorkspaceRow({
       renderTrailing={renderTrailing}
       renderActions={renderActions}
       actionsPending={anyPending}
+      selected={selected}
       onPress={handlePress}
       accessibilityLabel={`${workspace.projectName}, ${label}, archived`}
       testID={`sidebar-archived-row-${row.workspace.key}`}
