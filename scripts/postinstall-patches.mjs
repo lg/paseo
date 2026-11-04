@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join, relative } from "node:path";
 
@@ -135,6 +135,10 @@ if (!existsSync("patches") || installedPackages.length === 0) {
 
 const patchFiles = readdirSync("patches").filter((file) => file.endsWith(".patch"));
 
+// Each package keeps a copy of the patches applied to it, so a changed patch can be undone and
+// reapplied in one install. Installing a new version of the package replaces the copy with it.
+const APPLIED_PATCHES_DIR = ".applied-patches";
+
 const isWindows = process.platform === "win32";
 const cmd = isWindows ? "patch-package.cmd" : "patch-package";
 
@@ -144,36 +148,64 @@ for (const [index, { nodeModulesPath, patchPrefix, cwd = "." }] of installedPack
   if (files.length === 0) {
     continue;
   }
-  const outcome = applyPatches(cwd, files, index);
+  const appliedDir = join(nodeModulesPath, APPLIED_PATCHES_DIR);
+  if (existsSync(appliedDir) && !samePatches(appliedDir, files)) {
+    // An install keeps a package whose version did not change, with the old patch still applied.
+    const applied = readdirSync(appliedDir);
+    if (runPatchPackage(cwd, appliedDir, applied, index, ["--reverse"]) === "applied") {
+      rmSync(appliedDir, { recursive: true, force: true });
+    }
+  }
+  const outcome = runPatchPackage(cwd, "patches", files, index);
   if (outcome === "applied") {
+    rmSync(appliedDir, { recursive: true, force: true });
+    mkdirSync(appliedDir);
+    for (const patchFile of files) {
+      copyFileSync(join("patches", patchFile), join(appliedDir, patchFile));
+    }
     continue;
   }
   failed = true;
   if (outcome === "unavailable") {
     continue;
   }
-  // patch-package cannot apply a patch that changed after an earlier version of it was
-  // applied. Without the package, the next install fetches it clean and applies the patch.
+  // The package was patched before it kept a copy, or by hand. Without the package, the next
+  // install fetches it clean and applies the patch.
   rmSync(nodeModulesPath, { recursive: true, force: true });
   console.error(
     `postinstall-patches: removed ${nodeModulesPath} because its patch did not apply. ` +
-      "Run npm install again to reinstall it with the current patch. " +
+      "Run the install again to reinstall it with the current patch. " +
       "If it fails again on the clean package, the patch is out of date and must be regenerated.",
   );
 }
 
 process.exit(failed ? 1 : 0);
 
-function applyPatches(cwd, files, index) {
+function samePatches(appliedDir, files) {
+  const applied = readdirSync(appliedDir);
+  return (
+    applied.length === files.length &&
+    files.every(
+      (file) =>
+        applied.includes(file) &&
+        readFileSync(join(appliedDir, file), "utf8") ===
+          readFileSync(join("patches", file), "utf8"),
+    )
+  );
+}
+
+function runPatchPackage(cwd, sourceDir, files, index, extraArgs = []) {
   const tempPatchDir = join(".tmp", `postinstall-patches-${process.pid}-${index}`);
+  rmSync(tempPatchDir, { recursive: true, force: true });
   mkdirSync(tempPatchDir, { recursive: true });
   for (const patchFile of files) {
-    copyFileSync(join("patches", patchFile), join(tempPatchDir, patchFile));
+    copyFileSync(join(sourceDir, patchFile), join(tempPatchDir, patchFile));
   }
 
+  const args = ["--patch-dir", relative(cwd, tempPatchDir), "--error-on-fail", ...extraArgs];
   let result;
   try {
-    result = spawnSync(cmd, ["--patch-dir", relative(cwd, tempPatchDir), "--error-on-fail"], {
+    result = spawnSync(cmd, args, {
       cwd,
       shell: isWindows,
       stdio: "inherit",
