@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { DensityIcon } from "@/components/ui/density-icon";
 import type { AgentOptionControl, ProviderOptions } from "@getpaseo/protocol/agent-types";
 import { getAgentFeatureIcon, isFilledFeatureIcon, ThinkingIcon } from "@/agent-controls/icons";
+import { isHighThinkingOption } from "@/agent-controls/labels";
 import {
   getControlTooltip,
   isControlActive,
@@ -118,9 +119,13 @@ function toThinkingItem({
   t: TFunction;
 }): ComposerControlItem {
   const isSheet = surface === "sheet";
+  const value = thinking.options.some((option) => option.id === thinking.selectedId)
+    ? (thinking.selectedId ?? null)
+    : (thinking.options[0]?.id ?? null);
   return {
     id: "thinking",
     type: "select",
+    highlightValue: isHighThinkingOption(value),
     title: t("agentControls.thinking.title"),
     icon: ThinkingIcon,
     tooltip: t(getAgentControlHintKey("thinking")),
@@ -128,9 +133,7 @@ function toThinkingItem({
       value: thinking.displayLabel,
     }),
     testID: isSheet ? "agent-controls-thinking" : "agent-thinking-selector",
-    value: thinking.options.some((option) => option.id === thinking.selectedId)
-      ? (thinking.selectedId ?? null)
-      : (thinking.options[0]?.id ?? null),
+    value,
     choices: thinking.options.map((option) => ({ value: option.id, label: option.label })),
     onChange: thinking.onSelect,
     iconOnly: !presentation.showThinkingLabel,
