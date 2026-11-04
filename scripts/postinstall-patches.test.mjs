@@ -85,7 +85,7 @@ function install(root, PATH = `${bin}${path.delimiter}${process.env.PATH}`) {
   });
 }
 
-test("a patch that changed since it was applied removes the package for a clean reinstall", () => {
+test("a patch that changed since it was applied is undone and reapplied in one install", () => {
   const { root, packageDir } = createCheckout();
   try {
     writePatch(root, 1, 2);
@@ -98,8 +98,28 @@ test("a patch that changed since it was applied removes the package for a clean 
     writePatch(root, 1, 3);
     const result = install(root);
 
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(
+      readFileSync(path.join(packageDir, "index.js"), "utf8"),
+      "export const value = 3;\n",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a changed patch on a package without a copy of its old patch removes the package", () => {
+  const { root, packageDir } = createCheckout();
+  try {
+    writePatch(root, 1, 2);
+    assert.equal(install(root).status, 0);
+    rmSync(path.join(packageDir, ".applied-patches"), { recursive: true });
+
+    writePatch(root, 1, 3);
+    const result = install(root);
+
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /Run npm install again/);
+    assert.match(result.stderr, /Run the install again/);
     assert.equal(existsSync(packageDir), false);
   } finally {
     rmSync(root, { recursive: true, force: true });
