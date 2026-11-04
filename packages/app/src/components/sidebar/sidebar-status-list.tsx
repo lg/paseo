@@ -54,6 +54,7 @@ import {
 } from "@/components/sidebar/sidebar-workspace-menu";
 import { SidebarSectionHeader } from "@/components/sidebar/sidebar-section-header";
 import { SidebarStatusGroupHeader } from "@/components/sidebar/sidebar-status-group-header";
+import { SidebarDrawerGroup, SidebarDrawers } from "@/components/sidebar/sidebar-drawer-group";
 import { SidebarGroupToggleRow } from "@/components/sidebar/sidebar-group-toggle-row";
 import { useLimitedSidebarGroup } from "@/components/sidebar/use-limited-sidebar-group";
 import {
@@ -108,7 +109,8 @@ interface StatusWorkspaceListProps {
   supportsPinningByServerId: ReadonlyMap<string, boolean>;
   onToggleWorkspacePin: ToggleSidebarWorkspacePin;
   onPinnedWorkspaceReorder: (workspaces: SidebarWorkspaceEntry[]) => void;
-  listFooterComponent?: ReactNode;
+  /** Scheduled and Archived, pinned to the bottom of the sidebar under Working. */
+  drawers?: ReactNode;
   /** Swaps the group list for the label filter's empty state. Never the header above it. */
   sidebarFilterEmpty?: boolean;
   parentGestureRef?: MutableRefObject<GestureType | undefined>;
@@ -126,7 +128,7 @@ export function SidebarStatusWorkspaceList({
   supportsPinningByServerId,
   onToggleWorkspacePin,
   onPinnedWorkspaceReorder,
-  listFooterComponent,
+  drawers,
   sidebarFilterEmpty = false,
   parentGestureRef,
   dragGestureHostActive,
@@ -229,6 +231,10 @@ export function SidebarStatusWorkspaceList({
     filterEmpty: sidebarFilterEmpty,
     drawerExpanded,
   });
+  // Working is a drawer at the bottom of the sidebar, above Scheduled and Archived. It's the last
+  // group, see `SIDEBAR_STATUS_GROUP_ORDER`.
+  const workingGroup = groups.find((group) => group.leading.bucket === "running");
+  const topGroups = workingGroup ? groups.filter((group) => group !== workingGroup) : groups;
   const rows = (
     <>
       {showNoTasks ? <SidebarNoTasksEmptyState /> : null}
@@ -274,7 +280,7 @@ export function SidebarStatusWorkspaceList({
         <SidebarFilterEmptyState />
       ) : (
         <StatusGroupList
-          groups={groups}
+          groups={topGroups}
           collapsedWorkspaceGroupKeys={collapsedWorkspaceGroupKeys}
           projectIconByProjectViewKey={projectIconByProjectViewKey}
           shortcutIndex={statusShortcutIndex}
@@ -285,7 +291,6 @@ export function SidebarStatusWorkspaceList({
           onToggleWorkspacePin={onToggleWorkspacePin}
         />
       )}
-      {listFooterComponent}
     </>
   );
   const content = isCompact ? (
@@ -302,27 +307,131 @@ export function SidebarStatusWorkspaceList({
   );
 
   return (
+    <PinnedDrawersLayout
+      drawers={
+        <>
+          {workingGroup && !sidebarFilterEmpty ? (
+            <WorkingDrawer
+              group={workingGroup}
+              collapsed={collapsedWorkspaceGroupKeys.has(workingGroup.key)}
+              projectIconByProjectViewKey={projectIconByProjectViewKey}
+              shortcutIndex={statusShortcutIndex}
+              showShortcutBadges={showShortcutBadges}
+              onWorkspacePress={onWorkspacePress}
+              hostBadgeByServerId={hostBadgeByServerId}
+              supportsPinningByServerId={supportsPinningByServerId}
+              onToggleWorkspacePin={onToggleWorkspacePin}
+            />
+          ) : null}
+          {drawers}
+        </>
+      }
+    >
+      {content}
+    </PinnedDrawersLayout>
+  );
+}
+
+/**
+ * The scrolling list with the drawers pinned over its bottom. Its end is padded by the drawers'
+ * height so the last row scrolls clear of them. The height lives here, so a drawer opening or
+ * Working gaining a row re-renders the padding and not the rows passed in as `children`.
+ */
+function PinnedDrawersLayout({ drawers, children }: { drawers: ReactNode; children: ReactNode }) {
+  const [drawersHeight, setDrawersHeight] = useState(0);
+  const listContentStyle = useMemo(
+    () => [styles.listContent, { paddingBottom: drawersHeight }],
+    [drawersHeight],
+  );
+  return (
     <View style={styles.container}>
       {platformIsNative ? (
         <NestableScrollContainer
           style={styles.list}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={listContentStyle}
           showsVerticalScrollIndicator={false}
           testID="sidebar-status-list-scroll"
         >
-          {content}
+          {children}
         </NestableScrollContainer>
       ) : (
         <ScrollView
           style={styles.list}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={listContentStyle}
           showsVerticalScrollIndicator={false}
           testID="sidebar-status-list-scroll"
         >
-          {content}
+          {children}
         </ScrollView>
       )}
+      <SidebarDrawers onHeightChange={setDrawersHeight}>{drawers}</SidebarDrawers>
     </View>
+  );
+}
+
+/**
+ * The Working group, as a drawer at the bottom of the sidebar like Scheduled and Archived. It
+ * starts open, keeps the full live rows, and stays open while you open one of the others.
+ */
+function WorkingDrawer({
+  group,
+  collapsed,
+  projectIconByProjectViewKey,
+  shortcutIndex,
+  showShortcutBadges,
+  onWorkspacePress,
+  hostBadgeByServerId,
+  supportsPinningByServerId,
+  onToggleWorkspacePin,
+}: {
+  group: SidebarWorkspaceGroup;
+  collapsed: boolean;
+  projectIconByProjectViewKey: ReadonlyMap<string, string | null>;
+  shortcutIndex: Map<string, number>;
+  showShortcutBadges: boolean;
+  onWorkspacePress?: () => void;
+  hostBadgeByServerId: ReadonlyMap<string, HostBadgeModel>;
+  supportsPinningByServerId: ReadonlyMap<string, boolean>;
+  onToggleWorkspacePin: ToggleSidebarWorkspacePin;
+}) {
+  const toggleWorkspaceGroupCollapsed = useSidebarCollapsedSectionsStore(
+    (state) => state.toggleWorkspaceGroupCollapsed,
+  );
+  const handleToggle = useCallback(() => {
+    toggleWorkspaceGroupCollapsed(group.key);
+  }, [group.key, toggleWorkspaceGroupCollapsed]);
+  const icon = useMemo(() => <StatusGroupIcon bucket="running" />, []);
+
+  return (
+    <SidebarDrawerGroup
+      label={group.label}
+      icon={icon}
+      count={String(group.rows.length)}
+      expanded={!collapsed}
+      onToggle={handleToggle}
+      exclusive={false}
+      rowCount={group.rows.length}
+      name={group.key}
+    >
+      <View testID={`sidebar-status-group-rows-${group.key}`}>
+        {group.rows.map((workspace) => (
+          <StatusWorkspaceRow
+            key={workspace.workspaceKey}
+            workspace={workspace}
+            {...buildStatusRowProjectPresentation({
+              workspace,
+              projectIconByProjectViewKey,
+              hostBadgeByServerId,
+            })}
+            shortcutNumber={shortcutIndex.get(workspace.workspaceKey) ?? null}
+            showShortcutBadge={showShortcutBadges}
+            canPin={supportsPinningByServerId.get(workspace.serverId) === true}
+            onToggleWorkspacePin={onToggleWorkspacePin}
+            onWorkspacePress={onWorkspacePress}
+          />
+        ))}
+      </View>
+    </SidebarDrawerGroup>
   );
 }
 
@@ -1028,13 +1137,10 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.spacing[2],
     // Keep status mode's Pinned/Workspaces boundary identical to project mode.
     paddingTop: 2,
-    // The Archived drawer ends the list. With its header's margin, this puts its label as far
-    // above the footer line as Scheduled's label is above Archived's.
-    paddingBottom: theme.spacing[1],
-    // Fills a short list, so the Scheduled and Archived drawers can sit at the bottom or grow to it.
+    // Fills a short list, so the blank space above the drawers is part of it.
     flexGrow: 1,
   },
-  // Fills the content container, so the gap above the drawers is part of it.
+  // Fills the content container, so the blank space is part of it.
   blankPressTarget: {
     flexGrow: 1,
   },
