@@ -34,10 +34,14 @@ export function selectWorktreeSlugHint(
  *
  * The host is filtered upstream, where the badge map is built: a host that should show nothing
  * has no badge to hand down, so by the time a row sees one it is meant to be drawn.
+ *
+ * A compact row leaves the worktree folder out, because on a phone the folder pushes the host
+ * off the line.
  */
 export function selectMetaRowItems(input: {
   currentBranch: string | null;
   worktreeSlug?: string | null;
+  isCompact: boolean;
   hasHostBadge: boolean;
   prHint: PrHint | null;
   serviceSummary: WorkspaceServiceSummary | null;
@@ -50,7 +54,9 @@ export function selectMetaRowItems(input: {
     items.push({
       kind: "branch",
       name: currentBranch,
-      worktreeSlug: selectWorktreeSlugHint(currentBranch, input.worktreeSlug),
+      worktreeSlug: input.isCompact
+        ? null
+        : selectWorktreeSlugHint(currentBranch, input.worktreeSlug),
     });
   }
   if (hasHostBadge) {
