@@ -78,8 +78,8 @@ export function SidebarDrawers({
  * A group pinned to the bottom of the sidebar: Working, Scheduled and Archived. Scheduled and
  * Archived start collapsed and are one gray line per item.
  *
- * Collapsed, only the header shows. Expanded, the group grows up over the list until all its rows
- * show, and scrolls once the stack is full. Toggling slides it between the two as one piece on web.
+ * Collapsed, only the header and `collapsedChildren` show. Expanded, the group grows up over the
+ * list until all its rows show, and scrolls once the stack is full. Toggling slides it between the two as one piece on web.
  */
 export function SidebarDrawerGroup({
   label,
@@ -92,6 +92,7 @@ export function SidebarDrawerGroup({
   rowCount,
   name,
   children,
+  collapsedChildren,
 }: {
   label: string;
   icon: ReactNode;
@@ -106,6 +107,8 @@ export function SidebarDrawerGroup({
   /** The section, header and scroll view derive their test ids from it. */
   name: string;
   children: ReactNode;
+  /** Rows that stay under the header while it's collapsed, like the workspace you are on. */
+  collapsedChildren?: ReactNode;
 }) {
   const slide = useSidebarDrawerSlide({ expanded, onToggle, exclusive });
 
@@ -126,6 +129,9 @@ export function SidebarDrawerGroup({
           testID={`sidebar-status-group-${name}`}
         />
       </View>
+      {!expanded && collapsedChildren ? (
+        <View style={styles.collapsedChildren}>{collapsedChildren}</View>
+      ) : null}
       <ScrollView
         // Mounted while collapsed, so expanding only shows it and the slide starts at once.
         style={[
@@ -344,6 +350,10 @@ const styles = StyleSheet.create((theme) => ({
   },
   collapsedRows: {
     display: "none",
+  },
+  collapsedChildren: {
+    paddingBottom: theme.spacing[1],
+    backgroundColor: theme.colors.surfaceSidebar,
   },
   // As tall as its rows, until the stack runs out of room. ScrollView grows by default.
   rows: (minRows: number) => ({
