@@ -10,7 +10,10 @@ import type { Theme } from "@/styles/theme";
 import { toErrorMessage } from "@/utils/error-messages";
 import { describeWorkspaceRecovery } from "@/workspace-recovery/copy";
 import { useWorkspaceRecovery } from "@/workspace-recovery/use-workspace-recovery";
-import { restoreWorkspaceAgent } from "@/workspace-recovery/restore-agent";
+import {
+  unarchiveWorkspaceAgent,
+  useIsWorkspaceRestoring,
+} from "@/workspace-recovery/restoring-workspaces";
 
 interface ArchivedAgentCalloutProps {
   serverId: string;
@@ -67,20 +70,19 @@ export function ArchivedWorkspaceCallout({
   const client = useHostRuntimeClient(serverId);
   const isConnected = useHostRuntimeIsConnected(serverId);
   const { state } = useWorkspaceRecovery({ serverId, workspaceId, enabled: true });
-  const [isRestoring, setIsRestoring] = useState(false);
+  // Shared with the sidebar's unarchive button, which opens this workspace before restoring it.
+  const isRestoring = useIsWorkspaceRestoring(serverId, workspaceId);
   const [restoreError, setRestoreError] = useState<string | null>(null);
 
   const handleRestore = useCallback(async () => {
-    if (!client || !isConnected || isRestoring) return;
-    setIsRestoring(true);
+    if (!client || !isConnected) return;
     setRestoreError(null);
     try {
-      await restoreWorkspaceAgent(client, { workspaceId, agentId });
+      await unarchiveWorkspaceAgent(client, { serverId, workspaceId, agentId });
     } catch (error) {
       setRestoreError(toErrorMessage(error));
-      setIsRestoring(false);
     }
-  }, [agentId, client, isConnected, isRestoring, workspaceId]);
+  }, [agentId, client, isConnected, serverId, workspaceId]);
 
   if (state.kind === "unavailable") {
     return <CalloutFrame text={state.recovery.message} />;
