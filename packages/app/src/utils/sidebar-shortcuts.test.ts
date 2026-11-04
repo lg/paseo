@@ -261,14 +261,14 @@ describe("buildStatusSidebarShortcutModel", () => {
 
     expect(model.shortcutTargets).toEqual([
       { serverId: "s1", workspaceId: "needs-input" },
+      { serverId: "s1", workspaceId: "done-old" },
       { serverId: "s1", workspaceId: "running-new" },
       { serverId: "s1", workspaceId: "running-old" },
-      { serverId: "s1", workspaceId: "done-old" },
     ]);
     expect(model.shortcutIndexByWorkspaceKey.get("s1:needs-input")).toBe(1);
-    expect(model.shortcutIndexByWorkspaceKey.get("s1:running-new")).toBe(2);
-    expect(model.shortcutIndexByWorkspaceKey.get("s1:running-old")).toBe(3);
-    expect(model.shortcutIndexByWorkspaceKey.get("s1:done-old")).toBe(4);
+    expect(model.shortcutIndexByWorkspaceKey.get("s1:done-old")).toBe(2);
+    expect(model.shortcutIndexByWorkspaceKey.get("s1:running-new")).toBe(3);
+    expect(model.shortcutIndexByWorkspaceKey.get("s1:running-old")).toBe(4);
   });
 
   it("excludes collapsed status groups from shortcut targets", () => {

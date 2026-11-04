@@ -6,6 +6,7 @@ import { seedWorkspace, type SeededWorkspace } from "../support/helpers/seed-cli
 import { seedMockAgentWorkspace } from "../support/helpers/mock-agent";
 import { getServerId } from "../support/helpers/server-id";
 import { openNewWorkspaceMenu, waitForSidebarHydration } from "../support/helpers/workspace-ui";
+import { expandArchivedGroup } from "../support/helpers/workspace-recovery";
 
 // Model B sidebar shape: every project — git or non-git — gets a button in the
 // `+` menu at the top of the sidebar, the deepest sidebar level is the workspace row, and
@@ -169,6 +170,81 @@ test.describe("Model B sidebar shape", () => {
     } finally {
       await idleProject.cleanup();
       await activeMock.cleanup();
+    }
+  });
+
+  test("Working, Scheduled and Archived stay pinned to the bottom while the list scrolls behind them", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 560 });
+    const idleProject = await seedWorkspace({ repoPrefix: "model-b-drawers-idle-" });
+    const activeMock = await seedMockAgentWorkspace({
+      repoPrefix: "model-b-drawers-active-",
+      title: "Working workspace",
+      initialPrompt: "stay busy",
+      model: "thirty-minute-stream",
+    });
+    const archivedMock = await seedMockAgentWorkspace({
+      repoPrefix: "model-b-drawers-archived-",
+      title: "Archived workspace",
+      initialPrompt: "finish quickly",
+    });
+
+    try {
+      // Enough Done rows that the list is taller than the sidebar.
+      for (let i = 0; i < 12; i++) await seedSecondWorkspace(idleProject, `Done ${i + 1}`);
+      await archivedMock.client.waitForFinish(archivedMock.agentId, 30_000);
+      const archived = await archivedMock.client.archiveWorkspace(archivedMock.workspaceId);
+      expect(archived.error).toBeNull();
+
+      await gotoAppShell(page);
+      await waitForSidebarHydration(page);
+
+      const list = page.getByTestId("sidebar-status-list-scroll").filter({ visible: true }).first();
+      const drawers = page.getByTestId("sidebar-drawers").filter({ visible: true }).first();
+      const workingHeader = page.getByTestId("sidebar-status-group-running").first();
+      const workingRows = page.getByTestId("sidebar-running-rows-scroll").first();
+      await expect(
+        workingRows.getByTestId(`sidebar-workspace-row-${getServerId()}:${activeMock.workspaceId}`),
+      ).toBeVisible({ timeout: 60_000 });
+      await expect(drawers.getByTestId("sidebar-status-group-archived")).toBeVisible({
+        timeout: 30_000,
+      });
+
+      // The stack ends where the list does, and the list scrolls behind it.
+      const listBox = await list.boundingBox();
+      const drawersBox = await drawers.boundingBox();
+      expect(listBox && drawersBox).toBeTruthy();
+      expect(
+        Math.abs(listBox!.y + listBox!.height - (drawersBox!.y + drawersBox!.height)),
+      ).toBeLessThan(2);
+      expect(await list.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+
+      // Scrolled to the end, the last row clears the stack.
+      const doneRows = page.getByTestId("sidebar-status-group-rows-done").first();
+      await expect
+        .poll(async () => {
+          await page.mouse.move(listBox!.x + 100, listBox!.y + 40);
+          await page.mouse.wheel(0, 2000);
+          const rows = await doneRows.boundingBox();
+          const stack = await drawers.boundingBox();
+          return rows && stack ? rows.y + rows.height <= stack.y + 1 : false;
+        })
+        .toBe(true);
+
+      // Working collapses to its header like the other drawers.
+      await workingHeader.click();
+      await expect(workingRows).toBeHidden();
+      await workingHeader.click();
+      await expect(workingRows).toBeVisible();
+
+      // Opening Archived leaves Working open.
+      await expandArchivedGroup(page);
+      await expect(workingRows).toBeVisible();
+    } finally {
+      await idleProject.cleanup();
+      await activeMock.cleanup();
+      await archivedMock.cleanup();
     }
   });
 });
