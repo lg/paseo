@@ -14,7 +14,12 @@ const patchFile = `${packageName}+4.0.3.patch`;
 
 for (const platform of ["ios", "android"]) {
   test(`patched Markdown ships ${platform} props generated from its native specs`, () => {
-    const packageDir = path.resolve("packages/app/node_modules/react-native-enriched-markdown");
+    // Resolved from the app, so it finds npm's workspace copy and bun's hoisted one.
+    const packageDir = path.dirname(
+      createRequire(path.resolve("packages/app/package.json")).resolve(
+        "react-native-enriched-markdown/package.json",
+      ),
+    );
     const output = mkdtempSync(path.join(tmpdir(), `markdown-${platform}-codegen-`));
     try {
       // includesGeneratedCode makes native builds use the shipped headers instead of
