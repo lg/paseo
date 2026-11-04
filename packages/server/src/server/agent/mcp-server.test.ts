@@ -4688,6 +4688,151 @@ describe("send_agent_prompt MCP tool to an OMP child", () => {
   });
 });
 
+describe("archive_agent MCP tool", () => {
+  const logger = createTestLogger();
+
+  interface ThreadOptions {
+    workspace?: Partial<Parameters<typeof createPersistedWorkspaceRecord>[0]>;
+    git?: { isDirty: boolean | null; aheadOfOrigin: number | null };
+    hasTerminal?: boolean;
+    hasOtherAgent?: boolean;
+  }
+
+  // One agent alone in a local workspace, the shape of a sidebar thread.
+  async function setUpThread(options: ThreadOptions = {}) {
+    const workdir = await mkdtemp(join(tmpdir(), "mcp-archive-agent-"));
+    const cwd = join(workdir, "repo");
+    await mkdir(cwd);
+    const storage = new AgentStorage(join(workdir, "agents"), logger);
+    const agentManager = new AgentManager({
+      clients: createTestAgentClients(),
+      registry: storage,
+      logger,
+    });
+    const workspace = createPersistedWorkspaceRecord({
+      workspaceId: "wks_thread",
+      projectId: "prj_thread",
+      cwd,
+      kind: "local_checkout",
+      displayName: "main",
+      createdAt: "2026-11-04T06:02:52.840Z",
+      updatedAt: "2026-11-04T06:02:52.840Z",
+      ...options.workspace,
+    });
+    const archivedWorkspaceIds: string[] = [];
+    const agent = await agentManager.createAgent({ provider: "codex", cwd }, undefined, {
+      workspaceId: workspace.workspaceId,
+    });
+    if (options.hasOtherAgent) {
+      await agentManager.createAgent({ provider: "codex", cwd }, undefined, {
+        workspaceId: workspace.workspaceId,
+      });
+    }
+
+    async function archiveAgent(callerAgentId: string | undefined): Promise<void> {
+      const server = await createAgentMcpServer({
+        agentManager,
+        agentStorage: storage,
+        callerAgentId,
+        providerSnapshotManager: createOpenCodeManager().manager,
+        workspaceRegistry: {
+          get: async (workspaceId) => (workspaceId === workspace.workspaceId ? workspace : null),
+          list: async () => [workspace],
+          upsert: async () => {},
+        },
+        terminalManager: createTerminalManagerStub({
+          listDirectories: vi.fn().mockReturnValue([cwd]),
+          getTerminals: vi
+            .fn()
+            .mockResolvedValue(
+              options.hasTerminal ? [{ id: "term-1", workspaceId: workspace.workspaceId }] : [],
+            ),
+        }),
+        workspaceGitService: {
+          getSnapshot: async () => ({ git: options.git ?? { isDirty: false, aheadOfOrigin: 0 } }),
+        } as unknown as WorkspaceGitService,
+        github: createGitHubServiceStub(),
+        findWorkspaceIdForCwd: async () => workspace.workspaceId,
+        listActiveWorkspaces: async () => (archivedWorkspaceIds.length > 0 ? [] : [workspace]),
+        archiveWorkspaceRecord: async (workspaceId) => {
+          archivedWorkspaceIds.push(workspaceId);
+        },
+        emitWorkspaceUpdatesForWorkspaceIds: async () => {},
+        markWorkspaceArchiving: () => {},
+        clearWorkspaceArchiving: () => {},
+        logger,
+      });
+      await registeredTool(server, "archive_agent").handler({ agentId: agent.id });
+    }
+
+    async function expectAgentArchived(): Promise<void> {
+      expect((await storage.get(agent.id))?.archivedAt).toEqual(expect.any(String));
+    }
+
+    return {
+      agent,
+      archiveAgent,
+      archivedWorkspaceIds,
+      expectAgentArchived,
+      cleanUp: () => removeAgentStateDir(agentManager, storage, workdir),
+    };
+  }
+
+  it.each<{ name: string; options: ThreadOptions }>([
+    { name: "a local checkout", options: {} },
+    {
+      name: "a clean worktree",
+      options: { workspace: { kind: "worktree" }, git: { isDirty: false, aheadOfOrigin: 0 } },
+    },
+  ])("archives $name when its only agent archives itself", async ({ options }) => {
+    const thread = await setUpThread(options);
+    try {
+      await thread.archiveAgent(thread.agent.id);
+
+      await thread.expectAgentArchived();
+      expect(thread.archivedWorkspaceIds).toEqual(["wks_thread"]);
+    } finally {
+      await thread.cleanUp();
+    }
+  });
+
+  it.each<{ name: string; options: ThreadOptions }>([
+    { name: "another agent is still in it", options: { hasOtherAgent: true } },
+    { name: "a terminal is still open in it", options: { hasTerminal: true } },
+    { name: "it is pinned", options: { workspace: { pinnedAt: "2026-11-04T06:10:00.000Z" } } },
+    {
+      name: "its worktree has uncommitted changes",
+      options: { workspace: { kind: "worktree" }, git: { isDirty: true, aheadOfOrigin: 0 } },
+    },
+    {
+      name: "its worktree has unpushed commits",
+      options: { workspace: { kind: "worktree" }, git: { isDirty: false, aheadOfOrigin: 2 } },
+    },
+  ])("keeps the workspace when an agent archives itself and $name", async ({ options }) => {
+    const thread = await setUpThread(options);
+    try {
+      await thread.archiveAgent(thread.agent.id);
+
+      await thread.expectAgentArchived();
+      expect(thread.archivedWorkspaceIds).toEqual([]);
+    } finally {
+      await thread.cleanUp();
+    }
+  });
+
+  it("keeps the workspace when another caller archives its only agent", async () => {
+    const thread = await setUpThread();
+    try {
+      await thread.archiveAgent(undefined);
+
+      await thread.expectAgentArchived();
+      expect(thread.archivedWorkspaceIds).toEqual([]);
+    } finally {
+      await thread.cleanUp();
+    }
+  });
+});
+
 describe("update_agent MCP tool", () => {
   const logger = createTestLogger();
 
