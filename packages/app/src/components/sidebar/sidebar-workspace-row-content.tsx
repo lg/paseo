@@ -107,7 +107,6 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   isCreating = false,
   isSelectionMode = false,
   isBulkSelected = false,
-  isCompact = false,
   shortcutNumber = null,
   showShortcutBadge = false,
   reserveIdleStatusIndicatorSpace = true,
@@ -127,7 +126,6 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   isCreating?: boolean;
   isSelectionMode?: boolean;
   isBulkSelected?: boolean;
-  isCompact?: boolean;
   shortcutNumber?: number | null;
   showShortcutBadge?: boolean;
   /** Keep the empty leading slot when the workspace has no active status. */
@@ -198,8 +196,6 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
           <WorkspaceMetaRow
             backdrop={backdrop}
             currentBranch={workspace.currentBranch}
-            worktreeSlug={workspace.worktreeSlug}
-            isCompact={isCompact}
             hostBadge={hostBadge ?? null}
             prHint={workspace.prHint}
             serviceSummary={serviceSummary}
