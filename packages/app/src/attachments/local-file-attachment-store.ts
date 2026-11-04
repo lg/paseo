@@ -9,6 +9,7 @@ import {
   fileUriToPath,
   generateAttachmentId,
   getFileExtensionFromName,
+  getFileNameFromPath,
   normalizeMimeType,
   parseDataUrl,
   pathToFileUri,
@@ -81,21 +82,26 @@ async function writeFromSource(input: {
   await input.fileSystem.writeBytes(input.targetUri, bytes);
 }
 
-function attachmentUri(metadata: AttachmentMetadata): string {
-  return pathToFileUri(metadata.storageKey);
-}
-
 export function createLocalFileAttachmentStore(params: {
   storageType: Extract<AttachmentStorageType, "desktop-file" | "native-file">;
   baseDirectoryName: string;
   fileSystem: AttachmentFileSystem;
-  resolvePreviewUrl: (attachment: AttachmentMetadata) => Promise<string>;
-  releasePreviewUrl?: (input: { attachment: AttachmentMetadata; url: string }) => Promise<void>;
 }): AttachmentStore {
   const { fileSystem } = params;
   const baseDirectory = fileSystem.cacheDirectory
     ? `${fileSystem.cacheDirectory}${params.baseDirectoryName}/`
     : null;
+
+  // iOS moves the app's data container on every install and update, so the absolute
+  // path saved in storageKey goes stale. Files always sit directly in the base
+  // directory, so rebuild the URI from the file name.
+  function attachmentUri(metadata: AttachmentMetadata): string {
+    const fileName = getFileNameFromPath(metadata.storageKey);
+    if (baseDirectory && fileName) {
+      return `${baseDirectory}${fileName}`;
+    }
+    return pathToFileUri(metadata.storageKey);
+  }
 
   async function resolveTarget(input: SaveAttachmentInput): Promise<{
     id: string;
@@ -171,19 +177,8 @@ export function createLocalFileAttachmentStore(params: {
     },
 
     async resolvePreviewUrl({ attachment }): Promise<string> {
-      return await params.resolvePreviewUrl(attachment);
+      return attachmentUri(attachment);
     },
-
-    ...(params.releasePreviewUrl
-      ? {
-          async releasePreviewUrl(input: {
-            attachment: AttachmentMetadata;
-            url: string;
-          }): Promise<void> {
-            await params.releasePreviewUrl?.(input);
-          },
-        }
-      : {}),
 
     async delete({ attachment }): Promise<void> {
       await fileSystem.delete(attachmentUri(attachment), { idempotent: true });
