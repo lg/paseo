@@ -42,6 +42,7 @@ export interface AgentFormReducerState {
   resolution: AgentFormResolutionState;
   inputs?: {
     serverId: string | null;
+    projectScope: string | null;
     initialValues: FormInitialValues | undefined;
     active: boolean;
   };
@@ -68,6 +69,7 @@ export const SELECTABLE_PROVIDER_STATUSES = new Set<ProviderSnapshotEntry["statu
 interface AgentFormInputs {
   type: "INPUTS_CHANGED";
   serverId: string | null;
+  projectScope?: string | null;
   isVisible: boolean;
   isCreateFlow: boolean;
   isPreferencesLoading: boolean;
@@ -603,15 +605,18 @@ function receiveInputs(
   const active = action.isVisible && action.isCreateFlow;
   const previous = state.inputs;
   const initial = action.initialValues;
+  const projectScope = action.projectScope ?? null;
+  // A different project re-resolves so its remembered model applies.
   const changed =
     previous?.active !== active ||
     previous.serverId !== action.serverId ||
+    previous.projectScope !== projectScope ||
     !sameInitialValues(previous.initialValues, initial);
   let next = state;
   if (changed) {
     next = {
       ...resolveAgentForm(state, { type: action.isVisible ? "REQUEST_RESOLUTION" : "RESET" }),
-      inputs: { serverId: action.serverId, initialValues: initial, active },
+      inputs: { serverId: action.serverId, projectScope, initialValues: initial, active },
     };
   }
   if (!active || action.isPreferencesLoading || !action.serverId || !action.hasSnapshot)

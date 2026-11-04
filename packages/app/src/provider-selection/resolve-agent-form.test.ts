@@ -1269,3 +1269,32 @@ it("owns input readiness, reopening and user edits in the reducer", () => {
   state = resolveAgentForm(state, { ...inputs, isPreferencesLoading: false, hasSnapshot: true });
   expect(state.form).toMatchObject({ provider: "codex", model: "astra" });
 });
+
+it("re-resolves the selection when the project changes", () => {
+  const inputs = {
+    type: "INPUTS_CHANGED" as const,
+    serverId: "host",
+    projectScope: "host:prj_a",
+    isVisible: true,
+    isCreateFlow: true,
+    isPreferencesLoading: false,
+    hasSnapshot: true,
+    initialValues: undefined,
+    preferences: { provider: "codex", providerPreferences: { codex: { model: "astra" } } },
+    allowedProviderMap: new Map(),
+    providerModelsByProvider: new Map(),
+  };
+  let state = resolveAgentForm(makeState(), inputs);
+  state = resolveAgentForm(state, {
+    type: "SET_MODEL_FROM_USER",
+    modelId: "manual",
+    availableModels: null,
+    providerPrefs: undefined,
+  });
+  state = resolveAgentForm(state, {
+    ...inputs,
+    projectScope: "host:prj_b",
+    preferences: { provider: "codex", providerPreferences: { codex: { model: "nova" } } },
+  });
+  expect(state.form).toMatchObject({ provider: "codex", model: "nova" });
+});

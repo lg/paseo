@@ -17,7 +17,7 @@ import { OptimisticFormPreferences } from "@/create-agent-preferences/optimistic
 import { applyAgentProfilePreferences } from "@/create-agent-preferences/preferences";
 import { useProvidersSnapshot } from "./use-providers-snapshot";
 import {
-  useFormPreferences,
+  useProjectFormPreferences,
   mergeProviderPreferences,
   type FormPreferences,
 } from "./use-form-preferences";
@@ -44,6 +44,8 @@ export type { FormInitialValues } from "@/provider-selection/resolve-agent-form"
 export interface UseAgentFormStateOptions {
   serverId: string | null;
   workingDir: string;
+  /** Reads and records remembered choices for this project. See `buildProjectPreferenceScope`. */
+  projectScope?: string | null;
   initialValues?: FormInitialValues;
   isVisible?: boolean;
   isCreateFlow?: boolean;
@@ -156,8 +158,13 @@ async function persistProviderPreferences(input: {
 
 export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFormStateResult {
   const { serverId, initialValues, workingDir, isVisible = true, isCreateFlow = true } = options;
+  const projectScope = options.projectScope ?? null;
 
-  const { preferences, isLoading: isPreferencesLoading, updatePreferences } = useFormPreferences();
+  const {
+    preferences,
+    isLoading: isPreferencesLoading,
+    updatePreferences,
+  } = useProjectFormPreferences(projectScope);
   const preferenceOverlayRef = useRef(new OptimisticFormPreferences(preferences));
 
   useEffect(() => {
@@ -281,6 +288,7 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
     dispatch({
       type: "INPUTS_CHANGED",
       serverId,
+      projectScope,
       isVisible,
       isCreateFlow,
       isPreferencesLoading,
@@ -292,6 +300,7 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
     });
   }, [
     serverId,
+    projectScope,
     isVisible,
     isCreateFlow,
     isPreferencesLoading,

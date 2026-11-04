@@ -17,9 +17,9 @@ import { createTempGitRepo } from "../support/helpers/workspace";
 import { getServerId } from "../support/helpers/server-id";
 import { waitForSidebarHydration } from "../support/helpers/workspace-ui";
 
-// Isolation has no default. Every visit to New Workspace starts unchosen, Create
-// is blocked (and opens the picker) until the user picks Local or New worktree,
-// and the previous choice is not carried into the next visit.
+// Isolation has no global default. The first new workspace in a project starts
+// unchosen, Create is blocked (and opens the picker) until the user picks Local
+// or New worktree, and the project remembers that choice for the next visit.
 test.describe("New workspace isolation choice", () => {
   let client: Awaited<ReturnType<typeof connectNewWorkspaceDaemonClient>>;
   const localWorkspaceIds = new Set<string>();
@@ -45,7 +45,7 @@ test.describe("New workspace isolation choice", () => {
     await client?.close().catch(() => undefined);
   });
 
-  test("requires an explicit isolation choice on every new workspace", async ({ page }) => {
+  test("requires an isolation choice once per project, then remembers it", async ({ page }) => {
     const serverId = getServerId();
     const tempRepo = await createTempGitRepo("isolation-required-", { branches: ["main", "dev"] });
 
@@ -86,12 +86,12 @@ test.describe("New workspace isolation choice", () => {
       });
       createdWorktreeDirectories.add(createdWorkspace.workspaceDirectory);
 
-      // Second visit (fresh mount of /new) starts unchosen again.
+      // Second visit (fresh mount of /new) starts with the project's last choice.
       await openNewWorkspaceComposer(page, {
         projectKey: openedProject.projectKey,
         projectDisplayName: openedProject.projectDisplayName,
       });
-      await expectWorkspaceIsolationUnchosen(page);
+      await expectWorkspaceIsolationSelected(page, "worktree");
     } finally {
       await tempRepo.cleanup();
     }
