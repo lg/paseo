@@ -92,3 +92,18 @@ export function selectCollapsedSidebarGroupRows<
     (item) => item.serverId === selection.serverId && item.workspaceId === selection.workspaceId,
   );
 }
+
+/**
+ * Whether the top of the sidebar shows "No current tasks". A filter that empties the list has its
+ * own empty state, and an open drawer grows into the room the message would take.
+ */
+export function shouldShowSidebarNoTasks(input: {
+  groupCount: number;
+  pinnedCount: number;
+  filterEmpty: boolean;
+  drawerExpanded: boolean;
+}): boolean {
+  return (
+    input.groupCount === 0 && input.pinnedCount === 0 && !input.filterEmpty && !input.drawerExpanded
+  );
+}

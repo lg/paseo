@@ -1232,6 +1232,10 @@ export const fr: TranslationResources = {
       starting: "Démarrage...",
       deleting: "Suppression...",
     },
+    noTasks: {
+      title: "Aucune tâche en cours",
+      detail: "Profitez du calme",
+    },
     filterEmpty: {
       title: "Aucun espace de travail ne correspond",
       description:
