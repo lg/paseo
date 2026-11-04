@@ -226,16 +226,16 @@ export function SidebarStatusWorkspaceList({
       }),
     [renderPinnedWorkspaceRow],
   );
-  const showNoTasks = shouldShowSidebarNoTasks({
-    groupCount: groups.length,
-    pinnedCount: pinnedWorkspaces.length,
-    filterEmpty: sidebarFilterEmpty,
-    drawerExpanded,
-  });
   // Working is a drawer at the bottom of the sidebar, above Scheduled and Archived. It's the last
   // group, see `SIDEBAR_STATUS_GROUP_ORDER`.
   const workingGroup = groups.find((group) => group.leading.bucket === "running");
   const topGroups = workingGroup ? groups.filter((group) => group !== workingGroup) : groups;
+  const showNoTasks = shouldShowSidebarNoTasks({
+    topGroupCount: topGroups.length,
+    pinnedCount: pinnedWorkspaces.length,
+    filterEmpty: sidebarFilterEmpty,
+    drawerExpanded,
+  });
   const rows = (
     <>
       {showNoTasks ? <SidebarNoTasksEmptyState /> : null}

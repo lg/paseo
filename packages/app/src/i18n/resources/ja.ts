@@ -1218,7 +1218,6 @@ export const ja: TranslationResources = {
     },
     noTasks: {
       title: "現在のタスクはありません",
-      detail: "静かなひとときを",
     },
     filterEmpty: {
       title: "一致するワークスペースがありません",
