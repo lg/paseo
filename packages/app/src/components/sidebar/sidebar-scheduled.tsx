@@ -146,7 +146,6 @@ export function SidebarScheduled({
       expanded={expanded}
       onToggle={toggleScheduledExpanded}
       rowCount={schedules.length}
-      rowsHaveDetail
       name="scheduled"
     >
       {schedules.map((schedule) => (
