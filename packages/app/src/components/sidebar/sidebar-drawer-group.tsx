@@ -1,4 +1,11 @@
-import { type ComponentType, Fragment, type ReactNode, useCallback, useState } from "react";
+import {
+  type ComponentType,
+  Fragment,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useState,
+} from "react";
 import {
   type LayoutChangeEvent,
   Pressable,
@@ -89,6 +96,8 @@ export function SidebarDrawerGroup({
   expanded,
   onToggle,
   exclusive = true,
+  closeRequested = false,
+  onCloseRequestHandled,
   rowCount,
   name,
   children,
@@ -103,6 +112,9 @@ export function SidebarDrawerGroup({
   onToggle: () => void;
   /** Opening it closes the other exclusive drawer. Working stays open beside them. */
   exclusive?: boolean;
+  /** Slides the group closed, like pressing its header, then calls `onCloseRequestHandled`. */
+  closeRequested?: boolean;
+  onCloseRequestHandled?: () => void;
   rowCount: number;
   /** The section, header and scroll view derive their test ids from it. */
   name: string;
@@ -111,6 +123,12 @@ export function SidebarDrawerGroup({
   collapsedChildren?: ReactNode;
 }) {
   const slide = useSidebarDrawerSlide({ expanded, onToggle, exclusive });
+  const toggle = slide.toggle;
+  useEffect(() => {
+    if (!closeRequested) return;
+    onCloseRequestHandled?.();
+    if (expanded) toggle();
+  }, [closeRequested, expanded, onCloseRequestHandled, toggle]);
 
   return (
     <View
@@ -185,6 +203,7 @@ export function SidebarDrawerRow({
   actionsPending,
   showActionsOnHover = true,
   dimmed = false,
+  selected = false,
   onPress,
   accessibilityLabel,
   testID,
@@ -203,6 +222,8 @@ export function SidebarDrawerRow({
   /** Off for touch layouts, whose trailing already holds the actions they need. */
   showActionsOnHover?: boolean;
   dimmed?: boolean;
+  /** Its workspace is the one open, like a selected live row. */
+  selected?: boolean;
   onPress: () => void;
   accessibilityLabel: string;
   testID: string;
@@ -216,9 +237,10 @@ export function SidebarDrawerRow({
     ({ pressed }: PressableStateCallbackType) => [
       styles.row,
       isHovered && styles.rowHovered,
+      selected && styles.rowSelected,
       pressed && styles.rowPressed,
     ],
-    [isHovered],
+    [isHovered, selected],
   );
 
   return (
@@ -232,6 +254,7 @@ export function SidebarDrawerRow({
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
+        aria-selected={selected}
         testID={testID}
       >
         <View style={[styles.icon, dimmed && styles.iconDimmed]}>{renderIcon(isHovered)}</View>
@@ -383,6 +406,9 @@ const styles = StyleSheet.create((theme) => ({
   },
   rowHovered: {
     backgroundColor: theme.colors.surfaceSidebarHover,
+  },
+  rowSelected: {
+    backgroundColor: theme.colors.surfaceSidebarSelected,
   },
   rowPressed: {
     backgroundColor: theme.colors.surface2,
