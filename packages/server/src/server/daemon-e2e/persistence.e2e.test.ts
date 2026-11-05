@@ -1,4 +1,5 @@
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -8,6 +9,10 @@ import type { SessionOutboundMessage } from "../messages.js";
 
 function tmpCwd(): string {
   return mkdtempSync(path.join(tmpdir(), "daemon-e2e-"));
+}
+
+async function listedWorkspaceIds(ctx: DaemonTestContext): Promise<string[]> {
+  return (await ctx.client.fetchWorkspaces()).entries.map((entry) => entry.id);
 }
 
 describe("daemon E2E - persistence", () => {
@@ -131,6 +136,75 @@ describe("daemon E2E - persistence", () => {
       rmSync(paseoHomeRoot, { recursive: true, force: true });
     }
   }, 30_000);
+
+  test("a restart archives a workspace whose directory is gone, and its agents with it", async () => {
+    const root = tmpCwd();
+    const repo = path.join(root, "repo");
+    execFileSync("git", ["init", "-b", "main", repo], { stdio: "pipe" });
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=Paseo Test",
+        "-c",
+        "user.email=test@getpaseo.local",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "initial",
+      ],
+      { cwd: repo, stdio: "pipe" },
+    );
+    const paseoHomeRoot = mkdtempSync(path.join(tmpdir(), "paseo-home-root-"));
+    try {
+      await ctx.cleanup();
+      ctx = await createDaemonTestContext({ paseoHomeRoot, cleanup: false });
+      // A Paseo worktree belongs to its repository's project, which outlives the worktree.
+      const created = await ctx.client.createWorkspace({
+        source: {
+          kind: "worktree",
+          cwd: repo,
+          action: "branch-off",
+          branchName: "feature",
+          worktreeSlug: "feature",
+          baseBranch: "main",
+        },
+      });
+      const workspace = created.workspace;
+      if (!workspace) throw new Error(created.error ?? "Failed to create the worktree workspace");
+      const agent = await ctx.client.createAgent({
+        provider: "codex",
+        cwd: workspace.workspaceDirectory,
+        workspaceId: workspace.id,
+        title: "Missing Directory Agent",
+        modeId: "full-access",
+      });
+
+      await ctx.cleanup();
+      rmSync(workspace.workspaceDirectory, { recursive: true, force: true });
+      ctx = await createDaemonTestContext({ paseoHomeRoot, cleanup: false });
+
+      await expect
+        .poll(async () => listedWorkspaceIds(ctx), {
+          timeout: 10_000,
+          interval: 100,
+        })
+        .not.toContain(workspace.id);
+      await expect
+        .poll(async () => (await ctx.client.fetchAgent({ agentId: agent.id }))?.agent.archivedAt, {
+          timeout: 10_000,
+          interval: 100,
+        })
+        .toBeTruthy();
+    } finally {
+      await ctx.cleanup();
+      cleaned = true;
+      rmSync(root, { recursive: true, force: true });
+      rmSync(paseoHomeRoot, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
 
 function extractAssistantText(queue: SessionOutboundMessage[], agentId: string): string {

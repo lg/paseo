@@ -129,6 +129,8 @@ interface ArchiveTestDependencies extends ArchiveDependencies {
   activeWorkspaces: ActiveWorkspaceRef[];
   archivedAgentIds: string[];
   archivedSnapshotIds: string[];
+  /** What the workspace's Unarchive does to the records. */
+  unarchive: (workspace: ActiveWorkspaceRef) => void;
 }
 
 function createArchiveDeps(input: ArchiveDepsInput): ArchiveTestDependencies {
@@ -178,6 +180,10 @@ function createArchiveDeps(input: ArchiveDepsInput): ArchiveTestDependencies {
     activeWorkspaces: active,
     archivedAgentIds,
     archivedSnapshotIds,
+    unarchive: (workspace) => {
+      archivedWorkspaceIds.delete(workspace.workspaceId);
+      active.push(workspace);
+    },
   };
 }
 
@@ -383,6 +389,51 @@ describe("archiveByScope", () => {
     assertArchiveResult(result, { archivedWorkspaceIds: [workspaceId], removedDirectory: true });
     expect(result.directoryLeftBehind).toBeUndefined();
     expect(existsSync(worktree.worktreePath)).toBe(false);
+  });
+
+  test("keeps the worktree, and skips its teardown, when the workspace is unarchived mid-archive", async () => {
+    const { tempDir, repoDir } = createGitRepo();
+    writeFileSync(
+      path.join(repoDir, "paseo.json"),
+      JSON.stringify({
+        worktree: {
+          teardown: [
+            "node -e \"require('fs').writeFileSync(process.env.PASEO_SOURCE_CHECKOUT_PATH + '/teardown.log', 'ran')\"",
+          ],
+        },
+      }),
+    );
+    execFileSync("git", ["add", "."], { cwd: repoDir, stdio: "pipe" });
+    execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "-m", "teardown"], {
+      cwd: repoDir,
+      stdio: "pipe",
+    });
+    const paseoHome = path.join(tempDir, ".paseo");
+    const worktree = await createPaseoOwnedWorktree(repoDir, paseoHome, "unarchived-mid-archive");
+    const workspace = {
+      workspaceId: "ws-unarchived-mid-archive",
+      cwd: worktree.worktreePath,
+      kind: "worktree" as const,
+    };
+    const deps = createArchiveDeps({ paseoHome, activeWorkspaces: [workspace] });
+    // The records are archived by now and the directory is still there, which is what Unarchive
+    // sees when it is pressed during the archive.
+    deps.workspaceGitService.getSnapshot = vi.fn(async () => {
+      deps.unarchive(workspace);
+      return null;
+    });
+
+    const result = await archiveByScope(deps, {
+      scope: { kind: "workspace", workspaceId: workspace.workspaceId },
+      requestId: "req-unarchived-mid-archive",
+    });
+
+    assertArchiveResult(result, {
+      archivedWorkspaceIds: [workspace.workspaceId],
+      removedDirectory: false,
+    });
+    expect(existsSync(worktree.worktreePath)).toBe(true);
+    expect(existsSync(path.join(repoDir, "teardown.log"))).toBe(false);
   });
 
   test("workspace scope runs teardown while keeping a directory referenced by a sibling", async () => {
