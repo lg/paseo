@@ -508,10 +508,17 @@ async function maybeRemoveDirectory(
     return { removedDirectory: false };
   }
 
+  // Re-read rather than trusting what this archive just wrote: an Unarchive pressed while the
+  // archive runs makes a workspace active again, and its worktree must survive.
+  const activeAgain = new Set(
+    (await dependencies.listActiveWorkspaces()).map((workspace) => workspace.workspaceId),
+  );
   const archivedWorkspaceIdSet = new Set(archivedWorkspaceIds);
   const teardownTargets = target.teardownTargets.filter(
     (teardownTarget) =>
-      teardownTarget.workspaceId === null || archivedWorkspaceIdSet.has(teardownTarget.workspaceId),
+      teardownTarget.workspaceId === null ||
+      (archivedWorkspaceIdSet.has(teardownTarget.workspaceId) &&
+        !activeAgain.has(teardownTarget.workspaceId)),
   );
 
   let untrustedBacking =
@@ -544,14 +551,7 @@ async function maybeRemoveDirectory(
   }
 
   const remainingActive = await dependencies.listActiveWorkspaces();
-  if (
-    !(await isDirectoryUnreferenced(
-      remainingActive,
-      backing,
-      new Set(archivedWorkspaceIds),
-      dependencies,
-    ))
-  ) {
+  if (!(await isDirectoryUnreferenced(remainingActive, backing, dependencies))) {
     return { removedDirectory: false };
   }
 
@@ -694,13 +694,11 @@ export async function archiveWorkspaceContents(
 async function isDirectoryUnreferenced(
   activeWorkspaces: ActiveWorkspaceRef[],
   targetDirectory: BackingDirectory,
-  archivedWorkspaceIds: ReadonlySet<string>,
   dependencies: Pick<ArchiveDependencies, "paseoHome" | "paseoWorktreesBaseRoot">,
 ): Promise<boolean> {
   const target = targetDirectory.path;
   const matchesTarget = createRealpathAwarePathMatcher(target);
   for (const workspace of activeWorkspaces) {
-    if (archivedWorkspaceIds.has(workspace.workspaceId)) continue;
     const backingDirectory = await resolveWorkspaceBackingDirectory(workspace, dependencies);
     if (matchesTarget(backingDirectory.path)) return false;
     if (

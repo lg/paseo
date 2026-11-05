@@ -295,6 +295,17 @@ hides the row by the latest local intent, so a late remove or upsert from a supe
 does not flip it back. Tabs and layout are purged only once the undo window closes with the
 archive committed.
 
+An agent never runs in an archived workspace:
+
+- A message that unarchives an agent (from the app, CLI, MCP or another agent) restores its
+  archived workspace first, recreating the worktree if it is gone
+  (`sendPreparedPromptToAgent` in `packages/server/src/server/agent/agent-prompt.ts`). System
+  prompts that skip archived agents leave the workspace alone.
+- When reconciliation archives a workspace because its directory is missing, it archives the
+  workspace's agents too, like any other archive.
+- An archive re-reads which workspaces are active before running teardown commands and deleting
+  the worktree. An Unarchive pressed while the archive is still running keeps the worktree.
+
 Opening an agent from Archived does not change either archive state. An archived
 workspace has no layout to mount, so its route shows the selected agent's stored timeline with the
 workspace's **Unarchive** or **Restore** action in place of the composer

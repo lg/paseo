@@ -4657,6 +4657,7 @@ export class Session {
         prompt,
         messageId,
         runOptions,
+        restoreArchivedWorkspace: (workspaceId) => this.restoreWorkspaceIfArchived(workspaceId),
         // A typed or spoken message from the human answers any permission the
         // agent is blocked on.
         clearPendingPermissions: true,
@@ -6638,6 +6639,12 @@ export class Session {
       }
     }
     return this.workspaceArchiveOperations.withCheckout(checkoutPath, run);
+  }
+
+  private async restoreWorkspaceIfArchived(workspaceId: string): Promise<void> {
+    if ((await this.workspaceRegistry.get(workspaceId))?.archivedAt) {
+      await this.restoreWorkspaceAndEmit(workspaceId);
+    }
   }
 
   private async restoreWorkspaceAndEmit(workspaceId: string): Promise<void> {
@@ -9224,6 +9231,7 @@ export class Session {
           agentId,
           prompt,
           messageId: msg.messageId,
+          restoreArchivedWorkspace: (workspaceId) => this.restoreWorkspaceIfArchived(workspaceId),
           activeTurnBehavior: msg.activeTurnBehavior ?? "interrupt",
           sessionMode: msg.sessionMode,
           clearPendingPermissions: true,
