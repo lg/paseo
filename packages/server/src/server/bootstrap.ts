@@ -177,9 +177,12 @@ import { resolveWorkspaceIdForPath } from "./resolve-workspace-id-for-path.js";
 import {
   archiveByScope,
   archivePersistedWorkspaceRecord,
+  archiveWorkspaceContents,
   killTerminalsForWorkspace,
+  unarchiveWorkspaceContents,
   type ActiveWorkspaceRef,
 } from "./workspace-archive-service.js";
+import { createWorkspaceRecoveryService } from "./session/workspace-recovery/workspace-recovery-service.js";
 import { setupAutoArchiveOnMerge } from "./auto-archive-on-merge/index.js";
 import { wrapSessionMessage, type SessionOutboundMessage } from "./messages.js";
 import type { TerminalManager } from "../terminal/terminal-manager.js";
@@ -1075,6 +1078,22 @@ export async function createPaseoDaemon(
     scriptRuntimeStore.removeForWorkspace(workspaceId);
     releaseWorkspaceServicePortPlan(workspaceId);
   };
+  // A workspace archived because its directory is gone archives its agents too, like any other
+  // archive. Left live, they would run without a directory and keep the workspace out of the
+  // sidebar and the Archived group alike.
+  const archiveWorkspaceWithMissingDirectory = async (workspaceId: string): Promise<void> => {
+    teardownArchivedWorkspaceRuntime(workspaceId);
+    await archiveWorkspaceContents(
+      {
+        agentManager,
+        agentStorage,
+        killTerminalsForWorkspace: (id) =>
+          killTerminalsForWorkspace({ terminalManager, sessionLogger: logger }, id),
+        sessionLogger: logger,
+      },
+      workspaceId,
+    );
+  };
   const workspaceReconciliation = new WorkspaceReconciliationService({
     serverId,
     projectRegistry,
@@ -1082,7 +1101,7 @@ export async function createPaseoDaemon(
     logger,
     workspaceGitService,
     onProjectUpdate: (update) => wsServer?.publishProjectUpdate(update),
-    onWorkspaceArchived: teardownArchivedWorkspaceRuntime,
+    onWorkspaceArchived: archiveWorkspaceWithMissingDirectory,
     onWorkspacesChanged: async (workspaceIds) => {
       await fanOutReconciledWorkspaceUpdates({
         sessions: wsServer?.listSessions() ?? [],
@@ -1153,6 +1172,33 @@ export async function createPaseoDaemon(
         isPaseoOwnedWorktree: workspace.isPaseoOwnedWorktree,
         mainRepoRoot: workspace.mainRepoRoot,
       }));
+  };
+  // Sends that don't come from a client session (MCP tools, agent-to-agent messages) restore an
+  // archived workspace through this, then publish it to every session like a client's restore.
+  const workspaceRecovery = createWorkspaceRecoveryService({
+    paseoHome: config.paseoHome,
+    worktreesRoot: config.worktreesRoot,
+    getWorkspace: (workspaceId) => workspaceRegistry.get(workspaceId),
+    getProject: (projectId) => projectRegistry.get(projectId),
+    isDirectory: async (target) => (await stat(target).catch(() => null))?.isDirectory() ?? false,
+    unarchiveWorkspace: async (workspace) => {
+      await workspaceProvisioning.ensureWorkspaceRecordUnarchived(workspace);
+      await unarchiveWorkspaceContents(
+        { agentManager, agentStorage, sessionLogger: logger },
+        workspace,
+      );
+    },
+  });
+  const restoreArchivedWorkspaceExternal = async (workspaceId: string) => {
+    if (!(await workspaceRegistry.get(workspaceId))?.archivedAt) return;
+    await workspaceRecovery.restore(workspaceId);
+    const workspace = await workspaceRegistry.get(workspaceId);
+    if (!workspace) return;
+    await Promise.all(
+      (wsServer?.listSessions() ?? []).map((session) =>
+        session.refreshRecoveredWorkspaceForExternalMutation(workspace),
+      ),
+    );
   };
   const markWorkspaceArchivingExternal = (workspaceIds: Iterable<string>, archivingAt: string) => {
     const workspaceIdList = Array.from(workspaceIds);
@@ -1530,6 +1576,7 @@ export async function createPaseoDaemon(
     runtime: PaseoToolRuntimeContext,
   ): PaseoToolHostDependencies => ({
     finishSubscriptions: () => finishSubscriptions,
+    restoreArchivedWorkspace: restoreArchivedWorkspaceExternal,
     agentMessages: () => {
       if (!wsServer) throw new Error("Daemon is not accepting agent messages");
       return wsServer.agentMessages;
@@ -1895,6 +1942,7 @@ export async function createPaseoDaemon(
               pluginRuntime,
               orchestrationSkills,
               workspaceLabelService,
+              restoreArchivedWorkspaceExternal,
             );
             pluginRuntime.bindPaseoSessionHost(wsServer);
             await pluginRuntime.start();
