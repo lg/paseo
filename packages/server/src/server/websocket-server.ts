@@ -795,6 +795,7 @@ export class VoiceAssistantWebSocketServer {
     workspaceArchiveOperations?: WorkspaceArchiveOperations,
     pushNotifications?: PushNotifications,
     tunnelManager?: TunnelManager | null,
+    restoreArchivedWorkspace?: (workspaceId: string) => Promise<void>,
   ) {
     this.logger = logger.child({ module: "websocket-server" });
     this.workspaceSetupRuntime = workspaceSetupRuntime;
@@ -853,6 +854,7 @@ export class VoiceAssistantWebSocketServer {
           sessionMode: batch.sessionMode,
           clearPendingPermissions: batch.clearPendingPermissions,
           unarchive: batch.unarchive,
+          restoreArchivedWorkspace,
           runOptions: { clientMessageId: batch.messageIds[0] },
           logger: this.logger,
         });
