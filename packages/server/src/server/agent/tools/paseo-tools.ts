@@ -147,6 +147,7 @@ export interface PaseoToolHostDependencies {
   ) => Promise<PersistedWorkspaceRecord>;
   workspaceScripts?: Pick<WorkspaceScriptsService, "list" | "launch" | "stop">;
   markWorkspaceArchiving?: ArchiveDependencies["markWorkspaceArchiving"];
+  restoreArchivedWorkspace?: (workspaceId: string) => Promise<void>;
   clearWorkspaceArchiving?: ArchiveDependencies["clearWorkspaceArchiving"];
   createPaseoWorktree?: CreatePaseoWorktreeWorkflowFn;
   // Mints a fresh directory workspace for a cwd and returns its id.
@@ -2039,6 +2040,7 @@ function createToolCatalog(
         sessionMode,
         activeTurnBehavior,
         onDispatch: confirmDispatch,
+        restoreArchivedWorkspace: options.restoreArchivedWorkspace,
         logger: childLogger,
       }).catch((error) => {
         rejectNotification();

@@ -858,6 +858,32 @@ test("send_agent_message leaves an archived agent archived when its directory is
   }
 }, 30000);
 
+test("send_agent_message restores an archived workspace before waking its agent", async () => {
+  const cwd = tmpCwd();
+  try {
+    const created = await ctx.client.createAgent({
+      config: {
+        ...getFullAccessConfig("codex"),
+        cwd,
+      },
+    });
+    const workspaceId = created.workspaceId;
+    if (!workspaceId) throw new Error("Expected the agent to belong to a workspace");
+    expect((await ctx.client.archiveWorkspace(workspaceId)).error).toBeNull();
+
+    await ctx.client.sendMessage(created.id, "Say hello and nothing else");
+    const finalState = await ctx.client.waitForFinish(created.id, 120000);
+    expect(finalState.status).toBe("idle");
+
+    const workspaces = await ctx.client.fetchWorkspaces();
+    expect(workspaces.entries.map((entry) => entry.id)).toContain(workspaceId);
+    const refreshed = await ctx.client.fetchAgent({ agentId: created.id });
+    expect(refreshed?.agent.archivedAt).toBeNull();
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}, 180000);
+
 test("refresh_agent auto-unarchives archived agents", async () => {
   const cwd = tmpCwd();
   try {
