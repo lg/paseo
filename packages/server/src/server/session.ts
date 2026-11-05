@@ -278,7 +278,7 @@ import {
   type CreatePaseoWorktreeInput,
   type CreatePaseoWorktreeResult,
 } from "./paseo-worktree-service.js";
-import { countArchivedWorkspaces } from "./archived-workspace-count.js";
+import { selectArchivedWorkspaces } from "./archived-workspaces.js";
 import { WorkspaceAutoName } from "./workspace-auto-name.js";
 import {
   createPaseoWorktreeWorkflow as createWorktreeWorkflow,
@@ -3568,6 +3568,8 @@ export class Session {
         return this.handleWorkspaceRecoveryInspectRequest(msg);
       case "workspace.archived.count.request":
         return this.handleWorkspaceArchivedCountRequest(msg);
+      case "workspace.archived.list.request":
+        return this.handleWorkspaceArchivedListRequest(msg);
       case "workspace.recovery.restore.request":
         return this.handleWorkspaceRecoveryRestoreRequest(msg);
       case "workspace.archive.undo.request":
@@ -4538,17 +4540,47 @@ export class Session {
   private async handleWorkspaceArchivedCountRequest(
     request: Extract<SessionInboundMessage, { type: "workspace.archived.count.request" }>,
   ): Promise<void> {
-    const [agents, workspaces, projects] = await Promise.all([
-      // The same agents History serves, so the count matches the list the app builds from it.
-      this.listAgentPayloads({ includeArchived: true, includeUnavailablePersisted: true }),
+    const [workspaces, projects, agents] = await Promise.all([
       this.workspaceRegistry.list(),
       this.projectRegistry.list(),
+      this.agentStorage.list(),
     ]);
     this.emit({
       type: "workspace.archived.count.response",
       payload: {
         requestId: request.requestId,
-        count: countArchivedWorkspaces({ agents, workspaces, projects }),
+        count: selectArchivedWorkspaces({ workspaces, projects, agents }).length,
+      },
+    });
+  }
+
+  private async handleWorkspaceArchivedListRequest(
+    request: Extract<SessionInboundMessage, { type: "workspace.archived.list.request" }>,
+  ): Promise<void> {
+    const [workspaces, projects, agents] = await Promise.all([
+      this.workspaceRegistry.list(),
+      this.projectRegistry.list(),
+      this.agentStorage.list(),
+    ]);
+    const archived = selectArchivedWorkspaces({ workspaces, projects, agents });
+    const page = archived.slice(0, request.limit);
+    const projectById = new Map(projects.map((project) => [project.projectId, project]));
+    this.emit({
+      type: "workspace.archived.list.response",
+      payload: {
+        requestId: request.requestId,
+        workspaces: await Promise.all(
+          page.map(async ({ workspace, agentId }) => ({
+            workspaceId: workspace.workspaceId,
+            archivedAt: workspace.archivedAt,
+            agentId,
+            placement: await this.buildProjectPlacementForWorkspace(
+              workspace,
+              projectById.get(workspace.projectId),
+            ),
+          })),
+        ),
+        hasMore: archived.length > page.length,
       },
     });
   }

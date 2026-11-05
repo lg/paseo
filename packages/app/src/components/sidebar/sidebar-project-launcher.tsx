@@ -80,7 +80,7 @@ export function useLaunchableProjects(projects: SidebarProjectEntry[]): Launchab
   const serverIds = useMemo(() => hosts.map((host) => host.serverId), [hosts]);
   const supportsMultiplicityByServerId = useHostFeatureMap(serverIds, "workspaceMultiplicity");
   const workspaceCreatedAt = useSessionStore(useShallow(selectWorkspaceCreatedAt));
-  const { agents: history } = useAgentHistory();
+  const { agents: history } = useAgentHistory({});
   return useMemo(() => {
     // Hosts only report active workspaces, so archived ones come from History, dated by when
     // their agents started.

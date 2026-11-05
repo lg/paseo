@@ -112,6 +112,16 @@ export function clearWorkspaceArchivePending(input: {
   clearIntentOfKind(input, "archive");
 }
 
+/** True while any archive this client asked for is waiting on its host. */
+export function hasPendingWorkspaceArchives(): boolean {
+  for (const intents of intentsByServer.values()) {
+    for (const intent of intents.values()) {
+      if (intent.kind === "archive") return true;
+    }
+  }
+  return false;
+}
+
 export function isWorkspaceArchivePending(input: WorkspaceIntentTarget): boolean {
   return readIntent(input)?.kind === "archive";
 }
