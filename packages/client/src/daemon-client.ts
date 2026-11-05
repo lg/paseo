@@ -142,6 +142,7 @@ import type {
   PaseoConfigRevision,
   WorkspaceCreateRequest,
   WorkspaceRecoveryState,
+  ArchivedWorkspacePayload,
   PluginListItem,
   PluginLogEntry,
   PluginSourceStatusItem,
@@ -3862,6 +3863,18 @@ export class DaemonClient {
         message: { type: "workspace.archived.count.request" },
       });
     return payload.count;
+  }
+
+  async listArchivedWorkspaces(
+    limit: number,
+    requestId?: string,
+  ): Promise<{ workspaces: ArchivedWorkspacePayload[]; hasMore: boolean }> {
+    const payload =
+      await this.sendNamespacedCorrelatedSessionRequest<"workspace.archived.list.response">({
+        requestId,
+        message: { type: "workspace.archived.list.request", limit },
+      });
+    return { workspaces: payload.workspaces, hasMore: payload.hasMore };
   }
 
   async restoreWorkspace(workspaceId: string, requestId?: string): Promise<void> {

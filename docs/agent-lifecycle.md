@@ -274,7 +274,7 @@ children.
 
 `create_agent_request` can opt an agent into `autoArchive`. In that mode the daemon archives the agent after the first terminal turn event (`turn_completed`, `turn_failed`, or `turn_canceled`). When the agent owns an isolated workspace, auto-archive archives that workspace too; the managed worktree is removed when its final workspace reference is gone.
 
-An agent that archives itself with the MCP `archive_agent` tool is finishing its thread, usually because the user asked it to. When that leaves its workspace with no agents and no terminals, the tool archives the workspace as well. Otherwise the sidebar keeps a row that opens onto an empty workspace, and the Archived group skips it because the workspace is still listed. Pinned workspaces stay, and so do worktrees with uncommitted or unpushed work, since nobody is there to answer the warning the app shows before archiving one. Archiving another agent or closing a tab archives only the agent.
+An agent that archives itself with the MCP `archive_agent` tool is finishing its thread, usually because the user asked it to. When that leaves its workspace with no agents and no terminals, the tool archives the workspace as well. Otherwise the sidebar keeps a row that opens onto an empty workspace, and the Archived group doesn't list it because the workspace isn't archived. Pinned workspaces stay, and so do worktrees with uncommitted or unpushed work, since nobody is there to answer the warning the app shows before archiving one. Archiving another agent or closing a tab archives only the agent.
 
 Archiving runs through `AgentManager.archiveAgent` (`packages/server/src/server/agent/agent-manager.ts`):
 
@@ -288,8 +288,11 @@ Cascade is what keeps subagent fleets from outliving their orchestrator.
 
 Workspace archive is a separate lifecycle. Archiving or removing a worktree can close a surviving
 agent record without setting the agent's `archivedAt`, while its `workspaceId` still points at the
-archived workspace. Opening an agent from Archived must not infer workspace lifecycle from `agent.archivedAt`
-or mutate either lifecycle. The workspace route asks the daemon for authoritative recovery state;
+archived workspace. The sidebar's Archived group therefore lists archived workspace records
+(`workspace.archived.list`), not archived agents, and opens each one on its most recently updated
+agent. It leaves out archived workspaces with no agents, since deleting a workspace from the group
+deletes its agents and keeps the record. Opening an agent from Archived must not infer workspace
+lifecycle from `agent.archivedAt` or mutate either lifecycle. The workspace route asks the daemon for authoritative recovery state;
 the route exposes explicit Unarchive and Restore actions.
 
 Workspace archive is undoable from the archived toast, or with Cmd/Ctrl+Z, while the toast is up.
