@@ -14,8 +14,9 @@ import { join } from "node:path";
 
 import { createTestLogger } from "../../test-utils/test-logger.js";
 import { AgentManager } from "./agent-manager.js";
-import { waitForAgentRunStartWithTimeout } from "./agent-prompt.js";
+import { sendPreparedPromptToAgent, waitForAgentRunStartWithTimeout } from "./agent-prompt.js";
 import { ForegroundPromptStart } from "./agent-run-state.js";
+import type { AgentStorage, StoredAgentRecord } from "./agent-storage.js";
 import type {
   AgentClient,
   AgentRunResult,
@@ -377,4 +378,77 @@ test("schedule trigger identity survives the provider assigning a message ID", (
   expect(projectAgentMessages({ type: "user_message", text })).toEqual(
     projectAgentMessages({ type: "user_message", text, messageId: "provider-message" }),
   );
+});
+
+/**
+ * Storage and manager stand-ins for the send's archive handling. Loading the agent fails on
+ * purpose, which ends the send right after the archive decisions this covers.
+ */
+function archivedWorkspaceSend(
+  record: Pick<StoredAgentRecord, "id" | "workspaceId" | "archivedAt">,
+) {
+  const stored = { ...record };
+  const agentStorage = { get: async () => stored } as unknown as AgentStorage;
+  const agentManager = {
+    unarchiveSnapshot: vi.fn(async () => {
+      stored.archivedAt = null;
+      return true;
+    }),
+    notifyAgentState: vi.fn(),
+    archiveSnapshot: vi.fn(async () => ({})),
+    waitForAgentClose: async () => {
+      throw new Error("stopped after the archive decisions");
+    },
+  } as unknown as AgentManager;
+  // Restoring a workspace unarchives the agents archived with it.
+  const restoreArchivedWorkspace = vi.fn(async () => {
+    stored.archivedAt = null;
+  });
+  return { stored, agentStorage, agentManager, restoreArchivedWorkspace };
+}
+
+test("a message to an agent in an archived workspace restores the workspace first", async () => {
+  const send = archivedWorkspaceSend({
+    id: "agent-1",
+    workspaceId: "ws-archived",
+    archivedAt: "2026-11-04T21:26:35.786Z",
+  });
+
+  await expect(
+    sendPreparedPromptToAgent({
+      agentManager: send.agentManager,
+      agentStorage: send.agentStorage,
+      agentId: "agent-1",
+      prompt: "hello",
+      restoreArchivedWorkspace: send.restoreArchivedWorkspace,
+      logger: createTestLogger(),
+    }),
+  ).rejects.toThrow("stopped after the archive decisions");
+
+  expect(send.restoreArchivedWorkspace).toHaveBeenCalledWith("ws-archived");
+  // The restore brought the agent back with its workspace, so the send had nothing to unarchive.
+  expect(send.agentManager.unarchiveSnapshot).not.toHaveBeenCalled();
+  expect(send.stored.archivedAt).toBeNull();
+});
+
+test("a system prompt to an archived agent leaves its workspace archived", async () => {
+  const send = archivedWorkspaceSend({
+    id: "agent-1",
+    workspaceId: "ws-archived",
+    archivedAt: "2026-11-04T21:26:35.786Z",
+  });
+
+  const result = await sendPreparedPromptToAgent({
+    agentManager: send.agentManager,
+    agentStorage: send.agentStorage,
+    agentId: "agent-1",
+    prompt: "schedule fired",
+    unarchive: false,
+    restoreArchivedWorkspace: send.restoreArchivedWorkspace,
+    logger: createTestLogger(),
+  });
+
+  expect(result.disposition).toBe("turn_started");
+  expect(send.restoreArchivedWorkspace).not.toHaveBeenCalled();
+  expect(send.stored.archivedAt).not.toBeNull();
 });
