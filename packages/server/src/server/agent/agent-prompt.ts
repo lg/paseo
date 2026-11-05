@@ -230,6 +230,12 @@ export interface SendPromptToAgentParams {
    * schedule fires, notify-on-finish).
    */
   unarchive?: boolean;
+  /**
+   * Restores the workspace if it is archived, recreating its worktree when that is gone, and
+   * does nothing otherwise. A send that may unarchive the agent calls it first, so the agent never
+   * runs in an archived workspace. Every daemon surface passes one.
+   */
+  restoreArchivedWorkspace?: (workspaceId: string) => Promise<void>;
   /** See {@link StartAgentRunOptions.clearPendingPermissions}. */
   clearPendingPermissions?: boolean;
   logger: Logger;
@@ -329,7 +335,12 @@ export async function sendPreparedPromptToAgent(
 ): Promise<{ disposition: PromptDispatchDisposition }> {
   const unarchive = params.unarchive ?? true;
 
-  const record = await params.agentStorage.get(params.agentId);
+  let record = await params.agentStorage.get(params.agentId);
+  if (unarchive && record?.workspaceId && params.restoreArchivedWorkspace) {
+    // Restoring also unarchives the agents archived with the workspace, so read the record again.
+    await params.restoreArchivedWorkspace(record.workspaceId);
+    record = await params.agentStorage.get(params.agentId);
+  }
   let archivedAtToRestore: string | null = null;
   if (record?.archivedAt) {
     if (!unarchive) {
