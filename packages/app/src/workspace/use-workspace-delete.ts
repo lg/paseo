@@ -8,8 +8,8 @@ import { confirmDialog } from "@/utils/confirm-dialog";
 import { toErrorMessage } from "@/utils/error-messages";
 import { normalizeWorkspaceOpaqueId } from "@/utils/workspace-identity";
 import {
-  refetchAgentHistory,
-  removeWorkspaceFromHistoryCache,
+  refetchArchivedWorkspaces,
+  removeWorkspaceFromArchivedCaches,
 } from "@/workspace/archived-workspaces";
 
 const HISTORY_PAGE_LIMIT = 200;
@@ -84,12 +84,12 @@ export function useWorkspaceDelete(target: WorkspaceDeleteTarget): WorkspaceDele
       try {
         const deleted = await deleteWorkspaceAgents(client, { workspaceId, projectId });
         if (deleted === 0) throw new Error("The host has no agents for this workspace");
-        removeWorkspaceFromHistoryCache(queryClient, { serverId, workspaceId });
+        removeWorkspaceFromArchivedCaches(queryClient, { serverId, workspaceId });
       } catch (error) {
         toast.error(toErrorMessage(error));
       } finally {
         setPending(false);
-        refetchAgentHistory(queryClient);
+        refetchArchivedWorkspaces(queryClient);
       }
     })();
   }, [name, projectId, serverId, t, toast, workspaceId]);

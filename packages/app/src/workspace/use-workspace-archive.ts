@@ -15,8 +15,8 @@ import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { confirmDialog } from "@/utils/confirm-dialog";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import {
-  refetchAgentHistory,
-  removeWorkspaceFromHistoryCache,
+  refetchArchivedWorkspaces,
+  removeWorkspaceFromArchivedCaches,
 } from "@/workspace/archived-workspaces";
 import { DELETE_WORKSPACE_MESSAGE, deleteWorkspaceAgents } from "@/workspace/use-workspace-delete";
 import { archiveWorkspaceOptimistically } from "@/workspace/workspace-archive";
@@ -148,9 +148,9 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
       await archiveWorkspaceRecord(async (client) => {
         try {
           await deleteWorkspaceAgents(client, { workspaceId, projectId });
-          removeWorkspaceFromHistoryCache(queryClient, { serverId, workspaceId });
+          removeWorkspaceFromArchivedCaches(queryClient, { serverId, workspaceId });
         } finally {
-          refetchAgentHistory(queryClient);
+          refetchArchivedWorkspaces(queryClient);
         }
       });
     })();
