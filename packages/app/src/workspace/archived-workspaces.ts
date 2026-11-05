@@ -1,4 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
+import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
+import type {
+  ArchivedWorkspacePayload,
+  ProjectPlacementPayload,
+} from "@getpaseo/protocol/messages";
 import { allAgentHistoryQueryRootKey } from "@/hooks/agent-history-query-key";
 import type { AggregatedAgent } from "@/hooks/use-aggregated-agents";
 import { normalizeWorkspaceOpaqueId } from "@/utils/workspace-identity";
@@ -8,7 +13,7 @@ export interface ArchivedWorkspace {
   key: string;
   serverId: string;
   workspaceId: string;
-  /** The workspace's last archived agent. Opening it is what offers to unarchive the workspace. */
+  /** The workspace's latest agent. Opening it is what offers to unarchive the workspace. */
   agentId: string;
   name: string;
   branch: string | null;
@@ -18,13 +23,11 @@ export interface ArchivedWorkspace {
   archivedAt: Date;
 }
 
-type ProjectPlacement = NonNullable<AggregatedAgent["projectPlacement"]>;
-
 /**
- * History carries the workspace's stored name, which for an untitled workspace is often just the
+ * Placements carry the workspace's stored name, which for an untitled workspace is often just the
  * project name. The sidebar names those after their branch or folder, so this does too.
  */
-function historyWorkspaceName(placement: ProjectPlacement): string {
+function placementWorkspaceName(placement: ProjectPlacementPayload): string {
   if (placement.workspaceName && placement.workspaceName !== placement.projectName) {
     return placement.workspaceName;
   }
@@ -34,31 +37,94 @@ function historyWorkspaceName(placement: ProjectPlacement): string {
   return segments[segments.length - 1] ?? placement.projectName;
 }
 
-function archivedWorkspaceFromAgent(
-  agent: AggregatedAgent,
-  workspaceId: string,
-): ArchivedWorkspace | null {
-  const placement = agent.projectPlacement;
-  if (!placement || !agent.archivedAt) return null;
+function archivedWorkspace(input: {
+  serverId: string;
+  workspaceId: string;
+  agentId: string;
+  placement: ProjectPlacementPayload;
+  archivedAt: Date;
+}): ArchivedWorkspace {
+  const { placement } = input;
   const { checkout } = placement;
   return {
-    key: `${agent.serverId}:${workspaceId}`,
-    serverId: agent.serverId,
-    workspaceId,
-    agentId: agent.id,
-    name: historyWorkspaceName(placement),
+    key: `${input.serverId}:${input.workspaceId}`,
+    serverId: input.serverId,
+    workspaceId: input.workspaceId,
+    agentId: input.agentId,
+    name: placementWorkspaceName(placement),
     branch: checkout.currentBranch,
     // The daemon fills projectKey with the project id.
     projectId: placement.projectKey,
     projectName: placement.projectName,
     iconWorkingDir: checkout.mainRepoRoot ?? checkout.worktreeRoot ?? checkout.cwd,
-    archivedAt: agent.archivedAt,
+    archivedAt: input.archivedAt,
   };
 }
 
+export function archivedWorkspaceFromPayload(
+  serverId: string,
+  payload: ArchivedWorkspacePayload,
+): ArchivedWorkspace {
+  return archivedWorkspace({
+    serverId,
+    workspaceId: payload.workspaceId,
+    agentId: payload.agentId,
+    placement: payload.placement,
+    archivedAt: new Date(payload.archivedAt),
+  });
+}
+
+export function sortByNewestArchive(workspaces: ArchivedWorkspace[]): ArchivedWorkspace[] {
+  return workspaces.sort((left, right) => right.archivedAt.getTime() - left.archivedAt.getTime());
+}
+
+export interface ArchivedWorkspaceList {
+  workspaces: ArchivedWorkspace[];
+  /** Some host has older archived workspaces past the requested limit. */
+  hasMore: boolean;
+}
+
+export type ArchivedWorkspaceListClient = Pick<DaemonClient, "listArchivedWorkspaces">;
+
+const ARCHIVED_WORKSPACES_QUERY_ROOT = ["archivedWorkspaces"] as const;
+
+export function archivedWorkspacesQueryKey(serverIds: readonly string[], limit: number) {
+  return [...ARCHIVED_WORKSPACES_QUERY_ROOT, [...serverIds].sort(), limit] as const;
+}
+
 /**
- * The workspaces behind History's archived agents, newest archive first. A workspace still listed
- * is skipped, since closing a tab archives its agent without archiving the workspace.
+ * The newest `limit` archived workspaces from each host, merged newest first. A host that fails
+ * leaves its rows out rather than blanking the others.
+ */
+export async function fetchArchivedWorkspaces(input: {
+  hosts: readonly { serverId: string; client: ArchivedWorkspaceListClient }[];
+  limit: number;
+}): Promise<ArchivedWorkspaceList> {
+  const results = await Promise.allSettled(
+    input.hosts.map(async ({ serverId, client }) => ({
+      serverId,
+      page: await client.listArchivedWorkspaces(input.limit),
+    })),
+  );
+  const pages = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+  if (pages.length === 0 && input.hosts.length > 0) {
+    throw new Error("No connected hosts could list archived workspaces");
+  }
+  return {
+    workspaces: sortByNewestArchive(
+      pages.flatMap(({ serverId, page }) =>
+        page.workspaces.map((payload) => archivedWorkspaceFromPayload(serverId, payload)),
+      ),
+    ),
+    hasMore: pages.some(({ page }) => page.hasMore),
+  };
+}
+
+// COMPAT(archivedWorkspaceList): added in v0.15.1, remove after 2027-05-04 with the History path.
+/**
+ * For hosts that can't list archived workspaces: the workspaces behind History's archived agents,
+ * newest archive first. A workspace still listed is skipped, since closing a tab archives its agent
+ * without archiving the workspace.
  */
 export function archivedWorkspacesFromHistory(
   agents: readonly AggregatedAgent[],
@@ -72,12 +138,19 @@ export function archivedWorkspacesFromHistory(
     if (listedWorkspaceKeys.has(key)) continue;
     const existing = byKey.get(key);
     if (existing && existing.archivedAt >= agent.archivedAt) continue;
-    const workspace = archivedWorkspaceFromAgent(agent, workspaceId);
-    if (workspace) byKey.set(key, workspace);
+    if (!agent.projectPlacement) continue;
+    byKey.set(
+      key,
+      archivedWorkspace({
+        serverId: agent.serverId,
+        workspaceId,
+        agentId: agent.id,
+        placement: agent.projectPlacement,
+        archivedAt: agent.archivedAt,
+      }),
+    );
   }
-  return [...byKey.values()].sort(
-    (left, right) => right.archivedAt.getTime() - left.archivedAt.getTime(),
-  );
+  return sortByNewestArchive([...byKey.values()]);
 }
 
 /**
@@ -110,14 +183,36 @@ interface AgentHistoryCache {
 }
 
 /**
- * Marks a workspace's agents archived in the cached History pages, so the workspace shows up as
- * archived right away instead of after the daemon answers and History refetches.
+ * Shows a workspace as archived right away instead of after the daemon answers and the lists
+ * refetch: a row at the top of the archived list, and its agents marked archived in the cached
+ * History pages that hosts without the list still build it from. Without a placement and an agent
+ * to open there is no row to draw, so it waits for the refetch.
  */
-export function markWorkspaceArchivedInHistoryCache(
+export function markWorkspaceArchivedInCaches(
   queryClient: QueryClient,
-  input: { serverId: string; workspaceId: string; archivedAt: Date },
+  input: {
+    serverId: string;
+    workspaceId: string;
+    archivedAt: Date;
+    placement: ProjectPlacementPayload | null;
+    agentId: string | null;
+  },
 ): void {
   const workspaceId = normalizeWorkspaceOpaqueId(input.workspaceId) ?? input.workspaceId;
+  const { placement, agentId } = input;
+  if (placement && agentId) {
+    const row = archivedWorkspace({
+      serverId: input.serverId,
+      workspaceId,
+      agentId,
+      placement,
+      archivedAt: input.archivedAt,
+    });
+    updateArchivedListCache(queryClient, (workspaces) => [
+      row,
+      ...workspaces.filter((workspace) => workspace.key !== row.key),
+    ]);
+  }
   updateHistoryCacheAgents(queryClient, (agents) =>
     agents.map((agent) =>
       agent.serverId === input.serverId &&
@@ -129,18 +224,31 @@ export function markWorkspaceArchivedInHistoryCache(
   );
 }
 
-/** Drops a deleted workspace's agents from the cached History pages, which takes its row away. */
-export function removeWorkspaceFromHistoryCache(
+/** Takes a deleted workspace's row out of the archived list and its agents out of History. */
+export function removeWorkspaceFromArchivedCaches(
   queryClient: QueryClient,
   input: { serverId: string; workspaceId: string },
 ): void {
   const workspaceId = normalizeWorkspaceOpaqueId(input.workspaceId) ?? input.workspaceId;
+  updateArchivedListCache(queryClient, (workspaces) =>
+    workspaces.filter((workspace) => workspace.key !== `${input.serverId}:${workspaceId}`),
+  );
   updateHistoryCacheAgents(queryClient, (agents) =>
     agents.filter(
       (agent) =>
         agent.serverId !== input.serverId ||
         normalizeWorkspaceOpaqueId(agent.workspaceId) !== workspaceId,
     ),
+  );
+}
+
+function updateArchivedListCache(
+  queryClient: QueryClient,
+  updateWorkspaces: (workspaces: ArchivedWorkspace[]) => ArchivedWorkspace[],
+): void {
+  queryClient.setQueriesData<ArchivedWorkspaceList>(
+    { queryKey: ARCHIVED_WORKSPACES_QUERY_ROOT },
+    (current) => current && { ...current, workspaces: updateWorkspaces(current.workspaces) },
   );
 }
 
@@ -159,6 +267,7 @@ function updateHistoryCacheAgents(
   );
 }
 
-export function refetchAgentHistory(queryClient: QueryClient): void {
+export function refetchArchivedWorkspaces(queryClient: QueryClient): void {
+  void queryClient.invalidateQueries({ queryKey: ARCHIVED_WORKSPACES_QUERY_ROOT });
   void queryClient.invalidateQueries({ queryKey: allAgentHistoryQueryRootKey() });
 }

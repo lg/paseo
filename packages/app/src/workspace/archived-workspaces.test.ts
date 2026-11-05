@@ -1,23 +1,49 @@
 import { QueryClient } from "@tanstack/react-query";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
+import type { ProjectPlacementPayload } from "@getpaseo/protocol/messages";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearWorkspaceArchivePending } from "@/contexts/session-workspace-upserts";
 import { queryClient } from "@/data/query-client";
 import { allAgentHistoryQueryKey } from "@/hooks/agent-history-query-key";
 import type { AggregatedAgent } from "@/hooks/use-aggregated-agents";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
-import { useSessionStore, type WorkspaceDescriptor } from "@/stores/session-store";
+import { type Agent, useSessionStore, type WorkspaceDescriptor } from "@/stores/session-store";
 import { seedSessionHosts } from "@/test/seed-session";
 import {
+  type ArchivedWorkspaceList,
+  type ArchivedWorkspaceListClient,
   archivedDayKey,
   archivedDayLabel,
+  archivedWorkspaceFromPayload,
   archivedWorkspacesFromHistory,
-  markWorkspaceArchivedInHistoryCache,
-  removeWorkspaceFromHistoryCache,
+  archivedWorkspacesQueryKey,
+  fetchArchivedWorkspaces,
+  markWorkspaceArchivedInCaches,
+  removeWorkspaceFromArchivedCaches,
 } from "@/workspace/archived-workspaces";
 import { archiveWorkspaceOptimistically } from "@/workspace/workspace-archive";
 
 const SERVER_ID = "archived-workspaces-test";
+
+function placement(
+  workspaceId: string,
+  workspaceName: string = workspaceId,
+): ProjectPlacementPayload {
+  return {
+    projectKey: "project-1",
+    projectName: "Project",
+    workspaceName,
+    checkout: {
+      cwd: `/repo/project/${workspaceId}`,
+      isGit: true,
+      currentBranch: `branch-${workspaceId}`,
+      remoteUrl: null,
+      worktreeRoot: `/repo/project/${workspaceId}`,
+      isPaseoOwnedWorktree: true,
+      mainRepoRoot: "/repo/project",
+    },
+  };
+}
 
 function agent(input: {
   id: string;
@@ -31,20 +57,7 @@ function agent(input: {
     serverLabel: SERVER_ID,
     workspaceId: input.workspaceId,
     archivedAt: input.archivedAt ? new Date(input.archivedAt) : null,
-    projectPlacement: {
-      projectKey: "project-1",
-      projectName: "Project",
-      workspaceName: input.workspaceName ?? input.workspaceId,
-      checkout: {
-        cwd: `/repo/project/${input.workspaceId}`,
-        isGit: true,
-        currentBranch: `branch-${input.workspaceId}`,
-        remoteUrl: null,
-        worktreeRoot: `/repo/project/${input.workspaceId}`,
-        isPaseoOwnedWorktree: true,
-        mainRepoRoot: "/repo/project",
-      },
-    },
+    projectPlacement: placement(input.workspaceId, input.workspaceName),
   } as AggregatedAgent;
 }
 
@@ -103,8 +116,99 @@ describe("archivedWorkspacesFromHistory", () => {
   });
 });
 
-describe("markWorkspaceArchivedInHistoryCache", () => {
-  it("marks only that workspace's unarchived agents", () => {
+function listRow(workspaceId: string, archivedAt: string) {
+  return archivedWorkspaceFromPayload(SERVER_ID, {
+    workspaceId,
+    archivedAt,
+    agentId: `agent-${workspaceId}`,
+    placement: placement(workspaceId),
+  });
+}
+
+describe("fetchArchivedWorkspaces", () => {
+  function host(
+    serverId: string,
+    page: Awaited<ReturnType<ArchivedWorkspaceListClient["listArchivedWorkspaces"]>> | Error,
+  ) {
+    const listArchivedWorkspaces = vi.fn(async () => {
+      if (page instanceof Error) throw page;
+      return page;
+    });
+    return { serverId, client: { listArchivedWorkspaces }, listArchivedWorkspaces };
+  }
+
+  it("merges each host's newest archives, newest first, and leaves out a host that fails", async () => {
+    const a = host("a", {
+      workspaces: [
+        {
+          workspaceId: "a2",
+          archivedAt: "2026-10-03T10:00:00Z",
+          agentId: "x",
+          placement: placement("a2"),
+        },
+        {
+          workspaceId: "a1",
+          archivedAt: "2026-10-01T10:00:00Z",
+          agentId: "y",
+          placement: placement("a1"),
+        },
+      ],
+      hasMore: true,
+    });
+    const b = host("b", {
+      workspaces: [
+        {
+          workspaceId: "b1",
+          archivedAt: "2026-10-02T10:00:00Z",
+          agentId: "z",
+          placement: placement("b1"),
+        },
+      ],
+      hasMore: false,
+    });
+    const broken = host("broken", new Error("offline"));
+
+    const list = await fetchArchivedWorkspaces({ hosts: [a, b, broken], limit: 2 });
+
+    expect(a.listArchivedWorkspaces).toHaveBeenCalledWith(2);
+    expect(list.workspaces.map((workspace) => workspace.key)).toEqual(["a:a2", "b:b1", "a:a1"]);
+    expect(list.workspaces[0]).toMatchObject({ agentId: "x", name: "a2", branch: "branch-a2" });
+    expect(list.hasMore).toBe(true);
+  });
+
+  it("fails when every host fails", async () => {
+    await expect(
+      fetchArchivedWorkspaces({ hosts: [host("a", new Error("offline"))], limit: 2 }),
+    ).rejects.toThrow();
+  });
+});
+
+describe("markWorkspaceArchivedInCaches", () => {
+  it("puts the workspace at the top of the archived list", () => {
+    const client = new QueryClient();
+    const key = archivedWorkspacesQueryKey([SERVER_ID], 100);
+    client.setQueryData<ArchivedWorkspaceList>(key, {
+      workspaces: [listRow("w0", "2026-10-01T10:00:00Z")],
+      hasMore: false,
+    });
+    const archivedAt = new Date("2026-10-10T10:00:00Z");
+
+    markWorkspaceArchivedInCaches(client, {
+      serverId: SERVER_ID,
+      workspaceId: "w1",
+      archivedAt,
+      placement: placement("w1"),
+      agentId: "a1",
+    });
+
+    const list = client.getQueryData<ArchivedWorkspaceList>(key);
+    expect(list?.workspaces.map((workspace) => [workspace.key, workspace.agentId])).toEqual([
+      [`${SERVER_ID}:w1`, "a1"],
+      [`${SERVER_ID}:w0`, "agent-w0"],
+    ]);
+  });
+
+  it("marks only that workspace's unarchived agents in History", () => {
     const client = new QueryClient();
     const key = allAgentHistoryQueryKey([SERVER_ID]);
     const earlier = "2026-10-01T10:00:00Z";
@@ -121,10 +225,12 @@ describe("markWorkspaceArchivedInHistoryCache", () => {
     });
     const archivedAt = new Date("2026-10-10T10:00:00Z");
 
-    markWorkspaceArchivedInHistoryCache(client, {
+    markWorkspaceArchivedInCaches(client, {
       serverId: SERVER_ID,
       workspaceId: "w1",
       archivedAt,
+      placement: null,
+      agentId: null,
     });
 
     const agents = client.getQueryData<{ pages: { agents: AggregatedAgent[] }[] }>(key)?.pages[0]
@@ -133,8 +239,22 @@ describe("markWorkspaceArchivedInHistoryCache", () => {
   });
 });
 
-describe("removeWorkspaceFromHistoryCache", () => {
-  it("drops only that workspace's agents", () => {
+describe("removeWorkspaceFromArchivedCaches", () => {
+  it("drops only that workspace's row from the archived list", () => {
+    const client = new QueryClient();
+    const key = archivedWorkspacesQueryKey([SERVER_ID], 100);
+    client.setQueryData<ArchivedWorkspaceList>(key, {
+      workspaces: [listRow("w1", "2026-10-02T10:00:00Z"), listRow("w2", "2026-10-01T10:00:00Z")],
+      hasMore: false,
+    });
+
+    removeWorkspaceFromArchivedCaches(client, { serverId: SERVER_ID, workspaceId: "w1" });
+
+    const list = client.getQueryData<ArchivedWorkspaceList>(key);
+    expect(list?.workspaces.map((workspace) => workspace.workspaceId)).toEqual(["w2"]);
+  });
+
+  it("drops only that workspace's agents from History", () => {
     const client = new QueryClient();
     const key = allAgentHistoryQueryKey([SERVER_ID]);
     const archivedAt = "2026-10-01T10:00:00Z";
@@ -150,7 +270,7 @@ describe("removeWorkspaceFromHistoryCache", () => {
       ],
     });
 
-    removeWorkspaceFromHistoryCache(client, { serverId: SERVER_ID, workspaceId: "w1" });
+    removeWorkspaceFromArchivedCaches(client, { serverId: SERVER_ID, workspaceId: "w1" });
 
     const agents = client.getQueryData<{ pages: { agents: AggregatedAgent[] }[] }>(key)?.pages[0]
       ?.agents;
@@ -178,16 +298,43 @@ describe("archiving a workspace", () => {
       lastUserMessageAt: null,
       diffStat: null,
       scripts: [],
+      project: placement("w1"),
     };
   }
+
+  function sessionAgent(id: string, workspaceId: string, updatedAt: string): Agent {
+    return {
+      id,
+      workspaceId,
+      updatedAt: new Date(updatedAt),
+      status: "idle",
+      turn: { phase: "closed" },
+      pendingPermissions: [],
+    } as unknown as Agent;
+  }
+
+  const listKey = archivedWorkspacesQueryKey([SERVER_ID], 100);
 
   beforeEach(() => {
     seedSessionHosts([SERVER_ID]);
     useSessionStore.getState().initializeSession(SERVER_ID, {} as DaemonClient);
     getHostRuntimeStore().acceptWorkspaceSnapshots(SERVER_ID, [workspace()]);
+    useSessionStore
+      .getState()
+      .setAgents(
+        SERVER_ID,
+        new Map(
+          [
+            sessionAgent("older", "w1", "2026-10-01T10:00:00Z"),
+            sessionAgent("latest", "w1", "2026-10-02T10:00:00Z"),
+            sessionAgent("elsewhere", "w2", "2026-10-03T10:00:00Z"),
+          ].map((entry) => [entry.id, entry]),
+        ),
+      );
     queryClient.setQueryData(historyKey, {
       pages: [{ agents: [agent({ id: "a1", workspaceId: "w1" })] }],
     });
+    queryClient.setQueryData<ArchivedWorkspaceList>(listKey, { workspaces: [], hasMore: false });
   });
 
   afterEach(() => {
@@ -197,7 +344,7 @@ describe("archiving a workspace", () => {
     queryClient.clear();
   });
 
-  it("shows it as archived in History as soon as it leaves the sidebar", async () => {
+  it("shows it as archived as soon as it leaves the sidebar", async () => {
     let release: () => void = () => {};
     const archiveWorkspace = vi.fn(
       () =>
@@ -216,11 +363,17 @@ describe("archiving a workspace", () => {
         ?.agents ?? [];
     expect(keys(agents)).toEqual(["w1"]);
     expect(queryClient.getQueryState(historyKey)?.isInvalidated).toBe(false);
+    const list = queryClient.getQueryData<ArchivedWorkspaceList>(listKey);
+    expect(list?.workspaces.map((entry) => [entry.workspaceId, entry.agentId])).toEqual([
+      ["w1", "latest"],
+    ]);
+    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false);
 
     release();
     await archive;
 
     expect(queryClient.getQueryState(historyKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
   });
 });
 

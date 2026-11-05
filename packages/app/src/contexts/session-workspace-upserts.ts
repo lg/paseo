@@ -48,6 +48,10 @@ export function clearWorkspaceArchivePending(input: {
   }
 }
 
+export function hasPendingWorkspaceArchives(): boolean {
+  return pendingWorkspaceArchivesByServer.size > 0;
+}
+
 export function isWorkspaceArchivePending(input: {
   serverId: string;
   workspaceId?: string | null;

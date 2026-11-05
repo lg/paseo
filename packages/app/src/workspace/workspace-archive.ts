@@ -3,13 +3,13 @@ import {
   clearWorkspaceArchivePending,
   markWorkspaceArchivePending,
 } from "@/contexts/session-workspace-upserts";
-import { useSessionStore, type WorkspaceDescriptor } from "@/stores/session-store";
+import { type Agent, useSessionStore, type WorkspaceDescriptor } from "@/stores/session-store";
 import { resolveWorkspaceMapKeyByIdentity } from "@/utils/workspace-identity";
 import { i18n } from "@/i18n/i18next";
 import { queryClient } from "@/data/query-client";
 import {
-  markWorkspaceArchivedInHistoryCache,
-  refetchAgentHistory,
+  markWorkspaceArchivedInCaches,
+  refetchArchivedWorkspaces,
 } from "@/workspace/archived-workspaces";
 
 export interface WorkspaceArchiveTarget {
@@ -46,7 +46,8 @@ function isWorkspaceArchiveFailure(error: unknown): error is WorkspaceArchiveFai
 function hideWorkspaceOptimistically(
   workspace: WorkspaceArchiveTarget,
 ): OptimisticWorkspaceArchiveSnapshot {
-  const workspaces = useSessionStore.getState().sessions[workspace.serverId]?.workspaces;
+  const session = useSessionStore.getState().sessions[workspace.serverId];
+  const workspaces = session?.workspaces;
   const workspaceKey = resolveWorkspaceMapKeyByIdentity({
     workspaces,
     workspaceId: workspace.workspaceId,
@@ -56,9 +57,27 @@ function hideWorkspaceOptimistically(
     serverId: workspace.serverId,
     workspaceId: workspace.workspaceId,
   });
-  markWorkspaceArchivedInHistoryCache(queryClient, { ...workspace, archivedAt: new Date() });
+  markWorkspaceArchivedInCaches(queryClient, {
+    ...workspace,
+    archivedAt: new Date(),
+    placement: snapshot?.project ?? null,
+    agentId: latestWorkspaceAgentId(session?.agents, snapshot?.id ?? workspace.workspaceId),
+  });
   getHostRuntimeStore().removeWorkspaceSnapshot(workspace.serverId, workspace.workspaceId);
   return { workspace: snapshot };
+}
+
+/** The agent the daemon will open the archived workspace on: its most recently updated one. */
+function latestWorkspaceAgentId(
+  agents: ReadonlyMap<string, Agent> | undefined,
+  workspaceId: string,
+): string | null {
+  let latest: Agent | null = null;
+  for (const agent of agents?.values() ?? []) {
+    if (agent.workspaceId !== workspaceId) continue;
+    if (!latest || agent.updatedAt > latest.updatedAt) latest = agent;
+  }
+  return latest?.id ?? null;
 }
 
 function restoreOptimisticallyHiddenWorkspace(input: {
@@ -104,8 +123,8 @@ export async function archiveWorkspaceOptimistically(input: {
     });
     throw error;
   } finally {
-    // History now has the daemon's answer: the archived agents, or none after a failure.
-    refetchAgentHistory(queryClient);
+    // The daemon has answered: the workspace is archived, or it isn't after a failure.
+    refetchArchivedWorkspaces(queryClient);
   }
 }
 
