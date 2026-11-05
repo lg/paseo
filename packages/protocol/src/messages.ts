@@ -1172,6 +1172,13 @@ export const WorkspaceArchivedCountRequestSchema = z.object({
   requestId: z.string(),
 });
 
+export const WorkspaceArchivedListRequestSchema = z.object({
+  type: z.literal("workspace.archived.list.request"),
+  requestId: z.string(),
+  /** The newest archived workspaces to return. The app asks for more as the user scrolls. */
+  limit: z.number().int().positive(),
+});
+
 export const WorkspaceRecoveryRestoreRequestSchema = z.object({
   type: z.literal("workspace.recovery.restore.request"),
   workspaceId: z.string(),
@@ -3561,6 +3568,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   WorkspaceRecoveryRestoreRequestSchema,
   WorkspaceArchiveUndoRequestSchema,
   WorkspaceArchivedCountRequestSchema,
+  WorkspaceArchivedListRequestSchema,
   SetVoiceModeMessageSchema,
   SendAgentMessageRequestSchema,
   WaitForFinishRequestSchema,
@@ -3945,6 +3953,8 @@ export const ServerInfoStatusPayloadSchema = z
         workspaceBaseBranch: z.boolean().optional(),
         // COMPAT(archivedWorkspaceCount): added in v0.13.0, remove gate after 2027-04-26.
         archivedWorkspaceCount: z.boolean().optional(),
+        // COMPAT(archivedWorkspaceList): added in v0.15.1, remove gate after 2027-05-04.
+        archivedWorkspaceList: z.boolean().optional(),
         // COMPAT(scheduleUpdates): added in v0.14.1, remove gate after 2027-05-01.
         scheduleUpdates: z.boolean().optional(),
         // COMPAT(workspaceSetupRun): added in v0.8.0, remove gate after 2027-09-02.
@@ -4329,6 +4339,26 @@ export const ProjectPlacementPayloadSchema = z.object({
   projectName: z.string(),
   workspaceName: z.string().nullable().optional(),
   checkout: ProjectCheckoutLitePayloadSchema,
+});
+
+export const ArchivedWorkspacePayloadSchema = z.object({
+  workspaceId: z.string(),
+  archivedAt: z.string(),
+  /** The workspace's most recently updated agent, archived or not. */
+  agentId: z.string(),
+  placement: ProjectPlacementPayloadSchema,
+});
+
+export type ArchivedWorkspacePayload = z.infer<typeof ArchivedWorkspacePayloadSchema>;
+
+export const WorkspaceArchivedListResponseSchema = z.object({
+  type: z.literal("workspace.archived.list.response"),
+  payload: z.object({
+    requestId: z.string(),
+    /** Newest archive first. */
+    workspaces: z.array(ArchivedWorkspacePayloadSchema),
+    hasMore: z.boolean(),
+  }),
 });
 
 export const WorkspaceScriptLifecycleSchema = z.enum(["running", "stopped"]);
@@ -7444,6 +7474,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   WorkspaceRecoveryRestoreResponseSchema,
   WorkspaceArchiveUndoResponseSchema,
   WorkspaceArchivedCountResponseSchema,
+  WorkspaceArchivedListResponseSchema,
   WaitForFinishResponseMessageSchema,
   AgentPermissionRequestMessageSchema,
   AgentPermissionResolvedMessageSchema,
