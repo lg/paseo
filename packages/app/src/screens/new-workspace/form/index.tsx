@@ -661,6 +661,10 @@ const styles = StyleSheet.create((theme) => ({
   desktopRow: {
     flexDirection: "row",
     alignItems: "center",
+    // A narrow content area, such as a tablet in portrait beside the sidebar, moves the badges
+    // that don't fit onto a second line rather than truncating every label.
+    flexWrap: "wrap",
+    rowGap: theme.spacing[1],
     minHeight: FIELD_BADGE_HEIGHT,
     // Matches the gap between the composer and the Import session pill below it.
     marginBottom: theme.spacing[4],
