@@ -1173,7 +1173,7 @@ export const ko: TranslationResources = {
       deleting: "삭제하는 중...",
     },
     noTasks: {
-      title: "현재 작업이 없습니다",
+      title: "더 할 일이 없습니다",
     },
     filterEmpty: {
       title: "일치하는 워크스페이스가 없습니다",

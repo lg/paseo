@@ -1179,7 +1179,7 @@ export const ja: TranslationResources = {
       deleting: "削除中...",
     },
     noTasks: {
-      title: "現在のタスクはありません",
+      title: "やることはもうありません",
     },
     filterEmpty: {
       title: "一致するワークスペースがありません",
