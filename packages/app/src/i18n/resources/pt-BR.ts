@@ -1270,9 +1270,6 @@ export const ptBR: TranslationResources = {
       whatsNew: "Novidades",
       appName: "Paseo",
     },
-    sections: {
-      search: "Buscar",
-    },
     worktreeSetup: {
       title: "Configurar scripts de worktree",
       description:

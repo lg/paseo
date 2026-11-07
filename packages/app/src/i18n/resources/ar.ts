@@ -1244,9 +1244,6 @@ export const ar: TranslationResources = {
       whatsNew: "ما الجديد",
       appName: "Paseo",
     },
-    sections: {
-      search: "بحث",
-    },
     worktreeSetup: {
       title: "إعداد البرامج النصية لشجرة العمل",
       description:
