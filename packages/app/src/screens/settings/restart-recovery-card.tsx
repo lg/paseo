@@ -12,8 +12,7 @@ import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useHostFeature } from "@/runtime/host-features";
 import { useHostRuntimeIsConnected } from "@/runtime/host-runtime";
 import { settingsStyles } from "@/styles/settings";
-
-const DEFAULT_RESUME_PROMPT = "Resume working.";
+import { DEFAULT_RESUME_PROMPT } from "@getpaseo/protocol/restart-recovery";
 
 // COMPAT(restartRecovery): added in v0.14.0, remove gate after 2027-04-28.
 export function RestartRecoveryCard({ serverId }: { serverId: string }) {

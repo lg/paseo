@@ -21,6 +21,7 @@ import type {
 import { ProviderOverrideSchema } from "./agent/provider-launch-config.js";
 import { AgentProviderSchema } from "@getpaseo/protocol/provider-manifest";
 import { hashDaemonPassword } from "./auth.js";
+import { DEFAULT_RESUME_PROMPT } from "@getpaseo/protocol/restart-recovery";
 import { resolveSpeechConfig } from "./speech/speech-config-resolver.js";
 import { readSpeechSettings } from "./speech/speech-settings.js";
 import { mergeHostnames, parseHostnamesEnv, type HostnamesConfig } from "./hostnames.js";
@@ -834,6 +835,6 @@ function resolveSpeechOverrideControlledPaths(
 function resolveRestartRecoveryConfig(agents: PersistedConfig["agents"]) {
   return {
     resumeOnStartup: agents?.resumeOnStartup ?? false,
-    resumePrompt: agents?.resumePrompt ?? "Resume working.",
+    resumePrompt: agents?.resumePrompt ?? DEFAULT_RESUME_PROMPT,
   };
 }
