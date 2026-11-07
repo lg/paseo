@@ -59,6 +59,7 @@ describe("summarizeShellCommand", () => {
     ],
     [`ssh -o BatchMode=yes -J amd5950x claws@10.0.1.194 'pmset -g'`, "10.0.1.194", "pmset -g"],
     [`ssh -T lg-llm uptime`, "lg-llm", "uptime"],
+    [`K="-i ~/.ssh/key"; ssh $K lg@10.0.1.111 'nvidia-smi -L'`, "10.0.1.111", "nvidia-smi -L"],
     [`ssh lg-llm '\nset -e\ncd ~/bench\n./run.sh --fast\n'`, "lg-llm", "./run.sh --fast"],
     [
       `ssh lg-llm 'sudo docker exec qwen-tp2a sh -c "ls /dev/nvidia* 2>&1 | head -3"'`,
@@ -67,8 +68,46 @@ describe("summarizeShellCommand", () => {
     ],
     [`docker exec -w /app web bun test`, "web", "bun test"],
     [`cd /tmp && ssh lg-llm 'uptime'`, "lg-llm", "uptime"],
+    [
+      `ssh lg-llm '\ncd ~/lg-llm; set -a; . ./.env 2>/dev/null; set +a\ndocker exec lg-llm-postgres psql -U litellm -c "select 1"\n'`,
+      "lg-llm › lg-llm-postgres",
+      'psql -U litellm -c "select 1"',
+    ],
+    [
+      `ssh lg-llm 'ls ~/patch/; docker ps | grep qwen\ndocker exec qwen-tp2a sed -n 480,640p cache.py'`,
+      "lg-llm › qwen-tp2a",
+      "ls ~/patch/; docker ps | grep qwen",
+    ],
+    [
+      `ssh lg-llm 'F=~/patch/cache.py; sed -n 649,700p $F; docker exec qwen-tp2a grep -n flush cache.py'`,
+      "lg-llm › qwen-tp2a",
+      "sed -n 649,700p $F; docker exec qwen-tp2a grep -n flush cache.py",
+    ],
+    [
+      `scp -q /tmp/q.sql lg-llm:/tmp/q.sql && ssh lg-llm "docker exec lg-llm-postgres psql -f /tmp/q.sql"`,
+      "lg-llm › lg-llm-postgres",
+      `scp -q /tmp/q.sql lg-llm:/tmp/q.sql && ssh lg-llm "docker exec lg-llm-postgres psql -f /tmp/q.sql"`,
+    ],
   ])("shows where %j runs", (command, target, expected) => {
     expect(summarizeShellCommand(command, cwd)).toEqual({ target, command: expected });
+  });
+
+  it("ignores ssh and docker exec that only appear inside a heredoc body", () => {
+    const script =
+      "python3 - <<'EOF'\ns = \"like `scp … && ssh host '…'`\"\nprint(\"docker exec x ls\")\nEOF";
+    expect(summarizeShellCommand(script, cwd)).toEqual({ command: "python3 - <<'EOF'" });
+    expect(
+      summarizeShellCommand(`ssh lg-llm 'python3 - <<EOF\n"; docker exec x ls\nEOF'`, cwd),
+    ).toEqual({
+      target: "lg-llm",
+      command: "python3 - <<EOF",
+    });
+  });
+
+  it("names no container when later calls go to different ones", () => {
+    expect(
+      summarizeShellCommand(`ssh lg-llm 'docker ps; docker exec a ls; docker exec b ls'`, cwd),
+    ).toEqual({ target: "lg-llm", command: "docker ps; docker exec a ls; docker exec b ls" });
   });
 
   it("keeps the command when nothing is left after the cleanup", () => {
