@@ -94,7 +94,7 @@ export function selectCollapsedSidebarGroupRows<
 }
 
 /**
- * Whether the top of the sidebar shows "No current tasks". Working is a drawer at the bottom, so
+ * Whether the top of the sidebar shows "Nothing left to do". Working is a drawer at the bottom, so
  * only the groups above it count. A filter that empties the list has its own empty state, and an
  * open drawer grows into the room the message would take.
  */
