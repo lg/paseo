@@ -1281,9 +1281,6 @@ export const fr: TranslationResources = {
       whatsNew: "Nouveautés",
       appName: "Paseo",
     },
-    sections: {
-      search: "Recherche",
-    },
     worktreeSetup: {
       title: "Configurer les scripts de worktree",
       description:

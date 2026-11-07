@@ -62,6 +62,7 @@ import {
   TOOLBAR_CONTROL_SIZES,
 } from "@/components/ui/control-geometry";
 import { SidebarNewWorkspaceMenu } from "@/components/sidebar/sidebar-new-workspace-menu";
+import { SidebarSearchButton } from "@/components/sidebar/sidebar-search-button";
 import { SidebarResizeHandle } from "@/components/sidebar-resize-handle";
 import { DensityIcon } from "@/components/ui/density-icon";
 import { Shortcut } from "@/components/ui/shortcut";
@@ -83,7 +84,6 @@ import type { SidebarWorkspaceGroup } from "@/components/sidebar/sidebar-labels"
 import type { SidebarProjectIconTarget } from "@/utils/sidebar-project-row-model";
 import { useHosts } from "@/runtime/host-runtime";
 import { PluginSidebarItem } from "@/plugins/sidebar-items";
-import type { PluginSidebarNavItem } from "@/sidebar-nav/model";
 import { useSidebarNavItems } from "@/sidebar-nav/use-sidebar-nav-items";
 import { usePanelStore } from "@/stores/panel-store";
 import { WindowChromeSafeArea } from "@/utils/desktop-window";
@@ -469,9 +469,7 @@ function SidebarFooter({
 function SidebarFooterRows({ onBeforeNavigate }: { onBeforeNavigate?: () => void }) {
   const { items } = useSidebarNavItems("footer");
   const rowsRef = useRef<View | null>(null);
-  const visibleItems = items.filter(
-    (item): item is PluginSidebarNavItem => item.visible && item.kind === "plugin",
-  );
+  const visibleItems = items.filter((item) => item.visible);
   if (visibleItems.length === 0) return null;
   return (
     <>
@@ -519,10 +517,11 @@ function MobileSidebar({
     closeSidebar();
   }, [closeSidebar]);
 
-  // The new workspace menu sits at the top of the sidebar, beside the close button.
+  // Search and the new workspace menu sit at the top of the sidebar, beside the close button.
   const firstRowTrailing = useMemo(
     () => (
       <View style={styles.mobileTopActions(insets.right)}>
+        <SidebarSearchButton />
         <SidebarNewWorkspaceMenu onBeforeNavigate={closeSidebar} />
         <SidebarCloseButton
           label={labels.closeSidebar}
@@ -768,7 +767,7 @@ function DesktopSidebar({
         <View style={desktopSidebarBorderStyle} testID="left-sidebar">
           <View style={styles.sidebarDragArea}>
             {/* The top row shares the window controls' line where the sidebar owns that corner,
-              and holds the new workspace menu at its right edge. */}
+              and holds Search and the new workspace menu at its right edge. */}
             <View style={styles.desktopChromeRow}>
               <TitlebarDragRegion />
               {DEV_BUILD_LABEL ? (
@@ -784,6 +783,7 @@ function DesktopSidebar({
                   </Text>
                 </View>
               ) : null}
+              <SidebarSearchButton />
               <SidebarNewWorkspaceMenu onBeforeNavigate={closeSidebar} />
             </View>
           </View>

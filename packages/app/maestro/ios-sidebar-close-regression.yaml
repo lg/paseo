@@ -5,22 +5,24 @@ appId: sh.paseo.debug
 - tapOn:
     id: "menu-button"
 - tapOn:
-    id: "sidebar-global-new-workspace"
+    id: "sidebar-new-workspace-menu"
+- tapOn:
+    id: "sidebar-project-launcher-all"
 - assertVisible:
     id: "new-workspace-project-picker-trigger"
 
-# A close swipe over a semantic header row must close without navigating.
+# A close swipe near the top of the sidebar must close without navigating.
 - swipe:
     direction: RIGHT
     duration: 300
 - assertVisible:
-    id: "sidebar-global-new-workspace"
+    id: "sidebar-close"
 - swipe:
     start: "85%,19%"
     end: "10%,19%"
     duration: 300
 - assertNotVisible:
-    id: "sidebar-global-new-workspace"
+    id: "sidebar-close"
 - assertVisible:
     id: "new-workspace-project-picker-trigger"
 
