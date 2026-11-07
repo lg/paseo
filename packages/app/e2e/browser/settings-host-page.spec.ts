@@ -5,6 +5,7 @@ import {
 } from "../support/helpers/new-workspace";
 import { readFile, mkdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
+import { DEFAULT_RESUME_PROMPT } from "@getpaseo/protocol/restart-recovery";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { connectDaemonClient } from "../support/helpers/daemon-client-loader";
 import { expect, test } from "../support/fixtures";
@@ -291,14 +292,14 @@ test("restart recovery defaults off and persists opt-in and custom prompt", asyn
   await setRestartRecoveryEnabled(page, true);
   await page.reload();
   await expectRestartRecoveryEnabled(page, true);
-  await expectRestartRecoveryPrompt(page, "Resume working.");
+  await expectRestartRecoveryPrompt(page, DEFAULT_RESUME_PROMPT);
   await editRestartRecoveryPrompt(page, "Continue the interrupted work.");
   await setRestartRecoveryEnabled(page, false);
   await page.reload();
   await expectRestartRecoveryEnabled(page, false);
   await setRestartRecoveryEnabled(page, true);
   await expectRestartRecoveryPrompt(page, "Continue the interrupted work.");
-  await editRestartRecoveryPrompt(page, "Resume working.");
+  await editRestartRecoveryPrompt(page, DEFAULT_RESUME_PROMPT);
 });
 
 test("sidebar Add host preserves its caller and stays closed after theme changes", async ({

@@ -4895,6 +4895,10 @@ export class AgentManager {
           ? this.backgroundWork.clear(agent.id)
           : this.backgroundWork.apply(agent.id, event.items);
       this.publishBackgroundWork(agent.id, items);
+      if (items) {
+        // Work that starts or ends between turns changes whether a restart resumes the agent.
+        await this.persistSnapshot(agent);
+      }
       return;
     }
     // Resolve notice membership before selecting the foreground run's waiters.
@@ -4965,7 +4969,11 @@ export class AgentManager {
     if (agent.internal) {
       return;
     }
-    await this.registry.applySnapshot(agent, options);
+    // Restart recovery reads the work from the record: an idle agent with some was still working.
+    await this.registry.applySnapshot(agent, {
+      ...options,
+      backgroundWork: this.backgroundWork.list(agent.id),
+    });
   }
 
   private requireRegistry(): AgentStorage {
