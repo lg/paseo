@@ -108,6 +108,9 @@ export function toStoredAgentRecord(
     title: options?.title ?? null,
     labels: agent.labels,
     lastStatus: agent.lifecycle,
+    backgroundTasks: agent.backgroundTasks?.length
+      ? agent.backgroundTasks.map((task) => ({ ...task }))
+      : undefined,
     lastModeId: agent.currentModeId ?? config?.modeId ?? null,
     config: config ?? null,
     launchEnv: agent.launchEnv ? { ...agent.launchEnv } : undefined,
