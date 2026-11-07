@@ -1285,7 +1285,7 @@ export const ru: TranslationResources = {
       deleting: "Удаление...",
     },
     noTasks: {
-      title: "Нет текущих задач",
+      title: "Больше нечего делать",
     },
     filterEmpty: {
       title: "Нет подходящих рабочих пространств",

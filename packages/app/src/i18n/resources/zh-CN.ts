@@ -1258,7 +1258,7 @@ export const zhCN: TranslationResources = {
       deleting: "正在删除...",
     },
     noTasks: {
-      title: "暂无任务",
+      title: "没有要做的事了",
     },
     filterEmpty: {
       title: "没有匹配的工作区",

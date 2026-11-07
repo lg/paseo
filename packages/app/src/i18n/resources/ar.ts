@@ -1266,7 +1266,7 @@ export const ar: TranslationResources = {
       deleting: "جارٍ الحذف...",
     },
     noTasks: {
-      title: "لا توجد مهام حالية",
+      title: "لم يتبقَّ شيء لفعله",
     },
     filterEmpty: {
       title: "لا توجد مساحات عمل مطابقة",
