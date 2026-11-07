@@ -1311,9 +1311,6 @@ export const en = {
       whatsNew: "What's new",
       appName: "Paseo",
     },
-    sections: {
-      search: "Search",
-    },
     worktreeSetup: {
       title: "Set up worktree scripts",
       description:

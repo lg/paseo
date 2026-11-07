@@ -714,7 +714,7 @@ its layout. This keeps plugin failures from removing navigation or recovery cont
 Sidebar header and footer items are plugin components, not descriptors. The
 [public reference](../public-docs/plugins/reference.md#sidebar-items) owns the author API. The host
 lives in `packages/app/src/plugins/sidebar-items/`; `packages/app/src/sidebar-nav/model.ts` resolves
-one section's order from built-ins, plugin groups, and the section's preference
+one section's order from plugin groups and the section's preference
 (`sidebarNavItems` or `sidebarFooterItems`).
 
 - The item's `Component` renders directly in the section, with no wrapper, so a fragment or array
