@@ -1206,9 +1206,6 @@ export const ko: TranslationResources = {
       whatsNew: "새로운 소식",
       appName: "Paseo",
     },
-    sections: {
-      search: "검색",
-    },
     worktreeSetup: {
       title: "워크트리 스크립트 설정",
       description:

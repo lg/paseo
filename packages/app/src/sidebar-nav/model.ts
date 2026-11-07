@@ -3,64 +3,17 @@ import type { PluginSidebarSection } from "@/plugins/types";
 
 export type SidebarSection = PluginSidebarSection;
 
-/**
- * Each section's built-in items in their default order. The footer's bottom line
- * (Add project and the Hosts, Help and support, Settings icons) is fixed.
- */
-export const BUILTIN_SIDEBAR_ITEM_IDS = {
-  header: ["new-workspace", "search"],
-  footer: [],
-} as const satisfies Record<SidebarSection, readonly string[]>;
-
-export type BuiltinSidebarItemId<Section extends SidebarSection = SidebarSection> =
-  (typeof BUILTIN_SIDEBAR_ITEM_IDS)[Section][number];
-export type BuiltinSidebarNavId = BuiltinSidebarItemId<"header">;
-
 /** Persisted shape. Array order is the display order. */
 export interface SidebarNavPreference {
   key: string;
   visible: boolean;
 }
 
-export interface BuiltinSidebarNavItem<Section extends SidebarSection = SidebarSection> {
-  kind: "builtin";
-  key: BuiltinSidebarItemId<Section>;
-  id: BuiltinSidebarItemId<Section>;
-  visible: boolean;
-}
-
-export interface PluginSidebarNavItem {
-  kind: "plugin";
+/** Every sidebar item comes from a plugin. Add project and the footer icon row are fixed. */
+export interface SidebarNavItem {
   key: string;
   group: PluginSidebarGroup;
   visible: boolean;
-}
-
-export type SidebarNavItem<Section extends SidebarSection = SidebarSection> =
-  | BuiltinSidebarNavItem<Section>
-  | PluginSidebarNavItem;
-
-const BUILTIN_LABEL_KEYS: Record<BuiltinSidebarItemId, string> = {
-  "new-workspace": "sidebar.actions.newWorkspace",
-  search: "sidebar.sections.search",
-};
-
-export function builtinSidebarNavLabelKey(id: BuiltinSidebarItemId): string {
-  return BUILTIN_LABEL_KEYS[id];
-}
-
-/**
- * Shortcut action ids (`resolveShortcutKeysForAction`) for the builtins that have one.
- * Both the sidebar row and the Appearance settings row read the badge from here so the
- * two never disagree about which shortcut belongs to which item.
- */
-const BUILTIN_SHORTCUT_ACTIONS: Record<BuiltinSidebarItemId, string | null> = {
-  "new-workspace": "new-workspace",
-  search: "toggle-command-center",
-};
-
-export function builtinSidebarNavShortcutAction(id: BuiltinSidebarItemId): string | null {
-  return BUILTIN_SHORTCUT_ACTIONS[id];
 }
 
 export function pluginSidebarNavKey(
@@ -69,51 +22,27 @@ export function pluginSidebarNavKey(
   return `plugin:${group.pluginId}:${group.contributionId}`;
 }
 
-function isBuiltinSidebarItemId<Section extends SidebarSection>(
-  section: Section,
-  key: string,
-): key is BuiltinSidebarItemId<Section> {
-  const ids: readonly string[] = BUILTIN_SIDEBAR_ITEM_IDS[section];
-  return ids.includes(key);
-}
-
-export function resolveSidebarNavItems<Section extends SidebarSection>(input: {
-  section: Section;
+export function resolveSidebarNavItems(input: {
   pluginGroups: readonly PluginSidebarGroup[];
   preferences: readonly SidebarNavPreference[];
-}): SidebarNavItem<Section>[] {
-  const builtinIds: readonly BuiltinSidebarItemId<Section>[] =
-    BUILTIN_SIDEBAR_ITEM_IDS[input.section];
+}): SidebarNavItem[] {
   const groupsByKey = new Map(
     input.pluginGroups.map((group) => [pluginSidebarNavKey(group), group] as const),
   );
-  const items: SidebarNavItem<Section>[] = [];
+  const items: SidebarNavItem[] = [];
   const placed = new Set<string>();
 
   for (const preference of input.preferences) {
     if (placed.has(preference.key)) continue;
     const group = groupsByKey.get(preference.key);
-    if (group) {
-      placed.add(preference.key);
-      items.push({ kind: "plugin", key: preference.key, group, visible: preference.visible });
-    } else if (isBuiltinSidebarItemId(input.section, preference.key)) {
-      placed.add(preference.key);
-      items.push({
-        kind: "builtin",
-        key: preference.key,
-        id: preference.key,
-        visible: preference.visible,
-      });
-    }
+    if (!group) continue;
+    placed.add(preference.key);
+    items.push({ key: preference.key, group, visible: preference.visible });
   }
 
-  for (const id of builtinIds) {
-    if (placed.has(id)) continue;
-    items.push({ kind: "builtin", key: id, id, visible: true });
-  }
   for (const [key, group] of groupsByKey) {
     if (placed.has(key)) continue;
-    items.push({ kind: "plugin", key, group, visible: true });
+    items.push({ key, group, visible: true });
   }
   return items;
 }

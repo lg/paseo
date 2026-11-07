@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { TestInfo } from "@playwright/test";
 import { expect, test, type Page } from "../support/fixtures";
+import { buildNewWorkspaceRoute } from "@/utils/host-routes";
 import { ImportSessionFlow } from "../support/helpers/import-session";
+import { getServerId } from "../support/helpers/server-id";
 import {
   connectNewWorkspaceDaemonClient,
   openProjectViaDaemon,
@@ -128,7 +130,9 @@ test("an open Import Session row keeps its age current", async ({ page }) => {
   await page.clock.install({ time: scenario.importSessionTimestamp + 60_000 });
   const flow = new ImportSessionFlow(page);
   await flow.openWorkspace(scenario.project.workspaceId, { width: 390, height: 844 });
-  await flow.openGlobally();
+  // By URL: the installed clock stalls the `+` menu's sheet animation on compact.
+  await page.goto(buildNewWorkspaceRoute({ serverId: getServerId() }));
+  await flow.openFromNewWorkspace();
 
   const row = page.getByTestId(`import-session-session-claude-${scenario.importSessionId}`);
   await expect(row).toContainText("1m ago");
