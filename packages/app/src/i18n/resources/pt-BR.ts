@@ -1096,6 +1096,19 @@ export const ptBR: TranslationResources = {
       },
     },
   },
+  workspaceSnooze: {
+    title: "Adiar",
+    snoozed: "Adiado",
+    wakeNow: "Retomar agora",
+    changeTime: "Alterar horário",
+    failed: "Não foi possível adiar o espaço de trabalho",
+    presets: {
+      inOneHour: "Em 1 hora",
+      thisEvening: "Hoje à noite",
+      tomorrow: "Amanhã",
+      nextWeek: "Próxima semana",
+    },
+  },
   workspaceLabels: {
     title: "Etiquetas",
     unlabelled: "Sem etiqueta",

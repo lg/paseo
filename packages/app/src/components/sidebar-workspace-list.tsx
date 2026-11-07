@@ -47,6 +47,7 @@ const foregroundColorMapping = (theme: Theme) => ({
 
 interface SidebarWorkspaceListProps {
   workspaceGroups: SidebarWorkspaceGroup[];
+  snoozedWorkspaces: SidebarWorkspaceEntry[];
   /** What `useProjectIcons` is asked for, straight from the projection. See `SidebarProjection`. */
   projectIconTargets: SidebarProjectIconTarget[];
   pinnedGroups: PinnedSidebarGroups;
@@ -144,6 +145,7 @@ const prBadgeStyles = StyleSheet.create((theme) => ({
 
 export function SidebarWorkspaceList({
   workspaceGroups,
+  snoozedWorkspaces,
   projectIconTargets,
   pinnedGroups,
   projects,
@@ -214,7 +216,12 @@ export function SidebarWorkspaceList({
   const archived = useArchivedWorkspaces();
   const drawers = (
     <>
-      <SidebarScheduled projects={projects} projectIconTargets={projectIconTargets} />
+      <SidebarScheduled
+        projects={projects}
+        projectIconTargets={projectIconTargets}
+        snoozedWorkspaces={snoozedWorkspaces}
+        onWorkspacePress={onWorkspacePress}
+      />
       <SidebarArchivedWorkspaces
         workspaces={archived.workspaces}
         hasMore={archived.hasMore}
