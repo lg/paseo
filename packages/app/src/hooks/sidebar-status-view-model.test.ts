@@ -28,6 +28,7 @@ function ws(
     currentBranch: input.currentBranch ?? null,
     statusBucket: input.statusBucket ?? "done",
     statusEnteredAt: input.statusEnteredAt ?? null,
+    snoozedUntil: null,
     archivingAt: null,
     diffStat: null,
     prHint: null,

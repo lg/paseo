@@ -45,6 +45,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { Shortcut } from "@/components/ui/shortcut";
+import type { MenuPageDefinition } from "@/components/ui/menu";
 import { OpenInFileManagerMenuItem } from "@/workspace/open-in-file-manager/menu-item";
 import { resolveSidebarWorkspaceAccessibilityLabel } from "@/components/sidebar/sidebar-workspace-title";
 import { bySizing } from "@/components/ui/control-geometry";
@@ -57,6 +58,7 @@ import {
   WORKSPACE_LABEL_PAGE_ID,
   type WorkspaceLabelTarget,
 } from "@/workspace-labels/picker";
+import { SnoozeMenuSubTrigger, useWorkspaceSnoozeMenuPages } from "@/workspace/snooze-menu";
 
 const foregroundColorMapping = (theme: Theme) => ({ color: theme.colors.foreground });
 const foregroundMutedColorMapping = (theme: Theme) => ({
@@ -148,6 +150,7 @@ export interface SidebarWorkspaceMenuProps {
   onDelete?: () => void;
   isPinned?: boolean;
   onTogglePin?: () => void;
+  onSnooze?: (until: Date) => void;
   openInFileManagerPath?: string | null;
   /**
    * Lifted so the row that reveals the kebab can keep it mounted while its menu is up. See
@@ -235,6 +238,7 @@ export function SidebarWorkspaceMenuItems({
   onDelete,
   isPinned,
   onTogglePin,
+  onSnooze,
   openInFileManagerPath,
 }: SidebarWorkspaceMenuItemsProps & { surface: MenuSurface }): ReactNode {
   const { t } = useTranslation();
@@ -331,6 +335,12 @@ export function SidebarWorkspaceMenuItems({
         path={openInFileManagerPath}
         testID={`sidebar-workspace-menu-open-folder-${workspaceKey}`}
       />
+      {onSnooze ? (
+        <SnoozeMenuSubTrigger
+          label={t("workspaceSnooze.title")}
+          testID={`sidebar-workspace-menu-snooze-${workspaceKey}`}
+        />
+      ) : null}
       {onArchive ? (
         <WorkspaceMenuItem
           surface={surface}
@@ -377,6 +387,7 @@ export function SidebarWorkspaceMenu({
   onDelete,
   isPinned,
   onTogglePin,
+  onSnooze,
   openInFileManagerPath,
   open,
   onOpenChange,
@@ -387,7 +398,7 @@ export function SidebarWorkspaceMenu({
       serverId && workspaceId ? { serverId, workspaceId, labels: workspaceLabels ?? [] } : null,
     [serverId, workspaceId, workspaceLabels],
   );
-  const pages = useWorkspaceLabelMenuPages(workspaceTarget);
+  const pages = useWorkspaceMenuPages(workspaceTarget, onSnooze);
   return (
     <DropdownMenu compactMode="sheet" open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger
@@ -424,6 +435,7 @@ export function SidebarWorkspaceMenu({
           onDelete={onDelete}
           isPinned={isPinned}
           onTogglePin={onTogglePin}
+          onSnooze={onSnooze}
           openInFileManagerPath={openInFileManagerPath}
         />
       </DropdownMenuContent>
@@ -458,6 +470,7 @@ export function SidebarWorkspaceContextMenu({
   onDelete,
   isPinned,
   onTogglePin,
+  onSnooze,
   openInFileManagerPath,
   accessibilityLabel,
   highlightStyle,
@@ -499,7 +512,7 @@ export function SidebarWorkspaceContextMenu({
     }),
     [workspace],
   );
-  const pages = useWorkspaceLabelMenuPages(workspaceTarget);
+  const pages = useWorkspaceMenuPages(workspaceTarget, onSnooze);
 
   return (
     <ContextMenu open={contextMenuOpen} onOpenChange={onContextMenuOpenChange}>
@@ -536,11 +549,22 @@ export function SidebarWorkspaceContextMenu({
           onDelete={onDelete}
           isPinned={isPinned}
           onTogglePin={onTogglePin}
+          onSnooze={onSnooze}
           openInFileManagerPath={openInFileManagerPath}
         />
       </ContextMenuContent>
     </ContextMenu>
   );
+}
+
+/** The pages every workspace menu can open: labels, and the snooze times when it can snooze. */
+export function useWorkspaceMenuPages(
+  labelTarget: WorkspaceLabelTarget | null,
+  onSnooze: ((until: Date) => void) | undefined,
+): readonly MenuPageDefinition[] {
+  const labelPages = useWorkspaceLabelMenuPages(labelTarget);
+  const snoozePages = useWorkspaceSnoozeMenuPages(onSnooze);
+  return useMemo(() => [...labelPages, ...snoozePages], [labelPages, snoozePages]);
 }
 
 function triggerStyle({ hovered = false }: PressableStateCallbackType & { hovered?: boolean }) {

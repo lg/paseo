@@ -1099,6 +1099,19 @@ export const zhCN: TranslationResources = {
       },
     },
   },
+  workspaceSnooze: {
+    title: "稍后提醒",
+    snoozed: "已延后",
+    wakeNow: "立即恢复",
+    changeTime: "更改时间",
+    failed: "无法延后工作区",
+    presets: {
+      inOneHour: "1 小时后",
+      thisEvening: "今晚",
+      tomorrow: "明天",
+      nextWeek: "下周",
+    },
+  },
   workspaceLabels: {
     title: "标签",
     unlabelled: "无标签",

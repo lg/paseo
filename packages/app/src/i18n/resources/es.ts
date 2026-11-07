@@ -1140,6 +1140,19 @@ export const es: TranslationResources = {
       },
     },
   },
+  workspaceSnooze: {
+    title: "Posponer",
+    snoozed: "Pospuesto",
+    wakeNow: "Reactivar ahora",
+    changeTime: "Cambiar hora",
+    failed: "No se pudo posponer el espacio de trabajo",
+    presets: {
+      inOneHour: "En 1 hora",
+      thisEvening: "Esta tarde",
+      tomorrow: "Mañana",
+      nextWeek: "La próxima semana",
+    },
+  },
   workspaceLabels: {
     title: "Etiquetas",
     unlabelled: "Sin etiqueta",

@@ -6,6 +6,7 @@ export const WEB_NOTIFICATION_CLICK_EVENT = "paseo:web-notification-click";
 export type NotificationOpenTarget =
   | { kind: "agent"; serverId: string; agentId: string }
   | { kind: "terminal"; serverId: string; workspaceId: string; terminalId: string }
+  | { kind: "workspace"; serverId: string; workspaceId: string }
   | { kind: "host"; serverId: string };
 
 function readId(data: object, key: string): string {
@@ -22,6 +23,8 @@ export function parseNotificationOpenTarget(data: unknown): NotificationOpenTarg
   if (workspaceId && terminalId) return { kind: "terminal", serverId, workspaceId, terminalId };
   const agentId = readId(data, "agentId");
   if (agentId) return { kind: "agent", serverId, agentId };
+  // A snooze waking names only its workspace.
+  if (workspaceId) return { kind: "workspace", serverId, workspaceId };
   return { kind: "host", serverId };
 }
 
@@ -30,6 +33,7 @@ interface NotificationOpenRouterDeps {
   openAgent: (target: { serverId: string; agentId: string }) => void;
   openRoute: (route: string) => void;
   openTerminal: (target: Extract<NotificationOpenTarget, { kind: "terminal" }>) => void;
+  openWorkspace: (target: Extract<NotificationOpenTarget, { kind: "workspace" }>) => void;
   whenReadyToNavigate: () => Promise<void>;
 }
 
@@ -45,6 +49,8 @@ export function createNotificationOpenRouter(deps: NotificationOpenRouterDeps) {
       deps.openAgent({ serverId: target.serverId, agentId: target.agentId });
     } else if (target?.kind === "terminal") {
       deps.openTerminal(target);
+    } else if (target?.kind === "workspace") {
+      deps.openWorkspace(target);
     } else if (target?.kind === "host") {
       deps.openRoute(buildHostRootRoute(target.serverId));
     }

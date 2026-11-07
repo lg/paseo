@@ -49,6 +49,13 @@ const PersistedProjectRecordSchema = z.object({
   archivedAt: z.string().nullable(),
 });
 
+const WorkspaceSnoozeSchema = z.object({
+  until: z.string(),
+  notifiedAt: z.string().nullable(),
+});
+
+export type WorkspaceSnooze = z.infer<typeof WorkspaceSnoozeSchema>;
+
 const PersistedWorkspaceRecordSchema = z.object({
   parentWorkspaceId: z.string().optional(),
   workspaceId: z.string(),
@@ -101,6 +108,11 @@ const PersistedWorkspaceRecordSchema = z.object({
   pinnedAt: z
     .string()
     .nullable()
+    .optional()
+    .transform((value) => value ?? null),
+  // A done workspace set aside until `until`. `notifiedAt` records the wake notification, so a
+  // daemon restart never sends it twice. Kept after waking: `until` is when it rejoined Done.
+  snooze: WorkspaceSnoozeSchema.nullable()
     .optional()
     .transform((value) => value ?? null),
   labels: z.array(z.string()).optional(),
@@ -589,6 +601,8 @@ export class FileBackedWorkspaceRegistry
           updatedAt: archivedAt,
           archivedAt,
           head: context?.head,
+          // Unarchiving brings it back to Done, not to a snooze that may have passed meanwhile.
+          snooze: null,
           ...(context?.autoArchivedChangeRequestUrl
             ? { autoArchivedChangeRequestUrl: context.autoArchivedChangeRequestUrl }
             : {}),
@@ -703,6 +717,7 @@ export function createPersistedWorkspaceRecord(input: {
   archivedAt?: string | null;
   autoArchivedChangeRequestUrl?: string | null;
   pinnedAt?: string | null;
+  snooze?: WorkspaceSnooze | null;
   labels?: string[];
   metadata?: Record<string, JsonValue>;
   untrustedSource?: UntrustedWorkspaceSource;
@@ -721,6 +736,7 @@ export function createPersistedWorkspaceRecord(input: {
     archivedAt: input.archivedAt ?? null,
     autoArchivedChangeRequestUrl: input.autoArchivedChangeRequestUrl ?? null,
     pinnedAt: input.pinnedAt ?? null,
+    snooze: input.snooze ?? null,
   });
 }
 

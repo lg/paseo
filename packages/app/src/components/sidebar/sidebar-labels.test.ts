@@ -26,6 +26,7 @@ function workspace(
     currentBranch: "main",
     statusBucket: "done",
     statusEnteredAt: null,
+    snoozedUntil: null,
     archivingAt: null,
     diffStat: null,
     prHint: null,

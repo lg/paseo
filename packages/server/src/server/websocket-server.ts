@@ -34,7 +34,13 @@ import type { AgentStorage } from "./agent/agent-storage.js";
 import type { DownloadTokenStore } from "./file-download/token-store.js";
 import type { TerminalManager } from "../terminal/terminal-manager.js";
 import type pino from "pino";
-import type { ProjectRegistry, WorkspaceRegistry } from "./workspace-registry.js";
+import {
+  resolveWorkspaceDisplayName,
+  type PersistedWorkspaceRecord,
+  type ProjectRegistry,
+  type WorkspaceRegistry,
+} from "./workspace-registry.js";
+import { WorkspaceSnoozes } from "./workspace-snoozes.js";
 import type { ProjectUpdate } from "./workspace-reconciliation-service.js";
 import type { ScheduleService } from "./schedule/service.js";
 import type { CheckoutDiffManager, CheckoutDiffMetrics } from "./checkout-diff-manager.js";
@@ -103,6 +109,7 @@ import {
   buildAgentAttentionNotificationPayload,
   findLatestPermissionRequest,
 } from "@getpaseo/protocol/agent-attention-notification";
+import { deriveAgentStateBucket } from "@getpaseo/protocol/agent-state-bucket";
 import { createGitHubService } from "../services/github-service.js";
 import type { ForgeService } from "../services/forge-service.js";
 import {
@@ -671,6 +678,7 @@ export class VoiceAssistantWebSocketServer {
       };
     },
   });
+  private readonly workspaceSnoozes: WorkspaceSnoozes;
   private readonly browserToolsBroker: BrowserToolsBroker | null;
   private readonly hubRelationships: HubRelationshipManagement | null;
   private connectionLifecycle: "starting" | "accepting" | "stopping" = "accepting";
@@ -882,6 +890,26 @@ export class VoiceAssistantWebSocketServer {
     });
 
     this.wss = this.createWebSocketServer(server, wsConfig, auth);
+    this.workspaceSnoozes = new WorkspaceSnoozes({
+      registry: this.workspaceRegistry,
+      hasLeftDone: (workspaceId) => this.hasWorkspaceLeftDone(workspaceId),
+      subscribeToActivity: (onChange) => {
+        const unsubscribeAgents = this.agentManager.subscribe(
+          (event) => {
+            if (event.type === "agent_state" || event.type === "provider_subagent") onChange();
+          },
+          { replayState: false },
+        );
+        const unsubscribeTerminals = this.terminalManager?.subscribeTerminalsChanged(onChange);
+        return () => {
+          unsubscribeAgents();
+          unsubscribeTerminals?.();
+        };
+      },
+      notify: (workspace) => this.deliverSnoozeWake(workspace),
+      logger: this.logger.child({ module: "workspace-snoozes" }),
+    });
+    this.workspaceSnoozes.start();
     this.startRuntimeMetricsInterval();
     this.startApplicationSocketLeaseInterval();
 
@@ -1214,6 +1242,7 @@ export class VoiceAssistantWebSocketServer {
     this.unsubscribeTerminalActivity?.();
     this.unsubscribeTerminalActivity = null;
     this.finishedNotifications.dispose();
+    this.workspaceSnoozes.stop();
     if (this.runtimeMetricsInterval) {
       clearInterval(this.runtimeMetricsInterval);
       this.runtimeMetricsInterval = null;
@@ -2220,6 +2249,8 @@ export class VoiceAssistantWebSocketServer {
         providerSubagentNesting: true,
         // COMPAT(workspacePinning): added in v0.1.107, remove gate after 2027-01-12.
         workspacePinning: true,
+        // COMPAT(workspaceSnooze): added in v0.15.x, remove gate after 2027-05-07.
+        workspaceSnooze: true,
         // COMPAT(workspaceMarkUnread): added in v0.5.0, remove after 2027-08-20.
         workspaceMarkUnread: true,
         // COMPAT(workspaceTitleGeneration): added in v0.11.3, remove gate after 2027-04-15.
@@ -2957,6 +2988,50 @@ export class VoiceAssistantWebSocketServer {
     void this.broadcastAgentAttention(params).catch((err) => {
       this.logger.warn({ err, agentId: params.agentId }, "Failed to broadcast agent attention");
     });
+  }
+
+  /** Whether the workspace is out of Done: working, or an agent there is waiting, failed or unread. */
+  private async hasWorkspaceLeftDone(workspaceId: string): Promise<boolean> {
+    const agentLeftDone = this.agentManager.listAgents().some(
+      (agent) =>
+        agent.workspaceId === workspaceId &&
+        !agent.internal &&
+        deriveAgentStateBucket({
+          status: agent.lifecycle,
+          pendingPermissionCount: agent.pendingPermissions.size,
+          requiresAttention: agent.attention.requiresAttention,
+          attentionReason: agent.attention.requiresAttention
+            ? agent.attention.attentionReason
+            : null,
+        }) !== "done",
+    );
+    return agentLeftDone || (await this.isWorkspaceBusy(workspaceId));
+  }
+
+  /** Pushes a woken snooze to the phone, unless a client is in use, whose sidebar shows it. */
+  private deliverSnoozeWake(workspace: PersistedWorkspaceRecord): void {
+    const allStates = [...this.sessions].map(([ws, connection]) =>
+      this.getClientActivityState(connection.session, ws),
+    );
+    const plan = computeNotificationPlan({
+      allStates,
+      focusTarget: null,
+      pushEligible: true,
+      nowMs: Date.now(),
+    });
+    if (!plan.shouldPush) return;
+    void this.pushNotificationSender
+      .send({
+        title: "Snooze ended",
+        body: resolveWorkspaceDisplayName(workspace),
+        data: { serverId: this.serverId, workspaceId: workspace.workspaceId },
+      })
+      .catch((err) => {
+        this.logger.warn(
+          { err, workspaceId: workspace.workspaceId },
+          "Failed to send snooze push notification",
+        );
+      });
   }
 
   private hasBackgroundWork(agentId: string): boolean {

@@ -1,5 +1,12 @@
 import { useTranslation } from "react-i18next";
-import React, { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   useSidebarWorkspacesList,
   type SidebarWorkspaceEntry,
@@ -18,11 +25,17 @@ import {
   hasAuthoritativeWorkspaceLabelCatalog,
   useWorkspaceLabelProjection,
 } from "@/workspace-labels";
+import { isWorkspaceSnoozed, nextSnoozeWakeTime } from "@/workspace/snooze";
+
+/** setTimeout fires at once past ~24.8 days, so long snoozes re-arm daily instead. */
+const MAX_SNOOZE_TIMER_MS = 24 * 60 * 60 * 1000;
 
 interface SidebarModel extends SidebarWorkspacesListResult {
   workspaceEntriesByKey: ReadonlyMap<string, SidebarWorkspaceEntry>;
   hasProjectsBeforeFilter: boolean;
   workspaceGroups: SidebarWorkspaceGroup[];
+  /** Done workspaces snoozed until a time still ahead, soonest first. Listed under Scheduled. */
+  snoozedWorkspaces: SidebarWorkspaceEntry[];
   projectIconTargets: SidebarProjectIconTarget[];
   pinnedGroups: PinnedSidebarGroups;
   shortcutModel: SidebarShortcutModel;
@@ -88,9 +101,21 @@ export function SidebarModelProvider({
     });
   }, [showBackground, hasActiveLabelFilter, list.projects, visibleWorkspaceKeys]);
   const pinnedKeys = usePinnedSidebarKeys(filteredProjects);
+  const snoozeNow = useSnoozeClock(filteredWorkspaceEntriesByKey);
+  const snoozedWorkspaces = useMemo(
+    () =>
+      [...filteredWorkspaceEntriesByKey.values()]
+        .filter((workspace) => isWorkspaceSnoozed(workspace, snoozeNow))
+        .sort(
+          (left, right) =>
+            Date.parse(left.snoozedUntil ?? "") - Date.parse(right.snoozedUntil ?? ""),
+        ),
+    [filteredWorkspaceEntriesByKey, snoozeNow],
+  );
   const projectionInput = useMemo(
     () => ({
       projects: filteredProjects,
+      snoozedWorkspaces,
       pinnedKeys,
       pinnedWorkspaceOrder,
       workspaceEntriesByKey: filteredWorkspaceEntriesByKey,
@@ -103,6 +128,7 @@ export function SidebarModelProvider({
       collapsedWorkspaceGroupKeys,
       list.projectNamesByViewKey,
       filteredProjects,
+      snoozedWorkspaces,
       pinnedCollapsed,
       pinnedKeys,
       pinnedWorkspaceOrder,
@@ -118,14 +144,31 @@ export function SidebarModelProvider({
       hasProjectsBeforeFilter: list.projects.length > 0,
       workspaceEntriesByKey: filteredWorkspaceEntriesByKey,
       workspaceGroups: projection.workspaceGroups,
+      snoozedWorkspaces,
       projectIconTargets: projection.projectIconTargets,
       pinnedGroups: projection.pinnedGroups,
       shortcutModel: projection.shortcutModel,
     }),
-    [list, filteredProjects, projection, filteredWorkspaceEntriesByKey],
+    [list, filteredProjects, projection, filteredWorkspaceEntriesByKey, snoozedWorkspaces],
   );
 
   return <SidebarModelContext.Provider value={value}>{children}</SidebarModelContext.Provider>;
+}
+
+/**
+ * The time snoozes are judged against. It moves only when the next snooze wakes, so the sidebar
+ * re-projects then and not every minute.
+ */
+function useSnoozeClock(workspaces: ReadonlyMap<string, SidebarWorkspaceEntry>): Date {
+  const [now, setNow] = useState(() => new Date());
+  const nextWake = useMemo(() => nextSnoozeWakeTime(workspaces.values(), now), [workspaces, now]);
+  useEffect(() => {
+    if (nextWake === null) return;
+    const delay = Math.min(Math.max(0, nextWake - Date.now()), MAX_SNOOZE_TIMER_MS);
+    const timer = setTimeout(() => setNow(new Date()), delay);
+    return () => clearTimeout(timer);
+  }, [nextWake]);
+  return now;
 }
 
 export function useSidebarModel(): SidebarModel {
