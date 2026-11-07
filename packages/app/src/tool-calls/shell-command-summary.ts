@@ -20,7 +20,8 @@ const LEADING_NOISE = [
   /^unset\s+(?:\$\([^)]*\)|[^;&|\n])+?\s*(?:;|&&|\n)/,
   /^env\s+(?:-u\s+\S+\s+)+/,
   /^(?:export\s+)?[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s;&|]+)\s*(?:;|&&|\n)/,
-  /^set\s+-[a-z]+\s*(?:;|&&|\n)/,
+  /^set\s+[-+][a-z]+\s*(?:;|&&|\n)/,
+  /^(?:source|\.)\s+\S+(?:\s+2>\/dev\/null)?\s*(?:;|&&|\n)/,
   /^sleep\s+\d+\s*(?:;|&&|\n)/,
   /^timeout\s+\d+[smh]?\s+/,
 ];
@@ -30,6 +31,15 @@ const TRAILING_NOISE = [
   /\s*2>(?:&1|\/dev\/null)\s*$/,
   /\s*;\s*echo\s+["']?(?:exit[=: ]*)?\$\?["']?\s*$/,
 ];
+
+// A command word starts the text or follows an operator or a subshell.
+const COMMAND_START = String.raw`(?:^|[;&|(\n])\s*`;
+const NAME = /^[\w.-]+$/;
+const LATER_SSH = new RegExp(`${COMMAND_START}(?=ssh\\s)`, "g");
+const LATER_DOCKER_EXEC = new RegExp(
+  `${COMMAND_START}(?=(?:sudo\\s+(?:-n\\s+)?)?docker\\s+exec\\s)`,
+  "g",
+);
 
 const LEADING_CD = /^cd\s+((?:"[^"]*"|'[^']*'|[^\s;&|])+)\s*(?:;|&&|\n)/;
 
@@ -114,7 +124,8 @@ function shortDir(dir: string): string {
 function parseSsh(command: string): { host: string; inner: string } | null {
   if (!/^ssh\s/.test(command)) return null;
   let index = skipSpace(command, 3);
-  while (command[index] === "-") {
+  // A `$VAR` before the destination holds options, as in `ssh $KEY host`.
+  while (command[index] === "-" || command[index] === "$") {
     const flag = readWord(command, index);
     index = skipSpace(command, flag.end);
     if (flag.value.length === 2 && SSH_FLAGS_WITH_VALUE.has(flag.value[1])) {
@@ -122,8 +133,9 @@ function parseSsh(command: string): { host: string; inner: string } | null {
     }
   }
   const destination = readWord(command, index);
+  const host = shortHost(destination.value);
   const inner = readInnerCommand(command.slice(destination.end));
-  return destination.value && inner ? { host: shortHost(destination.value), inner } : null;
+  return NAME.test(host) && inner ? { host, inner } : null;
 }
 
 function parseDockerExec(command: string): { container: string; inner: string } | null {
@@ -141,7 +153,36 @@ function parseDockerExec(command: string): { container: string; inner: string } 
   let inner = command.slice(container.end).trim();
   const shell = /^(?:ba)?sh\s+-l?c\s+/.exec(inner);
   if (shell) inner = readInnerCommand(inner.slice(shell[0].length));
-  return container.value && inner ? { container: container.value, inner } : null;
+  return NAME.test(container.value) && inner ? { container: container.value, inner } : null;
+}
+
+function findLater<T>(command: string, pattern: RegExp, parse: (text: string) => T | null): T[] {
+  const found: T[] = [];
+  for (const match of command.matchAll(pattern)) {
+    const parsed = parse(command.slice(match.index + match[0].length));
+    if (parsed) found.push(parsed);
+  }
+  return found;
+}
+
+// A heredoc body is input to a program, not commands, so text like `ssh host` inside a script
+// doesn't count.
+function withoutHeredocBodies(command: string): string {
+  const kept: string[] = [];
+  let terminator: string | null = null;
+  for (const line of command.split("\n")) {
+    if (terminator !== null) {
+      if (line.trim() === terminator) terminator = null;
+      continue;
+    }
+    kept.push(line);
+    terminator = /<<-?\s*(['"]?)(\w+)\1/.exec(line)?.[2] ?? null;
+  }
+  return kept.join("\n");
+}
+
+function onlyValue(values: string[]): string | undefined {
+  return new Set(values).size === 1 ? values[0] : undefined;
 }
 
 export function summarizeShellCommand(command: string, cwd?: string): ShellCommandSummary {
@@ -150,16 +191,29 @@ export function summarizeShellCommand(command: string, cwd?: string): ShellComma
   let dir = cd?.dir;
   if (cd) current = cd.rest;
   const targets: string[] = [];
+  // An ssh or docker exec that starts the command is unwrapped. One later in the command, like
+  // `scp … && ssh host '…'`, still names the target when every such call goes to the same place.
+  let laterScope = withoutHeredocBodies(current);
   const ssh = parseSsh(current);
   if (ssh) {
     targets.push(ssh.host);
     dir = undefined;
     current = stripRemoteBoilerplate(ssh.inner);
+    laterScope = withoutHeredocBodies(current);
+  } else {
+    const laterSsh = findLater(laterScope, LATER_SSH, parseSsh);
+    const host = onlyValue(laterSsh.map((call) => call.host));
+    if (host) targets.push(host);
+    if (laterSsh.length > 0) laterScope = host ? laterSsh.map((call) => call.inner).join("\n") : "";
   }
   const docker = parseDockerExec(current);
   if (docker) {
     targets.push(docker.container);
     current = stripRemoteBoilerplate(docker.inner);
+  } else {
+    const laterExec = findLater(laterScope, LATER_DOCKER_EXEC, parseDockerExec);
+    const container = onlyValue(laterExec.map((call) => call.container));
+    if (container) targets.push(container);
   }
   // A row shows one line, so a heredoc body or later script lines would only be cut off.
   let line = stripRepeatedly(current.split("\n")[0], TRAILING_NOISE).replace(/\s+/g, " ").trim();
