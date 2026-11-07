@@ -1107,6 +1107,19 @@ export const ar: TranslationResources = {
       },
     },
   },
+  workspaceSnooze: {
+    title: "غفوة",
+    snoozed: "مؤجَّل",
+    wakeNow: "إيقاظ الآن",
+    changeTime: "تغيير الوقت",
+    failed: "تعذّر تأجيل مساحة العمل",
+    presets: {
+      inOneHour: "بعد ساعة",
+      thisEvening: "هذا المساء",
+      tomorrow: "غدًا",
+      nextWeek: "الأسبوع القادم",
+    },
+  },
   workspaceLabels: {
     title: "التسميات",
     unlabelled: "بلا تسمية",

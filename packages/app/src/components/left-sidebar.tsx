@@ -91,6 +91,7 @@ const DEV_BUILD_LABEL = process.env.EXPO_PUBLIC_PASEO_DEV_BUILD_LABEL?.trim() ||
 interface SidebarSharedProps {
   theme: SidebarTheme;
   workspaceGroups: SidebarWorkspaceGroup[];
+  snoozedWorkspaces: SidebarWorkspaceEntry[];
   projectIconTargets: SidebarProjectIconTarget[];
   pinnedGroups: PinnedSidebarGroups;
   projects: SidebarProjectEntry[];
@@ -146,6 +147,7 @@ export const LeftSidebar = memo(function LeftSidebar({
     workspaceEntriesByKey,
     isInitialLoad,
     workspaceGroups,
+    snoozedWorkspaces,
     projectIconTargets,
     pinnedGroups,
     shortcutModel,
@@ -190,6 +192,7 @@ export const LeftSidebar = memo(function LeftSidebar({
   const sharedProps = {
     theme,
     workspaceGroups,
+    snoozedWorkspaces,
     projectIconTargets,
     pinnedGroups,
     projects,
@@ -476,6 +479,7 @@ function MobileSidebar({
   active,
   theme,
   workspaceGroups,
+  snoozedWorkspaces,
   projectIconTargets,
   pinnedGroups,
   projects,
@@ -572,6 +576,7 @@ function MobileSidebar({
               <SidebarWorkspaceList
                 shortcutIndexByWorkspaceKey={shortcutIndexByWorkspaceKey}
                 workspaceGroups={workspaceGroups}
+                snoozedWorkspaces={snoozedWorkspaces}
                 projectIconTargets={projectIconTargets}
                 pinnedGroups={pinnedGroups}
                 projects={projects}
@@ -601,6 +606,7 @@ function MobileSidebar({
 function DesktopSidebar({
   theme,
   workspaceGroups,
+  snoozedWorkspaces,
   projectIconTargets,
   pinnedGroups,
   projects,
@@ -753,6 +759,7 @@ function DesktopSidebar({
                 <SidebarWorkspaceList
                   shortcutIndexByWorkspaceKey={shortcutIndexByWorkspaceKey}
                   workspaceGroups={workspaceGroups}
+                  snoozedWorkspaces={snoozedWorkspaces}
                   projectIconTargets={projectIconTargets}
                   pinnedGroups={pinnedGroups}
                   projects={projects}
