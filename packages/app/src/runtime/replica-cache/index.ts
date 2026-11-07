@@ -332,6 +332,9 @@ const StoredWorkspaceSchema = z.strictObject({
   name: z.string(),
   title: z.string().nullable(),
   pinnedAt: z.string().nullable(),
+  // Required, so a row cached before snoozes invalidates the cursor instead of showing a snoozed
+  // workspace in Done until the daemon happens to resend it.
+  snoozedUntil: z.string().nullable(),
   // Optional because entries written before labels existed have none. A cached workspace that
   // dropped them painted its row without its chips and stayed that way: the directory cursor is
   // current on reconnect, so the daemon has nothing newer to send back.
@@ -768,6 +771,7 @@ function serializeWorkspace(workspace: WorkspaceDescriptor): StoredWorkspace {
     name: workspace.name,
     title: workspace.title ?? null,
     pinnedAt: workspace.pinnedAt ?? null,
+    snoozedUntil: workspace.snoozedUntil ?? null,
     labels: workspace.labels,
     metadata: workspace.metadata ?? {},
     status: workspace.status,

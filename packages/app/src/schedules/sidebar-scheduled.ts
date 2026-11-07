@@ -26,6 +26,40 @@ export function listScheduledForSidebar(
   return [...active, ...paused];
 }
 
+export type SidebarScheduledItem<TWorkspace> =
+  | { kind: "schedule"; schedule: AggregatedSchedule }
+  | { kind: "snooze"; workspace: TWorkspace };
+
+/**
+ * Everything the Scheduled drawer lists: active schedules and snoozed workspaces in one line,
+ * soonest first, then the paused schedules.
+ */
+export function listScheduledItemsForSidebar<TWorkspace extends { snoozedUntil: string | null }>(
+  schedules: readonly AggregatedSchedule[],
+  snoozed: readonly TWorkspace[],
+  now: Date,
+): SidebarScheduledItem<TWorkspace>[] {
+  const listed = listScheduledForSidebar(schedules, now);
+  const timed = [
+    ...listed
+      .filter((schedule) => schedule.status !== "paused")
+      .map((schedule) => ({
+        item: { kind: "schedule" as const, schedule },
+        at: nextRunTime(schedule),
+      })),
+    ...snoozed.map((workspace) => ({
+      item: { kind: "snooze" as const, workspace },
+      at: Date.parse(workspace.snoozedUntil ?? ""),
+    })),
+  ].sort((left, right) => left.at - right.at);
+  return [
+    ...timed.map(({ item }) => item),
+    ...listed
+      .filter((schedule) => schedule.status === "paused")
+      .map((schedule) => ({ kind: "schedule" as const, schedule })),
+  ];
+}
+
 /**
  * When a schedule next runs, as short as the row's time slot: "9:30 AM" today (or overdue),
  * "Mon 9:30 AM" within the week, "Nov 12" after that.

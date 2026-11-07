@@ -31,6 +31,7 @@ function makeWorkspace(
     currentBranch: null,
     statusBucket,
     statusEnteredAt: null,
+    snoozedUntil: null,
     archivingAt: null,
     diffStat: null,
     prHint: null,
@@ -69,6 +70,7 @@ function projectionInput(options?: { pinnedCollapsed?: boolean }) {
   const unpinned = makeWorkspace("unpinned", "needs_input");
   return {
     projects: [makeProject([pinned.placement, unpinned.placement])],
+    snoozedWorkspaces: [] as SidebarWorkspaceEntry[],
     pinnedKeys: {
       pinnedWorkspaceKeys: [pinned.placement.workspaceKey],
       pinnedAtByKey: { [pinned.placement.workspaceKey]: "2026-07-12T12:00:00.000Z" },
@@ -135,6 +137,26 @@ describe("buildSidebarProjection", () => {
       { serverId: "srv", workspaceId: "pinned" },
       { serverId: "srv", workspaceId: "unpinned" },
     ]);
+  });
+
+  it("leaves snoozed workspaces out of the status groups and the shortcuts", () => {
+    const snoozed = makeWorkspace("snoozed", "done");
+    const input = projectionInput();
+    const projection = buildSidebarProjection({
+      ...input,
+      projects: [makeProject([...input.projects[0].workspaces, snoozed.placement])],
+      workspaceEntriesByKey: new Map([
+        ...input.workspaceEntriesByKey,
+        [snoozed.entry.workspaceKey, snoozed.entry],
+      ]),
+      snoozedWorkspaces: [snoozed.entry],
+    });
+
+    expect(projection.workspaceGroups.map((group) => group.key)).toEqual(["needs_input"]);
+    expect(projection.shortcutModel.shortcutTargets).not.toContainEqual({
+      serverId: "srv",
+      workspaceId: "snoozed",
+    });
   });
 
   it("does not number pinned chats while the pinned section is collapsed", () => {

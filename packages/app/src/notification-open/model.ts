@@ -16,6 +16,7 @@ export type NotificationOpenTarget =
       open?: PluginNotificationOpenTarget;
       data?: Record<string, JsonValue>;
     }
+  | { kind: "workspace"; serverId: string; workspaceId: string }
   | { kind: "host"; serverId: string };
 
 function readId(data: object, key: string): string {
@@ -81,6 +82,8 @@ export function parseNotificationOpenTarget(data: unknown): NotificationOpenTarg
   if (workspaceId && terminalId) return { kind: "terminal", serverId, workspaceId, terminalId };
   const agentId = readId(data, "agentId");
   if (agentId) return { kind: "agent", serverId, agentId };
+  // A snooze waking names only its workspace.
+  if (workspaceId) return { kind: "workspace", serverId, workspaceId };
   return { kind: "host", serverId };
 }
 
@@ -92,6 +95,7 @@ interface NotificationOpenRouterDeps {
   openPlugin?: (
     target: Extract<NotificationOpenTarget, { kind: "plugin" }>,
   ) => void | Promise<void>;
+  openWorkspace: (target: Extract<NotificationOpenTarget, { kind: "workspace" }>) => void;
   whenReadyToNavigate: () => Promise<void>;
 }
 
@@ -113,6 +117,8 @@ export function createNotificationOpenRouter(deps: NotificationOpenRouterDeps) {
       } else {
         deps.openRoute(buildHostRootRoute(target.serverId));
       }
+    } else if (target?.kind === "workspace") {
+      deps.openWorkspace(target);
     } else if (target?.kind === "host") {
       deps.openRoute(buildHostRootRoute(target.serverId));
     }

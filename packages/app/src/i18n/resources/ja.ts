@@ -1177,6 +1177,19 @@ export const ja: TranslationResources = {
       },
     },
   },
+  workspaceSnooze: {
+    title: "スヌーズ",
+    snoozed: "スヌーズ中",
+    wakeNow: "今すぐ再開",
+    changeTime: "時刻を変更",
+    failed: "ワークスペースをスヌーズできませんでした",
+    presets: {
+      inOneHour: "1時間後",
+      thisEvening: "今夜",
+      tomorrow: "明日",
+      nextWeek: "来週",
+    },
+  },
   workspaceLabels: {
     title: "ラベル",
     unlabelled: "ラベルなし",

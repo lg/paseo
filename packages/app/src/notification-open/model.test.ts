@@ -72,6 +72,10 @@ describe("notification open", () => {
         data: { buildId: 42 },
       },
     ],
+    [
+      { serverId: "h", workspaceId: "w" },
+      { kind: "workspace", serverId: "h", workspaceId: "w" },
+    ],
   ])("parses %j", (data, expected) => {
     expect(parseNotificationOpenTarget(data)).toEqual(expected);
   });
@@ -81,6 +85,7 @@ describe("notification open", () => {
     const agents: unknown[] = [];
     const routes: string[] = [];
     const terminals: unknown[] = [];
+    const workspaces: unknown[] = [];
     const router = createNotificationOpenRouter({
       source,
       openAgent: (target) => {
@@ -89,13 +94,27 @@ describe("notification open", () => {
       openTerminal: (target) => {
         terminals.push(target);
       },
+      openWorkspace: (target) => {
+        workspaces.push(target);
+      },
       openRoute: (route) => {
         routes.push(route);
       },
       whenReadyToNavigate,
     });
-    return { source, agents, routes, terminals, router };
+    return { source, agents, routes, terminals, workspaces, router };
   }
+
+  it("opens the workspace a woken snooze names", async () => {
+    const { source, workspaces, router } = setup();
+    const stop = router.start();
+    await flush();
+    source.tap({ id: "snooze", data: { serverId: "host", workspaceId: "ws" } });
+    await flush();
+    expect(workspaces).toEqual([{ kind: "workspace", serverId: "host", workspaceId: "ws" }]);
+    expect(source.acknowledged).toContain("snooze");
+    stop();
+  });
 
   it("takes the launch tap once across remounts", async () => {
     const { source, agents, router } = setup();

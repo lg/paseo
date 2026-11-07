@@ -8597,6 +8597,113 @@ test("workspace.pin.set.request stores the pin timestamp and emits an updated de
   });
 });
 
+test("workspace.snooze.set.request snoozes, wakes now and is cleared by pinning", async () => {
+  const emitted: SessionOutboundMessage[] = [];
+  const session = asTestSession(
+    createSessionForWorkspaceTests({ onMessage: (message) => emitted.push(message) }),
+  );
+  const project = createPersistedProjectRecord({
+    projectId: "proj-1",
+    rootPath: REPO_CWD,
+    kind: "git",
+    displayName: "acme/repo",
+    createdAt: "2026-03-01T12:00:00.000Z",
+    updatedAt: "2026-03-01T12:00:00.000Z",
+  });
+  const workspace = createPersistedWorkspaceRecord({
+    workspaceId: "ws-1",
+    projectId: project.projectId,
+    cwd: REPO_CWD,
+    kind: "local_checkout",
+    displayName: "main",
+    createdAt: "2026-03-01T12:00:00.000Z",
+    updatedAt: "2026-03-01T12:00:00.000Z",
+  });
+  const workspaces = new Map([[workspace.workspaceId, workspace]]);
+  session.projectRegistry.get = async (id: string) => (id === project.projectId ? project : null);
+  session.projectRegistry.list = async () => [project];
+  session.workspaceRegistry.list = async () => Array.from(workspaces.values());
+  session.workspaceRegistry.update = async (id, updater) => {
+    const existing = workspaces.get(id);
+    if (!existing) return null;
+    const updated = updater(existing);
+    workspaces.set(id, updated);
+    return updated;
+  };
+  await session.handleMessage({
+    type: "fetch_workspaces_request",
+    requestId: "sub-workspaces",
+    subscribe: { subscriptionId: "sub-workspaces" },
+  });
+  const until = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+
+  await session.handleMessage({
+    type: "workspace.snooze.set.request",
+    workspaceId: "ws-1",
+    until,
+    requestId: "req-snooze",
+  });
+
+  expect(findByType(emitted, "workspace.snooze.set.response")?.payload).toEqual({
+    requestId: "req-snooze",
+    workspaceId: "ws-1",
+    accepted: true,
+    snoozedUntil: until,
+    error: null,
+  });
+  expect(workspaces.get("ws-1")?.snooze).toEqual({ until, notifiedAt: null });
+  expect(findByType(emitted, "workspace_update")?.payload).toMatchObject({
+    kind: "upsert",
+    workspace: { id: "ws-1", snoozedUntil: until },
+  });
+
+  emitted.length = 0;
+  await session.handleMessage({
+    type: "workspace.snooze.set.request",
+    workspaceId: "ws-1",
+    until: null,
+    requestId: "req-wake",
+  });
+
+  const woken = workspaces.get("ws-1")?.snooze;
+  expect(woken?.notifiedAt).toBe(woken?.until);
+  expect(Date.parse(woken?.until ?? "")).toBeLessThan(Date.parse(until));
+
+  await session.handleMessage({
+    type: "workspace.snooze.set.request",
+    workspaceId: "ws-1",
+    until,
+    requestId: "req-snooze-again",
+  });
+  await session.handleMessage({
+    type: "workspace.pin.set.request",
+    workspaceId: "ws-1",
+    pinned: true,
+    requestId: "req-pin",
+  });
+
+  expect(workspaces.get("ws-1")?.snooze).toBeNull();
+});
+
+test("workspace.snooze.set.request rejects an invalid time", async () => {
+  const emitted: SessionOutboundMessage[] = [];
+  const session = asTestSession(
+    createSessionForWorkspaceTests({ onMessage: (message) => emitted.push(message) }),
+  );
+
+  await session.handleMessage({
+    type: "workspace.snooze.set.request",
+    workspaceId: "ws-1",
+    until: "not a time",
+    requestId: "req-bad",
+  });
+
+  expect(findByType(emitted, "workspace.snooze.set.response")?.payload).toMatchObject({
+    accepted: false,
+    error: "Invalid snooze time",
+  });
+});
+
 test("workspace.title.set.request with whitespace-only title clears the title", async () => {
   const emitted: SessionOutboundMessage[] = [];
   const session = asTestSession(

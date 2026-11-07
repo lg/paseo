@@ -1170,6 +1170,19 @@ export const ko: TranslationResources = {
       },
     },
   },
+  workspaceSnooze: {
+    title: "다시 알림",
+    snoozed: "다시 알림 예정",
+    wakeNow: "지금 깨우기",
+    changeTime: "시간 변경",
+    failed: "워크스페이스를 다시 알림으로 설정하지 못했습니다",
+    presets: {
+      inOneHour: "1시간 후",
+      thisEvening: "오늘 저녁",
+      tomorrow: "내일",
+      nextWeek: "다음 주",
+    },
+  },
   workspaceLabels: {
     title: "레이블",
     unlabelled: "레이블 없음",
