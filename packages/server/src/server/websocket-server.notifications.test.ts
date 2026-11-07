@@ -14,6 +14,10 @@ import { createProviderSnapshotManagerStub } from "./test-utils/session-stubs.js
 import type { PushNotificationSender, PushPayload } from "./push/index.js";
 import type { WorkspaceAutoName } from "./workspace-auto-name.js";
 import type { TerminalManager } from "../terminal/terminal-manager.js";
+import {
+  createPersistedWorkspaceRecord,
+  type PersistedWorkspaceRecord,
+} from "./workspace-registry.js";
 
 const WORKSPACE_ID = "workspace-1";
 
@@ -55,6 +59,7 @@ interface WebSocketServerInternals {
     providerId?: string;
     timestamp?: string;
   }): Promise<void>;
+  deliverSnoozeWake(workspace: PersistedWorkspaceRecord): void;
 }
 
 function createLogger() {
@@ -232,6 +237,48 @@ function readAttentionRequiredMessage(ws: ReturnType<typeof createOpenSocket>) {
 describe("VoiceAssistantWebSocketServer notification payloads", () => {
   afterEach(() => {
     vi.clearAllMocks();
+  });
+
+  describe("snooze wake", () => {
+    const woken = createPersistedWorkspaceRecord({
+      workspaceId: WORKSPACE_ID,
+      projectId: "project-1",
+      cwd: "/tmp/repo",
+      kind: "local_checkout",
+      displayName: "fix-login",
+      title: "Fix login",
+      createdAt: "2026-11-07T10:00:00.000Z",
+      updatedAt: "2026-11-07T18:00:00.000Z",
+      snooze: { until: "2026-11-07T18:00:00.000Z", notifiedAt: "2026-11-07T18:00:00.000Z" },
+    });
+
+    it("pushes the workspace when no client is in use", () => {
+      const { server, pushNotifications } = createServer();
+
+      asInternals<WebSocketServerInternals>(server).deliverSnoozeWake(woken);
+
+      expect(pushNotifications.sent).toEqual([
+        {
+          title: "Snooze ended",
+          body: "Fix login",
+          data: { serverId: "srv-test", workspaceId: WORKSPACE_ID },
+        },
+      ]);
+    });
+
+    it("leaves it to the sidebar while a client is in use", () => {
+      const { server, pushNotifications } = createServer();
+      connectClient(server, {
+        deviceType: "web",
+        appVisible: true,
+        focusedAgentId: null,
+        lastActivityAt: new Date(),
+      });
+
+      asInternals<WebSocketServerInternals>(server).deliverSnoozeWake(woken);
+
+      expect(pushNotifications.sent).toEqual([]);
+    });
   });
 
   it("does not emit attention or include presence without an agent-directory subscription", async () => {

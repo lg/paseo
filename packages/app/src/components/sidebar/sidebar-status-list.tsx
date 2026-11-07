@@ -796,6 +796,7 @@ function StatusWorkspaceRowWithMenu({
         archiveShortcutKeys={actions.archiveShortcutKeys}
         isPinned={actions.isPinned}
         onTogglePin={actions.onTogglePin}
+        onSnooze={actions.onSnooze}
         reserveIdleStatusIndicatorSpace={reserveIdleStatusIndicatorSpace}
         inStatusGroup={inStatusGroup}
         drag={drag}
@@ -832,6 +833,7 @@ interface StatusWorkspaceRowInnerProps {
   archiveShortcutKeys?: ShortcutKey[][] | null;
   isPinned?: boolean;
   onTogglePin?: () => void;
+  onSnooze?: (until: Date) => void;
   reserveIdleStatusIndicatorSpace?: boolean;
   /** Pinned rows are flat under their own header; status-group rows indent from theirs. */
   inStatusGroup?: boolean;
@@ -881,6 +883,7 @@ function StatusWorkspaceRowInnerContent({
   archiveShortcutKeys,
   isPinned,
   onTogglePin,
+  onSnooze,
   reserveIdleStatusIndicatorSpace = true,
   inStatusGroup = true,
   isDragging = false,
@@ -972,6 +975,7 @@ function StatusWorkspaceRowInnerContent({
               archiveShortcutKeys={archiveShortcutKeys}
               isPinned={isPinned}
               onTogglePin={onTogglePin}
+              onSnooze={onSnooze}
               openInFileManagerPath={workspace.workspaceDirectory}
               disabled={isArchiving}
               enabled={!isEditingTitle}
@@ -1012,6 +1016,7 @@ function StatusWorkspaceRowInnerContent({
                     reserveSlotWidth={reserveSlotWidth}
                     isPinned={isPinned}
                     onTogglePin={onTogglePin}
+                    onSnooze={onSnooze}
                     onCopyPath={onCopyPath}
                     onCopyBranchName={onCopyBranchName}
                     onRename={onRename}
@@ -1045,6 +1050,7 @@ function StatusWorkspaceActionSlot({
   reserveSlotWidth,
   isPinned,
   onTogglePin,
+  onSnooze,
   onCopyPath,
   onCopyBranchName,
   onRename,
@@ -1066,6 +1072,7 @@ function StatusWorkspaceActionSlot({
   reserveSlotWidth: boolean;
   isPinned?: boolean;
   onTogglePin?: () => void;
+  onSnooze?: (until: Date) => void;
   onCopyPath?: () => void;
   onCopyBranchName?: () => void;
   onRename?: () => void;
@@ -1110,6 +1117,7 @@ function StatusWorkspaceActionSlot({
             archiveShortcutKeys={archiveShortcutKeys}
             isPinned={isPinned}
             onTogglePin={onTogglePin}
+            onSnooze={onSnooze}
           />
         ) : null}
       </SidebarWorkspaceTrailingActionOverlay>

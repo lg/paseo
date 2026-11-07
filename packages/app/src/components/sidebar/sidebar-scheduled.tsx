@@ -38,7 +38,10 @@ import {
 } from "@/components/sidebar/sidebar-drawer-group";
 import { useScheduleMutations } from "@/hooks/use-schedule-mutations";
 import { useSchedules, type AggregatedSchedule } from "@/hooks/use-schedules";
-import type { SidebarProjectEntry } from "@/hooks/use-sidebar-workspaces-list";
+import type {
+  SidebarProjectEntry,
+  SidebarWorkspaceEntry,
+} from "@/hooks/use-sidebar-workspaces-list";
 import type { HostBadgeModel } from "@/hosts/appearance";
 import { HostCornerBadge } from "@/hosts/host-corner-badge";
 import {
@@ -48,8 +51,12 @@ import {
 import type { ProjectIconTarget } from "@/projects/icon-target";
 import { useProjectIcons } from "@/projects/icons";
 import { ScheduledHoverCard } from "@/components/sidebar/sidebar-scheduled-hover-card";
+import { SnoozedWorkspaceRow } from "@/components/sidebar/sidebar-snoozed-row";
 import { useHosts } from "@/runtime/host-runtime";
-import { formatScheduledRunTime, listScheduledForSidebar } from "@/schedules/sidebar-scheduled";
+import {
+  formatScheduledRunTime,
+  listScheduledItemsForSidebar,
+} from "@/schedules/sidebar-scheduled";
 import { useSessionStore, type SessionState } from "@/stores/session-store";
 import { useScheduleFormStore } from "@/stores/schedule-form-store";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
@@ -94,17 +101,22 @@ interface ScheduleProject {
 }
 
 /**
- * The active and paused schedules as the "Scheduled" drawer, above Archived: soonest run first,
- * paused ones last. Each row shows when it next runs, and under its title how often and where.
- * Pressing a row opens its edit sheet. Hovering one swaps its time for pause or resume, run now
- * and a menu, and shows a card with the rest of its details. The header's + opens a new schedule.
+ * The active and paused schedules and the snoozed workspaces as the "Scheduled" drawer, above
+ * Archived: soonest first, paused schedules last. Each row shows when it next runs or wakes, and
+ * under its title how often and where. Pressing a schedule opens its edit sheet. Hovering one swaps
+ * its time for pause or resume, run now and a menu, and shows a card with the rest of its details.
+ * The header's + opens a new schedule. Snoozed rows are `SnoozedWorkspaceRow`.
  */
 export function SidebarScheduled({
   projects,
   projectIconTargets,
+  snoozedWorkspaces,
+  onWorkspacePress,
 }: {
   projects: readonly SidebarProjectEntry[];
   projectIconTargets: readonly ProjectIconTarget[];
+  snoozedWorkspaces: readonly SidebarWorkspaceEntry[];
+  onWorkspacePress?: () => void;
 }) {
   const { t } = useTranslation();
   const expanded = useSidebarCollapsedSectionsStore((state) => state.scheduledExpanded);
@@ -113,11 +125,21 @@ export function SidebarScheduled({
   );
   const { loadState } = useSchedules();
   const now = useMinuteNow();
-  const schedules = useMemo(
-    () => (loadState.status === "loaded" ? listScheduledForSidebar(loadState.data, now) : []),
-    [loadState, now],
+  const items = useMemo(
+    () =>
+      listScheduledItemsForSidebar(
+        loadState.status === "loaded" ? loadState.data : [],
+        snoozedWorkspaces,
+        now,
+      ),
+    [loadState, now, snoozedWorkspaces],
   );
-  const showHost = useHosts().length > 1;
+  const hosts = useHosts();
+  const showHost = hosts.length > 1;
+  const hostLabelByServerId = useMemo(
+    () => new Map(hosts.map((host) => [host.serverId, host.label])),
+    [hosts],
+  );
   const iconByViewKey = useProjectIcons({ projects: projectIconTargets });
   const projectIconHostBadges = useProjectIconHostBadges(projects);
   const projectByPlacement = useMemo(() => {
@@ -141,25 +163,40 @@ export function SidebarScheduled({
     <SidebarDrawerGroup
       label={t("sidebar.statusBucket.scheduled")}
       icon={scheduledGroupIcon}
-      count={loadState.status === "loaded" ? String(schedules.length) : ""}
+      count={
+        loadState.status === "loaded" || snoozedWorkspaces.length > 0 ? String(items.length) : ""
+      }
       headerAction={newScheduleButton}
       expanded={expanded}
       onToggle={toggleScheduledExpanded}
-      rowCount={schedules.length}
+      rowCount={items.length}
       name="scheduled"
     >
-      {schedules.map((schedule) => (
-        <ScheduledRow
-          key={`${schedule.serverId}:${schedule.id}`}
-          schedule={schedule}
-          now={now}
-          showHost={showHost}
-          projectByPlacement={projectByPlacement}
-          iconByViewKey={iconByViewKey}
-          projectIconHostBadges={projectIconHostBadges}
-          onPress={openEdit}
-        />
-      ))}
+      {items.map((item) =>
+        item.kind === "schedule" ? (
+          <ScheduledRow
+            key={`${item.schedule.serverId}:${item.schedule.id}`}
+            schedule={item.schedule}
+            now={now}
+            showHost={showHost}
+            projectByPlacement={projectByPlacement}
+            iconByViewKey={iconByViewKey}
+            projectIconHostBadges={projectIconHostBadges}
+            onPress={openEdit}
+          />
+        ) : (
+          <SnoozedWorkspaceRow
+            key={item.workspace.workspaceKey}
+            workspace={item.workspace}
+            now={now}
+            showHost={showHost}
+            serverName={hostLabelByServerId.get(item.workspace.serverId) ?? item.workspace.serverId}
+            iconDataUri={iconByViewKey.get(item.workspace.projectViewKey) ?? null}
+            hostBadge={resolveProjectIconHostBadge(projectIconHostBadges, item.workspace)}
+            onWorkspacePress={onWorkspacePress}
+          />
+        ),
+      )}
     </SidebarDrawerGroup>
   );
 }

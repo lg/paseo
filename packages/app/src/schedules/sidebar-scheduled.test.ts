@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { AggregatedSchedule } from "@/schedules/aggregated-schedules";
-import { formatScheduledRunTime, listScheduledForSidebar } from "@/schedules/sidebar-scheduled";
+import {
+  formatScheduledRunTime,
+  listScheduledForSidebar,
+  listScheduledItemsForSidebar,
+} from "@/schedules/sidebar-scheduled";
 
 const NOW = new Date(2026, 9, 31, 10, 0);
 
@@ -31,6 +35,27 @@ function schedule(
     ...fields,
   };
 }
+
+describe("listScheduledItemsForSidebar", () => {
+  it("puts snoozed workspaces among active schedules by time, ahead of paused ones", () => {
+    const items = listScheduledItemsForSidebar(
+      [
+        schedule("paused", { status: "paused" }),
+        schedule("morning", { nextRunAt: new Date(2026, 10, 1, 9).toISOString() }),
+        schedule("noon", { nextRunAt: new Date(2026, 9, 31, 12).toISOString() }),
+      ],
+      [
+        { id: "evening", snoozedUntil: new Date(2026, 9, 31, 18).toISOString() },
+        { id: "soon", snoozedUntil: new Date(2026, 9, 31, 11).toISOString() },
+      ],
+      NOW,
+    );
+
+    expect(
+      items.map((item) => (item.kind === "schedule" ? item.schedule.id : item.workspace.id)),
+    ).toEqual(["soon", "noon", "evening", "morning", "paused"]);
+  });
+});
 
 describe("listScheduledForSidebar", () => {
   it("lists active schedules soonest first, then paused ones by title", () => {

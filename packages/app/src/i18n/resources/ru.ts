@@ -1132,6 +1132,19 @@ export const ru: TranslationResources = {
       },
     },
   },
+  workspaceSnooze: {
+    title: "Отложить",
+    snoozed: "Отложено",
+    wakeNow: "Вернуть сейчас",
+    changeTime: "Изменить время",
+    failed: "Не удалось отложить рабочее пространство",
+    presets: {
+      inOneHour: "Через час",
+      thisEvening: "Сегодня вечером",
+      tomorrow: "Завтра",
+      nextWeek: "На следующей неделе",
+    },
+  },
   workspaceLabels: {
     title: "Метки",
     unlabelled: "Без метки",

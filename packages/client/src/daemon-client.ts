@@ -3796,6 +3796,27 @@ export class DaemonClient {
     return { pinnedAt: payload.pinnedAt };
   }
 
+  /** Snoozes a done workspace until `until`, an ISO time. Null wakes it now. */
+  async setWorkspaceSnooze(
+    workspaceId: string,
+    until: string | null,
+    requestId?: string,
+  ): Promise<{ snoozedUntil: string | null }> {
+    const payload = await this.sendCorrelatedSessionRequest({
+      requestId,
+      message: {
+        type: "workspace.snooze.set.request",
+        workspaceId,
+        until,
+      },
+      responseType: "workspace.snooze.set.response",
+    });
+    if (!payload.accepted) {
+      throw new Error(payload.error ?? "setWorkspaceSnooze rejected");
+    }
+    return { snoozedUntil: payload.snoozedUntil };
+  }
+
   async setWorkspaceBaseBranch(options: {
     workspaceId: string;
     baseRef: string;

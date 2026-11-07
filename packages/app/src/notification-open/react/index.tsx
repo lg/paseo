@@ -20,6 +20,7 @@ const notificationRouter = createNotificationOpenRouter({
       workspaceId,
       target: { kind: "terminal", terminalId },
     }),
+  openWorkspace: ({ serverId, workspaceId }) => navigateToWorkspace({ serverId, workspaceId }),
   openRoute: (route) => router.navigate(route as Href),
   whenReadyToNavigate: () =>
     ready

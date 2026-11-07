@@ -1,0 +1,117 @@
+import { describe, expect, test } from "vitest";
+import {
+  buildSnoozePresets,
+  isWorkspaceSnoozed,
+  nextSnoozeWakeTime,
+  resolveSnoozedStatusEnteredAt,
+} from "./snooze";
+
+// Saturday, November 7 2026, 11:30 AM local time.
+const SATURDAY_MORNING = new Date(2026, 10, 7, 11, 30, 15);
+
+function presetTimes(now: Date) {
+  return buildSnoozePresets(now).map((preset) => [preset.key, preset.until]);
+}
+
+describe("buildSnoozePresets", () => {
+  test("offers an hour from now, this evening, tomorrow morning and next Monday", () => {
+    expect(presetTimes(SATURDAY_MORNING)).toEqual([
+      ["inOneHour", new Date(2026, 10, 7, 12, 30)],
+      ["thisEvening", new Date(2026, 10, 7, 18, 0)],
+      ["tomorrow", new Date(2026, 10, 8, 9, 0)],
+      ["nextWeek", new Date(2026, 10, 9, 9, 0)],
+    ]);
+  });
+
+  test("leaves out this evening once it is under an hour away", () => {
+    const keys = buildSnoozePresets(new Date(2026, 10, 7, 17, 15)).map((preset) => preset.key);
+    expect(keys).toEqual(["inOneHour", "tomorrow", "nextWeek"]);
+  });
+
+  test("leaves out next week when tomorrow is Monday", () => {
+    const sunday = new Date(2026, 10, 8, 10, 0);
+    expect(buildSnoozePresets(sunday).map((preset) => preset.key)).toEqual([
+      "inOneHour",
+      "thisEvening",
+      "tomorrow",
+    ]);
+  });
+
+  test("next week from a Monday is the Monday after", () => {
+    const monday = new Date(2026, 10, 9, 10, 0);
+    const nextWeek = buildSnoozePresets(monday).find((preset) => preset.key === "nextWeek");
+    expect(nextWeek?.until).toEqual(new Date(2026, 10, 16, 9, 0));
+  });
+});
+
+describe("isWorkspaceSnoozed", () => {
+  const later = new Date(2026, 10, 7, 18, 0).toISOString();
+
+  test("hides a done workspace until its snooze passes", () => {
+    expect(
+      isWorkspaceSnoozed({ statusBucket: "done", snoozedUntil: later }, SATURDAY_MORNING),
+    ).toBe(true);
+    expect(
+      isWorkspaceSnoozed({ statusBucket: "done", snoozedUntil: later }, new Date(2026, 10, 7, 18)),
+    ).toBe(false);
+  });
+
+  test("shows a workspace that is no longer done", () => {
+    expect(
+      isWorkspaceSnoozed({ statusBucket: "running", snoozedUntil: later }, SATURDAY_MORNING),
+    ).toBe(false);
+  });
+});
+
+describe("resolveSnoozedStatusEnteredAt", () => {
+  const finishedAt = new Date(2026, 10, 7, 10, 0);
+  const wokeAt = new Date(2026, 10, 7, 18, 0);
+
+  test("a woken workspace re-entered Done when it woke", () => {
+    expect(
+      resolveSnoozedStatusEnteredAt({
+        status: "done",
+        enteredAt: finishedAt,
+        snoozedUntil: wokeAt.toISOString(),
+      }),
+    ).toEqual(wokeAt);
+  });
+
+  test("a workspace that finished again after waking keeps its own time", () => {
+    const finishedAgain = new Date(2026, 10, 7, 19, 0);
+    expect(
+      resolveSnoozedStatusEnteredAt({
+        status: "done",
+        enteredAt: finishedAgain,
+        snoozedUntil: wokeAt.toISOString(),
+      }),
+    ).toBe(finishedAgain);
+  });
+
+  test("other statuses ignore the snooze", () => {
+    expect(
+      resolveSnoozedStatusEnteredAt({
+        status: "running",
+        enteredAt: finishedAt,
+        snoozedUntil: wokeAt.toISOString(),
+      }),
+    ).toBe(finishedAt);
+  });
+});
+
+describe("nextSnoozeWakeTime", () => {
+  test("returns the earliest snooze still ahead", () => {
+    const evening = new Date(2026, 10, 7, 18, 0);
+    expect(
+      nextSnoozeWakeTime(
+        [
+          { statusBucket: "done", snoozedUntil: new Date(2026, 10, 8, 9).toISOString() },
+          { statusBucket: "done", snoozedUntil: evening.toISOString() },
+          { statusBucket: "done", snoozedUntil: new Date(2026, 10, 7, 9).toISOString() },
+          { statusBucket: "running", snoozedUntil: new Date(2026, 10, 7, 12).toISOString() },
+        ],
+        SATURDAY_MORNING,
+      ),
+    ).toBe(evening.getTime());
+  });
+});

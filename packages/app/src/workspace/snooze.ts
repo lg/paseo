@@ -1,0 +1,88 @@
+import type { WorkspaceDescriptor } from "@/stores/session-store";
+
+type WorkspaceStatus = WorkspaceDescriptor["status"];
+
+const EVENING_HOUR = 18;
+const MORNING_HOUR = 9;
+/** "This evening" is left out once it is less than this many hours away. */
+const EVENING_LEAD_HOURS = 1;
+
+export type SnoozePresetKey = "inOneHour" | "thisEvening" | "tomorrow" | "nextWeek";
+
+export interface SnoozePreset {
+  key: SnoozePresetKey;
+  until: Date;
+}
+
+/**
+ * A done workspace snoozed until a time still ahead. The sidebar lists it under Scheduled instead
+ * of Done. Any other status shows as usual: the daemon drops the snooze when the workspace leaves
+ * Done, and the status gets there first.
+ */
+export function isWorkspaceSnoozed(
+  workspace: { statusBucket: WorkspaceStatus; snoozedUntil: string | null },
+  now: Date,
+): boolean {
+  if (workspace.statusBucket !== "done" || !workspace.snoozedUntil) return false;
+  return Date.parse(workspace.snoozedUntil) > now.getTime();
+}
+
+/**
+ * When a workspace entered its status, for sorting. A done workspace whose snooze has passed
+ * re-entered Done when it woke, so it sorts to the top as if it had just finished.
+ */
+export function resolveSnoozedStatusEnteredAt(input: {
+  status: WorkspaceStatus;
+  enteredAt: Date | null;
+  snoozedUntil: string | null;
+}): Date | null {
+  if (input.status !== "done" || !input.snoozedUntil) return input.enteredAt;
+  const wokeAt = Date.parse(input.snoozedUntil);
+  if (!Number.isFinite(wokeAt)) return input.enteredAt;
+  if (input.enteredAt && input.enteredAt.getTime() >= wokeAt) return input.enteredAt;
+  return new Date(wokeAt);
+}
+
+/** The earliest snooze still ahead, in epoch ms, so the sidebar can wake it on time. */
+export function nextSnoozeWakeTime(
+  workspaces: Iterable<{ statusBucket: WorkspaceStatus; snoozedUntil: string | null }>,
+  now: Date,
+): number | null {
+  let next: number | null = null;
+  for (const workspace of workspaces) {
+    if (!isWorkspaceSnoozed(workspace, now)) continue;
+    const until = Date.parse(workspace.snoozedUntil ?? "");
+    if (next === null || until < next) next = until;
+  }
+  return next;
+}
+
+/**
+ * The menu's snooze times, in local time: an hour from now, 6 PM today, 9 AM tomorrow and 9 AM
+ * next Monday. Evening drops out once it is under an hour away, and next week drops out when
+ * tomorrow is already Monday.
+ */
+export function buildSnoozePresets(now: Date): SnoozePreset[] {
+  const inOneHour = new Date(now);
+  inOneHour.setSeconds(0, 0);
+  inOneHour.setHours(inOneHour.getHours() + 1);
+
+  const thisEvening = atHour(now, 0, EVENING_HOUR);
+  const tomorrow = atHour(now, 1, MORNING_HOUR);
+  const daysToMonday = (8 - now.getDay()) % 7 || 7;
+  const nextWeek = atHour(now, daysToMonday, MORNING_HOUR);
+
+  const presets: SnoozePreset[] = [{ key: "inOneHour", until: inOneHour }];
+  if (thisEvening.getTime() - now.getTime() >= EVENING_LEAD_HOURS * 60 * 60 * 1000) {
+    presets.push({ key: "thisEvening", until: thisEvening });
+  }
+  presets.push({ key: "tomorrow", until: tomorrow });
+  if (nextWeek.getTime() !== tomorrow.getTime()) {
+    presets.push({ key: "nextWeek", until: nextWeek });
+  }
+  return presets;
+}
+
+function atHour(now: Date, dayOffset: number, hour: number): Date {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset, hour, 0, 0, 0);
+}
