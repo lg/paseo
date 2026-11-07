@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Logger } from "pino";
 
 import { writeJsonFileAtomic } from "../atomic-file.js";
-import { AgentFeatureSchema, AgentStatusSchema } from "../messages.js";
+import { AgentBackgroundTaskSchema, AgentFeatureSchema, AgentStatusSchema } from "../messages.js";
 import { toStoredAgentRecord } from "./agent-projections.js";
 import type { ManagedAgent } from "./agent-manager.js";
 import type { AgentSessionConfig } from "./agent-sdk-types.js";
@@ -55,6 +55,8 @@ const STORED_AGENT_SCHEMA = z.object({
   labels: z.record(z.string(), z.string()).default({}),
   lastStatus: AgentStatusSchema.default("closed"),
   resumeOnStartup: z.boolean().optional(),
+  /** Background work still running when this was saved, so restart recovery can resume it. */
+  backgroundTasks: z.array(AgentBackgroundTaskSchema).optional(),
   lastModeId: z.string().nullable().optional(),
   config: SERIALIZABLE_CONFIG_SCHEMA,
   launchEnv: z.record(z.string(), z.string()).optional(),
@@ -94,6 +96,12 @@ export type SerializableAgentConfig = Pick<
 >;
 
 export type StoredAgentRecord = z.infer<typeof STORED_AGENT_SCHEMA>;
+/** Finishing or failing ends a pending resume. Idle with background tasks still running is not finished. */
+function isUnfinished(record: StoredAgentRecord): boolean {
+  if (record.lastStatus === "error") return false;
+  return record.lastStatus !== "idle" || (record.backgroundTasks?.length ?? 0) > 0;
+}
+
 export function parseStoredAgentRecord(value: unknown): StoredAgentRecord {
   return STORED_AGENT_SCHEMA.parse(value);
 }
@@ -110,10 +118,19 @@ export class AgentStorage {
   private baseDir: string;
   private loadPromise: Promise<StoredAgentRecord[]> | null = null;
   private logger: Logger;
+  private resumeIntentKept = false;
 
   constructor(baseDir: string, logger: Logger) {
     this.baseDir = baseDir;
     this.logger = logger.child({ module: "agent", component: "agent-storage" });
+  }
+
+  /**
+   * Shutdown calls this once it has chosen the agents to resume. Closing them can fail their turns
+   * (Pi reports its own exit), and that error must not cancel the resume.
+   */
+  keepResumeIntent(): void {
+    this.resumeIntentKept = true;
   }
 
   async initialize(): Promise<void> {
@@ -264,7 +281,7 @@ export class AgentStorage {
         record.archivedAt = existing.archivedAt;
       }
       record.resumeOnStartup =
-        existing?.resumeOnStartup && agent.lifecycle !== "idle" && agent.lifecycle !== "error";
+        existing?.resumeOnStartup && (this.resumeIntentKept || isUnfinished(record));
       // An agent loaded without usage yet must not erase the cost it ran up before.
       if (!record.cost && existing?.cost) {
         record.cost = existing.cost;

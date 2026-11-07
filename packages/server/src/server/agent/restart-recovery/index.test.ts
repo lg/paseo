@@ -103,3 +103,58 @@ test("opt-out consumes pending recovery and excludes archived, private, owned an
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("an idle agent with live background tasks resumes with the stopped tasks named", async () => {
+  const root = await mkdtemp(join(tmpdir(), "restart-recovery-"));
+  try {
+    const storage = new AgentStorage(root, createTestLogger());
+    const sleepCheck = { id: "b1", type: "local_bash", description: "sleep 300; ./check.sh" };
+    for (const extra of [
+      { id: "waiting", backgroundTasks: [sleepCheck] },
+      { id: "finished" },
+      { id: "archived", archivedAt: "today", backgroundTasks: [sleepCheck] },
+    ]) {
+      await storage.upsert(
+        parseStoredAgentRecord({
+          lastStatus: "idle",
+          provider: "claude",
+          cwd: root,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          ...extra,
+        }),
+      );
+    }
+    const dispatched: Array<[string, string]> = [];
+    const recovery = createRestartRecovery({
+      storage,
+      settings: () => ({ enabled: true, prompt: "Pick it back up.\n" }),
+      eligible: async () => true,
+      dispatch: async (id, prompt) => {
+        dispatched.push([id, prompt]);
+      },
+      report: () => {},
+    });
+
+    await recovery.captureRunningAgents();
+    expect((await storage.get("waiting"))?.resumeOnStartup).toBe(true);
+    expect((await storage.get("finished"))?.resumeOnStartup).toBeFalsy();
+
+    // A crash skips the shutdown capture, so startup reads the saved tasks itself.
+    await storage.upsert({ ...(await storage.get("waiting"))!, resumeOnStartup: undefined });
+    await recovery.prepareStartup();
+    expect((await storage.get("archived"))?.backgroundTasks).toBeUndefined();
+    recovery.resumePending();
+    await recovery.waitForResume("waiting", new AbortController().signal);
+
+    expect(dispatched).toEqual([
+      [
+        "waiting",
+        "Pick it back up.\n\nThese background tasks were running and have stopped:\n- sleep 300; ./check.sh",
+      ],
+    ]);
+    expect((await storage.get("waiting"))?.backgroundTasks).toBeUndefined();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

@@ -129,6 +129,7 @@ function createManagedAgent(overrides: ManagedAgentOverrides = {}): ManagedAgent
     lastUserMessageAt: overrides.lastUserMessageAt ?? core.now,
     lastUsage: overrides.lastUsage,
     lastError: overrides.lastError,
+    backgroundTasks: overrides.backgroundTasks,
   };
 }
 
@@ -193,6 +194,38 @@ describe("AgentStorage", () => {
     const [persisted] = await reloaded.list();
     expect(persisted.cwd).toBe("/tmp/project");
     expect(persisted.config?.providerOptions).toEqual({ allowedTools: ["Read"] });
+  });
+
+  test("applySnapshot keeps a pending resume while background tasks still run", async () => {
+    const task = { id: "b1", type: "local_bash", description: "sleep 300; ./check.sh" };
+    await storage.applySnapshot(createManagedAgent({ id: "agent-1", lifecycle: "running" }));
+    await storage.upsert({ ...(await storage.get("agent-1"))!, resumeOnStartup: true });
+
+    await storage.applySnapshot(
+      createManagedAgent({ id: "agent-1", lifecycle: "idle", backgroundTasks: [task] }),
+    );
+    const waiting = await new AgentStorage(storagePath, logger).get("agent-1");
+    expect(waiting?.backgroundTasks).toEqual([task]);
+    expect(waiting?.resumeOnStartup).toBe(true);
+
+    await storage.applySnapshot(createManagedAgent({ id: "agent-1", lifecycle: "idle" }));
+    const finished = await storage.get("agent-1");
+    expect(finished?.backgroundTasks).toBeUndefined();
+    expect(finished?.resumeOnStartup).toBeFalsy();
+  });
+
+  test("a turn failed by shutdown's own close keeps the pending resume", async () => {
+    await storage.applySnapshot(createManagedAgent({ id: "agent-1", lifecycle: "running" }));
+    await storage.upsert({ ...(await storage.get("agent-1"))!, resumeOnStartup: true });
+
+    storage.keepResumeIntent();
+    await storage.applySnapshot(
+      createManagedAgent({ id: "agent-1", lifecycle: "error", lastError: "Pi RPC process exited" }),
+    );
+
+    expect((await new AgentStorage(storagePath, logger).get("agent-1"))?.resumeOnStartup).toBe(
+      true,
+    );
   });
 
   test("applySnapshot stores and reloads featureValues when present", async () => {
