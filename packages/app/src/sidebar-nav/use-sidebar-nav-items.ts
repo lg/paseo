@@ -16,16 +16,14 @@ const PREFERENCE_FIELDS = {
   footer: "sidebarFooterItems",
 } as const satisfies Record<SidebarSection, keyof AppSettings>;
 
-export interface UseSidebarNavItemsReturn<Section extends SidebarSection> {
+export interface UseSidebarNavItemsReturn {
   /** Every item in the section in display order, hidden ones included. */
-  items: SidebarNavItem<Section>[];
+  items: SidebarNavItem[];
   setVisible: (key: string, visible: boolean) => void;
   move: (key: string, direction: "up" | "down") => void;
 }
 
-export function useSidebarNavItems<Section extends SidebarSection>(
-  section: Section,
-): UseSidebarNavItemsReturn<Section> {
+export function useSidebarNavItems(section: SidebarSection): UseSidebarNavItemsReturn {
   const plugins = useInstalledPlugins();
   const { settings, updateSettings } = useAppSettings();
   const field = PREFERENCE_FIELDS[section];
@@ -33,42 +31,34 @@ export function useSidebarNavItems<Section extends SidebarSection>(
   const pluginGroups = useMemo(() => groupPluginSidebarItems(plugins, section), [plugins, section]);
 
   const items = useMemo(
-    () => resolveSidebarNavItems({ section, pluginGroups, preferences }),
-    [pluginGroups, preferences, section],
+    () => resolveSidebarNavItems({ pluginGroups, preferences }),
+    [pluginGroups, preferences],
   );
 
   const setVisible = useCallback(
     (key: string, visible: boolean) => {
       void updateSettings((current) => {
         const previous = current[field];
-        const currentItems = resolveSidebarNavItems({
-          section,
-          pluginGroups,
-          preferences: previous,
-        });
+        const currentItems = resolveSidebarNavItems({ pluginGroups, preferences: previous });
         return {
           [field]: setSidebarNavItemVisible({ items: currentItems, key, visible, previous }),
         };
       });
     },
-    [field, pluginGroups, section, updateSettings],
+    [field, pluginGroups, updateSettings],
   );
 
   const move = useCallback(
     (key: string, direction: "up" | "down") => {
       void updateSettings((current) => {
         const previous = current[field];
-        const currentItems = resolveSidebarNavItems({
-          section,
-          pluginGroups,
-          preferences: previous,
-        });
+        const currentItems = resolveSidebarNavItems({ pluginGroups, preferences: previous });
         return {
           [field]: moveSidebarNavItem({ items: currentItems, key, direction, previous }),
         };
       });
     },
-    [field, pluginGroups, section, updateSettings],
+    [field, pluginGroups, updateSettings],
   );
 
   return { items, setVisible, move };

@@ -372,7 +372,7 @@ test.describe("Plugin sidebar items", () => {
     await runCommand(page, "Open plugin workspaces");
     await expect(screenTitle(page)).toHaveText("Workspaces");
     await page.keyboard.press("ControlOrMeta+b");
-    await expect(page.getByTestId("sidebar-global-new-workspace")).not.toBeVisible();
+    await expect(headerRow(page, SHOWCASE_PLUGIN_ID, "deploys")).not.toBeVisible();
 
     await expect(visibleTestId(page, "menu-button")).toBeVisible();
     const toggle = await boxOf(visibleTestId(page, "menu-button"));
@@ -381,20 +381,7 @@ test.describe("Plugin sidebar items", () => {
     await qaScreenshot(page, "plugin-screen-sidebar-collapsed");
 
     await visibleTestId(page, "menu-button").click();
-    await expect(page.getByTestId("sidebar-global-new-workspace")).toBeVisible();
-  });
-
-  test("a header row's shortcut hint presses the row", async ({ page }) => {
-    await page.setViewportSize(WIDE);
-    await gotoWorkspace(page, workspaceId);
-    const newWorkspace = visibleTestId(page, "sidebar-global-new-workspace");
-    await expect(newWorkspace).toBeVisible({ timeout: 30_000 });
-    await newWorkspace.hover();
-    const hint = page.getByText("Ctrl+N", { exact: true }).locator("visible=true");
-    await expect(hint).toBeVisible();
-    await qaScreenshot(page, "phase7-header-row-hint", newWorkspace.locator("xpath=../.."));
-    await hint.click();
-    await expect(page).toHaveURL(/\/new(\?|$)/);
+    await expect(headerRow(page, SHOWCASE_PLUGIN_ID, "deploys")).toBeVisible();
   });
 
   test("a legacy plugin keeps its row, icon, order and visibility", async ({ page }) => {
@@ -405,7 +392,7 @@ test.describe("Plugin sidebar items", () => {
         key: APP_SETTINGS_KEY,
         sidebarNavItems: [
           { key: `plugin:${LEGACY_PLUGIN_ID}:entry`, visible: true },
-          { key: "new-workspace", visible: true },
+          { key: `plugin:${SHOWCASE_PLUGIN_ID}:deploys`, visible: true },
           { key: `plugin:${LEGACY_PLUGIN_ID}:hidden`, visible: false },
         ],
       },
@@ -421,12 +408,9 @@ test.describe("Plugin sidebar items", () => {
       await expect(entry.locator("svg")).toHaveCount(1);
       entryIcon = await entry.locator("svg").innerHTML();
       await expect(headerRow(page, LEGACY_PLUGIN_ID, "hidden")).toHaveCount(0);
-      const entryBox = (await entry.boundingBox())!;
-      const newWorkspaceBox = (await visibleTestId(
-        page,
-        "sidebar-global-new-workspace",
-      ).boundingBox())!;
-      expect(entryBox.y).toBeLessThan(newWorkspaceBox.y);
+      const entryBox = await boxOf(entry);
+      const deploysBox = await boxOf(headerRow(page, SHOWCASE_PLUGIN_ID, "deploys"));
+      expect(entryBox.y).toBeLessThan(deploysBox.y);
     });
 
     await test.step("the row opens its surface on its own sidebar route and highlights", async () => {

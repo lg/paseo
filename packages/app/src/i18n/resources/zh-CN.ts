@@ -1269,9 +1269,6 @@ export const zhCN: TranslationResources = {
       whatsNew: "新功能",
       appName: "Paseo",
     },
-    sections: {
-      search: "搜索",
-    },
     worktreeSetup: {
       title: "设置 worktree scripts",
       description: "添加 setup 命令，让新的 worktree 自动安装依赖并完成准备。",

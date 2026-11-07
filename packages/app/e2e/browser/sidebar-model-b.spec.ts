@@ -61,12 +61,6 @@ test.describe("Model B sidebar shape", () => {
       await expect(projectLauncherButton(menu, gitProject)).toBeVisible({ timeout: 30_000 });
       await expect(projectLauncherButton(menu, nonGitProject)).toBeVisible({ timeout: 30_000 });
       await page.keyboard.press("Escape");
-
-      // The global new-workspace button is the universal entry — present for both
-      // kinds regardless of their per-row affordance.
-      await expect(page.getByTestId("sidebar-global-new-workspace")).toBeVisible({
-        timeout: 30_000,
-      });
     } finally {
       await gitProject.cleanup();
       await nonGitProject.cleanup();

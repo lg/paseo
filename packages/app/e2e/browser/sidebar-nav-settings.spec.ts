@@ -12,19 +12,11 @@ import {
   expectFooterItemHidden,
   expectFooterOrder,
   expectFooterSettingsKeys,
-  expectSidebarItemHidden,
-  expectSidebarNavSettingsOrder,
-  expectSidebarNavSettingsRow,
-  expectSidebarOrder,
-  expectStoredSidebarNav,
   leaveSettings,
-  moveSidebarNavItemUp,
   openCompactSidebar,
   openSidebarNavSettings,
   seedSidebarFooterPreferences,
-  seedSidebarNavPreferences,
   setFooterItemVisible,
-  setSidebarNavItemVisible,
 } from "../support/helpers/sidebar-nav-settings";
 
 async function showDeveloperToast(page: Page): Promise<void> {
@@ -45,7 +37,7 @@ async function showDeveloperToast(page: Page): Promise<void> {
 test("developer toasts leave concurrent sidebar layout checks uninterrupted", async ({ page }) => {
   await gotoAppShell(page);
   await showDeveloperToast(page);
-  await expectSidebarOrder(page, ["new-workspace", "search"]);
+  await expectFooterIconRow(page);
   await expect(page.locator("#error-toast")).toBeHidden();
 });
 
@@ -76,79 +68,28 @@ test("fixed footer line keeps its four icons, Help and Settings at the end", asy
   await expectCompactSidebarOpen(page);
 });
 
-test.describe("Sidebar items in Appearance settings", () => {
-  test("owner reorders and hides top-level sidebar items", async ({ page }) => {
-    await gotoAppShell(page);
+test("the sidebar has no built-in header rows and Settings lists none", async ({ page }) => {
+  // New workspace and Search were built-in header rows; old settings still list them.
+  await page.addInitScript((key) => {
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        sidebarNavItems: [
+          { key: "new-workspace", visible: true },
+          { key: "search", visible: true },
+        ],
+      }),
+    );
+  }, "@paseo:app-settings");
+  await gotoAppShell(page);
 
-    await test.step("the sidebar starts in the default order", async () => {
-      await expectSidebarOrder(page, ["new-workspace", "search"]);
-      await expect(page.locator('[data-testid="sidebar-nav-separator"]:visible')).toHaveCount(1);
-    });
-
-    await test.step("the Sidebar section lists every item in the same order", async () => {
-      await openSidebarNavSettings(page);
-      // The section explains itself through the header's info tooltip, not a paragraph.
-      await expect(page.getByTestId("sidebar-nav-section-header-info")).toHaveAccessibleName(
-        "About Header",
-      );
-      await expectSidebarNavSettingsOrder(page, ["new-workspace", "search"]);
-      await expectSidebarNavSettingsRow(page, {
-        key: "search",
-        label: "Search",
-        visible: true,
-      });
-      // Items with a keyboard shortcut badge it next to their name. Chords render
-      // with Ctrl off macOS, which is what the browser project runs on.
-      await expect(
-        page.getByTestId("sidebar-nav-item-new-workspace").getByText("Ctrl+N", { exact: true }),
-      ).toBeVisible();
-    });
-
-    await test.step("moving Search up lifts it to the top", async () => {
-      await moveSidebarNavItemUp(page, "search");
-      await expectSidebarNavSettingsOrder(page, ["search", "new-workspace"]);
-
-      await leaveSettings(page);
-      await expectSidebarOrder(page, ["search", "new-workspace"]);
-    });
-
-    await test.step("turning Search off removes it from the sidebar", async () => {
-      await openSidebarNavSettings(page);
-      await setSidebarNavItemVisible(page, "search", false);
-      await expectStoredSidebarNav(page, [
-        { key: "search", visible: false },
-        { key: "new-workspace", visible: true },
-      ]);
-
-      await leaveSettings(page);
-      await expectSidebarItemHidden(page, "search");
-      await expectSidebarOrder(page, ["new-workspace"]);
-    });
-
-    await test.step("the sidebar keeps that shape across a reload", async () => {
-      await page.reload();
-      await expectSidebarItemHidden(page, "search");
-      await expectSidebarOrder(page, ["new-workspace"]);
-    });
+  await expect(page.locator('[data-testid="sidebar-settings"]:visible')).toBeVisible({
+    timeout: 30_000,
   });
+  await expect(page.getByTestId("sidebar-global-new-workspace")).toHaveCount(0);
 
-  test("renders no top-level items when every one is turned off", async ({ page }) => {
-    await seedSidebarNavPreferences(page, [
-      { key: "new-workspace", visible: false },
-      { key: "search", visible: false },
-    ]);
-    await gotoAppShell(page);
-
-    // The sidebar itself still renders; only its top-level nav items are gone.
-    await expect(page.locator('[data-testid="sidebar-settings"]:visible')).toBeVisible({
-      timeout: 30_000,
-    });
-    await expectSidebarItemHidden(page, "new-workspace");
-    await expectSidebarItemHidden(page, "search");
-    // Nothing is left above the Workspaces section: no drag strip, no empty divider.
-    await expect(page.locator('[data-testid="sidebar-nav-drag-strip"]:visible')).toHaveCount(0);
-    await expect(page.locator('[data-testid="sidebar-nav-separator"]:visible')).toHaveCount(0);
-  });
+  await openSidebarNavSettings(page);
+  await expect(page.getByTestId("sidebar-nav-section-header")).toHaveCount(0);
 });
 
 test.describe("Sidebar footer rows in Appearance settings", () => {

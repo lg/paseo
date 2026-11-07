@@ -1297,9 +1297,6 @@ export const ru: TranslationResources = {
       whatsNew: "Что нового",
       appName: "Paseo",
     },
-    sections: {
-      search: "Поиск",
-    },
     worktreeSetup: {
       title: "Настроить скрипты worktree",
       description:

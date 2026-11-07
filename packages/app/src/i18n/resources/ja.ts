@@ -1292,9 +1292,6 @@ export const ja: TranslationResources = {
       whatsNew: "新着情報",
       appName: "Paseo",
     },
-    sections: {
-      search: "検索",
-    },
     worktreeSetup: {
       title: "ワークツリースクリプトを設定",
       description:

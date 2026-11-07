@@ -141,8 +141,6 @@ test.describe("Project with no workspaces persists", () => {
     const workspace = await seedWorkspace({ repoPrefix: "empty-project-persists-" });
 
     try {
-      const globalNewWorkspace = page.getByTestId("sidebar-global-new-workspace");
-
       await gotoAppShell(page);
       await waitForSidebarHydration(page);
       await expectProjectInNewWorkspaceMenu(page, workspace.projectId);
@@ -160,7 +158,6 @@ test.describe("Project with no workspaces persists", () => {
       });
       expect(existsSync(workspace.repoPath)).toBe(true);
       await expectProjectInNewWorkspaceMenu(page, workspace.projectId);
-      await expect(globalNewWorkspace).toBeVisible({ timeout: 30_000 });
 
       // The project survives a reload after its last workspace is archived.
       await page.reload();
