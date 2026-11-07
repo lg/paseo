@@ -46,6 +46,13 @@ const PERSISTENCE_HANDLE_SCHEMA = z
   .nullable()
   .optional();
 
+const STORED_BACKGROUND_WORK_SCHEMA = z.object({
+  id: z.string(),
+  kind: z.string(),
+  description: z.string().nullable(),
+});
+export type StoredBackgroundWork = z.infer<typeof STORED_BACKGROUND_WORK_SCHEMA>;
+
 const RAW_STORED_AGENT_SCHEMA = z.object({
   id: z.string(),
   provider: z.string(),
@@ -60,6 +67,8 @@ const RAW_STORED_AGENT_SCHEMA = z.object({
   metadata: z.record(z.string(), z.custom<JsonValue>()).default({}),
   lastStatus: AgentStatusSchema.default("closed"),
   resumeOnStartup: z.boolean().optional(),
+  /** Background work still running when this was saved, so restart recovery can resume it. */
+  backgroundWork: z.array(STORED_BACKGROUND_WORK_SCHEMA).optional(),
   lastModeId: z.string().nullable().optional(),
   config: SERIALIZABLE_CONFIG_SCHEMA,
   launchEnv: z.record(z.string(), z.string()).optional(),
@@ -120,6 +129,12 @@ function foldLegacyRecordFields(record: RawStoredAgentRecord): StoredAgentRecord
 
 const STORED_AGENT_SCHEMA = RAW_STORED_AGENT_SCHEMA.transform(foldLegacyRecordFields);
 
+/** Finishing or failing ends a pending resume. Idle with background work still running is not finished. */
+function isUnfinished(record: StoredAgentRecord): boolean {
+  if (record.lastStatus === "error") return false;
+  return record.lastStatus !== "idle" || (record.backgroundWork?.length ?? 0) > 0;
+}
+
 export function parseStoredAgentRecord(value: unknown): StoredAgentRecord {
   return STORED_AGENT_SCHEMA.parse(value);
 }
@@ -141,10 +156,19 @@ export class AgentStorage {
   private baseDir: string;
   private loadPromise: Promise<void> | null = null;
   private logger: Logger;
+  private resumeIntentKept = false;
 
   constructor(baseDir: string, logger: Logger) {
     this.baseDir = baseDir;
     this.logger = logger.child({ module: "agent", component: "agent-storage" });
+  }
+
+  /**
+   * Shutdown calls this once it has chosen the agents to resume. Closing them can fail their turns
+   * (Pi reports its own exit), and that error must not cancel the resume.
+   */
+  keepResumeIntent(): void {
+    this.resumeIntentKept = true;
   }
 
   async initialize(): Promise<void> {
@@ -389,7 +413,12 @@ export class AgentStorage {
 
   async applySnapshot(
     agent: ManagedAgent,
-    options?: { title?: string | null; internal?: boolean },
+    options?: {
+      title?: string | null;
+      internal?: boolean;
+      /** The agent's live background work. The manager holds it, not the agent. */
+      backgroundWork?: readonly StoredBackgroundWork[];
+    },
   ): Promise<void> {
     await this.load();
     const hasTitleOverride =
@@ -402,6 +431,13 @@ export class AgentStorage {
         createdAt: existing?.createdAt,
         internal: hasInternalOverride ? options?.internal : (agent.internal ?? existing?.internal),
       });
+      if (options?.backgroundWork?.length) {
+        record.backgroundWork = options.backgroundWork.map(({ id, kind, description }) => ({
+          id,
+          kind,
+          description,
+        }));
+      }
 
       // Preserve soft-delete/archive status across snapshot flushes. The
       // projection runs inside the per-agent write queue so it cannot commit a
@@ -412,7 +448,7 @@ export class AgentStorage {
       // Background is fixed at creation; a runtime opened without it cannot clear it.
       if (existing?.background) record.background = true;
       record.resumeOnStartup =
-        existing?.resumeOnStartup && agent.lifecycle !== "idle" && agent.lifecycle !== "error";
+        existing?.resumeOnStartup && (this.resumeIntentKept || isUnfinished(record));
       // An agent loaded without usage yet must not erase the cost it ran up before.
       if (!record.cost && existing?.cost) {
         record.cost = existing.cost;

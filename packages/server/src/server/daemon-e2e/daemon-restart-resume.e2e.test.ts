@@ -7,6 +7,7 @@ import path from "node:path";
 
 import { createDaemonTestContext, type DaemonTestContext } from "../test-utils/index.js";
 import type { PersistenceHandle } from "@getpaseo/protocol/messages";
+import { DEFAULT_RESUME_PROMPT } from "@getpaseo/protocol/restart-recovery";
 
 function tmpCwd(): string {
   return mkdtempSync(path.join(tmpdir(), "daemon-restart-resume-"));
@@ -192,10 +193,12 @@ test.each([false, true])(
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line));
-      expect(recoveredPrompts.filter((entry) => entry.prompt === "Resume working.")).toHaveLength(
-        1,
-      );
-      const restored = recoveredPrompts.find((entry) => entry.prompt === "Resume working.").config;
+      expect(
+        recoveredPrompts.filter((entry) => entry.prompt === DEFAULT_RESUME_PROMPT),
+      ).toHaveLength(1);
+      const restored = recoveredPrompts.find(
+        (entry) => entry.prompt === DEFAULT_RESUME_PROMPT,
+      ).config;
       const original = recoveredPrompts.find((entry) =>
         String(entry.prompt).includes("HOLD_CHILD"),
       ).config;
@@ -350,7 +353,7 @@ test("a provider that is slow to reopen does not hold daemon startup", async () 
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line).prompt)
-          .filter((prompt) => prompt === "Resume working."),
+          .filter((prompt) => prompt === DEFAULT_RESUME_PROMPT),
       )
       .toHaveLength(1);
   } finally {

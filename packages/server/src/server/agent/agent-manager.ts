@@ -4729,7 +4729,11 @@ export class AgentManager {
         event.items === null
           ? this.backgroundWork.clear(agent.id)
           : this.backgroundWork.apply(agent.id, event.items);
-      if (items) this.dispatch({ type: "background_work", agentId: agent.id, items });
+      if (items) {
+        this.dispatch({ type: "background_work", agentId: agent.id, items });
+        // Work that starts or ends between turns changes whether a restart resumes the agent.
+        await this.persistSnapshot(agent);
+      }
       return;
     }
     const turnId = getAgentStreamEventTurnId(event);
@@ -4796,7 +4800,11 @@ export class AgentManager {
     if (agent.internal) {
       return;
     }
-    await this.registry.applySnapshot(agent, options);
+    // Restart recovery reads the work from the record: an idle agent with some was still working.
+    await this.registry.applySnapshot(agent, {
+      ...options,
+      backgroundWork: this.backgroundWork.list(agent.id),
+    });
   }
 
   private requireRegistry(): AgentStorage {

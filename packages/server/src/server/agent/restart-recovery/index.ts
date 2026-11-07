@@ -1,4 +1,19 @@
 import type { AgentStorage, StoredAgentRecord } from "../agent-storage.js";
+
+/** Mid-turn, or between turns while background work it started was still running. */
+export function wasWorking(record: StoredAgentRecord): boolean {
+  return (
+    record.lastStatus === "running" ||
+    (record.lastStatus === "idle" && (record.backgroundWork?.length ?? 0) > 0)
+  );
+}
+
+function withStoppedTasks(prompt: string, record: StoredAgentRecord): string {
+  const tasks = record.backgroundWork ?? [];
+  if (tasks.length === 0) return prompt;
+  const list = tasks.map((task) => `- ${task.description ?? task.kind}`).join("\n");
+  return `${prompt.trimEnd()}\n\nThese background tasks were running and have stopped:\n${list}`;
+}
 interface Dependencies {
   storage: AgentStorage;
   settings(): { enabled: boolean; prompt: string };
@@ -14,9 +29,9 @@ export function createRestartRecovery(deps: Dependencies) {
   async function resume(agentId: string) {
     const record = await deps.storage.get(agentId);
     if (!record?.resumeOnStartup) return;
-    await deps.storage.upsert({ ...record, resumeOnStartup: false });
+    await deps.storage.upsert({ ...record, resumeOnStartup: false, backgroundWork: undefined });
     if (!deps.settings().enabled || !(await eligible(record))) return;
-    await deps.dispatch(agentId, deps.settings().prompt);
+    await deps.dispatch(agentId, withStoppedTasks(deps.settings().prompt, record));
   }
   return {
     /** Choose candidates before anything else reads or repairs persisted running status. */
@@ -25,11 +40,13 @@ export function createRestartRecovery(deps: Dependencies) {
       for (const record of await deps.storage.listAll()) {
         const pending =
           deps.settings().enabled &&
-          (record.resumeOnStartup === true || record.lastStatus === "running") &&
+          (record.resumeOnStartup === true || wasWorking(record)) &&
           (await eligible(record));
         await deps.storage.upsert({
           ...record,
           resumeOnStartup: pending,
+          // The previous daemon's background tasks are gone. A pending resume names them first.
+          backgroundWork: pending ? record.backgroundWork : undefined,
           lastStatus:
             record.lastStatus === "running" || record.lastStatus === "initializing"
               ? "closed"
@@ -45,10 +62,11 @@ export function createRestartRecovery(deps: Dependencies) {
       }
     },
     async captureRunningAgents() {
+      deps.storage.keepResumeIntent();
       await deps.storage.flush();
       // Shutdown recovery captures running state once before the daemon exits.
       for (const record of await deps.storage.listAll()) {
-        if (record.lastStatus === "running" && (await eligible(record)))
+        if (wasWorking(record) && (await eligible(record)))
           await deps.storage.upsert({ ...record, resumeOnStartup: deps.settings().enabled });
       }
     },
