@@ -1166,6 +1166,19 @@ export const fr: TranslationResources = {
       },
     },
   },
+  workspaceSnooze: {
+    title: "Reporter",
+    snoozed: "Reporté",
+    wakeNow: "Réveiller maintenant",
+    changeTime: "Changer l’heure",
+    failed: "Impossible de reporter l’espace de travail",
+    presets: {
+      inOneHour: "Dans 1 heure",
+      thisEvening: "Ce soir",
+      tomorrow: "Demain",
+      nextWeek: "La semaine prochaine",
+    },
+  },
   workspaceLabels: {
     title: "Étiquettes",
     unlabelled: "Sans étiquette",

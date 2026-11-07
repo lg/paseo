@@ -47,6 +47,7 @@ const notificationRouter = createNotificationOpenRouter({
           .some((host) => host.serverId === targetServerId),
       focusHost: (targetServerId) => useSidebarViewStore.getState().focusHost(targetServerId),
     }),
+  openWorkspace: ({ serverId, workspaceId }) => navigateToWorkspace({ serverId, workspaceId }),
   openRoute: (route) => router.navigate(route as Href),
   whenReadyToNavigate: () =>
     ready

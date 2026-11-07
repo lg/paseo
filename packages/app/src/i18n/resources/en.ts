@@ -1151,6 +1151,19 @@ export const en = {
       },
     },
   },
+  workspaceSnooze: {
+    title: "Snooze",
+    snoozed: "Snoozed",
+    wakeNow: "Wake now",
+    changeTime: "Change time",
+    failed: "Failed to snooze workspace",
+    presets: {
+      inOneHour: "In 1 hour",
+      thisEvening: "This evening",
+      tomorrow: "Tomorrow",
+      nextWeek: "Next week",
+    },
+  },
   workspaceLabels: {
     title: "Labels",
     unlabelled: "Unlabelled",
