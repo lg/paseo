@@ -1,5 +1,6 @@
 import { unarchiveWorkspaceAgents } from "./workspace-archive-service.js";
 import { createRestartRecovery } from "./agent/restart-recovery/index.js";
+import { DEFAULT_RESUME_PROMPT } from "@getpaseo/protocol/restart-recovery";
 import { sendPromptToAgent, unarchiveAgentState } from "./agent/agent-prompt.js";
 import { createChangeRequestWatches } from "./agent/change-request-watches/index.js";
 import { createIdleRuntimeCleanup } from "./agent/idle-runtime-cleanup/index.js";
@@ -548,7 +549,7 @@ function createInitialMutableDaemonConfig(config: ResolvedDaemonSettings): Mutab
     enableTerminalAgentHooks: config.enableTerminalAgentHooks ?? false,
     idleRuntimeCleanup: config.idleRuntimeCleanup !== false,
     resumeOnStartup: config.resumeOnStartup === true,
-    resumePrompt: config.resumePrompt ?? "Resume working.",
+    resumePrompt: config.resumePrompt ?? DEFAULT_RESUME_PROMPT,
     appendSystemPrompt: config.appendSystemPrompt ?? "",
     pluginsEnabled: config.pluginsEnabled ?? false,
     plugins: config.plugins ?? {},
@@ -1020,7 +1021,7 @@ export async function createPaseoDaemon(
     storage: agentStorage,
     settings: () => ({
       enabled: daemonConfigStore.get().resumeOnStartup === true,
-      prompt: daemonConfigStore.get().resumePrompt ?? "Resume working.",
+      prompt: daemonConfigStore.get().resumePrompt ?? DEFAULT_RESUME_PROMPT,
     }),
     eligible: async (record) =>
       !record.workspaceId || !(await workspaceRegistry?.get(record.workspaceId))?.archivedAt,
