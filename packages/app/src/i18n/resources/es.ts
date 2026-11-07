@@ -1280,9 +1280,6 @@ export const es: TranslationResources = {
       whatsNew: "Novedades",
       appName: "Paseo",
     },
-    sections: {
-      search: "Buscar",
-    },
     worktreeSetup: {
       title: "Configurar secuencias de comandos del árbol de trabajo",
       description:

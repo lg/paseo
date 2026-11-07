@@ -19,7 +19,10 @@ import {
   expectMobileAgentSidebarVisible,
   openMobileAgentSidebar,
 } from "../support/helpers/sidebar";
-import { expectNewWorkspaceProjectSelected } from "../support/helpers/new-workspace";
+import {
+  expectNewWorkspaceProjectSelected,
+  openGlobalNewWorkspaceComposer,
+} from "../support/helpers/new-workspace";
 
 const TEST_COMMANDS = [
   {
@@ -178,11 +181,6 @@ function createHeldReply(): {
     release = () => resolve(TEST_COMMANDS_REPLY);
   });
   return { reply: () => held, release };
-}
-
-async function openAppWideNewWorkspace(page: Page): Promise<void> {
-  await page.getByTestId("sidebar-global-new-workspace").first().click();
-  await page.waitForURL((url) => url.pathname === "/new", { timeout: 30_000 });
 }
 
 async function openSettingsThenBackToWorkspace(page: Page): Promise<void> {
@@ -499,7 +497,7 @@ test.describe("Composer autocomplete", () => {
       await openAgentRoute(page, first);
       await expectComposerVisible(page, { timeout: 30_000 });
 
-      await openAppWideNewWorkspace(page);
+      await openGlobalNewWorkspaceComposer(page);
       await switchWorkspaceViaSidebar({ page, serverId, workspaceId: second.workspaceId });
       await expectComposerVisible(page, { timeout: 30_000 });
       await expectSingleCurrentWorkspaceDeckEntry(page, {
@@ -516,7 +514,7 @@ test.describe("Composer autocomplete", () => {
         workspaceId: second.workspaceId,
       });
 
-      await openAppWideNewWorkspace(page);
+      await openGlobalNewWorkspaceComposer(page);
       await switchWorkspaceViaSidebar({ page, serverId, workspaceId: third.workspaceId });
       await expectComposerVisible(page, { timeout: 30_000 });
       await expectSingleCurrentWorkspaceDeckEntry(page, {
@@ -525,7 +523,7 @@ test.describe("Composer autocomplete", () => {
         workspaceId: third.workspaceId,
       });
 
-      await openAppWideNewWorkspace(page);
+      await openGlobalNewWorkspaceComposer(page);
       await switchWorkspaceViaSidebar({ page, serverId, workspaceId: first.workspaceId });
       await expectComposerVisible(page, { timeout: 30_000 });
       await expectSingleCurrentWorkspaceDeckEntry(page, {
