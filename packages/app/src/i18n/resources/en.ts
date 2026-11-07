@@ -1254,7 +1254,7 @@ export const en = {
       deleting: "Deleting...",
     },
     noTasks: {
-      title: "No current tasks",
+      title: "Nothing left to do",
     },
     filterEmpty: {
       title: "No workspaces match",

@@ -1272,7 +1272,7 @@ export const fr: TranslationResources = {
       deleting: "Suppression...",
     },
     noTasks: {
-      title: "Aucune tâche en cours",
+      title: "Plus rien à faire",
     },
     filterEmpty: {
       title: "Aucun espace de travail ne correspond",
