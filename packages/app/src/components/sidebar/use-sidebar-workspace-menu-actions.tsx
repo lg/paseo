@@ -8,10 +8,12 @@ import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list"
 import type { ToggleSidebarWorkspacePin } from "@/hooks/use-sidebar-workspace-pin";
 import { useWorkspaceClipboardActions } from "@/hooks/use-workspace-clipboard-actions";
 import { useWorkspaceReadState } from "@/hooks/use-workspace-read-state";
+import { useHostFeature } from "@/runtime/host-features";
 import { useWorkspaceFields } from "@/stores/session-store-hooks";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 import { redirectIfArchivingActiveWorkspace } from "@/utils/sidebar-workspace-archive-redirect";
 import { useWorkspaceArchive } from "@/workspace/use-workspace-archive";
+import { useWorkspaceSnooze } from "@/workspace/use-workspace-snooze";
 
 export interface SidebarWorkspaceMenuActions {
   onCopyPath: () => void;
@@ -27,6 +29,8 @@ export interface SidebarWorkspaceMenuActions {
   onDelete?: () => void;
   isPinned: boolean;
   onTogglePin?: () => void;
+  /** Only for a done, unpinned workspace on a host that can snooze. */
+  onSnooze?: (until: Date) => void;
 }
 
 interface UseSidebarWorkspaceMenuActionsInput {
@@ -114,6 +118,16 @@ export function useSidebarWorkspaceMenuActions({
     onToggleWorkspacePin?.(workspace);
   }, [onToggleWorkspacePin, workspace]);
 
+  const supportsSnooze = useHostFeature(workspace.serverId, "workspaceSnooze");
+  const snooze = useWorkspaceSnooze();
+  const canSnooze =
+    supportsSnooze && workspace.statusBucket === "done" && workspace.pinnedAt == null;
+  const handleSnooze = useCallback(
+    (until: Date) =>
+      snooze({ serverId: workspace.serverId, workspaceId: workspace.workspaceId }, until),
+    [snooze, workspace.serverId, workspace.workspaceId],
+  );
+
   const archiveShortcutKeys = useShortcutKeys("archive-workspace");
   const { hasClearableAttention, canMarkUnread, clearAttention, markUnread } =
     useWorkspaceReadState({
@@ -146,9 +160,12 @@ export function useSidebarWorkspaceMenuActions({
       onDelete: projectId ? handleDelete : undefined,
       isPinned: workspace.pinnedAt != null,
       onTogglePin: onToggleWorkspacePin ? handleTogglePin : undefined,
+      onSnooze: canSnooze ? handleSnooze : undefined,
     }),
     [
       archiveShortcutKeys,
+      canSnooze,
+      handleSnooze,
       canCopyBranchName,
       canMarkUnread,
       handleArchive,

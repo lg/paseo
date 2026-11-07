@@ -3093,6 +3093,8 @@ export class Session {
         return this.handleWorkspaceTitleGenerateRequest(msg.workspaceId, msg.requestId);
       case "workspace.pin.set.request":
         return this.handleWorkspacePinSetRequest(msg.workspaceId, msg.pinned, msg.requestId);
+      case "workspace.snooze.set.request":
+        return this.handleWorkspaceSnoozeSetRequest(msg);
       default:
         return undefined;
     }
@@ -4031,6 +4033,8 @@ export class Session {
       const updated = await this.workspaceRegistry.update(workspaceId, (existing) => ({
         ...existing,
         pinnedAt: nextPinnedAt,
+        // A pinned workspace always shows, so pinning wakes a snoozed one.
+        snooze: pinned ? null : existing.snooze,
         updatedAt,
       }));
       if (!updated) {
@@ -4054,6 +4058,64 @@ export class Session {
         },
       });
       emitResponse(false, null, getErrorMessageOr(error, "Failed to pin workspace"));
+    }
+  }
+
+  private async handleWorkspaceSnoozeSetRequest(
+    request: Extract<SessionInboundMessage, { type: "workspace.snooze.set.request" }>,
+  ): Promise<void> {
+    const { workspaceId, until, requestId } = request;
+    this.sessionLogger.info(
+      { workspaceId, until, requestId },
+      "session: workspace.snooze.set.request",
+    );
+    const respond = (payload: {
+      accepted: boolean;
+      snoozedUntil: string | null;
+      error: string | null;
+    }) =>
+      this.emit({
+        type: "workspace.snooze.set.response",
+        payload: { requestId, workspaceId, ...payload },
+      });
+
+    const now = new Date();
+    const requested = until === null ? now : new Date(until);
+    if (Number.isNaN(requested.getTime())) {
+      respond({ accepted: false, snoozedUntil: null, error: "Invalid snooze time" });
+      return;
+    }
+    // Waking now stamps the wake as notified, so it sorts to the top of Done without a push.
+    const wakesNow = requested <= now;
+    const nowIso = now.toISOString();
+    try {
+      const updated = await this.workspaceRegistry.update(workspaceId, (existing) => {
+        // Only a pending snooze can be woken. Waking anything else would just reorder Done.
+        if (wakesNow && (!existing.snooze || existing.snooze.notifiedAt)) return existing;
+        return {
+          ...existing,
+          snooze: wakesNow
+            ? { until: nowIso, notifiedAt: nowIso }
+            : { until: requested.toISOString(), notifiedAt: null },
+          updatedAt: nowIso,
+        };
+      });
+      if (!updated) {
+        respond({ accepted: false, snoozedUntil: null, error: "Workspace not found" });
+        return;
+      }
+      respond({ accepted: true, snoozedUntil: updated.snooze?.until ?? null, error: null });
+      await this.emitWorkspaceUpdatesForWorkspaceIds([workspaceId]);
+    } catch (error) {
+      this.sessionLogger.error(
+        { workspaceId, requestId, err: error },
+        "session: workspace.snooze.set.request error",
+      );
+      respond({
+        accepted: false,
+        snoozedUntil: null,
+        error: getErrorMessageOr(error, "Failed to snooze workspace"),
+      });
     }
   }
 
@@ -5827,6 +5889,7 @@ export class Session {
       name: resolveWorkspaceDisplayName(workspace),
       title: workspace.title,
       pinnedAt: workspace.pinnedAt,
+      snoozedUntil: snoozedUntil(workspace),
       ...(workspace.labels && workspace.labels.length > 0 ? { labels: workspace.labels } : {}),
       background: workspace.background,
       archivingAt: null,
@@ -5923,6 +5986,7 @@ export class Session {
       }),
       title: result.workspace.title,
       pinnedAt: result.workspace.pinnedAt,
+      snoozedUntil: snoozedUntil(result.workspace),
       ...(result.workspace.labels && result.workspace.labels.length > 0
         ? { labels: result.workspace.labels }
         : {}),
@@ -9044,4 +9108,9 @@ function createHostSession(options: SessionOptions, session: Session): Connected
 
 function hostSource(options: SessionOptions): string {
   return options.sourceId ?? "owner";
+}
+
+/** A snooze stays on the record after it wakes, so clients sort the workspace by its wake time. */
+function snoozedUntil(workspace: PersistedWorkspaceRecord): string | null {
+  return workspace.snooze?.until ?? null;
 }

@@ -35,6 +35,8 @@ export interface SidebarProjection {
 
 export interface SidebarProjectionInput {
   projects: SidebarProjectEntry[];
+  /** Listed under Scheduled, so left out of the status groups and the shortcuts. */
+  snoozedWorkspaces: readonly SidebarWorkspaceEntry[];
   pinnedKeys: PinnedSidebarKeys;
   pinnedWorkspaceOrder: string[];
   workspaceEntriesByKey: ReadonlyMap<string, SidebarWorkspaceEntry>;
@@ -50,9 +52,12 @@ export function buildSidebarProjection(input: SidebarProjectionInput): SidebarPr
     keys: input.pinnedKeys,
     pinnedWorkspaceOrder: input.pinnedWorkspaceOrder,
   });
-  const pinnedWorkspaceKeys = new Set(input.pinnedKeys.pinnedWorkspaceKeys);
+  const hiddenWorkspaceKeys = new Set([
+    ...input.pinnedKeys.pinnedWorkspaceKeys,
+    ...input.snoozedWorkspaces.map((workspace) => workspace.workspaceKey),
+  ]);
   const unpinnedWorkspaces = Array.from(input.workspaceEntriesByKey.values()).filter(
-    (workspace) => !pinnedWorkspaceKeys.has(workspace.workspaceKey),
+    (workspace) => !hiddenWorkspaceKeys.has(workspace.workspaceKey),
   );
   // The same groups decide what the list shows and what the keyboard shortcuts walk, so the two
   // cannot disagree.

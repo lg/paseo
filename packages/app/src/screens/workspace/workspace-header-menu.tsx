@@ -32,7 +32,10 @@ import {
   type UseWorkspaceScriptsMenuPagesInput,
 } from "@/screens/workspace/scripts";
 import { usePluginWorkspaceMenu } from "@/plugins";
-import { SidebarWorkspaceMenuItems } from "@/components/sidebar/sidebar-workspace-menu";
+import {
+  SidebarWorkspaceMenuItems,
+  useWorkspaceMenuPages,
+} from "@/components/sidebar/sidebar-workspace-menu";
 import {
   useSidebarWorkspaceMenuActions,
   type SidebarWorkspaceMenuActions,
@@ -44,7 +47,7 @@ import {
 import { useSidebarWorkspacePinController } from "@/hooks/use-sidebar-workspace-pin";
 import { useHostFeature } from "@/runtime/host-features";
 import { useWorkspace } from "@/stores/session-store-hooks";
-import { useWorkspaceLabelMenuPages, type WorkspaceLabelTarget } from "@/workspace-labels/picker";
+import type { WorkspaceLabelTarget } from "@/workspace-labels/picker";
 
 const ThemedEllipsis = withUnistyles(Ellipsis);
 const ThemedGlobe = withUnistyles(Globe);
@@ -125,8 +128,8 @@ function useWorkspaceHeaderSidebarMenu(workspace: SidebarWorkspaceEntry) {
     }),
     [workspace.serverId, workspace.workspaceId, workspace.labels],
   );
-  const labelPages = useWorkspaceLabelMenuPages(labelTarget);
-  return { actions, renameModal, labelPages };
+  const menuPages = useWorkspaceMenuPages(labelTarget, actions.onSnooze);
+  return { actions, renameModal, menuPages };
 }
 
 function WorkspaceHeaderWorkspaceActionItems({
@@ -201,7 +204,7 @@ function WorkspaceHeaderMenuDesktopContent({
   ...workspaceActions
 }: WorkspaceHeaderWorkspaceActions & { workspace: SidebarWorkspaceEntry }) {
   const { t } = useTranslation();
-  const { actions, renameModal, labelPages } = useWorkspaceHeaderSidebarMenu(workspace);
+  const { actions, renameModal, menuPages } = useWorkspaceHeaderSidebarMenu(workspace);
   return (
     <>
       <DropdownMenu>
@@ -217,7 +220,7 @@ function WorkspaceHeaderMenuDesktopContent({
           align="start"
           width={260}
           testID="workspace-header-menu"
-          pages={labelPages}
+          pages={menuPages}
         >
           <WorkspaceHeaderWorkspaceActionItems
             {...workspaceActions}
@@ -310,8 +313,8 @@ function WorkspaceHeaderMenuMobileContent({
   const pluginMenu = usePluginWorkspaceMenu(serverId, workspaceId);
   const sidebarMenu = useWorkspaceHeaderSidebarMenu(workspace);
   const pages = useMemo(
-    () => [...scriptsMenu.pages, ...pluginMenu.pages, ...sidebarMenu.labelPages],
-    [scriptsMenu.pages, pluginMenu.pages, sidebarMenu.labelPages],
+    () => [...scriptsMenu.pages, ...pluginMenu.pages, ...sidebarMenu.menuPages],
+    [scriptsMenu.pages, pluginMenu.pages, sidebarMenu.menuPages],
   );
 
   // The plugin rows close with their own separator, so only rows below them need one here.
