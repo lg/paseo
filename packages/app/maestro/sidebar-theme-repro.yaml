@@ -1,10 +1,10 @@
 appId: sh.paseo
 ---
-# Ensure sidebar is closed: if sidebar-global-new-workspace is visible, close it via swipe left
+# Ensure sidebar is closed: if sidebar-close is visible, close it via swipe left
 - runFlow:
     when:
       visible:
-        id: "sidebar-global-new-workspace"
+        id: "sidebar-close"
     commands:
       - swipe:
           direction: LEFT
@@ -21,7 +21,7 @@ appId: sh.paseo
 
 # Verify sidebar opened
 - assertVisible:
-    id: "sidebar-global-new-workspace"
+    id: "sidebar-close"
 - takeScreenshot: 01-sidebar-opened
 
 # Close sidebar via swipe left

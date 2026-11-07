@@ -399,7 +399,8 @@ run_chat_baseline() {
     430
 
   ad press 'id="menu-button"' --settle
-  ad press 'id="sidebar-global-new-workspace"' --settle
+  ad press 'id="sidebar-new-workspace-menu"' --settle
+ad press 'id="sidebar-project-launcher-all"' --settle
   ad wait 'id="workspace-create-submit"' 10000
   adb shell ime set "${HELPER_IME}" >/dev/null
   ad fill 'editable=true' "x" --settle
@@ -749,7 +750,8 @@ ad wait 'id="composer-import-agent-pill"' 10000
 run_host workspace-draft
 ad keyboard dismiss || true
 ad press 'id="menu-button"' --settle
-ad press 'id="sidebar-global-new-workspace"' --settle
+ad press 'id="sidebar-new-workspace-menu"' --settle
+ad press 'id="sidebar-project-launcher-all"' --settle
 ad wait 'id="workspace-create-submit"' 10000
 run_host new-workspace
 

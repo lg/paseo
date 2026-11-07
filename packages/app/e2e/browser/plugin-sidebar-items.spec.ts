@@ -234,19 +234,6 @@ test.describe("Plugin sidebar items", () => {
     });
   });
 
-  test("a header row's shortcut hint presses the row", async ({ page }) => {
-    await page.setViewportSize(WIDE);
-    await gotoWorkspace(page, workspaceId);
-    const newWorkspace = visibleTestId(page, "sidebar-global-new-workspace");
-    await expect(newWorkspace).toBeVisible({ timeout: 30_000 });
-    await newWorkspace.hover();
-    const hint = page.getByText("Ctrl+N", { exact: true }).locator("visible=true");
-    await expect(hint).toBeVisible();
-    await qaScreenshot(page, "phase7-header-row-hint", newWorkspace.locator("xpath=../.."));
-    await hint.click();
-    await expect(page).toHaveURL(/\/new(\?|$)/);
-  });
-
   test("a legacy plugin keeps its row, icon, order and visibility", async ({ page }) => {
     test.setTimeout(180_000);
     await page.addInitScript(
@@ -255,7 +242,7 @@ test.describe("Plugin sidebar items", () => {
         key: APP_SETTINGS_KEY,
         sidebarNavItems: [
           { key: `plugin:${LEGACY_PLUGIN_ID}:entry`, visible: true },
-          { key: "new-workspace", visible: true },
+          { key: `plugin:${SHOWCASE_PLUGIN_ID}:deploys`, visible: true },
           { key: `plugin:${LEGACY_PLUGIN_ID}:hidden`, visible: false },
         ],
       },
@@ -271,12 +258,9 @@ test.describe("Plugin sidebar items", () => {
       await expect(entry.locator("svg")).toHaveCount(1);
       entryIcon = await entry.locator("svg").innerHTML();
       await expect(headerRow(page, LEGACY_PLUGIN_ID, "hidden")).toHaveCount(0);
-      const entryBox = (await entry.boundingBox())!;
-      const newWorkspaceBox = (await visibleTestId(
-        page,
-        "sidebar-global-new-workspace",
-      ).boundingBox())!;
-      expect(entryBox.y).toBeLessThan(newWorkspaceBox.y);
+      const entryBox = await boxOf(entry);
+      const deploysBox = await boxOf(headerRow(page, SHOWCASE_PLUGIN_ID, "deploys"));
+      expect(entryBox.y).toBeLessThan(deploysBox.y);
     });
 
     await test.step("the row opens its surface on its own sidebar route and highlights", async () => {

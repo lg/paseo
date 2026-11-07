@@ -1,21 +1,12 @@
 import { useCallback, useMemo, type ComponentType, type ReactElement } from "react";
 import { Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
-import type { TFunction } from "i18next";
-import { ArrowDown, ArrowUp, Blocks, Plus, Search, type LucideIcon } from "lucide-react-native";
+import { ArrowDown, ArrowUp, Blocks } from "lucide-react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { Button } from "@/components/ui/button";
-import { Shortcut } from "@/components/ui/shortcut";
 import { Switch } from "@/components/ui/switch";
-import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 import { SettingsSection } from "@/components/settings/headings/settings-section";
-import {
-  builtinSidebarNavLabelKey,
-  builtinSidebarNavShortcutAction,
-  type BuiltinSidebarItemId,
-  type SidebarNavItem,
-  type SidebarSection,
-} from "@/sidebar-nav/model";
+import type { SidebarNavItem, SidebarSection } from "@/sidebar-nav/model";
 import { pluginIconComponent } from "@/plugins/icons";
 import { useSidebarNavItems } from "@/sidebar-nav/use-sidebar-nav-items";
 import { settingsStyles } from "@/styles/settings";
@@ -30,11 +21,6 @@ const ThemedArrowDown = withUnistyles(ArrowDown);
 const moveUpIcon = <ThemedArrowUp size={ICON_SIZE.sm} uniProps={mutedColorMapping} />;
 const moveDownIcon = <ThemedArrowDown size={ICON_SIZE.sm} uniProps={mutedColorMapping} />;
 
-const BUILTIN_ICONS: Record<BuiltinSidebarItemId, LucideIcon> = {
-  "new-workspace": Plus,
-  search: Search,
-};
-
 /** Plugin items register no icon, so they share this one; a legacy `addSidebarItem` keeps its own. */
 const PLUGIN_ICON = Blocks;
 
@@ -47,20 +33,7 @@ function NavIcon({ Icon, color = "" }: { Icon: NavIconComponent; color?: string 
 const ThemedNavIcon = withUnistyles(NavIcon);
 
 function navItemIcon(item: SidebarNavItem): NavIconComponent {
-  if (item.kind === "builtin") return BUILTIN_ICONS[item.id];
   return item.group.kind === "legacy" ? pluginIconComponent(item.group.icon) : PLUGIN_ICON;
-}
-
-function navItemLabel(t: TFunction, item: SidebarNavItem): string {
-  return item.kind === "builtin" ? t(builtinSidebarNavLabelKey(item.id)) : item.group.title;
-}
-
-/** Own component so the row can stay hook-free about which items have a shortcut. */
-function NavItemShortcut({ item }: { item: SidebarNavItem }): ReactElement | null {
-  const chord = useShortcutKeys(
-    item.kind === "builtin" ? builtinSidebarNavShortcutAction(item.id) : null,
-  );
-  return chord ? <Shortcut chord={chord} /> : null;
 }
 
 interface SidebarNavRowProps {
@@ -79,7 +52,7 @@ function SidebarNavRow({
   onSetVisible,
 }: SidebarNavRowProps): ReactElement {
   const { t } = useTranslation();
-  const label = navItemLabel(t, item);
+  const label = item.group.title;
 
   const handleMoveUp = useCallback(() => onMove(item.key, "up"), [item.key, onMove]);
   const handleMoveDown = useCallback(() => onMove(item.key, "down"), [item.key, onMove]);
@@ -100,7 +73,6 @@ function SidebarNavRow({
         <Text style={settingsStyles.rowTitle} numberOfLines={1}>
           {label}
         </Text>
-        <NavItemShortcut item={item} />
       </View>
       <View style={styles.rowActions}>
         <Button
@@ -146,7 +118,7 @@ const SECTION_COPY = {
 function SidebarItemsCard({ section }: { section: SidebarSection }): ReactElement | null {
   const { t } = useTranslation();
   const { items, setVisible, move } = useSidebarNavItems(section);
-  // The footer has no built-in rows, so its card only shows when a plugin adds one.
+  // Sidebar items all come from plugins, so a card only shows when a plugin adds one.
   if (items.length === 0) return null;
 
   return (

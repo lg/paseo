@@ -198,13 +198,29 @@ export async function openNewWorkspaceComposer(
   });
 }
 
+/**
+ * Wide layouts use the new workspace shortcut, which keeps the active workspace's project. It is
+ * retried because a press that lands before the app registers its shortcuts is dropped. Compact
+ * layouts have no shortcuts, so they press the `+` menu's all-projects button in the open sidebar.
+ */
 export async function openGlobalNewWorkspaceComposer(page: Page): Promise<void> {
-  // The shell keeps a hidden copy of the other layout's sidebar mounted.
-  await page.locator('[data-testid="sidebar-global-new-workspace"]:visible').first().click();
+  const compact = (page.viewportSize()?.width ?? 0) < 768;
+  if (compact) {
+    // Compact opens the menu as a sheet, which does not carry the popover's content testID.
+    await page.getByTestId("sidebar-new-workspace-menu").filter({ visible: true }).first().click();
+    await page
+      .getByTestId("sidebar-project-launcher-all")
+      .filter({ visible: true })
+      .first()
+      .click();
+  } else {
+    await expect(async () => {
+      await page.keyboard.press("ControlOrMeta+N");
+      await expect(page).toHaveURL(/\/new(?:\?.*)?$/, { timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
+  }
 
-  await expect(page).toHaveURL(/\/new(?:\?.*)?$/, {
-    timeout: 30_000,
-  });
+  await expect(page).toHaveURL(/\/new(?:\?.*)?$/, { timeout: 30_000 });
 }
 
 export async function openMissingProjectNewWorkspaceComposer(
