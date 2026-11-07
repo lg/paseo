@@ -1243,7 +1243,7 @@ export const ptBR: TranslationResources = {
       deleting: "Excluindo...",
     },
     noTasks: {
-      title: "Nenhuma tarefa no momento",
+      title: "Nada mais a fazer",
     },
     filterEmpty: {
       title: "Nenhum espaço de trabalho corresponde",

@@ -1253,7 +1253,7 @@ export const es: TranslationResources = {
       deleting: "Eliminando...",
     },
     noTasks: {
-      title: "No hay tareas actuales",
+      title: "No queda nada por hacer",
     },
     filterEmpty: {
       title: "Ningún espacio de trabajo coincide",
