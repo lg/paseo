@@ -352,6 +352,38 @@ describe("AgentStorage", () => {
     expect(persisted.config?.providerOptions).toEqual({ allowedTools: ["Read"] });
   });
 
+  test("applySnapshot keeps a pending resume while background work still runs", async () => {
+    const work = { id: "b1", kind: "shell", description: "sleep 300; ./check.sh" };
+    await storage.applySnapshot(createManagedAgent({ id: "agent-1", lifecycle: "running" }));
+    await storage.upsert({ ...(await storage.get("agent-1"))!, resumeOnStartup: true });
+
+    await storage.applySnapshot(createManagedAgent({ id: "agent-1", lifecycle: "idle" }), {
+      backgroundWork: [work],
+    });
+    const waiting = await new AgentStorage(storagePath, logger).get("agent-1");
+    expect(waiting?.backgroundWork).toEqual([work]);
+    expect(waiting?.resumeOnStartup).toBe(true);
+
+    await storage.applySnapshot(createManagedAgent({ id: "agent-1", lifecycle: "idle" }));
+    const finished = await storage.get("agent-1");
+    expect(finished?.backgroundWork).toBeUndefined();
+    expect(finished?.resumeOnStartup).toBeFalsy();
+  });
+
+  test("a turn failed by shutdown's own close keeps the pending resume", async () => {
+    await storage.applySnapshot(createManagedAgent({ id: "agent-1", lifecycle: "running" }));
+    await storage.upsert({ ...(await storage.get("agent-1"))!, resumeOnStartup: true });
+
+    storage.keepResumeIntent();
+    await storage.applySnapshot(
+      createManagedAgent({ id: "agent-1", lifecycle: "error", lastError: "Pi RPC process exited" }),
+    );
+
+    expect((await new AgentStorage(storagePath, logger).get("agent-1"))?.resumeOnStartup).toBe(
+      true,
+    );
+  });
+
   test("applySnapshot stores and reloads composer values as providerOptions", async () => {
     await storage.applySnapshot(
       createManagedAgent({

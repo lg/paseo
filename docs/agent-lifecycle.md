@@ -16,12 +16,17 @@ Each live agent in `AgentManager` carries a `lastStatus` of `initializing`, `idl
 
 Restart recovery is off by default. Enable `agents.resumeOnStartup` in host config or
 Settings → Host → Daemon to resume interrupted agents after graceful shutdown or a crash. The daemon
-reopens the saved provider conversation and settings, then sends `Resume working.`. Customize
-the prompt with `agents.resumePrompt` or the same settings page.
+reopens the saved provider conversation and settings, then sends the resume prompt. The default,
+in `packages/protocol/src/restart-recovery.ts`, tells the agent to restart what was stopped, stop,
+or ask the user. Customize it with `agents.resumePrompt` or the same settings page.
 Disabling recovery consumes pending intent; enabling it later does not revive old work.
 
-Only agents recorded as running qualify. Idle and initializing agents stay inactive. Archived
-agents or workspaces, private helpers and Hub-owned executions retain their own lifecycle.
+Agents recorded as running qualify, and so do idle agents whose saved record still lists background
+tasks (Claude's `run_in_background` commands, monitors and background subagents). Those tasks die
+with the provider process, and the agent was waiting on their completion to wake up, so without a
+prompt it stays idle forever. The prompt for such an agent ends with the task descriptions.
+Agents that finished, and initializing agents, stay inactive. Archived agents or workspaces,
+private helpers and Hub-owned executions retain their own lifecycle.
 Explicit creation environment overrides are saved with the agent and reapplied when reopening.
 
 Startup chooses candidates before anything else reads or repairs persisted running state, then
