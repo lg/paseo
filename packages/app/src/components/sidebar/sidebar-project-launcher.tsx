@@ -12,7 +12,7 @@ import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useShallow } from "zustand/shallow";
 import { Folder, MoreHorizontal, Server } from "lucide-react-native";
 import { ProjectIconView } from "@/components/project-icon-view";
-import { buttonControlHeight } from "@/components/ui/control-geometry";
+import { controlHeightForLayout } from "@/components/ui/control-geometry";
 import type { HostBadgeModel } from "@/hosts/appearance";
 import { HostCornerBadge } from "@/hosts/host-corner-badge";
 import {
@@ -130,7 +130,7 @@ export function SidebarProjectLauncher({
   const [compactFitCount, setCompactFitCount] = useState<number | null>(null);
   const handleCompactLayout = useCallback((event: LayoutChangeEvent) => {
     const width = event.nativeEvent.layout.width - SPACING[1.5] * 2;
-    setCompactFitCount(Math.max(0, Math.floor(width / buttonControlHeight.md) - 1));
+    setCompactFitCount(Math.max(0, Math.floor(width / controlHeightForLayout("md", true)) - 1));
   }, []);
   const allLaunchable = useLaunchableProjects(projects);
   const launchable =
@@ -319,8 +319,8 @@ const styles = StyleSheet.create((theme) => ({
     padding: theme.spacing[1.5],
   },
   button: (isCompact: boolean) => ({
-    width: isCompact ? buttonControlHeight.md : buttonControlHeight.xs,
-    height: isCompact ? buttonControlHeight.md : buttonControlHeight.xs,
+    width: controlHeightForLayout(isCompact ? "md" : "sm", isCompact),
+    height: controlHeightForLayout(isCompact ? "md" : "sm", isCompact),
     alignItems: "center",
     justifyContent: "center",
     borderRadius: theme.borderRadius.md,
