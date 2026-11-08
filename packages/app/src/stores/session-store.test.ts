@@ -8,6 +8,7 @@ import {
   selectAgentSentMessages,
   selectAgentTurnPresentation,
   selectAgentTimelineState,
+  toDaemonServerInfo,
   useSessionStore,
   type Agent,
   type WorkspaceDescriptor,
@@ -847,5 +848,25 @@ describe("removeWorkspace", () => {
     expect(after.sessions).toBe(before.sessions);
     expect(after.session).toBe(before.session);
     expect(after.workspaces).toBe(before.workspaces);
+  });
+});
+
+describe("toDaemonServerInfo", () => {
+  it("keeps the build a staged daemon reports, and none for a daemon that sends none", () => {
+    const stage = { label: "stage-branch-staging-pill", stagedAt: "2026-11-07T23:40:00.000Z" };
+
+    expect(
+      toDaemonServerInfo({
+        status: "server_info",
+        serverId: "srv",
+        hostname: null,
+        version: null,
+        stage,
+      }).stage,
+    ).toEqual(stage);
+    expect(
+      toDaemonServerInfo({ status: "server_info", serverId: "srv", hostname: null, version: null })
+        .stage,
+    ).toBeUndefined();
   });
 });

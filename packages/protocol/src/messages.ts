@@ -3942,6 +3942,15 @@ const ServerCapabilitiesFromUnknownSchema = z
     return parsed.data;
   });
 
+// A build made by the lg fork's `stage` command. `label` is the branch, null for origin/lg. Every
+// field is null in builds `stage` didn't make.
+export const StageBuildSchema = z.object({
+  label: z.string().nullable(),
+  stagedAt: z.string().nullable(),
+});
+
+export type StageBuild = z.infer<typeof StageBuildSchema>;
+
 export const ServerInfoStatusPayloadSchema = z
   .object({
     status: z.literal("server_info"),
@@ -3955,6 +3964,9 @@ export const ServerInfoStatusPayloadSchema = z
     permissions: z.array(DaemonPermissionSchema).optional(),
     // COMPAT(desktopManaged): added in v0.1.X, remove optional parsing after 2027-01-16.
     desktopManaged: z.boolean().optional(),
+    // What the fork's `stage` command built this daemon from. Only the lg fork sends it, so absent
+    // means a daemon built before it or outside the fork.
+    stage: StageBuildSchema.optional(),
     capabilities: ServerCapabilitiesFromUnknownSchema.optional(),
     // COMPAT(providersSnapshot): added in v0.1.48, remove gating when all clients use snapshot
     features: z
