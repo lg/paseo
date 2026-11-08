@@ -10,6 +10,8 @@ interface SidebarNavRowsProps {
   style?: StyleProp<ViewStyle>;
   /** Sits to the right of the first row, which shrinks to make room. */
   firstRowTrailing?: ReactNode;
+  /** Sits to the left of the first row. Only shown alongside `firstRowTrailing`. */
+  firstRowLeading?: ReactNode;
 }
 
 /** The top-level items the user keeps visible, in display order. */
@@ -23,7 +25,12 @@ export function useVisibleSidebarNavItems() {
  * preference. Renders nothing, not even the bordered group wrapper, when no
  * item is visible and there is no `firstRowTrailing`.
  */
-export function SidebarNavRows({ style, onBeforeNavigate, firstRowTrailing }: SidebarNavRowsProps) {
+export function SidebarNavRows({
+  style,
+  onBeforeNavigate,
+  firstRowTrailing,
+  firstRowLeading,
+}: SidebarNavRowsProps) {
   const visibleItems = useVisibleSidebarNavItems();
   const groupRef = useRef<View | null>(null);
 
@@ -43,6 +50,7 @@ export function SidebarNavRows({ style, onBeforeNavigate, firstRowTrailing }: Si
     <View ref={groupRef} collapsable={false} style={style}>
       {firstRowTrailing ? (
         <View style={styles.firstRow}>
+          {firstRowLeading}
           <View style={styles.firstRowItem}>{firstRow}</View>
           {firstRowTrailing}
         </View>

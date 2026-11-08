@@ -86,7 +86,9 @@ import { useHosts } from "@/runtime/host-runtime";
 import { PluginSidebarItem } from "@/plugins/sidebar-items";
 import { useSidebarNavItems } from "@/sidebar-nav/use-sidebar-nav-items";
 import { usePanelStore } from "@/stores/panel-store";
-import { WindowChromeSafeArea } from "@/utils/desktop-window";
+import { useHasOwnedWindowChromeObstruction, WindowChromeSafeArea } from "@/utils/desktop-window";
+import { headerIconSlotStyle } from "@/components/headers/header-toggle-button";
+import { StagePill } from "@/stage/stage-pill";
 import { useCloseAgentListGesture } from "@/mobile-panels/gestures";
 import { useLeftPanelWidth } from "@/mobile-panels/provider";
 import { MobilePanelOverlay } from "@/mobile-panels/presentation";
@@ -101,6 +103,8 @@ type SidebarTheme = ReturnType<typeof useUnistyles>["theme"];
 
 /** The footer icon line's inset; the overflow layout counts it as space the buttons can't use. */
 const FOOTER_ROW_PADDING = SPACING[2];
+// The chrome row's padding beside the window controls, or at the window's edge without them.
+const DESKTOP_CHROME_ROW_PADDING = 8;
 
 const DEV_BUILD_LABEL = process.env.EXPO_PUBLIC_PASEO_DEV_BUILD_LABEL?.trim() || null;
 
@@ -517,6 +521,8 @@ function MobileSidebar({
     closeSidebar();
   }, [closeSidebar]);
 
+  const firstRowLeading = useMemo(() => <StagePill style={styles.mobileStagePill} />, []);
+
   // Search and the new workspace menu sit at the top of the sidebar, beside the close button.
   const firstRowTrailing = useMemo(
     () => (
@@ -547,6 +553,7 @@ function MobileSidebar({
     <SidebarNavRows
       style={styles.mobileNavRowsGroup}
       onBeforeNavigate={closeSidebar}
+      firstRowLeading={firstRowLeading}
       firstRowTrailing={firstRowTrailing}
     />
   );
@@ -756,6 +763,7 @@ function DesktopSidebar({
     () => [styles.sidebarHeaderGroup, styles.sidebarHeaderGroupFlush],
     [],
   );
+  const hasTrafficLights = useHasOwnedWindowChromeObstruction("top-left");
   return (
     <MobilePanelOverlay
       panel="agent-list"
@@ -768,8 +776,15 @@ function DesktopSidebar({
           <View style={styles.sidebarDragArea}>
             {/* The top row shares the window controls' line where the sidebar owns that corner,
               and holds Search and the new workspace menu at its right edge. */}
-            <View style={styles.desktopChromeRow}>
+            <WindowChromeSafeArea
+              placement="inline"
+              horizontalPadding={DESKTOP_CHROME_ROW_PADDING}
+              style={styles.desktopChromeRow}
+            >
               <TitlebarDragRegion />
+              {/* The window draws the sidebar toggle over this row beside the traffic lights. */}
+              {hasTrafficLights ? <View style={headerIconSlotStyle.slot} /> : null}
+              <StagePill style={styles.desktopStagePill} />
               {DEV_BUILD_LABEL ? (
                 <View
                   pointerEvents="none"
@@ -785,7 +800,7 @@ function DesktopSidebar({
               ) : null}
               <SidebarSearchButton />
               <SidebarNewWorkspaceMenu onBeforeNavigate={closeSidebar} />
-            </View>
+            </WindowChromeSafeArea>
           </View>
           {/* The drag overlay stays above this viewport: Electron does not clip
               app-region rects to scroll viewports, so a scrolled-out row would
@@ -900,9 +915,16 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     justifyContent: "flex-end",
     gap: theme.spacing[2],
-    paddingHorizontal: theme.spacing[2],
     borderBottomWidth: theme.borderWidth[1],
     borderBottomColor: "transparent",
+  },
+  // Pushes Search and the new workspace menu to the right, so the pill sits after the traffic lights.
+  desktopStagePill: {
+    marginRight: "auto",
+  },
+  mobileStagePill: {
+    marginLeft: theme.spacing[3],
+    marginRight: theme.spacing[2],
   },
   devBuildBadge: {
     maxWidth: "60%",

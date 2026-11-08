@@ -274,6 +274,17 @@ describe("agent detach RPC", () => {
     }
     expect(parsed.features?.importSessionSearch).toBe(true);
   });
+
+  test("keeps a staged build, a null label for origin/lg, and no build for daemons that don't send one", () => {
+    const parse = (extra: Record<string, unknown>) =>
+      parseServerInfoStatusPayload({ status: "server_info", serverId: "srv-test", ...extra });
+    const staged = { label: "stage-branch-staging-pill", stagedAt: "2026-11-07T23:40:00.000Z" };
+    const head = { label: null, stagedAt: null };
+
+    expect(parse({ stage: staged })?.stage).toEqual(staged);
+    expect(parse({ stage: head })?.stage).toEqual(head);
+    expect(parse({})?.stage).toBeUndefined();
+  });
 });
 
 describe("agent setting action responses", () => {
