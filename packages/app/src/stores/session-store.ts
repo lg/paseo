@@ -40,6 +40,7 @@ import type {
 import type {
   AgentBackgroundWorkSummary,
   ServerInfoStatusPayload,
+  StageBuild,
   ProjectPlacementPayload,
   ServerCapabilities,
   WorkspaceDescriptorPayload,
@@ -299,6 +300,7 @@ export interface DaemonServerInfo {
   version: string | null;
   machineKind?: string | null;
   desktopManaged?: boolean;
+  stage?: StageBuild;
   capabilities?: ServerCapabilities;
   features?: ServerInfoStatusPayload["features"];
 }
@@ -312,6 +314,7 @@ export function toDaemonServerInfo(serverInfo: ServerInfoStatusPayload): DaemonS
     ...(serverInfo.desktopManaged !== undefined
       ? { desktopManaged: serverInfo.desktopManaged }
       : {}),
+    ...(serverInfo.stage ? { stage: serverInfo.stage } : {}),
     ...(serverInfo.capabilities ? { capabilities: serverInfo.capabilities } : {}),
     ...(serverInfo.features ? { features: serverInfo.features } : {}),
   };
@@ -800,6 +803,7 @@ function isSessionServerInfoUnchanged(input: {
   nextVersion: string | null;
   nextMachineKind: string | null;
   nextDesktopManaged: boolean | undefined;
+  nextStage: StageBuild | undefined;
   nextCapabilities: ServerCapabilities | undefined;
   nextFeatures: ServerInfoStatusPayload["features"] | undefined;
   nextServerId: string;
@@ -810,6 +814,7 @@ function isSessionServerInfoUnchanged(input: {
     nextVersion,
     nextMachineKind,
     nextDesktopManaged,
+    nextStage,
     nextCapabilities,
     nextFeatures,
   } = input;
@@ -822,6 +827,7 @@ function isSessionServerInfoUnchanged(input: {
     prevVersion === nextVersion &&
     prevMachineKind === nextMachineKind &&
     currentServerInfo?.desktopManaged === nextDesktopManaged &&
+    equal(currentServerInfo?.stage, nextStage) &&
     areServerCapabilitiesEqual(currentServerInfo?.capabilities, nextCapabilities) &&
     areServerInfoFeaturesEqual(currentServerInfo?.features, nextFeatures)
   );
@@ -961,6 +967,7 @@ export const useSessionStore = create<SessionStore>()(
           const nextVersion = info.version?.trim() || null;
           const nextMachineKind = info.machineKind?.trim() || null;
           const nextDesktopManaged = info.desktopManaged;
+          const nextStage = info.stage;
           const nextCapabilities = info.capabilities;
           const nextFeatures = info.features;
 
@@ -971,6 +978,7 @@ export const useSessionStore = create<SessionStore>()(
               nextVersion,
               nextMachineKind,
               nextDesktopManaged,
+              nextStage,
               nextCapabilities,
               nextFeatures,
               nextServerId: info.serverId,
@@ -993,6 +1001,7 @@ export const useSessionStore = create<SessionStore>()(
                   ...(nextDesktopManaged !== undefined
                     ? { desktopManaged: nextDesktopManaged }
                     : {}),
+                  ...(nextStage ? { stage: nextStage } : {}),
                   ...(nextCapabilities ? { capabilities: nextCapabilities } : {}),
                   ...(nextFeatures ? { features: nextFeatures } : {}),
                 },
