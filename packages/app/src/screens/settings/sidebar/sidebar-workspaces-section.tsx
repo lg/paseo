@@ -109,16 +109,11 @@ function LabelFilterCard(): ReactElement | null {
       </View>
       <View style={styles.actions}>
         {filterActive ? (
-          <Button
-            variant="outline"
-            size="sm"
-            onPress={clearLabelFilter}
-            testID="sidebar-label-filter-clear"
-          >
+          <Button variant="outline" onPress={clearLabelFilter} testID="sidebar-label-filter-clear">
             {t("workspaceLabels.filter.clear")}
           </Button>
         ) : null}
-        <Button variant="outline" size="sm" onPress={openManager} testID="sidebar-label-manage">
+        <Button variant="outline" onPress={openManager} testID="sidebar-label-manage">
           {t("workspaceLabels.manage.open")}
         </Button>
       </View>
