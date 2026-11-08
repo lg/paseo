@@ -1,9 +1,11 @@
-import { Fragment } from "react";
-import { Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { Fragment, useEffect } from "react";
+import { ActivityIndicator, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { Clock, GitBranch } from "lucide-react-native";
 import type { StageBuild } from "@getpaseo/protocol/messages";
+import { Button } from "@/components/ui/button";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
+import { getIsElectron } from "@/constants/platform";
 import { shouldUseDesktopDaemon } from "@/desktop/daemon/desktop-daemon";
 import { useLocalDaemonServerId } from "@/hooks/use-is-local-daemon";
 import { useSessionStore } from "@/stores/session-store";
@@ -16,6 +18,7 @@ import {
   resolveStagePillSections,
   UNKNOWN,
 } from "./stage-pill-sections";
+import { resumeStageSwitch, switchToHead, useStageSwitchStore } from "./stage-switch";
 
 // The desktop app's own daemon. `build` stays undefined, shown as unknown, until the daemon
 // connects, and for good when it was built before the pill. The phone and the web have no daemon
@@ -36,6 +39,10 @@ function useLocalDaemonStage(): { build: StageBuild | undefined; connected: bool
 // each side's workspace, branch and when it was staged.
 export function StagePill({ style }: { style?: StyleProp<ViewStyle> }) {
   const daemon = useLocalDaemonStage();
+  const switching = useStageSwitchStore((state) => state.running);
+  useEffect(() => {
+    void resumeStageSwitch();
+  }, []);
   const sections = resolveStagePillSections({
     frontend: STAGE_BUILD.label,
     backend: daemon
@@ -52,6 +59,9 @@ export function StagePill({ style }: { style?: StyleProp<ViewStyle> }) {
           style={styles.trigger}
         >
           <View style={styles.pill} testID="stage-pill">
+            {switching ? (
+              <ThemedActivityIndicator size={10} uniProps={accentForegroundColor} />
+            ) : null}
             {sections.map((section, index) => (
               <Fragment key={section}>
                 {index > 0 ? <View style={styles.divider} /> : null}
@@ -87,6 +97,7 @@ export function StagePill({ style }: { style?: StyleProp<ViewStyle> }) {
               />
             </>
           ) : null}
+          {getIsElectron() ? <StageSwitchAction /> : null}
         </HoverCardContent>
       </HoverCard>
     </View>
@@ -95,7 +106,35 @@ export function StagePill({ style }: { style?: StyleProp<ViewStyle> }) {
 
 const ThemedGitBranch = withUnistyles(GitBranch);
 const ThemedClock = withUnistyles(Clock);
+const ThemedActivityIndicator = withUnistyles(ActivityIndicator);
 const mutedColor = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
+const accentForegroundColor = (theme: Theme) => ({ color: theme.colors.accentForeground });
+
+function handleSwitchPress() {
+  void switchToHead();
+}
+
+// Builds origin/lg for this Mac and the iPhone, then reloads the window.
+function StageSwitchAction() {
+  const running = useStageSwitchStore((state) => state.running);
+  const error = useStageSwitchStore((state) => state.error);
+  return (
+    <>
+      <View style={styles.separator} />
+      <View style={styles.section}>
+        <Button
+          size="sm"
+          loading={running}
+          onPress={handleSwitchPress}
+          testID="stage-switch-button"
+        >
+          {running ? "Switching to origin/lg" : "Switch to origin/lg"}
+        </Button>
+        {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      </View>
+    </>
+  );
+}
 
 // The workspace on a staged branch, looked up while the card is open so a rename shows.
 function useWorkspaceNameOnBranch(branch: string | null): string | null {
@@ -211,6 +250,10 @@ const styles = StyleSheet.create((theme) => ({
   },
   workspaceName: {
     color: theme.colors.foreground,
+    fontSize: theme.fontSize.sm,
+  },
+  errorText: {
+    color: theme.colors.destructive,
     fontSize: theme.fontSize.sm,
   },
   separator: {
