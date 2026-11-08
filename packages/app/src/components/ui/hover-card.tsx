@@ -264,10 +264,13 @@ export function HoverCardTrigger({
   children,
   focusable = false,
   accessibilityLabel,
+  style,
 }: {
   children: ReactNode;
   focusable?: boolean;
   accessibilityLabel?: string;
+  /** Lays out the wrapper the trigger adds on web, where it's the child of the parent's layout. */
+  style?: StyleProp<ViewStyle>;
 }): ReactNode {
   const ctx = useContext(HoverCardContext);
   if (!ctx) return children;
@@ -278,6 +281,7 @@ export function HoverCardTrigger({
       accessibilityRole={focusable ? "button" : undefined}
       accessibilityLabel={accessibilityLabel}
       collapsable={false}
+      style={style}
       onPointerEnter={ctx.openNow}
       onPointerLeave={ctx.scheduleClose}
     >
