@@ -19,6 +19,7 @@ import { SidebarStatusGroupHeader } from "@/components/sidebar/sidebar-status-gr
 import { useSidebarDrawerSlide } from "@/components/sidebar/use-sidebar-drawer-slide";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { HOST_BADGE_ICON_SIZE } from "@/hosts/host-badge";
+import { density } from "@/styles/density";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 
 /** Rows an open group keeps when the sidebar is too short for all of them. */
@@ -58,7 +59,8 @@ const foregroundMutedColorMapping = (theme: Theme) => ({ color: theme.colors.for
  * behind them. `onHeightChange` reports the stack's height, so the list can pad its end by it and
  * scroll its last row clear of the stack.
  *
- * The stack takes up to 70% of the sidebar. Past that, the open groups share it and scroll inside.
+ * The stack takes up to 70% of the sidebar. Past that, the open groups shrink and scroll inside.
+ * Scheduled or Archived gives up its room before Working does.
  * Only the groups paint a background, not the stack, so the list shows through the room a group
  * slides out of instead of a blank band.
  */
@@ -123,6 +125,7 @@ export function SidebarDrawerGroup({
   collapsedChildren?: ReactNode;
 }) {
   const slide = useSidebarDrawerSlide({ expanded, onToggle, exclusive });
+  const minRows = Math.min(rowCount, MIN_VISIBLE_ROWS);
   const toggle = slide.toggle;
   useEffect(() => {
     if (!closeRequested) return;
@@ -133,7 +136,7 @@ export function SidebarDrawerGroup({
   return (
     <View
       ref={slide.sectionRef}
-      style={[styles.section, expanded && styles.sectionExpanded]}
+      style={[styles.section, expanded && styles.sectionExpanded(minRows, exclusive)]}
       testID={`sidebar-${name}-section`}
     >
       <View style={styles.header}>
@@ -152,10 +155,7 @@ export function SidebarDrawerGroup({
       ) : null}
       <ScrollView
         // Mounted while collapsed, so expanding only shows it and the slide starts at once.
-        style={[
-          styles.rows(Math.min(rowCount, MIN_VISIBLE_ROWS)),
-          !expanded && styles.collapsedRows,
-        ]}
+        style={[styles.rows(minRows), !expanded && styles.collapsedRows]}
         contentContainerStyle={styles.rowsContent}
         showsVerticalScrollIndicator={false}
         nestedScrollEnabled
@@ -363,9 +363,19 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.surfaceSidebar,
   },
   section: {},
-  // Shrinks with the others once the stack reaches its limit.
-  sectionExpanded: {
-    flexShrink: 1,
+  // Shrinks once the stack reaches its limit, down to its header and first rows. Flexbox takes from
+  // each group in proportion to its height, so without the floor a long Archived squeezes Working
+  // to a sliver that the headers below paint over. Working shrinks by so little that Scheduled or
+  // Archived gives up its room first.
+  sectionExpanded: (minRows: number, exclusive: boolean) => {
+    const below = theme.spacing[0.5] + minRows * (ROW_LINE_HEIGHT + theme.spacing[1] * 2);
+    return {
+      flexShrink: exclusive ? 1 : 0.001,
+      minHeight: {
+        xs: density.tightRowHeight.xs + below,
+        md: density.tightRowHeight.md + below,
+      },
+    };
   },
   // The header and rows carry the background, since they are what slides.
   header: {
