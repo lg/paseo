@@ -14,8 +14,8 @@ Each live agent in `AgentManager` carries a `lastStatus` of `initializing`, `idl
 
 ## Daemon restart recovery
 
-Restart recovery is off by default. Enable `agents.resumeOnStartup` in host config or
-Host settings → Agents to resume interrupted agents after graceful shutdown or a crash. The daemon
+Restart recovery is on by default, so interrupted agents resume after a graceful shutdown or a
+crash. Turn it off with `agents.resumeOnStartup: false` in host config or Host settings → Agents. The daemon
 reopens the saved provider conversation and settings, then sends the resume prompt. The default,
 in `packages/protocol/src/restart-recovery.ts`, tells the agent to restart what was stopped, stop,
 or ask the user. Customize it with `agents.resumePrompt` or the same settings page.
