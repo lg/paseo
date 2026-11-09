@@ -14,10 +14,11 @@ function presetTimes(now: Date) {
 }
 
 describe("buildSnoozePresets", () => {
-  test("offers an hour from now, this evening, tomorrow morning and next Monday", () => {
+  test("offers an hour from now, this evening, tonight, tomorrow morning and next Monday", () => {
     expect(presetTimes(SATURDAY_MORNING)).toEqual([
       ["inOneHour", new Date(2026, 10, 7, 12, 30)],
       ["thisEvening", new Date(2026, 10, 7, 18, 0)],
+      ["tonight", new Date(2026, 10, 7, 21, 0)],
       ["tomorrow", new Date(2026, 10, 8, 9, 0)],
       ["nextWeek", new Date(2026, 10, 9, 9, 0)],
     ]);
@@ -25,6 +26,11 @@ describe("buildSnoozePresets", () => {
 
   test("leaves out this evening once it is under an hour away", () => {
     const keys = buildSnoozePresets(new Date(2026, 10, 7, 17, 15)).map((preset) => preset.key);
+    expect(keys).toEqual(["inOneHour", "tonight", "tomorrow", "nextWeek"]);
+  });
+
+  test("leaves out tonight once it is under an hour away", () => {
+    const keys = buildSnoozePresets(new Date(2026, 10, 7, 20, 15)).map((preset) => preset.key);
     expect(keys).toEqual(["inOneHour", "tomorrow", "nextWeek"]);
   });
 
@@ -33,6 +39,7 @@ describe("buildSnoozePresets", () => {
     expect(buildSnoozePresets(sunday).map((preset) => preset.key)).toEqual([
       "inOneHour",
       "thisEvening",
+      "tonight",
       "tomorrow",
     ]);
   });

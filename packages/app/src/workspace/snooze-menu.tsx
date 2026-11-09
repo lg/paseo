@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState, type ReactElement } from "react";
 import { Text } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { AlarmClock, CalendarClock, Sun, Sunrise } from "lucide-react-native";
+import { AlarmClock, CalendarClock, Moon, Sun, Sunrise } from "lucide-react-native";
 import { MenuItem, MenuSubTrigger, type MenuPageDefinition } from "@/components/ui/menu";
 import { formatScheduledRunTime } from "@/schedules/sidebar-scheduled";
 import type { Theme } from "@/styles/theme";
@@ -13,6 +13,7 @@ export const WORKSPACE_SNOOZE_PAGE_ID = "workspace-snooze";
 const NO_PAGES: readonly MenuPageDefinition[] = [];
 const ThemedAlarmClock = withUnistyles(AlarmClock);
 const ThemedSun = withUnistyles(Sun);
+const ThemedMoon = withUnistyles(Moon);
 const ThemedSunrise = withUnistyles(Sunrise);
 const ThemedCalendarClock = withUnistyles(CalendarClock);
 const mutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
@@ -20,6 +21,7 @@ const mutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMut
 const PRESET_ICONS: Record<SnoozePresetKey, ReactElement> = {
   inOneHour: <ThemedAlarmClock size={14} uniProps={mutedColorMapping} />,
   thisEvening: <ThemedSun size={14} uniProps={mutedColorMapping} />,
+  tonight: <ThemedMoon size={14} uniProps={mutedColorMapping} />,
   tomorrow: <ThemedSunrise size={14} uniProps={mutedColorMapping} />,
   nextWeek: <ThemedCalendarClock size={14} uniProps={mutedColorMapping} />,
 };
@@ -27,6 +29,7 @@ const PRESET_ICONS: Record<SnoozePresetKey, ReactElement> = {
 const PRESET_LABEL_KEYS = {
   inOneHour: "workspaceSnooze.presets.inOneHour",
   thisEvening: "workspaceSnooze.presets.thisEvening",
+  tonight: "workspaceSnooze.presets.tonight",
   tomorrow: "workspaceSnooze.presets.tomorrow",
   nextWeek: "workspaceSnooze.presets.nextWeek",
 } as const satisfies Record<SnoozePresetKey, string>;
