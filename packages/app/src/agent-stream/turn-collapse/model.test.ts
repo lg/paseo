@@ -298,6 +298,18 @@ describe("collapseTurns", () => {
     expect(result.hostIdByFoldedMessageId.has("steer")).toBe(false);
   });
 
+  it("keeps images the agent showed visible when work is folded", () => {
+    const image: StreamItem = {
+      kind: "assistant_message",
+      id: "image",
+      text: "\n\n![Image](file:///tmp/paseo-attachments-x/shot.png)\n\n",
+      timestamp: at,
+    };
+    const result = collapse([user("u1"), shell("c1"), image, reply("early"), reply("final")]);
+    expect(ids(result.tail)).toEqual(["u1", "image", "final"]);
+    expect(result.hostIdByHiddenRowId.has("image")).toBe(false);
+  });
+
   it("reveals every raw call inside an expanded turn", () => {
     const calls = [shell("one"), shell("two")];
     const result = collapse([user("prompt"), calls[0]!, reply("done")], {
