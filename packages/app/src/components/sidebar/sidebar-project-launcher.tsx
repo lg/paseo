@@ -37,6 +37,14 @@ import {
   type SidebarProjectIconTarget,
 } from "@/utils/sidebar-project-row-model";
 import { buildNewWorkspaceRoute } from "@/utils/host-routes";
+import {
+  MenuItem,
+  MenuSeparator,
+  useIsCollectingNativeMenu,
+  type NativeMenuImage,
+} from "@/components/ui/menu";
+import { deriveIdentityColorName, identityColor } from "@/styles/identity-colors";
+import { imageMenuIcon, letterMenuIcon } from "@/vertical-bar/menu-icon";
 
 interface LaunchableProject {
   key: string;
@@ -103,6 +111,72 @@ export function useLaunchableProjects(projects: SidebarProjectEntry[]): Launchab
   }, [history, projects, supportsMultiplicityByServerId, workspaceCreatedAt]);
 }
 
+export interface ProjectLaunchEntry {
+  key: string;
+  name: string;
+  hostLabel: string;
+  /** Shown beside projects that share a name across hosts. */
+  showHost: boolean;
+  iconDataUri: string | null;
+  /** For the generated icon when there's no image: its color comes from the view key. */
+  viewKey: string;
+  initial: string;
+  launch: () => void;
+}
+
+/**
+ * The launchable projects as plain entries, for menus that can't render the launcher's buttons,
+ * such as the native menu in the iPhone Duo's vertical bar.
+ */
+export function useProjectLaunchEntries(projects: SidebarProjectEntry[]): ProjectLaunchEntry[] {
+  const hosts = useHosts();
+  const launchable = useLaunchableProjects(projects);
+  const badges = useProjectIconHostBadges(projects);
+  const iconTargets = useMemo(
+    () =>
+      launchable.flatMap(({ key, target }) => {
+        const iconTarget = createProjectIconTarget({ projectViewKey: key, placement: target });
+        return iconTarget ? [iconTarget] : [];
+      }),
+    [launchable],
+  );
+  const iconByKey = useProjectIcons({ projects: iconTargets });
+  return useMemo(
+    () =>
+      launchable.map(({ key, project, target }) => ({
+        key,
+        name: project.projectName,
+        hostLabel:
+          hosts.find((host) => host.serverId === target.serverId)?.label?.trim() || target.serverId,
+        showHost:
+          resolveProjectIconHostBadge(badges, {
+            serverId: target.serverId,
+            projectName: project.projectName,
+          }) !== null,
+        iconDataUri: iconByKey.get(key) ?? null,
+        viewKey: project.viewKey,
+        initial: projectIconPlaceholderLabelFromDisplayName(project.projectName)
+          .charAt(0)
+          .toUpperCase(),
+        launch: () =>
+          router.navigate(
+            buildNewWorkspaceRoute({
+              serverId: target.serverId,
+              sourceDirectory: target.iconWorkingDir,
+              displayName: project.projectName,
+              projectId: target.projectId,
+            }) as Href,
+          ),
+      })),
+    [badges, hosts, iconByKey, launchable],
+  );
+}
+
+/** Opens the new workspace screen with no project chosen, like the launcher's trailing `...`. */
+export function openNewWorkspaceScreen() {
+  router.navigate(buildNewWorkspaceRoute() as Href);
+}
+
 /**
  * The project icons in the new workspace menu. Pressing one opens the new workspace screen for
  * that project on that host, and the trailing `...` opens it with no project chosen. A project
@@ -147,8 +221,11 @@ export function SidebarProjectLauncher({
     [launchable],
   );
   const iconByLaunchKey = useProjectIcons({ projects: launchIconTargets });
+  const native = useIsCollectingNativeMenu();
 
   if (allLaunchable.length === 0) return null;
+  // A native menu can't hold the icon row, so there each project is a row with its icon.
+  if (native) return <ProjectLaunchRows projects={projects} onBeforeNavigate={onBeforeNavigate} />;
 
   return (
     <View
@@ -175,6 +252,55 @@ export function SidebarProjectLauncher({
       <AllProjectsButton onBeforeNavigate={onBeforeNavigate} />
     </View>
   );
+}
+
+function ProjectLaunchRows({
+  projects,
+  onBeforeNavigate,
+}: {
+  projects: SidebarProjectEntry[];
+  onBeforeNavigate?: () => void;
+}) {
+  const { t } = useTranslation();
+  const entries = useProjectLaunchEntries(projects);
+  const go = (action: () => void) => () => {
+    onBeforeNavigate?.();
+    action();
+  };
+  return (
+    <>
+      {entries.map((entry) => (
+        <MenuItem
+          key={entry.key}
+          nativeImage={nativeLaunchImage(entry)}
+          description={entry.showHost ? entry.hostLabel : undefined}
+          onSelect={go(entry.launch)}
+        >
+          {entry.name}
+        </MenuItem>
+      ))}
+      <MenuSeparator />
+      <MenuItem systemImage="ellipsis" onSelect={go(openNewWorkspaceScreen)}>
+        {t("newWorkspace.title")}
+      </MenuItem>
+    </>
+  );
+}
+
+/**
+ * The project's image as a native menu icon, or the generated letter icon `ProjectIconView` draws
+ * without one.
+ */
+export function projectLaunchIcon(entry: ProjectLaunchEntry) {
+  const image = entry.iconDataUri ? imageMenuIcon(entry.iconDataUri) : null;
+  return (
+    image ?? letterMenuIcon(entry.initial, identityColor(deriveIdentityColorName(entry.viewKey)))
+  );
+}
+
+function nativeLaunchImage(entry: ProjectLaunchEntry): NativeMenuImage | undefined {
+  const icon = projectLaunchIcon(entry);
+  return icon ? { uri: icon.uri } : undefined;
 }
 
 function AllProjectsButton({ onBeforeNavigate }: { onBeforeNavigate?: () => void }) {

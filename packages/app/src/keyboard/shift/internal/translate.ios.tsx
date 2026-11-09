@@ -10,21 +10,28 @@ interface KeyboardTranslateViewProps extends ViewProps {
   enabled?: boolean;
   /** Space below the view's resting position that the keyboard may fill before the view moves. */
   bottomClearance?: number;
+  /**
+   * How far above the screen's bottom edge the view rests, which the keyboard lift subtracts.
+   * Defaults to the bottom safe-area inset.
+   */
+  restingBottomInset?: number;
 }
 
 export function KeyboardTranslateView({
   children,
   enabled = true,
   bottomClearance = 0,
+  restingBottomInset,
   style,
   ...props
 }: KeyboardTranslateViewProps) {
   const insets = useSafeAreaInsets();
   const { height, progress } = useKeyboardAnimation();
+  const restingInset = restingBottomInset ?? insets.bottom;
   const translateY = useMemo(
     () =>
       Animated.add(
-        Animated.add(height, Animated.multiply(progress, insets.bottom)),
+        Animated.add(height, Animated.multiply(progress, restingInset)),
         bottomClearance,
       ).interpolate({
         inputRange: [-1, 0],
@@ -32,7 +39,7 @@ export function KeyboardTranslateView({
         extrapolateLeft: "extend",
         extrapolateRight: "clamp",
       }),
-    [bottomClearance, height, insets.bottom, progress],
+    [bottomClearance, height, restingInset, progress],
   );
   // Fullscreen resizes this view while disabling translation. iOS Fabric can
   // reapply its previous transform during that layout commit. Keep the graph

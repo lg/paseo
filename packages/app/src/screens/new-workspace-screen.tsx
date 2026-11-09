@@ -8,7 +8,7 @@ import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { router } from "expo-router";
+import { router, Stack } from "expo-router";
 import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { createNameId } from "mnemonic-id";
@@ -1684,8 +1684,17 @@ function NewWorkspaceLayout({
   onImportSession: () => void;
   children: ReactNode;
 }) {
+  const { t } = useTranslation();
   // In the header on compact layouts, under the composer otherwise.
   const importSessionButton = <ImportSessionButton compact={isCompact} onPress={onImportSession} />;
+  const importSessionRailActions = useMemo(
+    () => [
+      <Stack.Toolbar.Button key="import" icon="square.and.arrow.down" onPress={onImportSession}>
+        {t("importSession.title")}
+      </Stack.Toolbar.Button>,
+    ],
+    [onImportSession, t],
+  );
   // Compact has no title: the fields name themselves. The free space above pushes them down onto
   // the composer, where the thumb is.
   const setupFields = isCompact ? (
@@ -1704,7 +1713,11 @@ function NewWorkspaceLayout({
   return (
     <>
       {fullscreen ? null : (
-        <MenuHeader borderless rightContent={isCompact ? importSessionButton : undefined} />
+        <MenuHeader
+          borderless
+          rightContent={isCompact ? importSessionButton : undefined}
+          railActions={importSessionRailActions}
+        />
       )}
       <View style={styles.content}>
         <TitlebarDragRegion />

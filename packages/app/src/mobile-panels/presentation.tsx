@@ -45,11 +45,6 @@ export function MobilePanelOverlay({
     };
   }, [docked, isLeft, windowWidth]);
 
-  const backdropAnimatedStyle = useAnimatedStyle(() => {
-    const frame = getMobilePanelFrame(position.value, windowWidth);
-    return { opacity: isLeft ? frame.leftBackdropOpacity : frame.rightBackdropOpacity };
-  }, [isLeft, windowWidth]);
-
   const overlayAnimatedStyle = useAnimatedStyle(() => {
     if (docked) return { opacity: 1, display: "flex" as const, pointerEvents: "box-none" as const };
     const isVisible = isLeft ? position.value < 0 : position.value > 0;
@@ -65,10 +60,6 @@ export function MobilePanelOverlay({
   }, [docked, isLeft]);
 
   const positionedPanelStyle = isLeft ? styles.leftPanel : styles.rightPanel;
-  const backdropStyle = useMemo(
-    () => [styles.backdrop, backdropAnimatedStyle],
-    [backdropAnimatedStyle],
-  );
   const combinedPanelStyle = useMemo(
     () => [
       docked ? styles.dockedPanel : styles.panel,
@@ -111,9 +102,7 @@ export function MobilePanelOverlay({
             pointerEvents={isOpen ? "auto" : "none"}
             style={[StyleSheet.absoluteFill, docked && { display: "none" }]}
             testID={isOpen ? `${panel}-backdrop` : undefined}
-          >
-            <Animated.View pointerEvents="none" style={backdropStyle} />
-          </Pressable>
+          />
 
           <Animated.View pointerEvents={isOpen ? "auto" : "none"} style={combinedPanelStyle}>
             <WindowChromeRootRegion corners="both">{children}</WindowChromeRootRegion>
@@ -133,10 +122,6 @@ const styles = StyleSheet.create({
   overlay: {
     ...StyleSheet.absoluteFill,
     zIndex: 1,
-  },
-  backdrop: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
   },
   panel: {
     position: "absolute",

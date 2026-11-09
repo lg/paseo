@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Shortcut } from "@/components/ui/shortcut";
 import { TerminalProfileIcon } from "@/components/terminal-profile-icon";
+import { providerMenuImage } from "@/components/provider-icons";
 import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 import type { Theme } from "@/styles/theme";
 import {
@@ -67,6 +68,9 @@ function WorkspaceNewTabMenuItem({
     <DropdownMenuItem
       testID={`workspace-new-tab-menu-${item.id}`}
       leading={leading}
+      nativeImage={
+        !item.Icon && item.terminalIconKey ? providerMenuImage(item.terminalIconKey) : undefined
+      }
       trailing={trailing}
       disabled={item.disabled}
       onSelect={handleSelect}
@@ -81,19 +85,36 @@ function LaunchItemShortcut({ actionId }: { actionId: string }) {
   return keys ? <Shortcut chord={keys} /> : null;
 }
 
-export function WorkspaceNewTabMenuContent({
-  serverId,
-  purpose,
-  host,
-  panePanelKinds,
-  paneId,
-}: {
+export interface WorkspaceNewTabMenuItemsProps {
   serverId: string;
   purpose: WorkspaceTabLaunchPurpose;
   host: PaneHost;
   panePanelKinds: readonly WorkspaceTabTarget["kind"][];
   paneId?: string;
-}) {
+}
+
+export function WorkspaceNewTabMenuContent(props: WorkspaceNewTabMenuItemsProps) {
+  return (
+    <DropdownMenuContent
+      side="bottom"
+      align="start"
+      offset={4}
+      minWidth={200}
+      testID="workspace-new-tab-menu"
+    >
+      <WorkspaceNewTabMenuItems {...props} />
+    </DropdownMenuContent>
+  );
+}
+
+/** What can open in a pane, grouped: the tab strip's `+` menu and the vertical bar's. */
+export function WorkspaceNewTabMenuItems({
+  serverId,
+  purpose,
+  host,
+  panePanelKinds,
+  paneId,
+}: WorkspaceNewTabMenuItemsProps) {
   const groups = useWorkspaceTabLaunchCatalog({
     serverId,
     purpose,
@@ -103,13 +124,7 @@ export function WorkspaceNewTabMenuContent({
   });
 
   return (
-    <DropdownMenuContent
-      side="bottom"
-      align="start"
-      offset={4}
-      minWidth={200}
-      testID="workspace-new-tab-menu"
-    >
+    <>
       {groups.map((group, index) => (
         <View key={group.id}>
           {index > 0 ? <DropdownMenuSeparator /> : null}
@@ -130,6 +145,6 @@ export function WorkspaceNewTabMenuContent({
           ) : null}
         </View>
       ))}
-    </DropdownMenuContent>
+    </>
   );
 }

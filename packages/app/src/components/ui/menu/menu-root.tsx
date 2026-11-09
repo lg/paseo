@@ -22,6 +22,7 @@ import {
   type MenuCompactMode,
 } from "./menu-context";
 import { isWeb } from "@/constants/platform";
+import { NativeMenuLayer } from "./menu-native";
 
 /**
  * Owns one menu's state. Wrap a trigger and a `MenuSurface` in it.
@@ -35,14 +36,21 @@ export function MenuRoot({
   defaultOpen,
   onOpenChange,
   compactMode,
+  native,
   children,
 }: PropsWithChildren<{
   open?: boolean;
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   compactMode?: MenuCompactMode;
+  /**
+   * Draws the menu as a native menu where the platform has them (iOS). Default on. Turn it off
+   * for a surface native menus can't hold: a page that fills the sheet, a text field, or rows of
+   * its own rather than the engine's. See docs/menus.md.
+   */
+  native?: boolean;
 }>): ReactElement {
-  const value = useMenuState({ open, defaultOpen, onOpenChange, compactMode });
+  const value = useMenuState({ open, defaultOpen, onOpenChange, compactMode, native });
   return <MenuContextProvider value={value}>{children}</MenuContextProvider>;
 }
 
@@ -86,6 +94,12 @@ export const MenuTrigger = forwardRef<View, MenuTriggerProps>(function MenuTrigg
     if (disabled) return;
     ctx.setOpen(!ctx.open);
   }, [disabled, ctx]);
+  const { native, setOpen, open: isOpen } = ctx;
+  const handleNativeOpen = useCallback(() => setOpen(true), [setOpen]);
+  // A row's selection may have closed the menu already.
+  const handleNativeClose = useCallback(() => {
+    if (isOpen) setOpen(false);
+  }, [isOpen, setOpen]);
 
   const pressableStyle = useCallback(
     ({ pressed, hovered = false }: PressableStateCallbackType & { hovered?: boolean }) => {
@@ -97,12 +111,27 @@ export const MenuTrigger = forwardRef<View, MenuTriggerProps>(function MenuTrigg
     [style, ctx.open],
   );
 
+  const accessibilityLabel = props.accessibilityLabel;
   const renderChildren = useCallback(
     ({ pressed, hovered = false }: PressableStateCallbackType & { hovered?: boolean }) => {
       const state: MenuTriggerState = { pressed, hovered, open: ctx.open };
-      return typeof children === "function" ? children(state) : children;
+      const content = typeof children === "function" ? children(state) : children;
+      if (!native) return content;
+      return (
+        <>
+          {content}
+          <NativeMenuLayer
+            controller={native}
+            trigger="press"
+            enabled={!disabled}
+            accessibilityLabel={accessibilityLabel}
+            onOpen={handleNativeOpen}
+            onClose={handleNativeClose}
+          />
+        </>
+      );
     },
-    [children, ctx.open],
+    [accessibilityLabel, children, ctx.open, disabled, handleNativeClose, handleNativeOpen, native],
   );
   const resolvedAccessibilityState = useMemo(
     () => ({ ...accessibilityState, disabled: Boolean(disabled), expanded: ctx.open }),

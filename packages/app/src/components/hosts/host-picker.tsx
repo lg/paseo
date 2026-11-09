@@ -4,7 +4,12 @@ import type { GestureResponderEvent } from "react-native";
 import { Plus, Server, Settings } from "lucide-react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { HostStatusDot } from "@/components/host-status-dot";
-import { Combobox, ComboboxItem, type ComboboxProps } from "@/components/ui/combobox";
+import {
+  Combobox,
+  ComboboxItem,
+  type ComboboxOption,
+  type ComboboxProps,
+} from "@/components/ui/combobox";
 import { useLocalDaemonServerId } from "@/hooks/use-is-local-daemon";
 import { useHostRuntimeSnapshot, type ActiveConnection } from "@/runtime/host-runtime";
 import { orderHostsLocalFirst } from "@/types/host-connection";
@@ -212,13 +217,24 @@ export function HostPicker({
   );
 
   const options = useMemo(() => {
-    const hostOptions = orderedHosts.map((host) => ({ id: host.serverId, label: host.label }));
-    if (includeAllHost) hostOptions.unshift({ id: ALL_HOSTS_OPTION_ID, label: "All hosts" });
-    if (includeAddHost) hostOptions.push({ id: ADD_HOST_OPTION_ID, label: "Add host" });
+    const hostOptions: ComboboxOption[] = orderedHosts.map((host) => ({
+      id: host.serverId,
+      label: host.label,
+      systemImage: "desktopcomputer",
+    }));
+    if (includeAllHost)
+      hostOptions.unshift({
+        id: ALL_HOSTS_OPTION_ID,
+        label: "All hosts",
+        systemImage: "server.rack",
+      });
+    if (includeAddHost)
+      hostOptions.push({ id: ADD_HOST_OPTION_ID, label: "Add host", systemImage: "plus" });
     if (includeEnableBuiltInDaemon)
       hostOptions.push({
         id: ENABLE_BUILT_IN_DAEMON_OPTION_ID,
         label: "Enable built-in daemon",
+        systemImage: "power",
       });
     return hostOptions;
   }, [orderedHosts, includeAllHost, includeAddHost, includeEnableBuiltInDaemon]);

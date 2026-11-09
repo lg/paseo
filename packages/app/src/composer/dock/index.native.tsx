@@ -23,6 +23,7 @@ import {
   updateComposerCapacity,
   type ComposerCapacity,
 } from "./internal/capacity";
+import { hasVerticalStatusBar, resolveVerticalBarBottomInset } from "@/utils/vertical-status-bar";
 
 const ViewportSizing = createContext<SharedValue<ComposerCapacity | undefined> | null>(null);
 
@@ -120,6 +121,28 @@ interface ComposerDockProps {
   fullscreen?: boolean;
 }
 
+/**
+ * With the keyboard up, lifting by the full bottom inset would put the composer right on the
+ * keyboard's visible edge on the iPhone Duo's front screen, so it lifts a little further. Measured
+ * on that screen.
+ */
+const VERTICAL_BAR_KEYBOARD_GAP = 8;
+
+interface DockInsets {
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+function resolveDockBottomInset(insets: DockInsets): number {
+  return resolveVerticalBarBottomInset(insets);
+}
+
+function resolveDockKeyboardInset(insets: DockInsets): number {
+  if (!hasVerticalStatusBar(insets)) return insets.bottom;
+  return insets.bottom - VERTICAL_BAR_KEYBOARD_GAP;
+}
+
 /** The stationary viewport, translated surface, and bounded composer are one owner. */
 export function ComposerDock({
   children: [content, composer, overlay],
@@ -186,7 +209,11 @@ export function ComposerDock({
   }
   return (
     <ComposerViewport style={dockStyles.viewport}>
-      <KeyboardTranslateView style={dockStyles.surface} enabled={!fullscreen}>
+      <KeyboardTranslateView
+        style={dockStyles.surface}
+        enabled={!fullscreen}
+        restingBottomInset={resolveDockKeyboardInset(insets)}
+      >
         <View
           testID="composer-dock-content"
           collapsable={false}
@@ -208,7 +235,7 @@ export function ComposerDock({
             style={
               fullscreen
                 ? fullscreenSurface
-                : [dockStyles.composer, { paddingBottom: insets.bottom }]
+                : [dockStyles.composer, { paddingBottom: resolveDockBottomInset(insets) }]
             }
           >
             {composer}

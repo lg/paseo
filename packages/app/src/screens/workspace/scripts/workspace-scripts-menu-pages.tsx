@@ -1,4 +1,4 @@
-import { useCallback, useMemo, type ReactElement } from "react";
+import { useCallback, useMemo, type ReactElement, type ReactNode } from "react";
 import { View } from "react-native";
 import { Copy, Eye, Play, RotateCw, Square, SquareTerminal } from "lucide-react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
@@ -69,6 +69,8 @@ export interface WorkspaceScriptsMenuPages {
   /** The root row that leads to the scripts page. Null when the workspace has no scripts. */
   trigger: ReactElement | null;
   pages: MenuPageDefinition[];
+  /** The list of scripts, for a menu that is only scripts. Each script's row opens its page. */
+  list: ReactNode;
   /** A running service reports unhealthy, so the menu's own trigger should say so. */
   needsAttention: boolean;
 }
@@ -135,7 +137,8 @@ export function useWorkspaceScriptsMenuPages({
     ];
   }, [actions, liveTerminalIds, onOpenUrlInBrowserTab, onViewTerminal, scripts, t]);
 
-  return { trigger, pages, needsAttention: summary.tone === "unhealthy" };
+  const list = pages.find((page) => page.id === SCRIPTS_PAGE_ID)?.content ?? null;
+  return { trigger, pages, list, needsAttention: summary.tone === "unhealthy" };
 }
 
 /** The root row: ▶ in the colour of the whole set, and what is running as its value. */

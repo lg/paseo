@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { View, ScrollView, type GestureResponderEvent } from "react-native";
 import { router, usePathname } from "expo-router";
 import { NestableScrollContainer } from "react-native-draggable-flatlist";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { GestureType } from "react-native-gesture-handler";
 import { navigateToWorkspace } from "@/stores/navigation-active-workspace-store";
 import { buildOpenProjectRoute } from "@/utils/host-routes";
@@ -68,6 +69,7 @@ import { useLongPressDragInteraction } from "@/components/sidebar/use-long-press
 import Animated from "react-native-reanimated";
 import { useSidebarRowExitAnimation } from "@/components/sidebar/use-sidebar-row-exit-animation";
 import { useSidebarWorkspaceMenuActions } from "@/components/sidebar/use-sidebar-workspace-menu-actions";
+import { hasVerticalStatusBar } from "@/utils/vertical-status-bar";
 
 // Themed icon wrappers
 const mutedGroupIconProps = densityIconProps("sm", (theme) => ({
@@ -888,6 +890,8 @@ function StatusWorkspaceRowInnerContent({
 }) {
   const isCompact = useIsCompactFormFactor();
   const isTouchPlatform = platformIsNative || isCompact;
+  // A right inset means a vertical status bar, as on the iPhone Duo's front screen.
+  const besideVerticalBar = hasVerticalStatusBar(useSafeAreaInsets());
   const [isPressed, setIsPressed] = useState(false);
   const {
     role: _dragRole,
@@ -946,6 +950,7 @@ function StatusWorkspaceRowInnerContent({
           isHovered,
           inStatusGroup,
           isDragging,
+          besideVerticalBar,
         });
         const backdrop = getSidebarRowBackdrop({ isDragging, isPressed, selected, isHovered });
         return (
@@ -1003,6 +1008,7 @@ function StatusWorkspaceRowInnerContent({
                 shortcutNumber={shortcutNumber}
                 showShortcutBadge={showShortcutBadge}
                 reserveIdleStatusIndicatorSpace={reserveIdleStatusIndicatorSpace}
+                trailingCentered={isTouchPlatform}
               >
                 {renderSlot ? (
                   <StatusWorkspaceActionSlot
@@ -1124,16 +1130,20 @@ function getStatusWorkspaceRowStyle({
   isHovered,
   inStatusGroup,
   isDragging,
+  besideVerticalBar,
 }: {
   isPressed: boolean;
   selected: boolean;
   isHovered: boolean;
   inStatusGroup: boolean;
   isDragging: boolean;
+  besideVerticalBar: boolean;
 }) {
   return [
     styles.workspaceRow,
     inStatusGroup && sidebarWorkspaceRowStyles.rowIndented,
+    besideVerticalBar && styles.workspaceRowPastVerticalBar,
+    besideVerticalBar && inStatusGroup && styles.workspaceRowIndentedPastVerticalBar,
     isHovered && styles.workspaceRowHovered,
     selected && styles.sidebarRowSelected,
     isDragging && styles.workspaceRowDragging,
@@ -1200,6 +1210,17 @@ const styles = StyleSheet.create((theme) => ({
     transform: [{ scale: 1.02 }],
     zIndex: 3,
     ...theme.shadow.md,
+  },
+  // Beside a vertical status bar the highlight reaches to 2pt from each screen edge. The padding
+  // grows by the same amount, so the row's content stays where it was.
+  workspaceRowPastVerticalBar: {
+    marginLeft: -2,
+    marginRight: -6,
+    paddingLeft: theme.spacing[2] + 2,
+    paddingRight: theme.spacing[3] + 6,
+  },
+  workspaceRowIndentedPastVerticalBar: {
+    paddingLeft: theme.spacing[2] + theme.spacing[2] + 2,
   },
   sidebarRowSelected: {
     backgroundColor: theme.colors.surfaceSidebarSelected,

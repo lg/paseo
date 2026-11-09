@@ -7,5 +7,6 @@ export {
   PluginComposerPills,
   PluginHeaderButtons,
   useHasPluginComposerPills,
+  PluginPopoverSheetHost,
   usePluginWorkspaceMenu,
 } from "./buttons/view";

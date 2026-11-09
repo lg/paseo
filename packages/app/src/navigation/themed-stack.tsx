@@ -9,6 +9,7 @@ import {
 } from "react";
 import { withUnistyles } from "react-native-unistyles";
 import { AppearanceStyleBoundary } from "@/components/appearance-style-boundary";
+import { VerticalBarStripClearance } from "@/vertical-bar/rail";
 
 type NativeStackNavigationOptions = Exclude<
   NonNullable<ComponentProps<typeof Stack>["screenOptions"]>,
@@ -55,7 +56,11 @@ function ThemedStackBase({
         isValidElement(content)
       )
         return content;
-      return <AppearanceStyleBoundary>{content}</AppearanceStyleBoundary>;
+      return (
+        <AppearanceStyleBoundary>
+          <VerticalBarStripClearance>{content}</VerticalBarStripClearance>
+        </AppearanceStyleBoundary>
+      );
     },
     [nestedNavigatorScreens, screenOwnedAppearance],
   );

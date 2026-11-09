@@ -74,8 +74,6 @@ export const ComboboxTrigger = forwardRef<View, ComboboxTriggerProps>(function C
     [onBlur],
   );
 
-  const rowStyle = useMemo(() => [styles.row, block && styles.rowBlock], [block]);
-
   return (
     <Pressable
       ref={ref}
@@ -85,18 +83,39 @@ export const ComboboxTrigger = forwardRef<View, ComboboxTriggerProps>(function C
       onBlur={handleBlur}
       {...props}
     >
-      <View style={rowStyle}>
+      <ComboboxTriggerRow chevron={chevron} block={block}>
         {children}
-        {chevron !== null &&
-          (chevron ?? (
-            <View style={styles.chevronContainer}>
-              <ThemedChevronDown size={ICON_SIZE.sm} uniProps={chevronColorMapping} />
-            </View>
-          ))}
-      </View>
+      </ComboboxTriggerRow>
     </Pressable>
   );
 });
+
+/**
+ * A combobox trigger's content: the value and its chevron. For a trigger that isn't a
+ * `ComboboxTrigger`, such as a menu trigger, to read the same.
+ */
+export function ComboboxTriggerRow({
+  children,
+  chevron,
+  block = false,
+}: {
+  children: ReactNode;
+  chevron?: ReactNode | null;
+  block?: boolean;
+}): ReactElement {
+  const rowStyle = useMemo(() => [styles.row, block && styles.rowBlock], [block]);
+  return (
+    <View style={rowStyle}>
+      {children}
+      {chevron !== null &&
+        (chevron ?? (
+          <View style={styles.chevronContainer}>
+            <ThemedChevronDown size={ICON_SIZE.sm} uniProps={chevronColorMapping} />
+          </View>
+        ))}
+    </View>
+  );
+}
 
 const styles = StyleSheet.create((theme) => ({
   row: {

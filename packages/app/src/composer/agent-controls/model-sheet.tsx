@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Keyboard, ScrollView, Text, View, type PressableStateCallbackType } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -15,6 +15,12 @@ import { resolveModelSheetOpening } from "@/composer/agent-controls/model-sheet-
 import type { ProviderSelectorProvider } from "@/provider-selection/provider-selection";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { isNative, isWeb } from "@/constants/platform";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import type { ComposerControlsMenu } from "./controls-menu";
 
 const SNAP_POINTS = ["80%", "90%"];
 const MODEL_LIST_TOP_INSET = 4;
@@ -45,11 +51,90 @@ interface CompactModelSheetProps {
   glyphSize: number;
   canSwitchProvider: boolean;
   children: ReactNode;
+  /** The sheet's controls as one menu, used instead of the sheet where menus are native. */
+  nativeMenu?: ComposerControlsMenu;
 }
 
 function shortModelLabel(label: string): string {
   const separatorIndex = label.lastIndexOf("/");
   return separatorIndex === -1 ? label : label.slice(separatorIndex + 1);
+}
+
+/**
+ * The combined trigger opening the controls as one menu, where menus are native (iOS). The trigger
+ * draws as it does for the sheet.
+ */
+const TRIGGER_DETAIL_ICON_SIZE = 14;
+
+function NativeModelSelectorTrigger({
+  ModelIcon,
+  hasSelectedProvider,
+  glyphSize,
+  triggerLabel,
+  thinkingLabel,
+  highlightThinking,
+  disabled,
+  menu,
+  accessibilityLabel,
+}: {
+  ModelIcon: ComponentType<{ size: number; color: string }>;
+  hasSelectedProvider: boolean;
+  glyphSize: number;
+  triggerLabel: string;
+  thinkingLabel: string | null;
+  highlightThinking: boolean;
+  disabled: boolean;
+  menu: ComposerControlsMenu;
+  accessibilityLabel: string;
+}) {
+  const triggerStyle = useMemo(
+    () => [styles.trigger, disabled && styles.triggerDisabled],
+    [disabled],
+  );
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        style={triggerStyle}
+        disabled={disabled}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        testID="combined-model-selector"
+      >
+        {hasSelectedProvider ? (
+          <ComposerToolbarGlyph size={glyphSize}>
+            <ModelIcon size={glyphSize} color={styles.providerIcon.color} />
+          </ComposerToolbarGlyph>
+        ) : null}
+        <View style={styles.triggerLabels}>
+          <Text style={styles.triggerText} numberOfLines={1}>
+            {triggerLabel}
+          </Text>
+          {/* The thinking level and mode carry the icons their menu rows show. */}
+          {thinkingLabel && menu.thinkingIcon ? (
+            <menu.thinkingIcon
+              size={TRIGGER_DETAIL_ICON_SIZE}
+              color={styles.triggerThinking.color}
+            />
+          ) : null}
+          {thinkingLabel ? (
+            <Text
+              style={[
+                styles.triggerThinking,
+                highlightThinking && styles.triggerThinkingHighlighted,
+              ]}
+              numberOfLines={1}
+            >
+              {thinkingLabel}
+            </Text>
+          ) : null}
+          {menu.modeIcon ? (
+            <menu.modeIcon size={TRIGGER_DETAIL_ICON_SIZE} color={styles.triggerThinking.color} />
+          ) : null}
+        </View>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent pages={menu.pages}>{menu.rows}</DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 function resolveModelSheetProfileActions(
@@ -98,6 +183,7 @@ export function CompactModelSheet({
   glyphSize,
   canSwitchProvider,
   children,
+  nativeMenu,
 }: CompactModelSheetProps) {
   const { t } = useTranslation();
   const usesBottomSheet = useIsCompactFormFactor();
@@ -262,6 +348,24 @@ export function CompactModelSheet({
     ),
     [ModelIcon, children, disabled, openModelBrowser, rootBrowser.selectedModelLabel, t],
   );
+
+  if (nativeMenu) {
+    return (
+      <NativeModelSelectorTrigger
+        ModelIcon={ModelIcon}
+        hasSelectedProvider={hasSelectedProvider}
+        glyphSize={glyphSize}
+        triggerLabel={shortModelLabel(rootBrowser.triggerLabel)}
+        thinkingLabel={thinkingLabel}
+        highlightThinking={highlightThinking}
+        disabled={disabled}
+        menu={nativeMenu}
+        accessibilityLabel={t("modelSelector.selectedModel", {
+          model: rootBrowser.selectedModelLabel,
+        })}
+      />
+    );
+  }
 
   return (
     <>

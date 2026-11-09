@@ -26,7 +26,10 @@ import { SidebarSeparator } from "@/components/sidebar/sidebar-separator";
 import { SidebarNavRows } from "@/components/sidebar/sidebar-nav-rows";
 import { SidebarFooterIconHighlight } from "@/components/sidebar/sidebar-footer-icon-highlight";
 import { SidebarHelpMenu } from "@/components/sidebar/sidebar-help-menu";
-import { SidebarNewWorkspaceMenu } from "@/components/sidebar/sidebar-new-workspace-menu";
+import {
+  SidebarNewWorkspaceMenu,
+  SidebarRailMenusSource,
+} from "@/components/sidebar/sidebar-new-workspace-menu";
 import { SidebarSearchButton } from "@/components/sidebar/sidebar-search-button";
 import { SidebarResizeHandle } from "@/components/sidebar-resize-handle";
 import { DensityIcon } from "@/components/ui/density-icon";
@@ -59,6 +62,9 @@ import { openHostOverview } from "@/navigation/settings-navigation";
 import { SidebarAgentListSkeleton } from "./sidebar-agent-list-skeleton";
 import { SidebarCalloutSlot } from "./sidebar-callout-slot";
 import { SidebarWorkspaceList } from "./sidebar-workspace-list";
+import { useHasVerticalBarRail } from "@/vertical-bar/rail";
+import { useHasWideVerticalBarRail } from "@/vertical-bar/has-rail";
+import { resolveVerticalBarBottomInset } from "@/utils/vertical-status-bar";
 
 type SidebarTheme = ReturnType<typeof useUnistyles>["theme"];
 
@@ -97,6 +103,11 @@ interface MobileSidebarProps extends SidebarSharedProps {
   active: boolean;
   insetsTop: number;
   insetsBottom: number;
+  /**
+   * The vertical bar's strip on a screen that has one (the iPhone Duo's front screen). The sidebar
+   * stops at it, and its buttons move into the bar.
+   */
+  railInset: number;
   closeSidebar: () => void;
 }
 
@@ -109,6 +120,7 @@ export const LeftSidebar = memo(function LeftSidebar({ active }: { active: boole
   const { theme } = useUnistyles();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const hasVerticalBarRail = useHasVerticalBarRail();
   const isCompactLayout = useIsCompactFormFactor();
   const showMobileAgent = usePanelStore((state) => state.showMobileAgent);
 
@@ -197,7 +209,8 @@ export const LeftSidebar = memo(function LeftSidebar({ active }: { active: boole
           {...sharedProps}
           active={active}
           insetsTop={insets.top}
-          insetsBottom={insets.bottom}
+          insetsBottom={resolveVerticalBarBottomInset(insets)}
+          railInset={hasVerticalBarRail ? insets.right : 0}
           closeSidebar={showMobileAgent}
           handleOpenProject={handleOpenProjectMobile}
           handleSettings={handleSettingsMobile}
@@ -354,7 +367,10 @@ function SidebarFooter({
   handleAddHost,
   handleOpenHostSettings,
   onBeforeNavigate,
+  buttonsInRail = false,
 }: {
+  /** The footer's buttons are in the vertical bar instead (the iPhone Duo's front screen). */
+  buttonsInRail?: boolean;
   handleOpenProject: () => void;
   handleSettings: () => void;
   labels: {
@@ -369,6 +385,11 @@ function SidebarFooter({
 }) {
   const newAgentKeys = useShortcutKeys("new-agent");
   const settingsKeys = useShortcutKeys("toggle-settings");
+
+  // With its buttons in the vertical bar, the footer is only the plugin rows, if any.
+  if (buttonsInRail) {
+    return <SidebarFooterRows onBeforeNavigate={onBeforeNavigate} standalone />;
+  }
 
   // One line of icons: Add project, Hosts, then Help and Settings at the end.
   return (
@@ -402,24 +423,41 @@ function SidebarFooter({
 }
 
 /** The plugin footer rows in the user's `sidebarFooterItems` order. */
-function SidebarFooterRows({ onBeforeNavigate }: { onBeforeNavigate?: () => void }) {
+function SidebarFooterRows({
+  onBeforeNavigate,
+  standalone = false,
+}: {
+  onBeforeNavigate?: () => void;
+  /** Without the footer's icon line: the rows carry the footer's top rule and no rule below. */
+  standalone?: boolean;
+}) {
   const { items } = useSidebarNavItems("footer");
   const rowsRef = useRef<View | null>(null);
   const visibleItems = items.filter((item) => item.visible);
   if (visibleItems.length === 0) return null;
+  const rows = (
+    <View ref={rowsRef} collapsable={false} style={styles.footerRows}>
+      {visibleItems.map((item) => (
+        <PluginSidebarItem
+          key={item.key}
+          group={item.group}
+          section="footer"
+          fallbackAnchorRef={rowsRef}
+          onBeforeNavigate={onBeforeNavigate}
+        />
+      ))}
+    </View>
+  );
+  if (standalone) {
+    return (
+      <View style={styles.footerContainer} testID="sidebar-footer">
+        {rows}
+      </View>
+    );
+  }
   return (
     <>
-      <View ref={rowsRef} collapsable={false} style={styles.footerRows}>
-        {visibleItems.map((item) => (
-          <PluginSidebarItem
-            key={item.key}
-            group={item.group}
-            section="footer"
-            fallbackAnchorRef={rowsRef}
-            onBeforeNavigate={onBeforeNavigate}
-          />
-        ))}
-      </View>
+      {rows}
       <SidebarSeparator testID="sidebar-footer-separator" />
     </>
   );
@@ -444,6 +482,7 @@ function MobileSidebar({
   handleOpenHostSettings,
   insetsTop,
   insetsBottom,
+  railInset,
   closeSidebar,
 }: MobileSidebarProps) {
   const { gesture: closeGesture, gestureRef: closeGestureRef } = useCloseAgentListGesture();
@@ -454,13 +493,13 @@ function MobileSidebar({
 
   const firstRowLeading = useMemo(() => <StagePill style={styles.mobileStagePill} />, []);
 
-  // Search and the new workspace menu sit at the top of the sidebar, beside the close button.
   const firstRowTrailing = useMemo(
     () => (
       <View style={styles.mobileTopActions}>
-        <SidebarSearchButton />
-        <SidebarNewWorkspaceMenu onBeforeNavigate={closeSidebar} />
+        <SidebarSearchButton compact />
+        <SidebarNewWorkspaceMenu onBeforeNavigate={closeSidebar} compact />
         <SidebarCloseButton
+          largeGlyph
           label={labels.closeSidebar}
           onPress={closeSidebar}
           testID="sidebar-close"
@@ -470,14 +509,17 @@ function MobileSidebar({
     ),
     [labels.closeSidebar, closeSidebar],
   );
+  const { width: windowWidth } = useWindowDimensions();
+  const railFrameStyle = useMemo(() => ({ right: railInset }), [railInset]);
 
   const mobileSidebarInsetStyle = useMemo(
     () => ({
       paddingTop: insetsTop,
       paddingBottom: insetsBottom,
       backgroundColor: theme.colors.surfaceSidebar,
+      ...(railInset > 0 ? { width: windowWidth - railInset } : null),
     }),
-    [insetsTop, insetsBottom, theme.colors.surfaceSidebar],
+    [insetsTop, insetsBottom, theme.colors.surfaceSidebar, railInset, windowWidth],
   );
 
   return (
@@ -485,14 +527,19 @@ function MobileSidebar({
       panel="agent-list"
       closeGesture={closeGesture}
       panelStyle={mobileSidebarInsetStyle}
+      frameStyle={railInset > 0 ? railFrameStyle : undefined}
     >
-      <View style={styles.sidebarContent} pointerEvents="auto" testID="left-sidebar">
+      <View
+        style={[styles.sidebarContent, railInset > 0 && styles.sidebarContentBesideVerticalBar]}
+        pointerEvents="auto"
+        testID="left-sidebar"
+      >
         <WindowChromeSafeArea placement="below" />
         <SidebarNavRows
           style={styles.sidebarHeaderGroup}
           onBeforeNavigate={closeSidebar}
           firstRowLeading={firstRowLeading}
-          firstRowTrailing={firstRowTrailing}
+          firstRowTrailing={railInset > 0 ? null : firstRowTrailing}
         />
 
         {isInitialLoad ? (
@@ -520,11 +567,15 @@ function MobileSidebar({
           handleAddHost={handleAddHost}
           handleOpenHostSettings={handleOpenHostSettings}
           onBeforeNavigate={closeSidebar}
+          buttonsInRail={railInset > 0}
         />
+        {railInset > 0 ? <SidebarRailMenusSource onBeforeNavigate={closeSidebar} /> : null}
       </View>
     </MobilePanelOverlay>
   );
 }
+
+function noop() {}
 
 function DesktopSidebar({
   theme,
@@ -547,6 +598,7 @@ function DesktopSidebar({
 }: DesktopSidebarProps) {
   const sidebarWidth = usePanelStore((state) => state.sidebarWidth);
   const setSidebarWidth = usePanelStore((state) => state.setSidebarWidth);
+  const hasWideRail = useHasWideVerticalBarRail(false);
   const { width: windowWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const viewportWidth = windowWidth - insets.left - insets.right;
@@ -662,9 +714,11 @@ function DesktopSidebar({
                 </Text>
               </View>
             ) : null}
-            <SidebarSearchButton />
-            <SidebarNewWorkspaceMenu />
+            {/* With a system bar (a foldable's inner screen), search and + are in the bar. */}
+            {hasWideRail ? null : <SidebarSearchButton />}
+            {hasWideRail ? null : <SidebarNewWorkspaceMenu />}
           </WindowChromeSafeArea>
+          {hasWideRail ? <SidebarRailMenusSource onBeforeNavigate={noop} /> : null}
           <SidebarNavRows style={sidebarHeaderGroupStyle} />
         </View>
 
@@ -691,6 +745,7 @@ function DesktopSidebar({
           labels={labels}
           handleAddHost={handleAddHost}
           handleOpenHostSettings={handleOpenHostSettings}
+          buttonsInRail={hasWideRail}
         />
 
         <SidebarResizeHandle
@@ -730,6 +785,13 @@ const styles = StyleSheet.create((theme) => ({
   sidebarContent: {
     flex: 1,
     minHeight: 0,
+  },
+  // Beside a vertical status bar the rows' dots and counts sit close to the right edge, so the
+  // left side comes in to match them. There's no status bar above the list, so it gets its own
+  // room at the top.
+  sidebarContentBesideVerticalBar: {
+    marginLeft: -4,
+    paddingTop: theme.spacing[2],
   },
   mobileTopActions: {
     flexDirection: "row",

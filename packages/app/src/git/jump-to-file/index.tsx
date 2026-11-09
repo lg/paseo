@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -49,16 +49,29 @@ export interface JumpToFileProps {
   files: ParsedDiffFile[];
   mode: WorkingDiffMode;
   onSelectFile: (path: string) => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** False where the vertical bar holds the button instead of the floating action. */
+  showButton: boolean;
 }
 
 /** Compact overview of a loaded diff: a floating action that opens the changed-files tree. */
-export function JumpToFile({ files, mode, onSelectFile }: JumpToFileProps) {
+export function JumpToFile({
+  files,
+  mode,
+  onSelectFile,
+  open: isOpen,
+  onOpenChange,
+  showButton,
+}: JumpToFileProps) {
   const { t } = useTranslation();
   const { bottom } = useSafeAreaInsets();
-  const [isOpen, setIsOpen] = useState(false);
   // The sheet is a transient overview, so it always opens fully expanded and
   // never writes to the panel's persisted folder state.
   const [collapsedFolderPaths, setCollapsedFolderPaths] = useState<string[]>([]);
+  useEffect(() => {
+    if (isOpen) setCollapsedFolderPaths([]);
+  }, [isOpen]);
   const title = t("workspace.git.diff.jumpToFile.title");
   const header = useMemo(
     () => ({
@@ -68,28 +81,27 @@ export function JumpToFile({ files, mode, onSelectFile }: JumpToFileProps) {
     [title],
   );
 
-  const open = useCallback(() => {
-    setCollapsedFolderPaths([]);
-    setIsOpen(true);
-  }, []);
-  const close = useCallback(() => setIsOpen(false), []);
+  const open = useCallback(() => onOpenChange(true), [onOpenChange]);
+  const close = useCallback(() => onOpenChange(false), [onOpenChange]);
   const handleSelectFile = useCallback(
     (path: string) => {
-      setIsOpen(false);
+      onOpenChange(false);
       onSelectFile(path);
     },
-    [onSelectFile],
+    [onOpenChange, onSelectFile],
   );
 
   return (
     <>
-      <FloatingActionButton
-        icon={FolderTree}
-        bottomInset={bottom}
-        accessibilityLabel={title}
-        onPress={open}
-        testID="changes-jump-to-file"
-      />
+      {showButton ? (
+        <FloatingActionButton
+          icon={FolderTree}
+          bottomInset={bottom}
+          accessibilityLabel={title}
+          onPress={open}
+          testID="changes-jump-to-file"
+        />
+      ) : null}
       <AdaptiveModalSheet
         header={header}
         visible={isOpen}

@@ -59,6 +59,7 @@ import {
 } from "@/schedules/sidebar-scheduled";
 import { useSessionStore, type SessionState } from "@/stores/session-store";
 import { useScheduleFormStore } from "@/stores/schedule-form-store";
+import { useHasVerticalBarRail } from "@/vertical-bar/has-rail";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import { densityIconProps } from "@/styles/density";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
@@ -158,6 +159,7 @@ export function SidebarScheduled({
   const openCreate = useScheduleFormStore((state) => state.openCreate);
   const openEdit = useScheduleFormStore((state) => state.openEdit);
   const newScheduleButton = useMemo(() => <NewScheduleButton onPress={openCreate} />, [openCreate]);
+  const hasRail = useHasVerticalBarRail();
 
   return (
     <SidebarDrawerGroup
@@ -166,7 +168,8 @@ export function SidebarScheduled({
       count={
         loadState.status === "loaded" || snoozedWorkspaces.length > 0 ? String(items.length) : ""
       }
-      headerAction={newScheduleButton}
+      // With a vertical bar the + is in the bar, beside the sidebar's other actions.
+      headerAction={hasRail ? undefined : newScheduleButton}
       expanded={expanded}
       onToggle={toggleScheduledExpanded}
       rowCount={items.length}
@@ -524,6 +527,8 @@ function ScheduleIcon({
 
 function NewScheduleButton({ onPress }: { onPress: () => void }) {
   const { t } = useTranslation();
+  // Matches the new workspace `+` at the top of the phone sidebar.
+  const isCompact = useIsCompactFormFactor();
   return (
     <ToolbarButton
       label={t("sidebar.scheduled.newSchedule")}
@@ -532,7 +537,10 @@ function NewScheduleButton({ onPress }: { onPress: () => void }) {
       onPress={onPress}
       testID="sidebar-scheduled-new"
     >
-      <ThemedPlus size={ICON_SIZE.sm} uniProps={foregroundMutedColorMapping} />
+      <ThemedPlus
+        size={isCompact ? ICON_SIZE.lg : ICON_SIZE.sm}
+        uniProps={foregroundMutedColorMapping}
+      />
     </ToolbarButton>
   );
 }

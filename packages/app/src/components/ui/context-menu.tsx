@@ -27,6 +27,7 @@ import {
   type MenuTriggerState,
 } from "@/components/ui/menu";
 import { PressHighlight } from "@/components/ui/press-highlight";
+import { NativeMenuLayer } from "@/components/ui/menu/menu-native";
 
 /**
  * A menu opened by a long press or a right click, anchored to the point of the gesture rather
@@ -151,17 +152,24 @@ export function ContextMenuTrigger({
   );
 
   const propsOnLongPress = props.onLongPress;
+  const nativeMenu = ctx.native;
   const handleLongPress = useCallback(
     (event: GestureResponderEvent) => {
-      if (isWeb) {
+      // A native menu opens on the system's own long press, from the layer below.
+      if (isWeb || nativeMenu) {
         propsOnLongPress?.(event);
         return;
       }
       openAtEvent(event);
       propsOnLongPress?.(event);
     },
-    [propsOnLongPress, openAtEvent],
+    [propsOnLongPress, openAtEvent, nativeMenu],
   );
+  const { setOpen, open: isOpen } = ctx;
+  const handleNativeOpen = useCallback(() => setOpen(true), [setOpen]);
+  const handleNativeClose = useCallback(() => {
+    if (isOpen) setOpen(false);
+  }, [isOpen, setOpen]);
 
   const handleContextMenu = useCallback(
     (event: unknown) => {
@@ -221,6 +229,15 @@ export function ContextMenuTrigger({
       highlightStyle={highlightStyle}
     >
       {children}
+      {nativeMenu && shouldEnableOnThisPlatform && !disabled ? (
+        <NativeMenuLayer
+          controller={nativeMenu}
+          trigger="longPress"
+          enabled
+          onOpen={handleNativeOpen}
+          onClose={handleNativeClose}
+        />
+      ) : null}
     </PressHighlight>
   );
 }

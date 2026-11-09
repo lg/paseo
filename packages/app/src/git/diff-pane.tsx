@@ -1,6 +1,14 @@
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { floatingActionsClearance } from "@/components/ui/floating-action-button";
-import { useState, useCallback, useMemo, type ReactElement, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { TreeRail } from "@/components/tree-rail";
@@ -58,6 +66,12 @@ import { useIsLocalDaemon } from "@/hooks/use-is-local-daemon";
 import { buildAbsoluteExplorerPath } from "@/utils/explorer-paths";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { GitActionsSplitButton } from "@/git/actions-split-button";
+import { HeadlessNativeMenu, type NativeMenuSnapshot } from "@/components/ui/menu/menu-headless";
+import {
+  useExplorerActionsInBar,
+  usePublishExplorerRailActions,
+  type ExplorerRailAction,
+} from "@/vertical-bar/explorer-rail-store";
 import type { GitActions } from "@/git/policy";
 import { BranchSwitcher } from "@/components/branch-switcher";
 import { useGitActions } from "@/git/use-actions";
@@ -493,6 +507,18 @@ interface ChangesHeaderProps {
   repository: ChangesRepositoryToolbarModel;
   comparison: ChangesComparisonToolbarModel;
   sidebarSurface: boolean;
+  /** Opens Jump to file, for the vertical bar's button. Null where it isn't offered. */
+  onJumpToFile: (() => void) | null;
+}
+
+/**
+ * Whether the Changes buttons go to the system's vertical bar: in the explorer, where the bar
+ * holds the explorer's buttons.
+ */
+function useChangesActionsInBar(sidebarSurface: boolean): boolean {
+  const inBar = useExplorerActionsInBar();
+  const inExplorer = useContext(ChangesInExplorerContext) || sidebarSurface;
+  return inBar && inExplorer;
 }
 
 interface BuildChangesHeaderModelInput {
@@ -542,7 +568,13 @@ function buildChangesHeaderModel(input: BuildChangesHeaderModelInput): {
 
 // Presentation resolves into these two capability models before rendering. The rows
 // never infer which host or Changes presentation produced them.
-function ChangesHeader({ compact, repository, comparison, sidebarSurface }: ChangesHeaderProps) {
+function ChangesHeader({
+  compact,
+  repository,
+  comparison,
+  sidebarSurface,
+  onJumpToFile,
+}: ChangesHeaderProps) {
   if (comparison.mode.kind === "diff") {
     return (
       <ChangesDiffOnlyToolbar
@@ -563,6 +595,7 @@ function ChangesHeader({ compact, repository, comparison, sidebarSurface }: Chan
         compact={compact}
         model={comparison}
         sidebarSurface={sidebarSurface}
+        onJumpToFile={onJumpToFile}
       />
     </View>
   );
@@ -586,7 +619,7 @@ function ChangesDiffOnlyToolbar({
     >
       <ChangesToolbarLeading />
       <ChangesToolbarTrailing>
-        <ChangesToolbarActions mode={mode} compact={compact} />
+        <ChangesToolbarActions mode={mode} compact={compact} sidebarSurface={sidebarSurface} />
       </ChangesToolbarTrailing>
     </ChangesToolbarRow>
   );
@@ -638,12 +671,14 @@ function ChangesRepositoryToolbar({
   model: ChangesRepositoryToolbarModel;
   sidebarSurface: boolean;
 }) {
+  // Where the bar holds the explorer's buttons, git is in the bar's workspace part.
+  const gitActions = useChangesActionsInBar(sidebarSurface) ? null : model.gitActions;
   return (
     <ChangesToolbarRow
       compact={compact}
       sidebarSurface={sidebarSurface}
       testID="changes-repository-header"
-      trailing={model.gitActions ? "framed" : "glyph"}
+      trailing={gitActions ? "framed" : "glyph"}
     >
       <ChangesToolbarLeading>
         <BranchSwitcher
@@ -662,7 +697,7 @@ function ChangesRepositoryToolbar({
             <ChangesPullRequestExternalLink compact={compact} model={model.pullRequest} />
           </>
         ) : null}
-        {model.gitActions ? <GitActionsSplitButton gitActions={model.gitActions} menuOnly /> : null}
+        {gitActions ? <GitActionsSplitButton gitActions={gitActions} menuOnly /> : null}
       </ChangesToolbarTrailing>
     </ChangesToolbarRow>
   );
@@ -733,10 +768,12 @@ function ChangesComparisonToolbar({
   compact,
   model,
   sidebarSurface,
+  onJumpToFile,
 }: {
   compact: boolean;
   model: ChangesComparisonToolbarModel;
   sidebarSurface: boolean;
+  onJumpToFile: (() => void) | null;
 }) {
   return (
     <ChangesToolbarRow
@@ -762,13 +799,32 @@ function ChangesComparisonToolbar({
         ) : null}
       </ChangesToolbarLeading>
       <ChangesToolbarTrailing>
-        <ChangesToolbarActions mode={model.mode} compact={compact} />
+        <ChangesToolbarActions
+          mode={model.mode}
+          compact={compact}
+          sidebarSurface={sidebarSurface}
+          onJumpToFile={onJumpToFile}
+        />
       </ChangesToolbarTrailing>
     </ChangesToolbarRow>
   );
 }
 
-function ChangesToolbarActions({ mode, compact }: { mode: ChangesToolbarMode; compact: boolean }) {
+function ChangesToolbarActions({
+  mode,
+  compact,
+  sidebarSurface,
+  onJumpToFile = null,
+}: {
+  mode: ChangesToolbarMode;
+  compact: boolean;
+  sidebarSurface: boolean;
+  onJumpToFile?: (() => void) | null;
+}) {
+  // In the explorer, with a system bar, the buttons go to the bar.
+  const inBar = useChangesActionsInBar(sidebarSurface);
+  if (inBar && mode.kind !== "diff")
+    return <ChangesBarActions mode={mode} onJumpToFile={onJumpToFile} />;
   if (mode.kind === "tree") {
     return (
       <>
@@ -913,23 +969,102 @@ function ChangesRefreshButton({
 
 type ChangesOptionsMenuMode = Extract<ChangesToolbarMode, { kind: "tree" | "combined" }>;
 
+/**
+ * The explorer's Changes buttons in the system's bar: Jump to file, tree, refresh and the options
+ * menu. Git is in the workspace's part of the bar.
+ */
+function ChangesBarActions({
+  mode,
+  onJumpToFile,
+}: {
+  mode: ChangesOptionsMenuMode;
+  onJumpToFile: (() => void) | null;
+}) {
+  const { t } = useTranslation();
+  const [optionsMenu, setOptionsMenu] = useState<NativeMenuSnapshot | null>(null);
+  const { refresh } = mode;
+  const treeToggle = mode.kind === "combined" ? mode.treeToggle : null;
+  const actions = useMemo<ExplorerRailAction[]>(
+    () => [
+      ...(onJumpToFile
+        ? [
+            {
+              key: "jump-to-file",
+              icon: "list.bullet.indent" as const,
+              label: t("workspace.git.diff.jumpToFile.title"),
+              onPress: onJumpToFile,
+            },
+          ]
+        : []),
+      ...(treeToggle
+        ? [
+            {
+              key: "tree",
+              // The same list mark as Jump to file, which shows the same files where there's no
+              // room for the tree.
+              icon: "list.bullet.indent" as const,
+              label: t(
+                treeToggle.visible
+                  ? "workspace.tree.hideFolderTree"
+                  : "workspace.tree.showFolderTree",
+              ),
+              selected: treeToggle.visible,
+              onPress: treeToggle.onToggle,
+            },
+          ]
+        : []),
+      ...(refresh
+        ? [
+            {
+              key: "refresh",
+              icon: "arrow.clockwise" as const,
+              label: refresh.isRefreshing
+                ? t("workspace.git.diff.refreshing")
+                : t("workspace.git.diff.refresh"),
+              disabled: refresh.isRefreshing,
+              onPress: refresh.onRefresh,
+            },
+          ]
+        : []),
+      {
+        key: "options",
+        icon: "ellipsis" as const,
+        label: t("workspace.git.diff.options"),
+        menu: optionsMenu,
+      },
+    ],
+    [onJumpToFile, optionsMenu, refresh, t, treeToggle],
+  );
+  usePublishExplorerRailActions(actions);
+  return (
+    <HeadlessNativeMenu onChange={setOptionsMenu}>
+      <ChangesOptionsContent mode={mode} />
+    </HeadlessNativeMenu>
+  );
+}
+
+/** The Changes options, for the dropdown and for the bar's menu. */
+function ChangesOptionsContent({ mode }: { mode: ChangesOptionsMenuMode }) {
+  if (mode.kind === "tree") {
+    return <ChangesTreeOptions onOpenDiff={mode.onOpenDiff} inlineDiff={mode.inlineDiff} />;
+  }
+  return (
+    <>
+      <ChangesDiffOptions options={mode.options} />
+      {mode.inlineDiff ? (
+        <>
+          <DropdownMenuSeparator />
+          <ChangesInlineDiffOption toggle={mode.inlineDiff} />
+        </>
+      ) : null}
+    </>
+  );
+}
+
 function ChangesOptionsMenu({ mode, compact }: { mode: ChangesOptionsMenuMode; compact: boolean }) {
   const { t } = useTranslation();
   const optionsLabel = t("workspace.git.diff.options");
-  const content =
-    mode.kind === "tree" ? (
-      <ChangesTreeOptions onOpenDiff={mode.onOpenDiff} inlineDiff={mode.inlineDiff} />
-    ) : (
-      <>
-        <ChangesDiffOptions options={mode.options} />
-        {mode.inlineDiff ? (
-          <>
-            <DropdownMenuSeparator />
-            <ChangesInlineDiffOption toggle={mode.inlineDiff} />
-          </>
-        ) : null}
-      </>
-    );
+  const content = <ChangesOptionsContent mode={mode} />;
 
   return (
     <DropdownMenu>
@@ -1283,6 +1418,24 @@ function jumpToFileClearance(visibility: JumpToFileVisibility): number {
   return JUMP_TO_FILE_CLEARANCE;
 }
 
+/**
+ * Where Jump to file lives: a floating action over the diff, or a button in the vertical bar when
+ * the bar holds the Changes buttons. Either one opens the same sheet.
+ */
+function useJumpToFilePlacement(input: { inset: number; sidebarSurface: boolean }) {
+  const inBar = useChangesActionsInBar(input.sidebarSurface);
+  const [open, setOpen] = useState(false);
+  const openSheet = useCallback(() => setOpen(true), []);
+  const offered = input.inset > 0;
+  return {
+    open,
+    setOpen,
+    /** What the floating action needs below the diff, zero where the bar holds the button. */
+    floatingInset: inBar ? 0 : input.inset,
+    barAction: offered && inBar ? openSheet : null,
+  };
+}
+
 function ChangesTreeRail({
   shown,
   children,
@@ -1451,6 +1604,9 @@ function useDiffTabNavigation({
     openPullRequest,
   };
 }
+
+/** Set by the explorer's Changes tab, whose header buttons go to the system's bar when there is one. */
+export const ChangesInExplorerContext = createContext(false);
 
 export function ChangesSurface({
   serverId,
@@ -1758,6 +1914,10 @@ export function ChangesSurface({
     isDiffLoading,
   });
   const showJumpToFile = jumpToFileInset > 0;
+  const jumpToFile = useJumpToFilePlacement({
+    inset: jumpToFileInset,
+    sidebarSurface: presentation === "tree",
+  });
   const selectedDiffStat = useMemo(
     () => computeSelectedDiffStat(files, isDiffLoading),
     [files, isDiffLoading],
@@ -1816,7 +1976,7 @@ export function ChangesSurface({
         <DiffDocument
           files={files}
           contentInsetBottom={floatingActionsClearance(
-            [jumpToFileInset, reviewFeedback.clearance],
+            [jumpToFile.floatingInset, reviewFeedback.clearance],
             bottomInset,
           )}
           collapseState={collapseState}
@@ -1825,7 +1985,7 @@ export function ChangesSurface({
         />
       </DiffBodyContent>
       <ReviewFeedbackAction
-        bottomOffset={jumpToFileInset}
+        bottomOffset={jumpToFile.floatingInset}
         enabled={enabled}
         hasDiff={presentation !== "tree"}
         model={reviewFeedback.model}
@@ -1953,6 +2113,7 @@ export function ChangesSurface({
           repository={changesHeaderModel.repository}
           comparison={changesHeaderModel.comparison}
           sidebarSurface={presentation === "tree"}
+          onJumpToFile={jumpToFile.barAction}
         />
       ) : null}
 
@@ -1967,7 +2128,14 @@ export function ChangesSurface({
       <View style={styles.diffContainer}>
         {bodyContent}
         {showJumpToFile ? (
-          <JumpToFile files={files} mode={workingMode} onSelectFile={handleSelectTreeFile} />
+          <JumpToFile
+            files={files}
+            mode={workingMode}
+            onSelectFile={handleSelectTreeFile}
+            open={jumpToFile.open}
+            onOpenChange={jumpToFile.setOpen}
+            showButton={jumpToFile.barAction === null}
+          />
         ) : null}
       </View>
 

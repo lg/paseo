@@ -10,12 +10,15 @@ interface KeyboardTranslateViewProps extends ViewProps {
   enabled?: boolean;
   /** Space below the view's resting position that the keyboard may fill before the view moves. */
   bottomClearance?: number;
+  /** iOS only. Android lifts by the keyboard shift, which already accounts for the inset. */
+  restingBottomInset?: number;
 }
 
 export function KeyboardTranslateView({
   children,
   enabled = true,
   bottomClearance = 0,
+  restingBottomInset: _restingBottomInset,
   style,
   ...props
 }: KeyboardTranslateViewProps) {

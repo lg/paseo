@@ -44,7 +44,9 @@ appearance keys; see [Unistyles appearance boundaries](unistyles.md#runtime-them
 ## Why one position
 
 Both transforms and both backdrop opacities are derived from the same normalized position. Window
-width is only a projection input. Rotation changes the projection, not the panel state.
+width is only a projection input. Rotation changes the projection, not the panel state. The panels
+cover the whole width, so the backdrop isn't drawn: dimmed, it only showed as a band riding the
+panel's edge while it slid. It stays as the tap target that closes the panel.
 
 This makes these invalid states unrepresentable:
 

@@ -11,6 +11,7 @@ import {
 } from "@/components/sidebar-resize-handle-layout";
 import { resolveExplorerSidebarWidth } from "@/components/explorer-sidebar-layout";
 import type { ExplorerGeometryInput, ExplorerGeometry } from "./geometry-types";
+import { hasVerticalStatusBar } from "@/utils/vertical-status-bar";
 export function useExplorerGeometry({
   width,
   containerWidth,
@@ -72,7 +73,8 @@ export function useExplorerGeometry({
     panelStyle: {
       paddingTop: insets.top + (overlay ? HEADER_TOP_PADDING_MOBILE : 0),
       paddingLeft: overlay ? insets.left : 0,
-      paddingRight: overlay ? insets.right : 0,
+      // A docked explorer keeps clear of a vertical status bar, whose strip the app root leaves open.
+      paddingRight: overlay || hasVerticalStatusBar(insets) ? insets.right : 0,
     },
     resizeHandle: (
       <SidebarResizeHandle

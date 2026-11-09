@@ -25,7 +25,12 @@ import {
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useShallow } from "zustand/shallow";
 import { Settings2 } from "lucide-react-native";
-import { getAgentFeatureIcon, isFilledFeatureIcon, ThinkingIcon } from "@/agent-controls/icons";
+import {
+  getAgentFeatureIcon,
+  isFilledFeatureIcon,
+  type AgentControlIcon,
+} from "@/agent-controls/icons";
+import { thinkingLevelIcon, thinkingLevelSymbol } from "@/agent-controls/thinking-level";
 import { formatThinkingOptionLabel, isHighThinkingOption } from "@/agent-controls/labels";
 import { ComboboxTrigger } from "@/components/ui/combobox-trigger";
 import { CombinedModelSelector } from "@/components/combined-model-selector";
@@ -86,6 +91,11 @@ import { useFeatureErrorTooltip } from "./use-feature-error-tooltip";
 import { resolveFeatureToggleGlyphState, useFeatureToggleCheck } from "./use-feature-toggle-check";
 import { AgentControlTrigger } from "@/composer/agent-controls/control";
 import { CompactModelSheet } from "@/composer/agent-controls/model-sheet";
+import { NATIVE_MENUS } from "@/components/ui/menu";
+import {
+  useComposerControlsMenu,
+  type ComposerControlsMenuInput,
+} from "@/composer/agent-controls/controls-menu";
 import { TurnCostLabel } from "@/composer/agent-controls/turn-cost-label";
 import {
   useAgentProfileEditor,
@@ -106,6 +116,7 @@ interface AgentControlOption {
 type AgentControlSelector = "provider" | "mode" | "model" | "thinking" | `feature-${string}`;
 
 const EMPTY_AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [];
+const NO_FEATURES: AgentFeature[] = [];
 
 // A caller that passes onError shows the failure itself. Otherwise it goes to a toast. A handler
 // that checks the value with the daemon returns the check, which settles once it's done.
@@ -637,22 +648,31 @@ function ControlledAgentControls({
     [modelOptions, provider],
   );
   const effectiveModelSelectorProviders = modelSelectorProviders ?? fallbackModelSelectorProviders;
-  const comboboxThinkingOptions = useMemo<ComboboxOption[]>(
-    () => toComboboxOptions(formattedThinkingOptions),
-    [formattedThinkingOptions],
-  );
+  // Each level carries its gauge, in native menus and in the app's own list.
+  const comboboxThinkingOptions = useMemo<ComboboxOption[]>(() => {
+    const ids = formattedThinkingOptions.map((option) => option.id);
+    return formattedThinkingOptions.map((option) => ({
+      id: option.id,
+      label: option.label,
+      systemImage: thinkingLevelSymbol(ids, option.id),
+    }));
+  }, [formattedThinkingOptions]);
 
   const renderThinkingOption = useCallback(
     (args: { option: ComboboxOption; selected: boolean; active: boolean; onPress: () => void }) => (
       <ThinkingComboboxOption
         option={args.option}
+        icon={thinkingLevelIcon(
+          comboboxThinkingOptions.map((option) => option.id),
+          args.option.id,
+        )}
         selected={args.selected}
         active={args.active}
         onPress={args.onPress}
         iconColor={theme.colors.foreground}
       />
     ),
-    [theme.colors.foreground],
+    [comboboxThinkingOptions, theme.colors.foreground],
   );
 
   const handleOpenChange = useCallback(
@@ -1038,7 +1058,10 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
             <TooltipTrigger asChild triggerRefProp="ref">
               <AgentControlTrigger
                 ref={thinkingAnchorRef}
-                icon={ThinkingIcon}
+                icon={thinkingLevelIcon(
+                  comboboxThinkingOptions.map((option) => option.id),
+                  selectedThinkingOptionId,
+                )}
                 surface="toolbar"
                 label={t("agentControls.thinking.title")}
                 value={displayThinking}
@@ -1227,7 +1250,10 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
         <>
           <AgentControlTrigger
             ref={thinkingAnchorRef}
-            icon={ThinkingIcon}
+            icon={thinkingLevelIcon(
+              comboboxThinkingOptions.map((option) => option.id),
+              selectedThinkingOptionId,
+            )}
             surface="sheet"
             label={t("agentControls.thinking.title")}
             value={displayThinking}
@@ -1270,8 +1296,55 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
     </View>
   );
 
+  const controlsMenuInput = useMemo<ComposerControlsMenuInput>(
+    () => ({
+      providers: modelSelectorProviders,
+      selectedProvider: provider,
+      selectedModel: selectedModelId ?? "",
+      canSwitchProvider,
+      onSelectModel: handleSheetModelSelect,
+      onRetryProvider: onRetryModelProvider,
+      thinking: hasThinking
+        ? {
+            options: comboboxThinkingOptions,
+            selectedId: selectedThinkingOptionId,
+            selectedLabel: displayThinking,
+            onSelect: handleSelectThinkingAndClose,
+          }
+        : null,
+      mode: modeControl ?? null,
+      features: features ?? NO_FEATURES,
+      onSetFeature,
+      profiles:
+        agentProfiles && onApplyAgentProfile
+          ? { picker: agentProfiles, onApply: onApplyAgentProfile, onEdit: onEditAgentProfiles }
+          : null,
+    }),
+    [
+      agentProfiles,
+      canSwitchProvider,
+      comboboxThinkingOptions,
+      displayThinking,
+      features,
+      handleSelectThinkingAndClose,
+      handleSheetModelSelect,
+      hasThinking,
+      modeControl,
+      modelSelectorProviders,
+      onApplyAgentProfile,
+      onEditAgentProfiles,
+      onRetryModelProvider,
+      onSetFeature,
+      provider,
+      selectedModelId,
+      selectedThinkingOptionId,
+    ],
+  );
+  const controlsMenu = useComposerControlsMenu(controlsMenuInput);
+
   return canSelectModel ? (
     <CompactModelSheet
+      nativeMenu={NATIVE_MENUS ? controlsMenu : undefined}
       providers={modelSelectorProviders}
       selectedProvider={provider}
       selectedModel={selectedModelId ?? ""}
@@ -1564,18 +1637,20 @@ function SheetFeatureItem({
 
 function ThinkingComboboxOption({
   option,
+  icon: Icon,
   selected,
   active,
   onPress,
   iconColor,
 }: {
   option: ComboboxOption;
+  icon: AgentControlIcon;
   selected: boolean;
   active: boolean;
   onPress: () => void;
   iconColor: string;
 }) {
-  const leadingSlot = useMemo(() => <ThinkingIcon size={16} color={iconColor} />, [iconColor]);
+  const leadingSlot = useMemo(() => <Icon size={16} color={iconColor} />, [Icon, iconColor]);
   return (
     <ComboboxItem
       label={option.label}

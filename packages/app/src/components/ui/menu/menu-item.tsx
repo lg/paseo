@@ -21,6 +21,16 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { Theme } from "@/styles/theme";
 import { MenuDepthProvider, useMenuContext } from "./menu-context";
 import { MENU_ITEM_HEIGHT } from "./menu-geometry";
+import {
+  nativeMenuIcon,
+  nativeMenuText,
+  useIsCollectingNativeMenu,
+  useNativeMenuRow,
+  type NativeMenuImage,
+} from "./menu-native";
+import type { SFSymbol } from "sf-symbols-typescript";
+
+const SEPARATOR_ROW = { kind: "separator" } as const;
 
 const ThemedCheck = withUnistyles(Check);
 const ThemedCheckCircle = withUnistyles(CheckCircle);
@@ -83,8 +93,10 @@ export function MenuLabel({
   children,
   style,
   testID,
-}: PropsWithChildren<{ style?: ViewStyle | ViewStyle[]; testID?: string }>): ReactElement {
+}: PropsWithChildren<{ style?: ViewStyle | ViewStyle[]; testID?: string }>): ReactElement | null {
   const labelContainerStyle = useMemo(() => [styles.labelContainer, style], [style]);
+  const native = useNativeMenuRow({ kind: "label", title: nativeMenuText(children) });
+  if (native) return null;
   return (
     <View style={labelContainerStyle} testID={testID}>
       <Text style={styles.labelText}>{children}</Text>
@@ -98,8 +110,10 @@ export function MenuSeparator({
 }: {
   style?: ViewStyle;
   testID?: string;
-}): ReactElement {
+}): ReactElement | null {
   const separatorStyle = useMemo(() => [styles.separator, style], [style]);
+  const native = useNativeMenuRow(SEPARATOR_ROW);
+  if (native) return null;
   return <View style={separatorStyle} testID={testID} />;
 }
 
@@ -112,8 +126,16 @@ export function MenuHint({
   trailing?: ReactNode;
   style?: ViewStyle | ViewStyle[];
   testID?: string;
-}>): ReactElement {
+}>): ReactElement | null {
   const hintContainerStyle = useMemo(() => [styles.hintContainer, style], [style]);
+  const trailingText = trailing === undefined ? undefined : nativeMenuText(trailing);
+  const native = useNativeMenuRow({
+    kind: "item",
+    title: nativeMenuText(children),
+    subtitle: trailingText || undefined,
+    disabled: true,
+  });
+  if (native) return null;
   return (
     <View style={hintContainerStyle} testID={testID}>
       <Text style={styles.hintText} numberOfLines={1}>
@@ -166,11 +188,13 @@ export function MenuTextField({
   editable?: boolean;
   onSubmitEditing?: () => void;
   testID?: string;
-}): ReactElement {
+}): ReactElement | null {
   const [focused, setFocused] = useState(false);
   const handleFocus = useCallback(() => setFocused(true), []);
   const handleBlur = useCallback(() => setFocused(false), []);
   const fieldStyle = useMemo(() => [styles.field, focused ? styles.fieldFocused : null], [focused]);
+  // A native menu has no text fields. A menu with one opts out with `native={false}`.
+  if (useIsCollectingNativeMenu()) return null;
   return (
     <View style={fieldStyle}>
       <AdaptiveTextInput
@@ -208,6 +232,63 @@ function resolveLeadingContent(input: {
   return leading;
 }
 
+/** Registers a `MenuItem` with the native menu collecting it, if any. */
+function useMenuItemNativeRow(input: {
+  label: ReactNode;
+  description?: string;
+  trailing?: ReactElement | null;
+  isPending: boolean | undefined;
+  isSuccess: boolean;
+  systemImage?: SFSymbol;
+  nativeImage?: NativeMenuImage;
+  leading: ReactElement | null;
+  selected?: boolean;
+  disabled: boolean;
+  destructive?: boolean;
+  closeOnSelect: boolean;
+  select: () => void;
+}): boolean {
+  const key = useNativeMenuRow(
+    {
+      kind: "item",
+      title: nativeMenuText(input.label),
+      // A pending or finished row says so in its label instead. Text a row shows at its end, such
+      // as a time, is its subtitle in a native menu.
+      subtitle:
+        input.isPending || input.isSuccess
+          ? undefined
+          : input.description || nativeMenuText(input.trailing) || undefined,
+      ...nativeRowIcon(input),
+      checked: input.selected,
+      disabled: input.disabled,
+      destructive: input.destructive,
+      keepsOpen: !input.closeOnSelect,
+    },
+    input.select,
+  );
+  return key !== null;
+}
+
+function nativeRowIcon(input: {
+  systemImage?: SFSymbol;
+  nativeImage?: NativeMenuImage;
+  leading: ReactElement | null;
+}): { systemImage?: string; image?: string; imageTemplate?: boolean } {
+  if (input.systemImage) return { systemImage: input.systemImage };
+  const image = input.nativeImage ?? nativeMenuIcon(input.leading);
+  return image ? { image: image.uri, imageTemplate: image.template } : {};
+}
+
+function resolveItemStatus(input: {
+  status: ActionStatus | undefined;
+  loading: boolean | undefined;
+  disabled: boolean | undefined;
+}): { isPending: boolean; isSuccess: boolean; isDisabled: boolean } {
+  const isPending = input.status === "pending" || Boolean(input.loading);
+  const isSuccess = input.status === "success";
+  return { isPending, isSuccess, isDisabled: Boolean(input.disabled) || isPending || isSuccess };
+}
+
 function resolveItemLabel(input: {
   children: ReactNode;
   isPending: boolean | undefined;
@@ -240,6 +321,13 @@ export interface MenuItemProps {
    */
   active?: boolean;
   leading?: ReactElement | null;
+  /**
+   * The row's icon in a native menu, as an SF Symbol. Without one a native menu draws `leading`,
+   * converted to an image when it's an SVG icon.
+   */
+  systemImage?: SFSymbol;
+  /** The row's icon in a native menu, for a `leading` that isn't an SVG icon. */
+  nativeImage?: NativeMenuImage;
   trailing?: ReactElement | null;
   /** @deprecated Use `status` instead */
   loading?: boolean;
@@ -264,6 +352,8 @@ export function MenuItem({
   showSelectedCheck = false,
   active = false,
   leading,
+  systemImage,
+  nativeImage,
   trailing,
   loading,
   status,
@@ -272,11 +362,9 @@ export function MenuItem({
   closeOnSelect = true,
   testID,
   tooltip,
-}: PropsWithChildren<MenuItemProps>): ReactElement {
+}: PropsWithChildren<MenuItemProps>): ReactElement | null {
   const { selectItem } = useMenuContext("MenuItem");
-  const isPending = status === "pending" || loading;
-  const isSuccess = status === "success";
-  const isDisabled = disabled || isPending || isSuccess;
+  const { isPending, isSuccess, isDisabled } = resolveItemStatus({ status, loading, disabled });
 
   const leadingContent = resolveLeadingContent({
     isPending,
@@ -333,6 +421,22 @@ export function MenuItem({
     () => ({ menuItem: "true", menuDisabled: isDisabled ? "true" : "false" }),
     [isDisabled],
   );
+  const native = useMenuItemNativeRow({
+    label,
+    description,
+    trailing,
+    isPending,
+    isSuccess,
+    systemImage,
+    nativeImage,
+    leading: leadingContent,
+    selected,
+    disabled: isDisabled,
+    destructive,
+    closeOnSelect,
+    select: handleItemPress,
+  });
+  if (native) return null;
 
   const content = (
     <Pressable
