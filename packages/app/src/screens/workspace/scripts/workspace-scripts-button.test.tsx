@@ -30,6 +30,8 @@ const {
     borderRadius: { md: 6, lg: 8 },
     fontSize: { xs: 11, sm: 13 },
     fontWeight: { normal: "400", medium: "500" },
+    opacity: { 50: 0.5 },
+    shadow: { md: {} },
     colors: {
       foreground: "#fff",
       foregroundMuted: "#aaa",
@@ -189,17 +191,15 @@ vi.mock("lucide-react-native", () => {
       "data-size": props.size,
       "data-testid": props.testID,
     });
-  return {
-    ChevronDown: createIcon("ChevronDown"),
-    Copy: createIcon("Copy"),
-    Eye: createIcon("Eye"),
-    ExternalLink: createIcon("ExternalLink"),
-    Globe: createIcon("Globe"),
-    Play: createIcon("Play"),
-    RotateCw: createIcon("RotateCw"),
-    Square: createIcon("Square"),
-    SquareTerminal: createIcon("SquareTerminal"),
-  };
+  // Any icon the button's menus render; the tests assert on data-icon names.
+  return new Proxy(
+    {},
+    {
+      has: (_target, name) => typeof name === "string" && name !== "then",
+      get: (_target, name) =>
+        typeof name === "string" && name !== "then" ? createIcon(name) : undefined,
+    },
+  );
 });
 
 vi.mock("react-native", async () => {
