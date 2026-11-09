@@ -13,6 +13,10 @@ export interface ComboboxOptionModel {
   /** Additional text to match without displaying it in the option row. */
   searchText?: string;
   kind?: ComboboxOptionKind;
+  /** The option's icon where the picker opens as a native menu, as an SF Symbol. */
+  systemImage?: string;
+  /** The same for an icon SF Symbols has no match for, as a native menu image. */
+  image?: { uri: string; template?: boolean };
 }
 
 const SECONDARY_TEXT_FALLBACK_TIER = 99;

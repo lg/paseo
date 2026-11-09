@@ -1,6 +1,8 @@
 import { useCallback, useMemo, type ReactElement } from "react";
 import { Pressable, View } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
+import { StyleSheet, UnistylesRuntime } from "react-native-unistyles";
+import { dotMenuIcon } from "@/vertical-bar/menu-icon";
+import type { NativeMenuImage } from "@/components/ui/menu";
 import {
   WORKSPACE_LABEL_COLORS,
   type WorkspaceLabelColor,
@@ -44,6 +46,16 @@ export const WORKSPACE_LABEL_ICON_MAPPINGS: Record<
     (theme: Theme) => ({ color: identityForeground(color, theme.colorScheme) }),
   ]),
 ) as Record<WorkspaceLabelColor, (theme: Theme) => { color: string }>;
+
+/**
+ * The dot as an image for a native menu row, which can't hold a view. Read once per render of the
+ * menu: menus rebuild their rows when they render, so a theme switch repaints it on the next one.
+ */
+export function workspaceLabelDotImage(color: WorkspaceLabelColor): NativeMenuImage | undefined {
+  const scheme = UnistylesRuntime.getTheme().colorScheme;
+  const icon = dotMenuIcon(identityForeground(color, scheme));
+  return icon ? { uri: icon.uri } : undefined;
+}
 
 /** The mark that stands in for a label wherever its name is already spelled out beside it. */
 export function WorkspaceLabelDot({ color }: { color: WorkspaceLabelColor }): ReactElement {

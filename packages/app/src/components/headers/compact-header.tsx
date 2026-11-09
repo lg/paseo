@@ -1,7 +1,7 @@
-import { useCallback, useMemo, type ReactNode } from "react";
+import { type ReactElement, type ReactNode, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Text, View } from "react-native";
-import { router } from "expo-router";
+import { router, Stack } from "expo-router";
 import { ArrowLeft } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
@@ -19,14 +19,22 @@ import {
 } from "@/constants/layout";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 import { useTopBand } from "@/window-layout";
+import { usePanelStore } from "@/stores/panel-store";
+import { useHasVerticalBarRail, VerticalBarRail } from "@/vertical-bar/rail";
+import { useIsSidebarOpen, useSidebarRailItems } from "@/vertical-bar/sidebar-rail";
 
 const ThemedArrowLeft = withUnistyles(ArrowLeft);
 
 const NO_SHORTCUT: ShortcutKey[] = [];
 
+// With the vertical bar there's no status bar across the top, so the title row brings its own room
+// to clear the screen's rounded corner.
+const TITLE_ONLY_TOP_PADDING = 10;
+
 interface CompactHeaderProps {
   /** The leading island: the sidebar menu, or a back button. */
-  navigation: "menu" | "back";
+  /** `none` when a vertical status bar carries the navigation, as on the iPhone Duo. */
+  navigation: "menu" | "back" | "none";
   inDesktopTitlebar?: boolean;
   /** Back button action. Defaults to navigating back. */
   onBack?: () => void;
@@ -38,6 +46,11 @@ interface CompactHeaderProps {
   loading?: boolean;
   /** Icon actions inherit the island chrome through the shared button primitives. */
   actions?: ReactNode;
+  /**
+   * The same actions as `Stack.Toolbar` items, for screens with a vertical bar (the iPhone Duo),
+   * where they go in the bar after the navigation button and `actions` is left out.
+   */
+  railActions?: ReactElement[];
 }
 
 /**
@@ -47,7 +60,12 @@ interface CompactHeaderProps {
  * contrast). Its height matches the old flat header, so anything
  * offset by the header height still lines up. In a window's top band it takes the top bar's
  * place, like the full header. The column hosting it reserves any window-chrome corner it owns.
+ * offset by the header height still lines up.
+ *
+ * With `navigation="none"` the screen's buttons live in the system's vertical bar instead, so the
+ * header is a slim title row and the screen keeps its content clear of the bar.
  */
+
 export function CompactHeader({
   navigation,
   inDesktopTitlebar = false,
@@ -57,34 +75,40 @@ export function CompactHeader({
   subtitle,
   loading = false,
   actions,
+  railActions,
 }: CompactHeaderProps) {
   const insets = useSafeAreaInsets();
   const inTopBand = useTopBand() !== null;
   const usesTitlebarHeight = inTopBand || inDesktopTitlebar;
+  // With a vertical bar, the navigation button lives in the bar and the header keeps the title.
+  const hasRail = useHasVerticalBarRail();
+  const titleOnly = navigation === "none" || hasRail;
+  // A title-only header sits in content that already keeps clear of a vertical bar.
+  const marginRight = titleOnly ? 0 : insets.right;
+  const topPadding = titleOnly ? TITLE_ONLY_TOP_PADDING : HEADER_TOP_PADDING_MOBILE;
+  const paddingTop = insets.top + (usesTitlebarHeight ? 0 : topPadding);
   const rootStyle = useMemo(
-    () => [
-      styles.root,
-      {
-        paddingTop: insets.top + (usesTitlebarHeight ? 0 : HEADER_TOP_PADDING_MOBILE),
-        marginLeft: insets.left,
-        marginRight: insets.right,
-      },
-    ],
-    [usesTitlebarHeight, insets.top, insets.left, insets.right],
+    () => [styles.root, { paddingTop, marginLeft: insets.left, marginRight }],
+    [paddingTop, insets.left, marginRight],
   );
 
   return (
     <IconButtonChromeProvider value="header-island">
+      {hasRail && navigation !== "none" ? (
+        <CompactHeaderRail navigation={navigation} onBack={onBack} actions={railActions} />
+      ) : null}
       <View style={rootStyle}>
         <View
           style={[
-            usesTitlebarHeight ? styles.titlebarRow : styles.row,
+            resolveRowStyle(usesTitlebarHeight, titleOnly),
             inDesktopTitlebar && styles.desktopTitlebarDividerSpace,
           ]}
         >
-          <View style={styles.island}>
-            {navigation === "menu" ? <SidebarMenuToggle /> : <BackButton onBack={onBack} />}
-          </View>
+          {titleOnly ? null : (
+            <View style={styles.island}>
+              {navigation === "menu" ? <SidebarMenuToggle /> : <BackButton onBack={onBack} />}
+            </View>
+          )}
           <View style={styles.titleGroup}>
             <CompactHeaderTitle
               loading={loading}
@@ -93,10 +117,48 @@ export function CompactHeader({
               subtitle={subtitle}
             />
           </View>
-          {actions ? <View style={styles.island}>{actions}</View> : null}
+          {actions && !(hasRail && railActions) ? (
+            <View style={styles.island}>{actions}</View>
+          ) : null}
         </View>
       </View>
     </IconButtonChromeProvider>
+  );
+}
+
+/** The header's navigation button in the vertical bar, or the sidebar's buttons while it's open. */
+function CompactHeaderRail({
+  navigation,
+  onBack,
+  actions,
+}: {
+  navigation: "menu" | "back";
+  onBack?: () => void;
+  actions?: ReactElement[];
+}) {
+  const { t } = useTranslation();
+  const sidebarOpen = useIsSidebarOpen();
+  const sidebarItems = useSidebarRailItems();
+  const toggleAgentList = usePanelStore((state) => state.toggleAgentListForLayout);
+  const handleToggleSidebar = useCallback(
+    () => toggleAgentList({ isCompact: true }),
+    [toggleAgentList],
+  );
+  const handleBack = useCallback(() => (onBack ? onBack() : router.back()), [onBack]);
+  if (sidebarOpen) return <VerticalBarRail>{sidebarItems}</VerticalBarRail>;
+  return (
+    <VerticalBarRail>
+      {navigation === "menu" ? (
+        <Stack.Toolbar.Button icon="sidebar.leading" onPress={handleToggleSidebar}>
+          {t("shell.menu.toggleSidebar")}
+        </Stack.Toolbar.Button>
+      ) : (
+        <Stack.Toolbar.Button icon="chevron.backward" onPress={handleBack}>
+          {t("common.actions.back")}
+        </Stack.Toolbar.Button>
+      )}
+      {actions}
+    </VerticalBarRail>
   );
 }
 
@@ -153,6 +215,11 @@ function BackButton({ onBack }: { onBack?: () => void }) {
   );
 }
 
+function resolveRowStyle(usesTitlebarHeight: boolean, titleOnly: boolean) {
+  if (usesTitlebarHeight) return styles.titlebarRow;
+  return titleOnly ? styles.titleOnlyRow : styles.row;
+}
+
 const styles = StyleSheet.create((theme) => ({
   root: {
     paddingHorizontal: theme.spacing[3],
@@ -172,6 +239,15 @@ const styles = StyleSheet.create((theme) => ({
   desktopTitlebarDividerSpace: {
     borderBottomWidth: theme.borderWidth[1],
     borderBottomColor: "transparent",
+  },
+  // No buttons to size the row, so it only needs room for the two title lines.
+  // The title starts on the content's text edge rather than tucking into the screen's corner.
+  titleOnlyRow: {
+    height: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[2],
+    paddingLeft: theme.spacing[2],
   },
   titleGroup: {
     flex: 1,

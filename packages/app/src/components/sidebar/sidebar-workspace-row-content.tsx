@@ -111,6 +111,7 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   showShortcutBadge = false,
   reserveIdleStatusIndicatorSpace = true,
   titleEditor = null,
+  trailingCentered = false,
   children,
 }: {
   workspace: SidebarWorkspaceEntry;
@@ -132,6 +133,11 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   reserveIdleStatusIndicatorSpace?: boolean;
   /** Takes the title's place, in a box exactly one title line tall, while renaming in place. */
   titleEditor?: ReactNode;
+  /**
+   * Center the trailing slot on the whole row instead of the title line. Touch rows use it for
+   * their permanent kebab, which then gets its own column so the text never runs under it.
+   */
+  trailingCentered?: boolean;
   children?: ReactNode;
 }) {
   // The workspace carries label names; their colors live in its host's catalog, so the row is
@@ -191,7 +197,9 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
                 {workspace.name}
               </Text>
             )}
-            <View style={sidebarWorkspaceRowStyles.rowRight}>{children}</View>
+            {trailingCentered ? null : (
+              <View style={sidebarWorkspaceRowStyles.rowRight}>{children}</View>
+            )}
           </View>
           <WorkspaceMetaRow
             backdrop={backdrop}
@@ -203,6 +211,9 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
             workspace={workspace}
           />
         </View>
+        {trailingCentered && children ? (
+          <View style={styles.trailingCentered}>{children}</View>
+        ) : null}
       </View>
       {!isSelectionMode && showShortcutBadge && shortcutNumber !== null ? (
         <View style={styles.shortcutBadgeOverlay} pointerEvents="none">
@@ -543,6 +554,10 @@ const styles = StyleSheet.create((theme) => ({
   workspaceContentColumn: {
     flex: 1,
     minWidth: 0,
+  },
+  trailingCentered: {
+    alignSelf: "center",
+    flexShrink: 0,
   },
   workspaceTitleRow: {
     flexDirection: "row",

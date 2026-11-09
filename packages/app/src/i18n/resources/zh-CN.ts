@@ -852,6 +852,7 @@ export const zhCN: TranslationResources = {
       actions: {
         moreOptions: "更多选项",
         moreActions: "更多操作",
+        menuTitle: "Git",
         commit: {
           label: "Commit",
           pending: "正在 commit...",

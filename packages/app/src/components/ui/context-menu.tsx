@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/menu";
 import { PressHighlight } from "@/components/ui/press-highlight";
 import type { PressHighlightProps } from "@/components/ui/press-highlight.types";
+import { NativeMenuLayer } from "@/components/ui/menu/menu-native";
 
 /**
  * A menu opened by a long press or a right click, anchored to the point of the gesture rather
@@ -150,17 +151,28 @@ export function ContextMenuTrigger({
   );
 
   const propsOnLongPress = props.onLongPress;
+  const nativeMenu = ctx.native;
   const handleNativeLongPress = useCallback(
     (event: GestureResponderEvent) => {
+      // A native menu opens on the system's own long press, from the layer below.
+      if (nativeMenu) {
+        propsOnLongPress?.(event);
+        return;
+      }
       openAtEvent(event);
       propsOnLongPress?.(event);
     },
-    [propsOnLongPress, openAtEvent],
+    [propsOnLongPress, openAtEvent, nativeMenu],
   );
   // The web menu opens on right-click, not long press. Any onLongPress makes react-native-web cancel
   // the click that ends a held press, and only a later press-in clears that, which Ctrl+click never
   // gets. So on web, pass the caller's onLongPress through and nothing else.
   const handleLongPress = isWeb ? propsOnLongPress : handleNativeLongPress;
+  const { setOpen, open: isOpen } = ctx;
+  const handleNativeOpen = useCallback(() => setOpen(true), [setOpen]);
+  const handleNativeClose = useCallback(() => {
+    if (isOpen) setOpen(false);
+  }, [isOpen, setOpen]);
 
   const handleContextMenu = useCallback(
     (event: unknown) => {
@@ -222,6 +234,15 @@ export function ContextMenuTrigger({
       highlightStyle={highlightStyle}
     >
       {children}
+      {nativeMenu && shouldEnableOnThisPlatform && !disabled ? (
+        <NativeMenuLayer
+          controller={nativeMenu}
+          trigger="longPress"
+          enabled
+          onOpen={handleNativeOpen}
+          onClose={handleNativeClose}
+        />
+      ) : null}
     </PressHighlight>
   );
 }

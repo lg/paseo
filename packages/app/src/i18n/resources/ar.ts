@@ -856,6 +856,7 @@ export const ar: TranslationResources = {
       actions: {
         moreOptions: "المزيد من الخيارات",
         moreActions: "المزيد من الإجراءات",
+        menuTitle: "Git",
         commit: {
           label: "يقترف",
           pending: "ارتكاب...",

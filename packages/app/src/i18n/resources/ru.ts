@@ -865,6 +865,7 @@ export const ru: TranslationResources = {
       actions: {
         moreOptions: "Дополнительные параметры",
         moreActions: "Дополнительные действия",
+        menuTitle: "Git",
         commit: {
           label: "Создать коммит",
           pending: "Создание коммита...",

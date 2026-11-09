@@ -1,0 +1,302 @@
+diff --git a/node_modules/react-native-screens/ios/RNSBarButtonItem.h b/node_modules/react-native-screens/ios/RNSBarButtonItem.h
+index a26d125..92647f5 100644
+--- a/node_modules/react-native-screens/ios/RNSBarButtonItem.h
++++ b/node_modules/react-native-screens/ios/RNSBarButtonItem.h
+@@ -15,6 +15,12 @@ typedef void (^RNSBarButtonMenuItemAction)(NSString *menuId);
+                         action:(RNSBarButtonItemAction)action
+                     menuAction:(RNSBarButtonMenuItemAction)menuAction
+                    imageLoader:(RCTImageLoader *)imageLoader;
++// Paseo: applies a new config to an item already in the bar, so the bar keeps the item instead of
++// fading a new one in.
++- (void)updateWithConfig:(NSDictionary<NSString *, id> *)dict
++                  action:(RNSBarButtonItemAction)action
++              menuAction:(RNSBarButtonMenuItemAction)menuAction
++             imageLoader:(RCTImageLoader *)imageLoader;
+ #endif // defined(__cplusplus)
+ 
+ @end
+diff --git a/node_modules/react-native-screens/ios/RNSBarButtonItem.mm b/node_modules/react-native-screens/ios/RNSBarButtonItem.mm
+index 0eb1f09..835c5ed 100644
+--- a/node_modules/react-native-screens/ios/RNSBarButtonItem.mm
++++ b/node_modules/react-native-screens/ios/RNSBarButtonItem.mm
+@@ -20,6 +20,60 @@ static UIMenuOptions RNSMakeUIMenuOptionsFromConfig(NSDictionary *config);
+   if (!self) {
+     return self;
+   }
++  [self updateWithConfig:dict action:action menuAction:menuAction imageLoader:imageLoader];
++  return self;
++}
++
++- (void)updateWithConfig:(NSDictionary<NSString *, id> *)dict
++                  action:(RNSBarButtonItemAction)action
++              menuAction:(RNSBarButtonMenuItemAction)menuAction
++             imageLoader:(RCTImageLoader *)imageLoader
++{
++  // Paseo: a property the config leaves out goes back to its default, so an item updated in place
++  // ends up the same as one built from this config. Only those are reset, so a property the config
++  // keeps (a selected toggle) never passes through its default on the way.
++  if (dict[@"title"] == nil) {
++    self.title = nil;
++  }
++  if (dict[@"tintColor"] == nil) {
++    self.tintColor = nil;
++  }
++#if !TARGET_OS_TV
++  if (dict[@"selected"] == nil) {
++    self.selected = NO;
++  }
++#endif
++  if (dict[@"disabled"] == nil) {
++    self.enabled = YES;
++  }
++  if (dict[@"width"] == nil) {
++    self.width = 0;
++  }
++  if (dict[@"variant"] == nil) {
++    self.style = UIBarButtonItemStylePlain;
++  }
++  if (dict[@"accessibilityLabel"] == nil) {
++    self.accessibilityLabel = nil;
++  }
++  if (dict[@"accessibilityHint"] == nil) {
++    self.accessibilityHint = nil;
++  }
++  if (dict[@"menu"] == nil) {
++    self.menu = nil;
++  }
++#if RNS_IPHONE_OS_VERSION_AVAILABLE(26_0)
++  if (@available(iOS 26.0, *)) {
++    if (dict[@"badge"] == nil) {
++      self.badge = nil;
++    }
++  }
++#endif
++  if (dict[@"buttonId"] == nil || action == nil) {
++    self.target = nil;
++    self.action = nil;
++    _itemAction = nil;
++    _buttonId = nil;
++  }
+ 
+   [[self class] resolveImageFromConfig:dict
+                            imageLoader:imageLoader
+@@ -127,7 +181,6 @@ static UIMenuOptions RNSMakeUIMenuOptionsFromConfig(NSDictionary *config);
+     _itemAction = action;
+     _buttonId = buttonId;
+   }
+-  return self;
+ }
+ 
+ + (void)resolveImageFromConfig:(NSDictionary *)dict
+diff --git a/node_modules/react-native-screens/ios/RNSScreenStackHeaderConfig.mm b/node_modules/react-native-screens/ios/RNSScreenStackHeaderConfig.mm
+index 1c84484..942fb39 100644
+--- a/node_modules/react-native-screens/ios/RNSScreenStackHeaderConfig.mm
++++ b/node_modules/react-native-screens/ios/RNSScreenStackHeaderConfig.mm
+@@ -48,6 +48,18 @@ static const NSNumber *const DEFAULT_TITLE_LARGE_FONT_SIZE = @34;
+ @interface RNSScreenStackHeaderConfig () <RCTMountingTransactionObserving>
+ @end
+ 
++// Paseo: whether an item in both arrays sits at a different index in the new one.
++static BOOL RNSSharedBarButtonItemMoved(NSArray<UIBarButtonItem *> *oldItems, NSArray<UIBarButtonItem *> *newItems)
++{
++  for (NSUInteger index = 0; index < newItems.count; index++) {
++    NSUInteger oldIndex = [oldItems indexOfObjectIdenticalTo:newItems[index]];
++    if (oldIndex != NSNotFound && oldIndex != index) {
++      return YES;
++    }
++  }
++  return NO;
++}
++
+ @implementation RNSScreenStackHeaderConfig {
+   NSMutableArray<RNSScreenStackHeaderSubview *> *_reactSubviews;
+   BOOL _initialPropsSet;
+@@ -59,6 +71,8 @@ static const NSNumber *const DEFAULT_TITLE_LARGE_FONT_SIZE = @34;
+   /// transaction via RCTMountingTransactionObserving protocol.
+   bool _addedReactSubviewsInCurrentTransaction;
+   RCTImageLoader *_imageLoader;
++  // Paseo: bar button items by their `identifier`, updated in place on each props change.
++  NSMutableDictionary<NSString *, RNSBarButtonItem *> *_barButtonItemsByIdentifier;
+ }
+ 
+ - (instancetype)initWithFrame:(CGRect)frame
+@@ -559,8 +573,10 @@ RNS_IGNORE_SUPER_CALL_END
+   navitem.leftItemsSupplementBackButton = config.backButtonInCustomView;
+ #endif
+   navitem.titleView = nil;
+-  navitem.leftBarButtonItems = nil;
+-  navitem.rightBarButtonItems = nil;
++  // Paseo: the items are collected here and only handed to the navigation item when they differ
++  // from what it shows, so an update that changes nothing doesn't fade the bar's buttons.
++  NSMutableArray<UIBarButtonItem *> *leftItems = [NSMutableArray new];
++  NSMutableArray<UIBarButtonItem *> *rightItems = [NSMutableArray new];
+ 
+ #if !TARGET_OS_TV
+   // We want to set navitem.searchController to nil only if we are sure
+@@ -573,17 +589,11 @@ RNS_IGNORE_SUPER_CALL_END
+     // `- [RNSScreenStackHeaderConfig replaceNavigationBarViewsWithSnapshotOfSubview:]` method.
+     switch (subview.type) {
+       case RNSScreenStackHeaderSubviewTypeLeft: {
+-        NSArray<UIBarButtonItem *> *currentItems = navitem.leftBarButtonItems ?: @[];
+-        NSMutableArray<UIBarButtonItem *> *mutableItems = [currentItems mutableCopy];
+-        [mutableItems addObject:[subview getUIBarButtonItem]];
+-        navitem.leftBarButtonItems = mutableItems;
++        [leftItems addObject:[subview getUIBarButtonItem]];
+         break;
+       }
+       case RNSScreenStackHeaderSubviewTypeRight: {
+-        NSArray<UIBarButtonItem *> *currentItems = navitem.rightBarButtonItems ?: @[];
+-        NSMutableArray<UIBarButtonItem *> *mutableItems = [currentItems mutableCopy];
+-        [mutableItems addObject:[subview getUIBarButtonItem]];
+-        navitem.rightBarButtonItems = mutableItems;
++        [rightItems addObject:[subview getUIBarButtonItem]];
+         break;
+       }
+       case RNSScreenStackHeaderSubviewTypeCenter:
+@@ -648,10 +658,25 @@ RNS_IGNORE_SUPER_CALL_END
+   // This assignment should be done after `navitem.titleView = ...` assignment (iOS 16.0 bug).
+   // See: https://github.com/software-mansion/react-native-screens/issues/1570 (comments)
+   navitem.title = config.title;
+-  navitem.leftBarButtonItems = [config barButtonItemsFromConfigs:config.headerLeftBarButtonItems
+-                                                withCurrentItems:navitem.leftBarButtonItems];
+-  navitem.rightBarButtonItems = [config barButtonItemsFromConfigs:config.headerRightBarButtonItems
+-                                                 withCurrentItems:navitem.rightBarButtonItems];
++  NSArray<UIBarButtonItem *> *newLeftItems = [config barButtonItemsFromConfigs:config.headerLeftBarButtonItems
++                                                               withCurrentItems:leftItems];
++  NSArray<UIBarButtonItem *> *newRightItems = [config barButtonItemsFromConfigs:config.headerRightBarButtonItems
++                                                                withCurrentItems:rightItems];
++  // Paseo: the change is animated only where a button both sets share moves, so it slides to its
++  // new place (the explorer's toggle rising to the top of the bar as it opens). Anything else
++  // swaps at once: the animation blurs every button in the group as it re-lays them out, and on
++  // a regular-width screen it fades the whole bar out while the layout beside it changes.
++  BOOL compact = vc.traitCollection.horizontalSizeClass == UIUserInterfaceSizeClassCompact;
++  NSArray<UIBarButtonItem *> *oldLeftItems = navitem.leftBarButtonItems ?: @[];
++  NSArray<UIBarButtonItem *> *oldRightItems = navitem.rightBarButtonItems ?: @[];
++  if (![newLeftItems isEqualToArray:oldLeftItems]) {
++    BOOL animate = animated && compact && RNSSharedBarButtonItemMoved(oldLeftItems, newLeftItems);
++    [navitem setLeftBarButtonItems:newLeftItems.count > 0 ? newLeftItems : nil animated:animate];
++  }
++  if (![newRightItems isEqualToArray:oldRightItems]) {
++    BOOL animate = animated && compact && RNSSharedBarButtonItemMoved(oldRightItems, newRightItems);
++    [navitem setRightBarButtonItems:newRightItems.count > 0 ? newRightItems : nil animated:animate];
++  }
+ 
+   // Setting navigation bar visibility is split to mitigate iOS 26 bug with bar button items
+   // (setting nav bar visibility should be done after `navitem.*BarButtonItems`).
+@@ -793,26 +818,41 @@ RNS_IGNORE_SUPER_CALL_END
+   for (NSUInteger i = 0; i < dicts.count; i++) {
+     NSDictionary *dict = dicts[i];
+     if (dict[@"buttonId"] || dict[@"menu"]) {
+-      RNSBarButtonItem *item = [[RNSBarButtonItem alloc] initWithConfig:dict
+-          action:^(NSString *buttonId) {
+-            auto eventEmitter = std::static_pointer_cast<const facebook::react::RNSScreenStackHeaderConfigEventEmitter>(
+-                self->_eventEmitter);
+-            if (eventEmitter && buttonId) {
+-              eventEmitter->onPressHeaderBarButtonItem(
+-                  facebook::react::RNSScreenStackHeaderConfigEventEmitter::OnPressHeaderBarButtonItem{
+-                      .buttonId = std::string([buttonId UTF8String])});
+-            }
+-          }
+-          menuAction:^(NSString *menuId) {
+-            auto eventEmitter = std::static_pointer_cast<const facebook::react::RNSScreenStackHeaderConfigEventEmitter>(
+-                self->_eventEmitter);
+-            if (eventEmitter && menuId) {
+-              eventEmitter->onPressHeaderBarButtonMenuItem(
+-                  facebook::react::RNSScreenStackHeaderConfigEventEmitter::OnPressHeaderBarButtonMenuItem{
+-                      .menuId = std::string([menuId UTF8String])});
+-            }
++      RNSBarButtonItemAction action = ^(NSString *buttonId) {
++        auto eventEmitter = std::static_pointer_cast<const facebook::react::RNSScreenStackHeaderConfigEventEmitter>(
++            self->_eventEmitter);
++        if (eventEmitter && buttonId) {
++          eventEmitter->onPressHeaderBarButtonItem(
++              facebook::react::RNSScreenStackHeaderConfigEventEmitter::OnPressHeaderBarButtonItem{
++                  .buttonId = std::string([buttonId UTF8String])});
++        }
++      };
++      RNSBarButtonMenuItemAction menuAction = ^(NSString *menuId) {
++        auto eventEmitter = std::static_pointer_cast<const facebook::react::RNSScreenStackHeaderConfigEventEmitter>(
++            self->_eventEmitter);
++        if (eventEmitter && menuId) {
++          eventEmitter->onPressHeaderBarButtonMenuItem(
++              facebook::react::RNSScreenStackHeaderConfigEventEmitter::OnPressHeaderBarButtonMenuItem{
++                  .menuId = std::string([menuId UTF8String])});
++        }
++      };
++      // Paseo: an item with an identifier keeps its bar button item across updates.
++      NSString *identifier = [dict[@"identifier"] isKindOfClass:[NSString class]] ? dict[@"identifier"] : nil;
++      RNSBarButtonItem *item = identifier ? _barButtonItemsByIdentifier[identifier] : nil;
++      if (item != nil && ![items containsObject:item]) {
++        [item updateWithConfig:dict action:action menuAction:menuAction imageLoader:_imageLoader];
++      } else {
++        item = [[RNSBarButtonItem alloc] initWithConfig:dict
++                                                 action:action
++                                             menuAction:menuAction
++                                            imageLoader:_imageLoader];
++        if (identifier) {
++          if (_barButtonItemsByIdentifier == nil) {
++            _barButtonItemsByIdentifier = [NSMutableDictionary new];
+           }
+-          imageLoader:_imageLoader];
++          _barButtonItemsByIdentifier[identifier] = item;
++        }
++      }
+       NSNumber *index = dict[@"index"];
+       if (index.integerValue < items.count) {
+         [items insertObject:item atIndex:index.integerValue];
+diff --git a/node_modules/react-native-screens/ios/helpers/image/RNSImageLoadingHelper.mm b/node_modules/react-native-screens/ios/helpers/image/RNSImageLoadingHelper.mm
+index 64beb49..19318da 100644
+--- a/node_modules/react-native-screens/ios/helpers/image/RNSImageLoadingHelper.mm
++++ b/node_modules/react-native-screens/ios/helpers/image/RNSImageLoadingHelper.mm
+@@ -1,6 +1,10 @@
+ #import "RNSImageLoadingHelper.h"
+ #import "RCTImageSource+AccessHiddenMembers.h"
+ 
++@interface RNSImageLoadingHelper ()
+++ (nullable UIImage *)imageFromDataURL:(nullable NSURL *)url scale:(CGFloat)scale;
++@end
++
+ @implementation RNSImageLoadingHelper
+ 
+ + (void)loadImageSyncIfPossibleFromJsonSource:(nonnull NSDictionary *)jsonImageSource
+@@ -13,6 +17,14 @@
+   RCTImageSource *imageSource = [RCTConvert RCTImageSource:jsonImageSource];
+   RCTAssert(imageSource != nil, @"[RNScreens] Expected nonnil image source");
+ 
++  // Paseo: decode base64 data URIs synchronously. Menu actions copy their image when the menu is
++  // built, so an image that arrives later through the async loader never shows.
++  UIImage *dataImage = [self imageFromDataURL:imageSource.request.URL scale:imageSource.scale];
++  if (dataImage != nil) {
++    imageLoadingCompletionBlock([RNSImageLoadingHelper handleRenderingModeForImage:dataImage isTemplate:isTemplate]);
++    return;
++  }
++
+ #if !defined(NDEBUG) // We're in debug mode here
+   if (imageSource.packagerAsset) {
+     // We use `+ [RCTConvert UIImage:]` only in debug mode, because it is deprecated, however
+@@ -59,6 +71,25 @@
+       }];
+ }
+ 
+++ (nullable UIImage *)imageFromDataURL:(nullable NSURL *)url scale:(CGFloat)scale
++{
++  if (url == nil || ![url.scheme isEqualToString:@"data"]) {
++    return nil;
++  }
++  NSString *absolute = url.absoluteString;
++  NSRange marker = [absolute rangeOfString:@";base64,"];
++  if (marker.location == NSNotFound) {
++    return nil;
++  }
++  NSString *payload = [absolute substringFromIndex:marker.location + marker.length];
++  NSData *data = [[NSData alloc] initWithBase64EncodedString:payload
++                                                     options:NSDataBase64DecodingIgnoreUnknownCharacters];
++  if (data == nil) {
++    return nil;
++  }
++  return [UIImage imageWithData:data scale:scale > 0 ? scale : 1];
++}
++
+ + (nullable UIImage *)handleRenderingModeForImage:(nullable UIImage *)image isTemplate:(BOOL)isTemplate
+ {
+   if (isTemplate) {
