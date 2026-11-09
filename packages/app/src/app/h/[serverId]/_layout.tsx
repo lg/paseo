@@ -4,6 +4,7 @@ import { HostRouteProvider } from "@/navigation/host-route-context";
 import { resolveStartupRoute } from "@/navigation/host-runtime-bootstrap";
 import { ThemedStack } from "@/navigation/themed-stack";
 import { useHostRegistryStatus, useHosts } from "@/runtime/host-runtime";
+import { VerticalBarRailHost } from "@/vertical-bar/rail";
 
 const HOST_STACK_SCREEN_OPTIONS = {
   headerShown: false,
@@ -35,19 +36,23 @@ function KnownHostRoute() {
     return <Redirect href={startupRoute.href} />;
   }
 
+  // The host's screens put their bar items on this route's screen in the root stack, the bar home
+  // and New Workspace use, so moving between them morphs one bar.
   const stack = (
-    <ThemedStack
-      screenOptions={HOST_STACK_SCREEN_OPTIONS}
-      screenOwnedAppearance={SCREEN_OWNED_APPEARANCE}
-    >
-      <Stack.Screen name="index" />
-      <Stack.Screen name="workspace/[workspaceId]/index" />
-      <Stack.Screen name="agent/[agentId]" options={AGENT_SCREEN_OPTIONS} />
-      <Stack.Screen name="open-project" />
-      <Stack.Screen name="settings" />
-      <Stack.Screen name="plugin/[pluginId]/[surfaceId]" />
-      <Stack.Screen name="plugin/[pluginId]/[contributionKind]/[contributionId]" />
-    </ThemedStack>
+    <VerticalBarRailHost>
+      <ThemedStack
+        screenOptions={HOST_STACK_SCREEN_OPTIONS}
+        screenOwnedAppearance={SCREEN_OWNED_APPEARANCE}
+      >
+        <Stack.Screen name="index" />
+        <Stack.Screen name="workspace/[workspaceId]/index" />
+        <Stack.Screen name="agent/[agentId]" options={AGENT_SCREEN_OPTIONS} />
+        <Stack.Screen name="open-project" />
+        <Stack.Screen name="settings" />
+        <Stack.Screen name="plugin/[pluginId]/[surfaceId]" />
+        <Stack.Screen name="plugin/[pluginId]/[contributionKind]/[contributionId]" />
+      </ThemedStack>
+    </VerticalBarRailHost>
   );
 
   if (!routeServerId) {
