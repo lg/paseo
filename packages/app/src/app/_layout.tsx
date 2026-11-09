@@ -385,14 +385,12 @@ interface AppContainerProps {
 const WINDOW_SIDEBAR_TOGGLE_HORIZONTAL_PADDING = 12;
 
 /**
- * A workspace screen takes over a vertical status bar's strip, which the bar only covers at the
- * top, and keeps its own header rows and explorer clear of the bar.
+ * Screens take over a vertical status bar's strip and keep their own content clear of it (see
+ * `VerticalBarStripClearance`). The stack has to reach the screen's edge: a navigation bar that
+ * stops short of the strip lays its items out across the top instead of down the bar.
  */
-function resolveRootRightPadding(
-  insets: { left: number; right: number },
-  isWorkspaceRoute: boolean,
-): number {
-  return isNative && isWorkspaceRoute && hasVerticalStatusBar(insets) ? 0 : insets.right;
+function resolveRootRightPadding(insets: { left: number; right: number }): number {
+  return isNative && hasVerticalStatusBar(insets) ? 0 : insets.right;
 }
 
 function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppContainerProps) {
@@ -514,7 +512,7 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
   if (isWeb) {
     themedSidebarChrome = <AppearanceStyleBoundary>{sidebarChrome}</AppearanceStyleBoundary>;
   }
-  const rootRightPadding = resolveRootRightPadding(insets, isWorkspaceRoute);
+  const rootRightPadding = resolveRootRightPadding(insets);
   const workspaceChrome = (
     <WindowLayoutSurface compact={isCompactLayout} style={rowStyle} rightPadding={rootRightPadding}>
       <WorkspaceLayoutModePublisher />
