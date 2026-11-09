@@ -168,16 +168,19 @@ export function createLocalFileAttachmentStore(params: {
       };
     },
 
-    async encodeBase64({ attachment }): Promise<string> {
-      return await fileSystem.readAsBase64(attachmentUri(attachment));
+    // No destructuring in these parameter lists. The minifier turns such methods into
+    // `async({attachment:t})=>f(t)`, which resolves to undefined under the iPhone release build's
+    // Hermes, so every chat image fell back to its alt text.
+    async encodeBase64(input): Promise<string> {
+      return await fileSystem.readAsBase64(attachmentUri(input.attachment));
     },
 
-    async readBytes({ attachment }): Promise<Uint8Array> {
-      return await fileSystem.readBytes(attachmentUri(attachment));
+    async readBytes(input): Promise<Uint8Array> {
+      return await fileSystem.readBytes(attachmentUri(input.attachment));
     },
 
-    async resolvePreviewUrl({ attachment }): Promise<string> {
-      return attachmentUri(attachment);
+    async resolvePreviewUrl(input): Promise<string> {
+      return attachmentUri(input.attachment);
     },
 
     async delete({ attachment }): Promise<void> {
