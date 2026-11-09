@@ -1,5 +1,6 @@
 import { router } from "expo-router";
-import { useSessionStore } from "@/stores/session-store";
+import { usePanelStore } from "@/stores/panel-store";
+import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import {
   redirectIfArchivingActiveWorkspace as redirectIfArchivingActiveWorkspacePure,
   type RedirectIfArchivingActiveWorkspaceInput,
@@ -10,7 +11,10 @@ export function redirectIfArchivingActiveWorkspace(
 ): boolean {
   return redirectIfArchivingActiveWorkspacePure(input, {
     navigateToRoute: (route) => router.replace(route),
-    readWorkspaces: (serverId) =>
-      useSessionStore.getState().sessions[serverId]?.workspaces.values() ?? [],
+    revealSidebar: () => {
+      if (useWorkspaceLayoutStore.getState().layoutMode === "compact") {
+        usePanelStore.getState().showMobileAgentList();
+      }
+    },
   });
 }
