@@ -7,6 +7,7 @@ import {
   iconButtonChromeGlyphSize,
   mutedIconColorMapping,
 } from "@/components/ui/icon-button-chrome";
+import { ICON_SIZE } from "@/styles/theme";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 
 const ThemedX = withUnistyles(X);
@@ -19,6 +20,8 @@ interface SidebarCloseButtonProps {
   nativeID?: string;
   accessibilityState?: { expanded: boolean };
   style?: StyleProp<ViewStyle>;
+  /** A larger glyph, for the phone sidebar's top row. */
+  largeGlyph?: boolean;
 }
 
 /**
@@ -32,6 +35,7 @@ export function SidebarCloseButton({
   nativeID,
   accessibilityState,
   style,
+  largeGlyph = false,
 }: SidebarCloseButtonProps) {
   return (
     <IconButtonChromeProvider value="header-island">
@@ -49,7 +53,7 @@ export function SidebarCloseButton({
         accessibilityState={accessibilityState}
       >
         <ThemedX
-          size={iconButtonChromeGlyphSize("large")}
+          size={largeGlyph ? ICON_SIZE.lg : iconButtonChromeGlyphSize("large")}
           strokeWidth={1.5}
           uniProps={mutedIconColorMapping}
         />

@@ -814,6 +814,7 @@ export const ja: TranslationResources = {
       actions: {
         moreOptions: "その他のオプション",
         moreActions: "その他のアクション",
+        menuTitle: "Git",
         commit: {
           label: "コミット",
           pending: "コミット中...",

@@ -32,6 +32,7 @@ import { currentPageId, isSubPageOpen } from "./menu-navigation";
 import { AnchoredSurface, MenuOverlay } from "./menu-overlay";
 import { isHoverPointer } from "./menu-pointer";
 import { getMenuSheetBottomPadding } from "./menu-sheet-layout";
+import { NativeMenuCollector } from "./menu-native";
 import type { Alignment, Placement } from "../anchor";
 import type { KeyboardFocusScope } from "@/keyboard/actions";
 
@@ -95,6 +96,16 @@ interface MenuSurfaceContextValue {
 
 const MenuSurfaceContext = createContext<MenuSurfaceContextValue | null>(null);
 
+function noop() {}
+
+/** A native menu opens its own submenus, so its rows have no anchors or hover to report. */
+const NATIVE_SURFACE: MenuSurfaceContextValue = {
+  registerSubAnchor: noop,
+  hoverOpen: noop,
+  hoverClose: noop,
+  cancelHoverClose: noop,
+};
+
 export function useMenuSurface(componentName: string): MenuSurfaceContextValue {
   const ctx = useContext(MenuSurfaceContext);
   if (!ctx) {
@@ -132,7 +143,8 @@ export interface MenuSurfaceProps {
  * popover (plus one flyout per open submenu) or a bottom sheet showing one page at a time.
  */
 export function MenuSurface(props: MenuSurfaceProps): ReactElement | null {
-  const { presentation, open, setOpen, path, prunePages } = useMenuContext("MenuSurface");
+  const { presentation, open, setOpen, path, prunePages, native, triggerRef } =
+    useMenuContext("MenuSurface");
   const active = useRetainedPanelActive();
   // An open page whose definition went away (its row was removed) falls back to its parent, so
   // neither a render nor a later Back walks a path to a page that no longer exists.
@@ -150,6 +162,21 @@ export function MenuSurface(props: MenuSurfaceProps): ReactElement | null {
   // Portals escape the hidden panel. Remove the surface in its inactive commit,
   // before freezing can suspend an async menu action's closing update.
   if (!active) return null;
+  if (native) {
+    return (
+      <MenuSurfaceContext.Provider value={NATIVE_SURFACE}>
+        <NativeMenuCollector
+          controller={native}
+          pages={pages}
+          open={open}
+          setOpen={setOpen}
+          triggerRef={triggerRef}
+        >
+          {props.children}
+        </NativeMenuCollector>
+      </MenuSurfaceContext.Provider>
+    );
+  }
   if (presentation === "sheet") {
     return <MenuSheetSurface {...props} />;
   }

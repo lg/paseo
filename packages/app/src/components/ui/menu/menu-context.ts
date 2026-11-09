@@ -12,6 +12,7 @@ import {
 } from "./menu-navigation";
 import type { Rect } from "../anchor";
 import { useDismissibleOverlay } from "../overlay-dismissal";
+import { NATIVE_MENUS, NativeMenuController } from "./menu-native";
 
 /**
  * How a menu draws itself once it is open.
@@ -46,6 +47,11 @@ export interface MenuContextValue {
   goBack: () => boolean;
   /** Closes any open page that no longer has a definition, falling back to its parent. */
   prunePages: (hasPage: (id: string) => boolean) => void;
+  /**
+   * Set when the menu draws as a native menu (iOS): the surface collects its rows into this and
+   * the trigger shows them. See `menu-native.tsx`.
+   */
+  native: NativeMenuController | null;
 }
 
 const MenuContext = createContext<MenuContextValue | null>(null);
@@ -104,13 +110,16 @@ export function useMenuState({
   defaultOpen,
   onOpenChange,
   compactMode = "popover",
+  native = NATIVE_MENUS,
 }: {
   open?: boolean;
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   compactMode?: MenuCompactMode;
+  native?: boolean;
 }): MenuContextValue {
   const triggerRef = useRef<View>(null);
+  const [nativeController] = useState(() => (native ? new NativeMenuController() : null));
   const [anchorRect, setAnchorRect] = useState<Rect | null>(null);
   const [path, setPath] = useState<MenuPath>(MENU_ROOT_PATH);
   const isCompact = useIsCompactFormFactor();
@@ -189,6 +198,7 @@ export function useMenuState({
       closeSub,
       goBack,
       prunePages,
+      native: nativeController,
     }),
     [
       isOpen,
@@ -201,6 +211,7 @@ export function useMenuState({
       closeSub,
       goBack,
       prunePages,
+      nativeController,
     ],
   );
 }

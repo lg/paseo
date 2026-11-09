@@ -68,6 +68,7 @@ import { getOverlayRoot, OverlayLayerProvider, useOverlayLayer } from "@/lib/ove
 import { density, densityIconBox } from "@/styles/density";
 import { DensityIcon } from "@/components/ui/density-icon";
 import { buildDesktopFrameStyle } from "./combobox-frame-style";
+import { canPresentNativeCombobox, NativeCombobox } from "./combobox-native";
 
 export { buildDesktopFrameStyle } from "./combobox-frame-style";
 
@@ -1310,7 +1311,16 @@ function filtersLocally(input: { searchable: boolean; remoteSearch?: boolean }):
   return input.searchable && !input.remoteSearch;
 }
 
-export function Combobox({
+/**
+ * A picker anchored to a trigger of the caller's own. Where menus are native (iOS) a plain list
+ * opens as a native menu; see `combobox-native.tsx` for which lists keep the sheet.
+ */
+export function Combobox(props: ComboboxProps): ReactElement | null {
+  if (canPresentNativeCombobox(props)) return <NativeCombobox {...props} />;
+  return <ComboboxSurface {...props} />;
+}
+
+function ComboboxSurface({
   options,
   value,
   onSelect,

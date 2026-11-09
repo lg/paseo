@@ -1,3 +1,4 @@
+import { nativeMenuImageFromMarkup, type NativeMenuImage } from "@/components/ui/menu/menu-native";
 import { useStore } from "zustand";
 import { providerSnapshotIcons } from "@/data/provider-icons";
 import { Bot } from "lucide-react-native";
@@ -16,6 +17,7 @@ import { PiIcon } from "@/components/icons/pi-icon";
 import { ACP_PROVIDER_ICON_SVGS } from "@/assets/acp-provider-icons";
 import { ACP_PROVIDER_CATALOG } from "@/data/acp-provider-catalog";
 import { resolveProviderIconName } from "@/components/provider-icon-name";
+import { iconComponentToSvgMarkup } from "@/vertical-bar/svg-markup";
 
 export interface ProviderIconProps {
   size: number;
@@ -100,6 +102,36 @@ function resolveProviderIcon(provider: string, svg?: string): ProviderIconCompon
   return Bot;
 }
 
+/**
+ * The provider's icon as SVG markup in one `color`, for surfaces that can't render a component,
+ * such as native menus. Null for the generic bot icon.
+ */
+export function resolveProviderIconMarkup(
+  provider: string,
+  svg: string | undefined,
+  color: string,
+): string | null {
+  const name = resolveProviderIconName(provider, svg);
+  if (name.kind === "builtin")
+    return iconComponentToSvgMarkup(BUILTIN_PROVIDER_ICONS[name.id], color);
+  let markup: string | undefined;
+  if (name.kind === "catalog") markup = CATALOG_ICON_SVGS.get(name.id);
+  if (name.kind === "svg") markup = name.svg;
+  return markup ? markup.replaceAll("currentColor", color) : null;
+}
+
+/** Subscribe once for consumers that need SVG markup for a collection of providers. */
+export function useProviderIconMarkup(serverId?: string | null) {
+  const icons = useStore(providerSnapshotIcons, (state) =>
+    serverId ? state.get(serverId) : undefined,
+  );
+  return useCallback(
+    (provider: string, color: string) =>
+      resolveProviderIconMarkup(provider, icons?.get(provider), color),
+    [icons],
+  );
+}
+
 export function useProviderIcon(provider: string, serverId?: string | null): ProviderIconComponent {
   const svg = useStore(providerSnapshotIcons, (state) =>
     serverId ? state.get(serverId)?.get(provider) : undefined,
@@ -116,4 +148,12 @@ export function useProviderIcons(serverId?: string | null) {
     (provider: string) => resolveProviderIcon(provider, icons?.get(provider)),
     [icons],
   );
+}
+
+/**
+ * A provider's logo, or a terminal profile's, as a native menu row's icon: rows in a native menu
+ * can't draw the icon component.
+ */
+export function providerMenuImage(provider: string): NativeMenuImage | undefined {
+  return nativeMenuImageFromMarkup(resolveProviderIconMarkup(provider, undefined, "#000"));
 }

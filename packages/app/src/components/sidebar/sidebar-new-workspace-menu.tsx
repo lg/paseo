@@ -8,9 +8,13 @@ import {
   SidebarProjectLauncher,
   useLaunchableProjects,
 } from "@/components/sidebar/sidebar-project-launcher";
-import { MenuRoot, MenuSurface, MenuTrigger } from "@/components/ui/menu";
+import { MenuItem, MenuRoot, MenuSeparator, MenuSurface, MenuTrigger } from "@/components/ui/menu";
+import { HeadlessNativeMenu } from "@/components/ui/menu/menu-headless";
+import { SidebarHelpMenuItems } from "@/components/sidebar/sidebar-help-menu";
+import { useScheduleFormStore } from "@/stores/schedule-form-store";
+import { useSidebarRailStore } from "@/vertical-bar/sidebar-rail-store";
 import { isWeb } from "@/constants/platform";
-import type { Theme } from "@/styles/theme";
+import { ICON_SIZE, type Theme } from "@/styles/theme";
 
 const ThemedPlus = withUnistyles(Plus);
 
@@ -18,9 +22,16 @@ const foregroundMutedColorMapping = (theme: Theme) => ({ color: theme.colors.for
 
 /**
  * The `+` at the top of the sidebar. It opens the project launcher below it, and picking a
- * project closes the menu before navigating. Absent while no project can start a workspace.
+ * project closes the menu before navigating. Absent while no project can start a workspace. `compact`
+ * is the phone sidebar's larger touch size.
  */
-export function SidebarNewWorkspaceMenu({ onBeforeNavigate }: { onBeforeNavigate?: () => void }) {
+export function SidebarNewWorkspaceMenu({
+  onBeforeNavigate,
+  compact = false,
+}: {
+  onBeforeNavigate?: () => void;
+  compact?: boolean;
+}) {
   const { t } = useTranslation();
   const { projects, projectIconTargets } = useSidebarModel();
   const hasLaunchable = useLaunchableProjects(projects).length > 0;
@@ -32,9 +43,10 @@ export function SidebarNewWorkspaceMenu({ onBeforeNavigate }: { onBeforeNavigate
   const triggerStyle = useCallback(
     ({ hovered = false }: PressableStateCallbackType & { hovered?: boolean }) => [
       styles.trigger,
+      compact && styles.triggerCompact,
       hovered && styles.triggerHovered,
     ],
-    [],
+    [compact],
   );
 
   if (!hasLaunchable) return null;
@@ -47,7 +59,10 @@ export function SidebarNewWorkspaceMenu({ onBeforeNavigate }: { onBeforeNavigate
         accessibilityLabel={t("sidebar.actions.newWorkspace")}
         testID="sidebar-new-workspace-menu"
       >
-        <ThemedPlus size={14} uniProps={foregroundMutedColorMapping} />
+        <ThemedPlus
+          size={compact ? ICON_SIZE.lg : ICON_SIZE.sm}
+          uniProps={foregroundMutedColorMapping}
+        />
       </MenuTrigger>
       <MenuSurface
         align="end"
@@ -72,7 +87,43 @@ const styles = StyleSheet.create((theme) => ({
     justifyContent: "center",
     borderRadius: theme.borderRadius.md,
   },
+  triggerCompact: {
+    width: 32,
+    height: 32,
+  },
   triggerHovered: {
     backgroundColor: theme.colors.surfaceSidebarHover,
   },
 }));
+
+/**
+ * The sidebar's menus as nodes for the vertical bar, which shows them while the phone sidebar is
+ * open: the `+` menu's projects, with New schedule since the Scheduled section's own `+` gives way
+ * to the bar, and the help menu. Rendered by the sidebar, which owns the projects.
+ */
+export function SidebarRailMenusSource({ onBeforeNavigate }: { onBeforeNavigate: () => void }) {
+  const { t } = useTranslation();
+  const { projects, projectIconTargets } = useSidebarModel();
+  const setNewWorkspaceMenu = useSidebarRailStore((state) => state.setNewWorkspaceMenu);
+  const setHelpMenu = useSidebarRailStore((state) => state.setHelpMenu);
+  const openCreateSchedule = useScheduleFormStore((state) => state.openCreate);
+  const handleNewSchedule = useCallback(() => openCreateSchedule(), [openCreateSchedule]);
+  return (
+    <>
+      <HeadlessNativeMenu onChange={setNewWorkspaceMenu}>
+        <SidebarProjectLauncher
+          projects={projects}
+          projectIconTargets={projectIconTargets}
+          onBeforeNavigate={onBeforeNavigate}
+        />
+        <MenuSeparator />
+        <MenuItem systemImage="calendar.badge.plus" onSelect={handleNewSchedule}>
+          {t("sidebar.scheduled.newSchedule")}
+        </MenuItem>
+      </HeadlessNativeMenu>
+      <HeadlessNativeMenu onChange={setHelpMenu}>
+        <SidebarHelpMenuItems />
+      </HeadlessNativeMenu>
+    </>
+  );
+}

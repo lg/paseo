@@ -807,6 +807,7 @@ export const en = {
       actions: {
         moreOptions: "More options",
         moreActions: "More actions",
+        menuTitle: "Git",
         commit: {
           label: "Commit",
           pending: "Committing...",

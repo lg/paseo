@@ -10,8 +10,10 @@ import {
   HEADER_TOP_PADDING_MOBILE,
   useIsCompactFormFactor,
 } from "@/constants/layout";
-import { WindowChromeSafeArea } from "@/utils/desktop-window";
+import { useOwnsWindowChromeCorner, WindowChromeSafeArea } from "@/utils/desktop-window";
+import { isNative } from "@/constants/platform";
 import { TitlebarDragRegion } from "@/components/desktop/titlebar-drag-region";
+import { hasVerticalStatusBar } from "@/utils/vertical-status-bar";
 
 interface ScreenHeaderProps {
   left?: ReactNode;
@@ -46,7 +48,14 @@ export function ScreenHeader({
     [insets.top, topPadding],
   );
   const rowStyle = useMemo(() => [styles.row, borderless && styles.borderless], [borderless]);
-  const leftCombinedStyle = useMemo(() => [styles.left, leftStyle], [leftStyle]);
+  // The iPhone Duo's inner screen has large rounded corners, which would cut into a header that
+  // owns the top-left corner.
+  const ownsTopLeft = useOwnsWindowChromeCorner("top-left");
+  const clearsRoundedCorner = isNative && !isMobile && hasVerticalStatusBar(insets) && ownsTopLeft;
+  const leftCombinedStyle = useMemo(
+    () => [styles.left, clearsRoundedCorner && styles.leftClearOfRoundedCorner, leftStyle],
+    [clearsRoundedCorner, leftStyle],
+  );
   const rightCombinedStyle = useMemo(() => [styles.right, rightStyle], [rightStyle]);
 
   return (
@@ -91,6 +100,10 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     gap: theme.spacing[2],
     minWidth: 0,
+  },
+  // Clears the curve where the title's first line sits. Measured on the iPhone Duo's inner screen.
+  leftClearOfRoundedCorner: {
+    marginLeft: 28,
   },
   right: {
     flexDirection: "row",

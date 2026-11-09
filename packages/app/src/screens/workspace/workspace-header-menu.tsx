@@ -33,6 +33,8 @@ import {
   type UseWorkspaceScriptsMenuPagesInput,
 } from "@/screens/workspace/scripts";
 import { usePluginWorkspaceMenu } from "@/plugins";
+import { providerMenuImage } from "@/components/provider-icons";
+import { HeadlessNativeMenu, type NativeMenuSnapshot } from "@/components/ui/menu/menu-headless";
 import {
   SidebarWorkspaceMenuItems,
   useWorkspaceMenuPages,
@@ -99,7 +101,7 @@ export interface WorkspaceHeaderWorkspaceActions {
   onOpenSetupTab: () => void;
 }
 
-function useWorkspaceHeaderEntry(serverId: string, workspaceId: string) {
+export function useWorkspaceHeaderEntry(serverId: string, workspaceId: string) {
   const descriptor = useWorkspace(serverId, workspaceId);
   return useMemo(
     () => (descriptor ? createSidebarWorkspaceEntry({ serverId, workspace: descriptor }) : null),
@@ -112,7 +114,7 @@ function useWorkspaceHeaderEntry(serverId: string, workspaceId: string) {
  * Called from the menu itself, not its content, because the content unmounts when the menu closes
  * and the rename dialog and archive confirmation outlive it.
  */
-function useWorkspaceHeaderSidebarMenu(workspace: SidebarWorkspaceEntry) {
+export function useWorkspaceHeaderSidebarMenu(workspace: SidebarWorkspaceEntry) {
   const supportsPinning = useHostFeature(workspace.serverId, "workspacePinning");
   const togglePin = useSidebarWorkspacePinController();
   const { actions, renameModal } = useSidebarWorkspaceMenuActions({
@@ -134,6 +136,10 @@ function useWorkspaceHeaderSidebarMenu(workspace: SidebarWorkspaceEntry) {
   return { actions, renameModal, menuPages };
 }
 
+/**
+ * The workspace's own rows in the sidebar row menu's order, with this screen's extra rows (the
+ * compact menu's launches, import and setup) as a group of their own just above Delete.
+ */
 function WorkspaceHeaderWorkspaceActionItems({
   workspace,
   sidebarActions,
@@ -141,13 +147,16 @@ function WorkspaceHeaderWorkspaceActionItems({
   importAgentDisabled,
   onOpenImportSheet,
   onOpenSetupTab,
+  extraRows,
 }: Omit<WorkspaceHeaderWorkspaceActions, "serverId" | "workspaceId"> & {
   workspace: SidebarWorkspaceEntry;
   sidebarActions: SidebarWorkspaceMenuActions;
+  extraRows?: React.ReactNode;
 }) {
   const { t } = useTranslation();
-  return (
+  const beforeDelete = (
     <>
+      {extraRows}
       <DropdownMenuItem
         testID="workspace-header-import-agent"
         leading={MENU_IMPORT_ICON}
@@ -165,17 +174,19 @@ function WorkspaceHeaderWorkspaceActionItems({
           {t("workspace.header.actions.showSetup")}
         </DropdownMenuItem>
       ) : null}
-      <DropdownMenuSeparator />
-      <SidebarWorkspaceMenuItems
-        surface="dropdown"
-        workspaceKey={workspace.workspaceKey}
-        serverId={workspace.serverId}
-        workspaceId={workspace.workspaceId}
-        workspaceLabels={workspace.labels}
-        openInFileManagerPath={workspace.workspaceDirectory}
-        {...sidebarActions}
-      />
     </>
+  );
+  return (
+    <SidebarWorkspaceMenuItems
+      surface="dropdown"
+      workspaceKey={workspace.workspaceKey}
+      serverId={workspace.serverId}
+      workspaceId={workspace.workspaceId}
+      workspaceLabels={workspace.labels}
+      openInFileManagerPath={workspace.workspaceDirectory}
+      beforeDelete={beforeDelete}
+      {...sidebarActions}
+    />
   );
 }
 
@@ -251,17 +262,24 @@ function HeaderMenuProfileItem({
     onCreateTerminalWithProfile(profile);
   }, [onCreateTerminalWithProfile, profile]);
 
+  const iconKey = getTerminalProfileIcon(profile);
   const leading = useMemo(
     () => (
       <View style={styles.headerMenuProfileIconWrapper}>
-        <TerminalProfileIcon iconKey={getTerminalProfileIcon(profile)} size={16} />
+        <TerminalProfileIcon iconKey={iconKey} size={16} />
       </View>
     ),
-    [profile],
+    [iconKey],
   );
 
   return (
-    <DropdownMenuItem leading={leading} disabled={disabled} onSelect={handleSelect}>
+    <DropdownMenuItem
+      leading={leading}
+      nativeImage={iconKey ? providerMenuImage(iconKey) : undefined}
+      systemImage={iconKey ? undefined : "apple.terminal"}
+      disabled={disabled}
+      onSelect={handleSelect}
+    >
       {profile.name}
     </DropdownMenuItem>
   );
@@ -290,7 +308,8 @@ export function WorkspaceHeaderMenuMobile(props: WorkspaceHeaderMenuMobileProps)
   return workspace ? <WorkspaceHeaderMenuMobileContent {...props} workspace={workspace} /> : null;
 }
 
-function WorkspaceHeaderMenuMobileContent({
+/** The compact header menu's rows and pages, for its dropdown and for the vertical bar's menu. */
+function useWorkspaceHeaderMenuContent({
   serverId,
   workspaceId,
   workspace,
@@ -314,7 +333,6 @@ function WorkspaceHeaderMenuMobileContent({
   );
   const { t } = useTranslation();
   const router = useRouter();
-  const triggerStyle = useIconButtonChromeStyle({ size: "large" });
   const { config } = useDaemonConfig(serverId);
   const profiles = useMemo(
     () => resolveTerminalProfiles(config?.terminalProfiles),
@@ -336,6 +354,93 @@ function WorkspaceHeaderMenuMobileContent({
   const needsProfilesSeparator =
     showCreateBrowserTab || (scriptsMenu.trigger !== null && pluginMenu.rows.length === 0);
 
+  // The launches go in the workspace rows' extra group, above Delete, each sub-group closing
+  // with its own separator.
+  const paneRows = (
+    <>
+      {onExitFocusMode ? (
+        <DropdownMenuItem onSelect={onExitFocusMode}>
+          {t("workspace.tabs.actions.exitFocusMode")}
+        </DropdownMenuItem>
+      ) : null}
+      {pane?.splitRight ? (
+        <DropdownMenuItem onSelect={pane.splitRight}>
+          {t("workspace.tabs.actions.splitRight")}
+        </DropdownMenuItem>
+      ) : null}
+      {pane?.splitDown ? (
+        <DropdownMenuItem onSelect={pane.splitDown}>
+          {t("workspace.tabs.actions.splitDown")}
+        </DropdownMenuItem>
+      ) : null}
+      {pane?.toggleMaximized ? (
+        <DropdownMenuItem onSelect={pane.toggleMaximized}>
+          {t(
+            pane.maximized
+              ? "workspace.tabs.actions.restorePane"
+              : "workspace.tabs.actions.maximizePane",
+          )}
+        </DropdownMenuItem>
+      ) : null}
+    </>
+  );
+  const extraRows = (
+    <>
+      {paneRows}
+      {scriptsMenu.trigger}
+      {pluginMenu.rows}
+      {pluginMenu.rows.length > 0 ? <DropdownMenuSeparator /> : null}
+      {showCreateBrowserTab ? (
+        <DropdownMenuItem
+          testID="workspace-header-new-browser"
+          leading={MENU_NEW_BROWSER_ICON}
+          onSelect={handleCreateBrowser}
+        >
+          {t("workspace.header.actions.newBrowser")}
+        </DropdownMenuItem>
+      ) : null}
+      {needsProfilesSeparator ? <DropdownMenuSeparator /> : null}
+      <DropdownMenuLabel>{t("workspace.tabs.actions.terminalProfilesMenu")}</DropdownMenuLabel>
+      {profiles.map((profile) => (
+        <HeaderMenuProfileItem
+          key={profile.id}
+          profile={profile}
+          disabled={createTerminalDisabled}
+          onCreateTerminalWithProfile={handleCreateTerminalWithProfile}
+        />
+      ))}
+      <DropdownMenuItem
+        testID="workspace-header-edit-terminal-profiles"
+        systemImage="slider.horizontal.3"
+        onSelect={handleEditProfiles}
+      >
+        {t("workspace.tabs.actions.editTerminalProfiles")}
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+    </>
+  );
+  const rows = (
+    <WorkspaceHeaderWorkspaceActionItems
+      {...workspaceActions}
+      workspace={workspace}
+      sidebarActions={sidebarMenu.actions}
+      extraRows={extraRows}
+    />
+  );
+  return {
+    rows,
+    pages,
+    needsAttention: scriptsMenu.needsAttention,
+    renameModal: sidebarMenu.renameModal,
+  };
+}
+
+function WorkspaceHeaderMenuMobileContent(
+  props: WorkspaceHeaderMenuMobileProps & { workspace: SidebarWorkspaceEntry },
+) {
+  const { t } = useTranslation();
+  const triggerStyle = useIconButtonChromeStyle({ size: "large" });
+  const menu = useWorkspaceHeaderMenuContent(props);
   return (
     <>
       <DropdownMenu compactMode="sheet">
@@ -345,12 +450,12 @@ function WorkspaceHeaderMenuMobileContent({
           hitSlop={COMPACT_HEADER_BUTTON_HIT_SLOP}
           accessibilityRole="button"
           accessibilityLabel={
-            scriptsMenu.needsAttention
+            menu.needsAttention
               ? t("workspace.header.actions.workspaceActionsUnhealthy")
               : t("workspace.header.actions.workspaceActions")
           }
         >
-          {scriptsMenu.needsAttention ? (
+          {menu.needsAttention ? (
             <WorkspaceHeaderMenuAttentionTriggerIcon />
           ) : (
             <WorkspaceHeaderMenuTriggerIcon />
@@ -360,71 +465,62 @@ function WorkspaceHeaderMenuMobileContent({
           align="start"
           width={260}
           testID="workspace-header-menu"
-          pages={pages}
+          pages={menu.pages}
           sheetTitle={t("workspace.header.actions.workspaceActions")}
         >
-          {onExitFocusMode ? (
-            <DropdownMenuItem onSelect={onExitFocusMode}>
-              {t("workspace.tabs.actions.exitFocusMode")}
-            </DropdownMenuItem>
-          ) : null}
-          {pane?.splitRight ? (
-            <DropdownMenuItem onSelect={pane.splitRight}>
-              {t("workspace.tabs.actions.splitRight")}
-            </DropdownMenuItem>
-          ) : null}
-          {pane?.splitDown ? (
-            <DropdownMenuItem onSelect={pane.splitDown}>
-              {t("workspace.tabs.actions.splitDown")}
-            </DropdownMenuItem>
-          ) : null}
-          {pane?.toggleMaximized ? (
-            <DropdownMenuItem onSelect={pane.toggleMaximized}>
-              {t(
-                pane.maximized
-                  ? "workspace.tabs.actions.restorePane"
-                  : "workspace.tabs.actions.maximizePane",
-              )}
-            </DropdownMenuItem>
-          ) : null}
-          {scriptsMenu.trigger}
-          {pluginMenu.rows}
-          {pluginMenu.rows.length > 0 ? <DropdownMenuSeparator /> : null}
-          {showCreateBrowserTab ? (
-            <DropdownMenuItem
-              testID="workspace-header-new-browser"
-              leading={MENU_NEW_BROWSER_ICON}
-              onSelect={handleCreateBrowser}
-            >
-              {t("workspace.header.actions.newBrowser")}
-            </DropdownMenuItem>
-          ) : null}
-          {needsProfilesSeparator ? <DropdownMenuSeparator /> : null}
-          <DropdownMenuLabel>{t("workspace.tabs.actions.terminalProfilesMenu")}</DropdownMenuLabel>
-          {profiles.map((profile) => (
-            <HeaderMenuProfileItem
-              key={profile.id}
-              profile={profile}
-              disabled={createTerminalDisabled}
-              onCreateTerminalWithProfile={handleCreateTerminalWithProfile}
-            />
-          ))}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            testID="workspace-header-edit-terminal-profiles"
-            onSelect={handleEditProfiles}
-          >
-            {t("workspace.tabs.actions.editTerminalProfiles")}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <WorkspaceHeaderWorkspaceActionItems
-            {...workspaceActions}
-            workspace={workspace}
-            sidebarActions={sidebarMenu.actions}
-          />
+          {menu.rows}
         </DropdownMenuContent>
       </DropdownMenu>
-      {sidebarMenu.renameModal}
+      {menu.renameModal}
+    </>
+  );
+}
+
+/** The compact header menu's rows for a surface that draws menus itself, such as the vertical bar. */
+export interface WorkspaceHeaderMenuNodes {
+  menu: NativeMenuSnapshot | null;
+  /** A running service reports unhealthy, so whatever opens the menu should say so. */
+  needsAttention: boolean;
+}
+
+/**
+ * The compact header menu as nodes for the vertical bar's native menu: the same rows as the
+ * header's dropdown, collected without a trigger. Renders the rename dialog its rows open.
+ */
+export function WorkspaceHeaderMenuSource({
+  props,
+  onChange,
+}: {
+  props: WorkspaceHeaderMenuMobileProps;
+  onChange: (nodes: WorkspaceHeaderMenuNodes) => void;
+}) {
+  const workspace = useWorkspaceHeaderEntry(props.serverId, props.workspaceId);
+  return workspace ? (
+    <WorkspaceHeaderMenuSourceContent props={props} workspace={workspace} onChange={onChange} />
+  ) : null;
+}
+
+function WorkspaceHeaderMenuSourceContent({
+  props,
+  workspace,
+  onChange,
+}: {
+  props: WorkspaceHeaderMenuMobileProps;
+  workspace: SidebarWorkspaceEntry;
+  onChange: (nodes: WorkspaceHeaderMenuNodes) => void;
+}) {
+  const content = useWorkspaceHeaderMenuContent({ ...props, workspace });
+  const { needsAttention } = content;
+  const handleChange = useCallback(
+    (menu: NativeMenuSnapshot) => onChange({ menu, needsAttention }),
+    [needsAttention, onChange],
+  );
+  return (
+    <>
+      <HeadlessNativeMenu pages={content.pages} onChange={handleChange}>
+        {content.rows}
+      </HeadlessNativeMenu>
+      {content.renameModal}
     </>
   );
 }

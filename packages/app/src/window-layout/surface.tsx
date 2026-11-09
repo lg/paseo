@@ -10,19 +10,23 @@ export function WindowLayoutSurface({
   children,
   compact,
   style,
+  rightPadding,
 }: {
   children: ReactNode;
   compact: boolean;
   style: StyleProp<ViewStyle>;
+  /**
+   * Replaces the right safe-area inset as the padding. Zero lets the content reach the edge
+   * under a vertical status bar, which a navigation bar needs to lay its items down that bar.
+   */
+  rightPadding?: number;
 }) {
   const insets = useSafeAreaInsets();
   const usesBar = resolveWorkspaceActionPlacement(useWindowLayout()) === "vertical-bar";
+  const paddingRight = rightPadding ?? insets.right;
   const surfaceStyle = useMemo(
-    () => [
-      style,
-      (!compact || usesBar) && { paddingLeft: insets.left, paddingRight: insets.right },
-    ],
-    [style, compact, usesBar, insets.left, insets.right],
+    () => [style, (!compact || usesBar) && { paddingLeft: insets.left, paddingRight }],
+    [style, compact, usesBar, insets.left, paddingRight],
   );
   const contentInsets = useMemo(
     () => (compact && usesBar ? { ...insets, left: 0, right: 0 } : insets),

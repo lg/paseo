@@ -31,7 +31,7 @@ const GeometryProbe = requireNativeViewManager<
 export function WindowLayoutProvider({ children }: { children: ReactNode }) {
   const [geometry, setGeometry] = useState<WindowLayout | null>(null);
   const onGeometryChange = useCallback(
-    (event: NativeSyntheticEvent<WindowLayout>) => setGeometry(event.nativeEvent),
+    (event: NativeSyntheticEvent<WindowLayout>) => setGeometry(withoutBars(event.nativeEvent)),
     [],
   );
   return (
@@ -67,6 +67,16 @@ function WindowSafeAreaInsets({ children }: { children: ReactNode }) {
       </WindowInsetsContext.Provider>
     </TopBandContext.Provider>
   );
+}
+
+/**
+ * The fork puts the workspace's buttons in the system's own bar (see `vertical-bar/`), which
+ * UIKit lays out down a vertical bar or across the top by itself. So the window's bars and fold
+ * divisions are left out here, and nothing downstream draws its own buttons into them or splits
+ * the layout at the fold. The bottom clearance and the occlusions stay.
+ */
+function withoutBars(layout: WindowLayout): WindowLayout {
+  return { ...layout, verticalBarEdge: "none", verticalBar: null, topBar: null, divisions: [] };
 }
 
 const styles = StyleSheet.create({ root: { flex: 1 } });

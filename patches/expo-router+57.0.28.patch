@@ -1,0 +1,25 @@
+diff --git a/node_modules/expo-router/build/layouts/stack-utils/toolbar/processHeaderItemsForPlatform.ios.js b/node_modules/expo-router/build/layouts/stack-utils/toolbar/processHeaderItemsForPlatform.ios.js
+index 626f120..053645f 100644
+--- a/node_modules/expo-router/build/layouts/stack-utils/toolbar/processHeaderItemsForPlatform.ios.js
++++ b/node_modules/expo-router/build/layouts/stack-utils/toolbar/processHeaderItemsForPlatform.ios.js
+@@ -62,13 +62,18 @@ function convertToolbarChildrenToUnstableItems(children, side) {
+         });
+         console.warn(`Stack.Toolbar with placement="${side}" only accepts <Stack.Toolbar.Button>, <Stack.Toolbar.Menu>, <Stack.Toolbar.View>, and <Stack.Toolbar.Spacer> as children. Found invalid children: ${otherElements.join(', ')}`);
+     }
++    // Paseo: buttons and menus are identified by their React key, so react-native-screens keeps
++    // their bar button items across updates instead of fading new ones in.
++    const withIdentifier = (action, item) => item && action.key != null && item.identifier == null
++        ? { ...item, identifier: `${side}:${action.key}` }
++        : item;
+     return () => actions
+         .map((action) => {
+         if ((0, children_1.isChildOfType)(action, StackToolbarButton_1.StackToolbarButton)) {
+-            return (0, StackToolbarButton_1.convertStackToolbarButtonPropsToRNHeaderItem)(action.props);
++            return withIdentifier(action, (0, StackToolbarButton_1.convertStackToolbarButtonPropsToRNHeaderItem)(action.props));
+         }
+         else if ((0, children_1.isChildOfType)(action, StackToolbarMenu_1.StackToolbarMenu)) {
+-            return (0, StackToolbarMenu_1.convertStackToolbarMenuPropsToRNHeaderItem)(action.props);
++            return withIdentifier(action, (0, StackToolbarMenu_1.convertStackToolbarMenuPropsToRNHeaderItem)(action.props));
+         }
+         else if ((0, children_1.isChildOfType)(action, StackToolbarSpacer_1.StackToolbarSpacer)) {
+             return (0, StackToolbarSpacer_1.convertStackToolbarSpacerPropsToRNHeaderItem)(action.props);

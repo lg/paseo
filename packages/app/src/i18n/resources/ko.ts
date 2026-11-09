@@ -810,6 +810,7 @@ export const ko: TranslationResources = {
       actions: {
         moreOptions: "옵션 더 보기",
         moreActions: "작업 더 보기",
+        menuTitle: "Git",
         commit: {
           label: "커밋",
           pending: "커밋하는 중...",

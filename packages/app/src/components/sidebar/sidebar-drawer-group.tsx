@@ -15,7 +15,10 @@ import {
   Text,
   View,
 } from "react-native";
+import { StyleSheet as RNStyleSheet } from "react-native";
+import Animated, { LinearTransition } from "react-native-reanimated";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { isWeb } from "@/constants/platform";
 import { SidebarStatusGroupHeader } from "@/components/sidebar/sidebar-status-group-header";
 import { useSidebarDrawerSlide } from "@/components/sidebar/use-sidebar-drawer-slide";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -34,7 +37,7 @@ const DAY_PILL_INSET_Y = 2;
 /** How far below the top of a day divider its line is: half the pill, which sits on the line. */
 const DAY_LINE_TOP = DAY_LABEL_LINE_HEIGHT / 2 + DAY_PILL_INSET_Y;
 /** A row action button's 14px icon plus its padding. */
-const ACTION_BUTTON_SIZE = 18;
+export const ACTION_BUTTON_SIZE = 18;
 const ACTION_BUTTON_GAP = 2;
 
 const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
@@ -147,7 +150,7 @@ export function SidebarDrawerGroup({
     if (!expanded) toggle();
   }, [expanded, onOpenRequestHandled, openRequested, toggle]);
 
-  return (
+  const section = (
     <View
       ref={slide.sectionRef}
       style={[styles.section, expanded && styles.sectionExpanded(minRows, exclusive)]}
@@ -180,7 +183,23 @@ export function SidebarDrawerGroup({
       </ScrollView>
     </View>
   );
+  if (isWeb) return section;
+  // Native has no slide of its own: the group's frame eases between its sizes instead, clipping
+  // the rows, and the drawers above move with it. A separate view, since Reanimated must not
+  // animate a view whose style Unistyles also patches.
+  return (
+    <Animated.View layout={DRAWER_LAYOUT_TRANSITION} style={staticStyles.clip}>
+      {section}
+    </Animated.View>
+  );
 }
+
+/** Matches the web slide's 200ms. */
+const DRAWER_LAYOUT_TRANSITION = LinearTransition.duration(200);
+
+const staticStyles = RNStyleSheet.create({
+  clip: { overflow: "hidden" },
+});
 
 /**
  * Starts a block of rows, "Today" or a date. Sticks to the top of the stack while you scroll

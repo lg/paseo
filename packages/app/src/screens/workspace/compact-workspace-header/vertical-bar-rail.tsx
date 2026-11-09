@@ -1,0 +1,412 @@
+import { Stack } from "expo-router";
+import {
+  type ComponentType,
+  type ReactElement,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import { useTranslation } from "react-i18next";
+import { withUnistyles } from "react-native-unistyles";
+import type { SFSymbol } from "sf-symbols-typescript";
+import { useIsCompactFormFactor } from "@/constants/layout";
+import {
+  getFallbackTabOptionLabel,
+  type MobileWorkspaceTabSwitcherProps,
+  useWorkspaceTabFallbackLabels,
+  useWorkspaceTabMenuLabels,
+} from "./tab-switcher";
+import {
+  buildWorkspaceTabMenuEntries,
+  type WorkspaceTabMenuEntry,
+} from "@/screens/workspace/workspace-tab-menu";
+import {
+  type WorkspaceTabPresentation,
+  WorkspaceTabPresentationResolver,
+} from "@/screens/workspace/workspace-tab-presentation";
+import type { WorkspaceTabDescriptor } from "@/screens/workspace/workspace-tabs-types";
+import { usePanelStore } from "@/stores/panel-store";
+import type { Theme } from "@/styles/theme";
+import type { SidebarStateBucket } from "@/utils/sidebar-agent-state";
+import { getStatusDotColor } from "@/utils/status-dot-color";
+import { badgedSvgMenuIcon, svgMenuIcon } from "@/vertical-bar/menu-icon";
+import type { MenuIconSource } from "@/vertical-bar/menu-icon-source";
+import { VerticalBarRail } from "@/vertical-bar/rail";
+import { TAB_KIND_SYMBOLS } from "./tab-kind-symbols";
+import { ExplorerNewTabMenuSource, useExplorerRailItems } from "./explorer-rail-items";
+import type { NativeMenuSnapshot } from "@/components/ui/menu/menu-headless";
+import { useIsSidebarOpen, useSidebarRailItems } from "@/vertical-bar/sidebar-rail";
+import {
+  WorkspaceHeaderMenuSource,
+  type WorkspaceHeaderMenuMobileProps,
+  type WorkspaceHeaderMenuNodes,
+} from "@/screens/workspace/workspace-header-menu";
+import { workspaceActionsToolbarMenu } from "@/vertical-bar/toolbar-menu";
+import { iconComponentToSvgMarkup } from "@/vertical-bar/svg-markup";
+import { GitActionsSource, gitActionsToolbarMenu } from "@/vertical-bar/git-menu";
+import type { GitAction } from "@/git/policy";
+import { useGitActionRunner } from "@/git/use-actions";
+import { useWorkspaceHeaderEntry } from "@/screens/workspace/workspace-header-menu";
+
+export interface WorkspaceVerticalBarRailProps extends MobileWorkspaceTabSwitcherProps {
+  explorerLabel: string;
+  /** The explorer is open over the workspace, so the bar shows its controls instead. */
+  explorerOpen: boolean;
+  onToggleExplorer: () => void;
+  workspaceMenu: WorkspaceHeaderMenuMobileProps;
+}
+
+export interface RailColors {
+  /** Logos with a status dot keep their own colors, so they're drawn in the text color. */
+  logo: string;
+  status: Partial<Record<SidebarStateBucket, string>>;
+}
+
+const STATUS_BUCKETS: SidebarStateBucket[] = [
+  "needs_input",
+  "failed",
+  "running",
+  "attention",
+  "done",
+];
+
+export const railColorMapping = (theme: Theme) => {
+  const status: RailColors["status"] = {};
+  for (const bucket of STATUS_BUCKETS) {
+    const color = getStatusDotColor({ theme, bucket });
+    if (color) status[bucket] = color;
+  }
+  return { colors: { logo: theme.colors.foreground, status } };
+};
+
+const STATUS_LABEL_KEYS: Record<SidebarStateBucket, string> = {
+  needs_input: "sidebar.statusBucket.needsInput",
+  failed: "sidebar.statusBucket.failed",
+  running: "sidebar.statusBucket.working",
+  attention: "sidebar.statusBucket.readyToReview",
+  done: "sidebar.statusBucket.done",
+};
+
+const ENTRY_SYMBOLS: Record<
+  NonNullable<Extract<WorkspaceTabMenuEntry, { kind: "item" }>["icon"]>,
+  SFSymbol
+> = {
+  copy: "doc.on.doc",
+  "rotate-cw": "arrow.clockwise",
+  "arrow-left-to-line": "arrow.up.to.line",
+  "arrow-right-to-line": "arrow.down.to.line",
+  "copy-x": "xmark.rectangle",
+  pencil: "pencil",
+  x: "xmark",
+};
+
+/**
+ * The workspace's actions in the system's vertical bar, on screens that have one (the iPhone Duo):
+ * the sidebar, a native tabs menu, git, the ⋯ and the explorer, as the inner screen's bar has. They replace the compact header's buttons.
+ */
+export function WorkspaceVerticalBarRail(props: WorkspaceVerticalBarRailProps) {
+  const [actionsMenu, setActionsMenu] = useState<WorkspaceHeaderMenuNodes | null>(null);
+  const [explorerNewTabMenu, setExplorerNewTabMenu] = useState<NativeMenuSnapshot | null>(null);
+  const [presentations, tabPresentationsSource] = useTabPresentations(props);
+  const workspaceDirectory = useWorkspaceHeaderEntry(
+    props.workspaceMenu.serverId,
+    props.workspaceMenu.workspaceId,
+  )?.workspaceDirectory;
+  const railProps = {
+    ...props,
+    presentations,
+    actionsMenu,
+    explorerNewTabMenu,
+    uniProps: railColorMapping,
+  };
+
+  return (
+    <>
+      {tabPresentationsSource}
+      <WorkspaceHeaderMenuSource props={props.workspaceMenu} onChange={setActionsMenu} />
+      <ExplorerNewTabMenuSource
+        serverId={props.normalizedServerId}
+        onChange={setExplorerNewTabMenu}
+      />
+      {workspaceDirectory ? (
+        <GitActionsSource serverId={props.normalizedServerId} cwd={workspaceDirectory}>
+          {(gitActions) => <ThemedRailItems {...railProps} gitActions={gitActions} />}
+        </GitActionsSource>
+      ) : (
+        <ThemedRailItems {...railProps} gitActions={null} />
+      )}
+    </>
+  );
+}
+
+export type TabPresentations = ReadonlyMap<string, WorkspaceTabPresentation>;
+
+/**
+ * Each tab's presentation (label, icon, status) for a tabs menu in the system's toolbar, which only
+ * takes plain items. Render the returned element; it resolves them and reports them up.
+ */
+export function useTabPresentations(props: {
+  tabs: readonly WorkspaceTabDescriptor[];
+  normalizedServerId: string;
+  normalizedWorkspaceId: string;
+}): [TabPresentations, ReactElement] {
+  const [presentations, setPresentations] = useState<TabPresentations>(() => new Map());
+  const reportPresentation = useCallback((presentation: WorkspaceTabPresentation) => {
+    setPresentations((current) => {
+      if (current.get(presentation.key) === presentation) return current;
+      const next = new Map(current);
+      next.set(presentation.key, presentation);
+      return next;
+    });
+  }, []);
+  const source = (
+    <>
+      {props.tabs.map((tab) => (
+        <WorkspaceTabPresentationResolver
+          key={tab.key}
+          tab={tab}
+          serverId={props.normalizedServerId}
+          workspaceId={props.normalizedWorkspaceId}
+        >
+          {(presentation) => (
+            <PresentationReporter presentation={presentation} onReport={reportPresentation} />
+          )}
+        </WorkspaceTabPresentationResolver>
+      ))}
+    </>
+  );
+  return [presentations, source];
+}
+
+/** Native menu items are props, so each tab's presentation hook reports its result up. */
+function PresentationReporter({
+  presentation,
+  onReport,
+}: {
+  presentation: WorkspaceTabPresentation;
+  onReport: (presentation: WorkspaceTabPresentation) => void;
+}) {
+  useEffect(() => onReport(presentation), [onReport, presentation]);
+  return null;
+}
+
+function RailItems({
+  presentations,
+  actionsMenu,
+  explorerNewTabMenu,
+  gitActions,
+  colors,
+  ...props
+}: WorkspaceVerticalBarRailProps & {
+  presentations: ReadonlyMap<string, WorkspaceTabPresentation>;
+  actionsMenu: WorkspaceHeaderMenuNodes | null;
+  gitActions: GitAction[] | null;
+  explorerNewTabMenu: NativeMenuSnapshot | null;
+  colors: RailColors;
+}): ReactElement {
+  const { t } = useTranslation();
+  const isCompact = useIsCompactFormFactor();
+  const toggleAgentList = usePanelStore((state) => state.toggleAgentListForLayout);
+  const sidebarOpen = useIsSidebarOpen();
+  const tabsMenu = useTabsToolbarMenu(props, presentations, colors);
+  const sidebarItems = useSidebarRailItems();
+  const runGitAction = useGitActionRunner();
+  const explorerItems = useExplorerRailItems({
+    closeLabel: props.explorerLabel,
+    onClose: props.onToggleExplorer,
+    newTabMenu: explorerNewTabMenu,
+  });
+  const handleToggleSidebar = useCallback(
+    () => toggleAgentList({ isCompact }),
+    [isCompact, toggleAgentList],
+  );
+
+  // Each state is one keyed list, and the toggles keep their keys across states, so the bar keeps
+  // their buttons (and their highlight) instead of fading new ones in.
+  if (sidebarOpen) return <VerticalBarRail>{sidebarItems}</VerticalBarRail>;
+  if (props.explorerOpen) return <VerticalBarRail>{explorerItems}</VerticalBarRail>;
+  return (
+    <VerticalBarRail>
+      {[
+        <Stack.Toolbar.Button
+          key="sidebar-toggle"
+          icon="sidebar.leading"
+          onPress={handleToggleSidebar}
+        >
+          {t("shell.menu.toggleSidebar")}
+        </Stack.Toolbar.Button>,
+        tabsMenu,
+        gitActionsToolbarMenu({
+          key: "git",
+          title: t("workspace.git.actions.menuTitle"),
+          actions: gitActions ?? [],
+          run: runGitAction,
+        }),
+        workspaceActionsToolbarMenu(actionsMenu, t("workspace.header.actions.workspaceActions")),
+        <Stack.Toolbar.Button
+          key="explorer-toggle"
+          icon="sidebar.trailing"
+          onPress={props.onToggleExplorer}
+        >
+          {props.explorerLabel}
+        </Stack.Toolbar.Button>,
+      ]}
+    </VerticalBarRail>
+  );
+}
+
+const ThemedRailItems = withUnistyles(RailItems);
+
+/**
+ * The workspace's tabs as the toolbar's tabs menu: each tab with its icon and status, the tab on
+ * screen opening into its own actions, then new agent and new terminal. Shared by the phone's
+ * rail and the wide rail.
+ */
+export function useTabsToolbarMenu(
+  props: MobileWorkspaceTabSwitcherProps,
+  presentations: TabPresentations,
+  colors: Pick<RailColors, "logo" | "status">,
+): ReactElement {
+  const { t } = useTranslation();
+  const fallbackLabels = useWorkspaceTabFallbackLabels();
+  const menuLabels = useWorkspaceTabMenuLabels();
+  // The badge is a notification, as Apple's guidelines use badges: other tabs that want you,
+  // because they need input or are ready to review.
+  let waitingTabCount = 0;
+  for (const tab of props.tabs) {
+    const bucket = presentations.get(tab.key)?.statusBucket;
+    if (tab.key !== props.activeTabKey && (bucket === "needs_input" || bucket === "attention")) {
+      waitingTabCount += 1;
+    }
+  }
+  const { tabs, onSelectSwitcherTab } = props;
+  const selectHandlers = useMemo(
+    () => new Map(tabs.map((tab) => [tab.key, () => onSelectSwitcherTab(tab.key)])),
+    [onSelectSwitcherTab, tabs],
+  );
+  const tabItems = props.tabs.map((tab, index) => {
+    const presentation = presentations.get(tab.key);
+    const label = presentation?.label || getFallbackTabOptionLabel(tab, fallbackLabels);
+    const icon = resolveTabIcon(tab, presentation, colors);
+    const status = presentation?.statusBucket;
+    const subtitle = [status ? t(STATUS_LABEL_KEYS[status]) : null, presentation?.subtitle]
+      .filter(Boolean)
+      .join(" · ");
+    if (tab.key !== props.activeTabKey) {
+      return (
+        <Stack.Toolbar.MenuAction
+          key={tab.key}
+          icon={icon.source}
+          iconRenderingMode={icon.mode}
+          subtitle={subtitle || undefined}
+          onPress={selectHandlers.get(tab.key)}
+        >
+          {label}
+        </Stack.Toolbar.MenuAction>
+      );
+    }
+    // The tab on screen opens into its own actions; Apple's menus can't long-press a row.
+    const entries = buildWorkspaceTabMenuEntries({
+      surface: "mobile",
+      tab,
+      index,
+      tabCount: props.tabs.length,
+      menuTestIDBase: `workspace-rail-tab-menu-${tab.tabId}`,
+      onCopyResumeCommand: props.onCopyResumeCommand,
+      onCopyAgentId: props.onCopyAgentId,
+      onCopyTerminalId: props.onCopyTerminalId,
+      onCopyFilePath: props.onCopyFilePath,
+      onReloadAgent: props.onReloadAgent,
+      onRenameTab: props.onRenameTab,
+      onCloseTab: props.onCloseTab,
+      onCloseTabsBefore: props.onCloseTabsAbove,
+      onCloseTabsAfter: props.onCloseTabsBelow,
+      onCloseOtherTabs: props.onCloseOtherTabs,
+      labels: menuLabels,
+    });
+    return (
+      <Stack.Toolbar.Menu
+        key={tab.key}
+        title={label}
+        icon={icon.source}
+        iconRenderingMode={icon.mode}
+      >
+        {groupEntries(entries).map((group) => (
+          <Stack.Toolbar.Menu key={group[0].key} inline>
+            {group.map((entry) => (
+              <Stack.Toolbar.MenuAction
+                key={entry.key}
+                icon={entry.icon ? ENTRY_SYMBOLS[entry.icon] : undefined}
+                disabled={entry.disabled}
+                destructive={entry.destructive}
+                onPress={entry.onSelect}
+              >
+                {entry.label}
+              </Stack.Toolbar.MenuAction>
+            ))}
+          </Stack.Toolbar.Menu>
+        ))}
+      </Stack.Toolbar.Menu>
+    );
+  });
+
+  return (
+    <Stack.Toolbar.Menu
+      key="tabs"
+      icon="square.on.square"
+      title={t("workspace.tabs.switcher.title")}
+    >
+      {waitingTabCount > 0 ? (
+        <Stack.Toolbar.Badge>{String(waitingTabCount)}</Stack.Toolbar.Badge>
+      ) : null}
+      <Stack.Toolbar.Menu inline>{tabItems}</Stack.Toolbar.Menu>
+      <Stack.Toolbar.Menu inline>
+        <Stack.Toolbar.MenuAction icon="square.and.pencil" onPress={props.onCreateDraftTab}>
+          {t("workspace.header.actions.newAgent")}
+        </Stack.Toolbar.MenuAction>
+        <Stack.Toolbar.MenuAction
+          icon="apple.terminal"
+          disabled={props.createTerminalDisabled}
+          onPress={props.onCreateTerminal}
+        >
+          {t("workspace.header.actions.newTerminal")}
+        </Stack.Toolbar.MenuAction>
+      </Stack.Toolbar.Menu>
+    </Stack.Toolbar.Menu>
+  );
+}
+
+/** Agent tabs show their provider's logo with the status dot the tab strip shows. */
+function resolveTabIcon(
+  tab: WorkspaceTabDescriptor,
+  presentation: WorkspaceTabPresentation | undefined,
+  colors: Pick<RailColors, "logo" | "status">,
+): { source: SFSymbol | MenuIconSource; mode: "template" | "original" } {
+  const fallback = { source: TAB_KIND_SYMBOLS[tab.kind], mode: "template" as const };
+  if (!presentation || (tab.kind !== "agent" && tab.kind !== "provider_subagent")) {
+    return fallback;
+  }
+  const Icon = presentation.icon as ComponentType<{ size: number; color: string }>;
+  const markup = iconComponentToSvgMarkup(Icon, colors.logo);
+  if (!markup) return fallback;
+  const dot = presentation.statusBucket ? colors.status[presentation.statusBucket] : undefined;
+  const source = dot ? badgedSvgMenuIcon(markup, dot) : svgMenuIcon(markup);
+  if (!source) return fallback;
+  return { source, mode: dot ? "original" : "template" };
+}
+
+type MenuItemEntry = Extract<WorkspaceTabMenuEntry, { kind: "item" }>;
+
+/** Native menus separate groups with inline sections, so split the entries at each separator. */
+function groupEntries(entries: WorkspaceTabMenuEntry[]): MenuItemEntry[][] {
+  const groups: MenuItemEntry[][] = [[]];
+  for (const entry of entries) {
+    if (entry.kind === "separator") {
+      groups.push([]);
+    } else if (entry.kind === "item") {
+      groups[groups.length - 1].push(entry);
+    }
+  }
+  return groups.filter((group) => group.length > 0);
+}

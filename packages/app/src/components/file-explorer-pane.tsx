@@ -1,4 +1,8 @@
 import {
+  usePublishExplorerRailActions,
+  type ExplorerRailAction,
+} from "@/vertical-bar/explorer-rail-store";
+import {
   useCallback,
   useEffect,
   useMemo,
@@ -1204,6 +1208,59 @@ function FileExplorerPaneContent(props: FileExplorerPaneContentProps) {
   const emptyLabel = showHiddenFiles
     ? t("workspace.fileExplorer.empty.noFiles")
     : t("workspace.fileExplorer.empty.noVisibleFiles");
+  const refreshLabel = isRefreshFetching
+    ? t("workspace.fileExplorer.actions.refreshing")
+    : t("workspace.fileExplorer.actions.refresh");
+  const newFileLabel = t("workspace.fileActions.newFile");
+  const newFolderLabel = t("workspace.fileActions.newFolder");
+  const railActions = useMemo<ExplorerRailAction[]>(
+    () => [
+      ...(onNewEntryAtRoot
+        ? [
+            {
+              key: "new-file",
+              icon: "doc.badge.plus" as const,
+              label: newFileLabel,
+              onPress: handleNewFileAtRoot,
+            },
+            {
+              key: "new-folder",
+              icon: "folder.badge.plus" as const,
+              label: newFolderLabel,
+              onPress: handleNewFolderAtRoot,
+            },
+          ]
+        : []),
+      {
+        key: "hidden-files",
+        icon: showHiddenFiles ? ("eye" as const) : ("eye.slash" as const),
+        label: hiddenFilesToggleAccessibilityLabel,
+        onPress: handleToggleHiddenFiles,
+      },
+      {
+        key: "refresh",
+        icon: "arrow.clockwise" as const,
+        label: refreshLabel,
+        disabled: isRefreshFetching,
+        onPress: handleRefresh,
+      },
+    ],
+    [
+      handleNewFileAtRoot,
+      handleNewFolderAtRoot,
+      handleRefresh,
+      handleToggleHiddenFiles,
+      hiddenFilesToggleAccessibilityLabel,
+      isRefreshFetching,
+      newFileLabel,
+      newFolderLabel,
+      onNewEntryAtRoot,
+      refreshLabel,
+      showHiddenFiles,
+    ],
+  );
+  // With a system bar, the header's buttons go there and the header keeps the sort.
+  const actionsInBar = usePublishExplorerRailActions(railActions);
 
   if (error) {
     return (
@@ -1251,82 +1308,84 @@ function FileExplorerPaneContent(props: FileExplorerPaneContentProps) {
           </Text>
           <ChevronDown size={12} color={theme.colors.foregroundMuted} />
         </Pressable>
-        <ToolbarControls style={styles.headerActions}>
-          {onNewEntryAtRoot ? (
-            <>
-              <ToolbarButton
-                label={t("workspace.fileActions.newFile")}
-                compact={isCompact}
-                hitSlop={8}
-                testID="files-new-file"
-                onPress={handleNewFileAtRoot}
-              >
-                <FilePlus
-                  size={paneContentToolbarIconSize(isCompact)}
-                  color={theme.colors.foregroundExtraMuted}
-                />
-              </ToolbarButton>
-              <ToolbarButton
-                label={t("workspace.fileActions.newFolder")}
-                compact={isCompact}
-                hitSlop={8}
-                testID="files-new-folder"
-                onPress={handleNewFolderAtRoot}
-              >
-                <FolderPlus
-                  size={paneContentToolbarIconSize(isCompact)}
-                  color={theme.colors.foregroundExtraMuted}
-                />
-              </ToolbarButton>
-            </>
-          ) : null}
-          <ToolbarButton
-            label={hiddenFilesToggleAccessibilityLabel}
-            selected={!showHiddenFiles}
-            compact={isCompact}
-            hitSlop={8}
-            testID="files-hidden-toggle"
-            onPress={handleToggleHiddenFiles}
-          >
-            {showHiddenFiles ? (
-              <Eye
-                size={paneContentToolbarIconSize(isCompact)}
-                color={theme.colors.foregroundExtraMuted}
-              />
-            ) : (
-              <EyeOff
-                size={paneContentToolbarIconSize(isCompact)}
-                color={theme.colors.foregroundExtraMuted}
-              />
-            )}
-          </ToolbarButton>
-          <ToolbarButton
-            label={
-              isRefreshFetching
-                ? t("workspace.fileExplorer.actions.refreshing")
-                : t("workspace.fileExplorer.actions.refresh")
-            }
-            compact={isCompact}
-            disabled={isRefreshFetching}
-            hitSlop={8}
-            testID="files-refresh"
-            onPress={handleRefresh}
-          >
-            <View style={styles.refreshIcon}>
-              {isRefreshFetching ? (
-                <LoadingSpinner
+        {actionsInBar ? null : (
+          <ToolbarControls style={styles.headerActions}>
+            {onNewEntryAtRoot ? (
+              <>
+                <ToolbarButton
+                  label={t("workspace.fileActions.newFile")}
+                  compact={isCompact}
+                  hitSlop={8}
+                  testID="files-new-file"
+                  onPress={handleNewFileAtRoot}
+                >
+                  <FilePlus
+                    size={paneContentToolbarIconSize(isCompact)}
+                    color={theme.colors.foregroundExtraMuted}
+                  />
+                </ToolbarButton>
+                <ToolbarButton
+                  label={t("workspace.fileActions.newFolder")}
+                  compact={isCompact}
+                  hitSlop={8}
+                  testID="files-new-folder"
+                  onPress={handleNewFolderAtRoot}
+                >
+                  <FolderPlus
+                    size={paneContentToolbarIconSize(isCompact)}
+                    color={theme.colors.foregroundExtraMuted}
+                  />
+                </ToolbarButton>
+              </>
+            ) : null}
+            <ToolbarButton
+              label={hiddenFilesToggleAccessibilityLabel}
+              selected={!showHiddenFiles}
+              compact={isCompact}
+              hitSlop={8}
+              testID="files-hidden-toggle"
+              onPress={handleToggleHiddenFiles}
+            >
+              {showHiddenFiles ? (
+                <Eye
                   size={paneContentToolbarIconSize(isCompact)}
                   color={theme.colors.foregroundExtraMuted}
                 />
               ) : (
-                <RotateCw
+                <EyeOff
                   size={paneContentToolbarIconSize(isCompact)}
                   color={theme.colors.foregroundExtraMuted}
                 />
               )}
-            </View>
-          </ToolbarButton>
-        </ToolbarControls>
+            </ToolbarButton>
+            <ToolbarButton
+              label={
+                isRefreshFetching
+                  ? t("workspace.fileExplorer.actions.refreshing")
+                  : t("workspace.fileExplorer.actions.refresh")
+              }
+              compact={isCompact}
+              disabled={isRefreshFetching}
+              hitSlop={8}
+              testID="files-refresh"
+              onPress={handleRefresh}
+            >
+              <View style={styles.refreshIcon}>
+                {isRefreshFetching ? (
+                  <LoadingSpinner
+                    size={paneContentToolbarIconSize(isCompact)}
+                    color={theme.colors.foregroundExtraMuted}
+                  />
+                ) : (
+                  <RotateCw
+                    size={paneContentToolbarIconSize(isCompact)}
+                    color={theme.colors.foregroundExtraMuted}
+                  />
+                )}
+              </View>
+            </ToolbarButton>
+          </ToolbarControls>
+        )}
       </PaneContentToolbar>
       <ContextMenu>
         <RootCreationContextTarget enabled={Boolean(onNewEntryAtRoot)}>
