@@ -14,10 +14,9 @@ import {
 } from "@/components/ui/icon-button-chrome";
 import { HEADER_INNER_HEIGHT_MOBILE, HEADER_TOP_PADDING_MOBILE } from "@/constants/layout";
 import type { ShortcutKey } from "@/utils/format-shortcut";
-import { usePanelStore } from "@/stores/panel-store";
 import { useHasVerticalBarRail, VerticalBarRail } from "@/vertical-bar/rail";
-import { useIsSidebarOpen, useSidebarRailGroups } from "@/vertical-bar/sidebar-rail";
-import { toolbarGroupBreak } from "@/vertical-bar/toolbar-menu";
+import { MenuScreenRail } from "@/vertical-bar/menu-screen-rail";
+import { useIsSidebarOpen, useSidebarRailItems } from "@/vertical-bar/sidebar-rail";
 
 const ThemedArrowLeft = withUnistyles(ArrowLeft);
 
@@ -110,46 +109,27 @@ export function CompactHeader({
   );
 }
 
-/**
- * The header's buttons in the vertical bar. A menu screen (home, New Workspace) keeps the sidebar's
- * buttons there whether or not the sidebar is open, so new workspace, search and settings stay one
- * tap away. A back screen shows its back button, or the sidebar's buttons while it's open.
- */
+/** The header's buttons in the vertical bar. See `MenuScreenRail` for a menu screen's. */
 function CompactHeaderRail({
   navigation,
   onBack,
-  actions = [],
+  actions,
 }: {
   navigation: "menu" | "back";
   onBack?: () => void;
   actions?: ReactElement[];
 }) {
+  if (navigation === "menu") return <MenuScreenRail wide={false} actions={actions} />;
+  return <BackHeaderRail onBack={onBack} actions={actions} />;
+}
+
+/** A back screen's back button in the vertical bar, or the sidebar's buttons while it's open. */
+function BackHeaderRail({ onBack, actions }: { onBack?: () => void; actions?: ReactElement[] }) {
   const { t } = useTranslation();
   const sidebarOpen = useIsSidebarOpen();
-  const toggleAgentList = usePanelStore((state) => state.toggleAgentListForLayout);
-  const handleToggleSidebar = useCallback(
-    () => toggleAgentList({ isCompact: true }),
-    [toggleAgentList],
-  );
-  const menuToggle = (
-    <Stack.Toolbar.Button
-      key="sidebar-toggle"
-      icon="sidebar.leading"
-      selected={sidebarOpen}
-      onPress={handleToggleSidebar}
-    >
-      {t("shell.menu.toggleSidebar")}
-    </Stack.Toolbar.Button>
-  );
-  const { main, footer } = useSidebarRailGroups({
-    toggle: navigation === "menu" ? menuToggle : undefined,
-  });
+  const sidebarItems = useSidebarRailItems();
   const handleBack = useCallback(() => (onBack ? onBack() : router.back()), [onBack]);
-  const footerGap = toolbarGroupBreak("footer-gap");
-  if (sidebarOpen) return <VerticalBarRail>{[...main, footerGap, ...footer]}</VerticalBarRail>;
-  if (navigation === "menu") {
-    return <VerticalBarRail>{[...main, ...actions, footerGap, ...footer]}</VerticalBarRail>;
-  }
+  if (sidebarOpen) return <VerticalBarRail>{sidebarItems}</VerticalBarRail>;
   return (
     <VerticalBarRail>
       <Stack.Toolbar.Button icon="chevron.backward" onPress={handleBack}>

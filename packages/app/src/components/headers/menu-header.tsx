@@ -5,6 +5,8 @@ import { ScreenTitle } from "./screen-title";
 import { CompactHeader } from "./compact-header";
 import { SidebarMenuToggle } from "./sidebar-menu-toggle";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import { useHasWideVerticalBarRail } from "@/vertical-bar/has-rail";
+import { MenuScreenRail } from "@/vertical-bar/menu-screen-rail";
 
 interface MenuHeaderProps {
   title?: string;
@@ -16,6 +18,8 @@ interface MenuHeaderProps {
 
 export function MenuHeader({ title, rightContent, railActions, borderless }: MenuHeaderProps) {
   const isCompact = useIsCompactFormFactor();
+  // A wide screen with a system bar (the iPhone Duo's inner screen) puts the toggle and actions there.
+  const hasWideRail = useHasWideVerticalBarRail(false);
   if (isCompact) {
     return (
       <CompactHeader
@@ -27,17 +31,20 @@ export function MenuHeader({ title, rightContent, railActions, borderless }: Men
     );
   }
   return (
-    <ScreenHeader
-      left={
-        <>
-          <SidebarMenuToggle />
-          {title && <ScreenTitle>{title}</ScreenTitle>}
-        </>
-      }
-      right={rightContent}
-      leftStyle={styles.left}
-      borderless={borderless}
-    />
+    <>
+      {hasWideRail ? <MenuScreenRail wide actions={railActions} /> : null}
+      <ScreenHeader
+        left={
+          <>
+            {hasWideRail ? null : <SidebarMenuToggle />}
+            {title && <ScreenTitle>{title}</ScreenTitle>}
+          </>
+        }
+        right={hasWideRail ? null : rightContent}
+        leftStyle={styles.left}
+        borderless={borderless}
+      />
+    </>
   );
 }
 
