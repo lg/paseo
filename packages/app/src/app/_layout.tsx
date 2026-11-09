@@ -153,6 +153,8 @@ import { PluginCatalogSync } from "@/plugins";
 import { NotificationOpenRouter } from "@/notification-open/react";
 import { ensureOsNotificationPermission } from "@/utils/os-notifications";
 import { hasVerticalStatusBar } from "@/utils/vertical-status-bar";
+import { useMenuScreenRouteToolbar } from "@/vertical-bar/menu-screen-rail";
+import { RAIL_SCREEN_OPTIONS } from "@/vertical-bar/rail";
 
 polyfillCrypto();
 
@@ -916,6 +918,9 @@ const ROOT_STACK_SCREEN_OWNED_APPEARANCE = ["settings/[section]"] as const;
 function RootStack() {
   const storeReady = useStoreReady();
   useNativeSplashLaunchCommit();
+  // Routes whose screens fill the iPhone Duo's bar get its items before they mount.
+  const railToolbar = useMenuScreenRouteToolbar();
+  const railOptions = railToolbar ? RAIL_SCREEN_OPTIONS : undefined;
   return (
     <ThemedStack
       screenOptions={ROOT_STACK_SCREEN_OPTIONS}
@@ -928,10 +933,16 @@ function RootStack() {
         <Stack.Screen name="settings/index" />
         <Stack.Screen name="settings/[section]" />
         <Stack.Screen name="settings/hosts/index" />
-        <Stack.Screen name="new" />
-        <Stack.Screen name="open-project" />
+        <Stack.Screen name="new" options={railOptions}>
+          {railToolbar}
+        </Stack.Screen>
+        <Stack.Screen name="open-project" options={railOptions}>
+          {railToolbar}
+        </Stack.Screen>
       </Stack.Protected>
-      <Stack.Screen name="h/[serverId]" />
+      <Stack.Screen name="h/[serverId]" options={railOptions}>
+        {railToolbar}
+      </Stack.Screen>
       <Stack.Screen name="settings/device-hosts/[serverId]" />
       <Stack.Screen name="settings/hosts/[serverId]/index" />
       <Stack.Screen name="settings/hosts/[serverId]/[hostSection]" />
