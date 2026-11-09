@@ -1,0 +1,66 @@
+import { archivedDayKey } from "@/workspace/archived-workspaces";
+
+/** How far back the heat map reaches. It starts on the Sunday on or before this many days ago. */
+export const ARCHIVE_ACTIVITY_DAYS = 90;
+
+export type ArchiveActivityLevel = 0 | 1 | 2 | 3 | 4;
+
+export interface ArchiveActivityDay {
+  key: string;
+  date: Date;
+  count: number;
+  level: ArchiveActivityLevel;
+}
+
+export interface ArchiveActivity {
+  /** Week columns, Sunday to Saturday. The current week stops at today. */
+  weeks: ArchiveActivityDay[][];
+  /** Columns that start a month, the way GitHub labels its chart. */
+  months: { column: number; date: Date }[];
+}
+
+/**
+ * Archives per local day as GitHub's contribution chart lays them out: a column per week, rows
+ * Sunday to Saturday, shaded in four steps of the busiest day.
+ */
+export function buildArchiveActivity(archivedAt: readonly Date[], today: Date): ArchiveActivity {
+  const start = new Date(
+    today.getFullYear(),
+    today.getMonth(),
+    today.getDate() - ARCHIVE_ACTIVITY_DAYS,
+  );
+  start.setDate(start.getDate() - start.getDay());
+  const end = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+
+  const counts = new Map<string, number>();
+  for (const date of archivedAt) {
+    if (date < start || date >= end) continue;
+    const key = archivedDayKey(date);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const max = Math.max(0, ...counts.values());
+
+  const weeks: ArchiveActivityDay[][] = [];
+  for (let offset = 0; ; offset += 1) {
+    const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + offset);
+    if (date >= end) break;
+    if (date.getDay() === 0) weeks.push([]);
+    const key = archivedDayKey(date);
+    const count = counts.get(key) ?? 0;
+    const level = count === 0 ? 0 : (Math.ceil((count / max) * 4) as ArchiveActivityLevel);
+    weeks[weeks.length - 1]?.push({ key, date, count, level });
+  }
+
+  const months: ArchiveActivity["months"] = [];
+  weeks.forEach((week, column) => {
+    const first = week[0];
+    if (!first) return;
+    const previous = weeks[column - 1]?.[0];
+    if (previous && previous.date.getMonth() === first.date.getMonth()) return;
+    // A label needs two columns of room, so the first column's gives way to a month right after it.
+    if (column === 1) months.pop();
+    months.push({ column, date: first.date });
+  });
+
+  return { weeks, months };
+}
