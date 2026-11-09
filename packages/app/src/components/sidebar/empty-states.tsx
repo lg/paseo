@@ -13,9 +13,10 @@ import type { Theme } from "@/styles/theme";
 import { useArchiveActivity } from "@/workspace/use-archive-activity";
 
 const mutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
-// As long as a drawer's slide, so the empty state fades while a drawer opens or closes over it.
-const noTasksEntering = FadeIn.duration(200);
-const noTasksExiting = FadeOut.duration(200);
+// Slower than a drawer's 200ms slide, so the empty state eases away and back rather than blinking.
+const NO_TASKS_FADE_MS = 250;
+const noTasksEntering = FadeIn.duration(NO_TASKS_FADE_MS);
+const noTasksExiting = FadeOut.duration(NO_TASKS_FADE_MS);
 
 function SidebarEmptyStateCard({
   testID,
