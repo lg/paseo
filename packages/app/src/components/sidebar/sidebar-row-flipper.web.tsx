@@ -6,16 +6,23 @@ import {
   sidebarFlipKey,
 } from "@/components/sidebar/sidebar-row-flip";
 
-export const SIDEBAR_ROWS_FLIP = true;
+/** An archived row slides from the list onto an open Archived stack, see `sidebarFlipKey`. */
+export const SIDEBAR_ROWS_SLIDE_INTO_DRAWERS = true;
 
 const MOVE_ANIMATION_ID = "sidebar-row-flip-move";
 const TIMING: KeyframeAnimationOptions = { duration: 200, easing: "cubic-bezier(0.2, 0, 0, 1)" };
 
+/**
+ * The rows on screen. Rows in a closed drawer are left out: they have no position, and a row that
+ * leaves for one collapses in place instead of sliding.
+ */
 function findRows(): Map<string, HTMLElement> {
   const rows = new Map<string, HTMLElement>();
   for (const element of document.querySelectorAll<HTMLElement>('[data-testid^="sidebar-"]')) {
     const testID = element.dataset.testid;
-    if (testID && isSidebarFlipRow(testID)) rows.set(sidebarFlipKey(testID), element);
+    if (testID && isSidebarFlipRow(testID) && element.getClientRects().length > 0) {
+      rows.set(sidebarFlipKey(testID), element);
+    }
   }
   return rows;
 }
@@ -80,3 +87,15 @@ export class SidebarRowFlipper extends Component<SidebarRowFlipperProps> {
     return this.props.children;
   }
 }
+
+/** Web finds rows by testID, so the native row wrappers render nothing of their own. */
+export function SidebarFlipRow({ children }: { flipKey: string; children: ReactNode }) {
+  return children;
+}
+
+export function SidebarDrawerRows({ children }: { children: ReactNode }) {
+  return children;
+}
+
+/** Native only: a drag's reorder on web goes through the same flip as any other change. */
+export function skipNextSidebarRowFlip(): void {}
