@@ -21,7 +21,8 @@ import type { ShortcutKey } from "@/utils/format-shortcut";
 import { useTopBand } from "@/window-layout";
 import { usePanelStore } from "@/stores/panel-store";
 import { useHasVerticalBarRail, VerticalBarRail } from "@/vertical-bar/rail";
-import { useIsSidebarOpen, useSidebarRailItems } from "@/vertical-bar/sidebar-rail";
+import { useIsSidebarOpen, useSidebarRailGroups } from "@/vertical-bar/sidebar-rail";
+import { toolbarGroupBreak } from "@/vertical-bar/toolbar-menu";
 
 const ThemedArrowLeft = withUnistyles(ArrowLeft);
 
@@ -126,11 +127,15 @@ export function CompactHeader({
   );
 }
 
-/** The header's navigation button in the vertical bar, or the sidebar's buttons while it's open. */
+/**
+ * The header's buttons in the vertical bar. A menu screen (home, New Workspace) keeps the sidebar's
+ * buttons there whether or not the sidebar is open, so new workspace, search and settings stay one
+ * tap away. A back screen shows its back button, or the sidebar's buttons while it's open.
+ */
 function CompactHeaderRail({
   navigation,
   onBack,
-  actions,
+  actions = [],
 }: {
   navigation: "menu" | "back";
   onBack?: () => void;
@@ -138,25 +143,35 @@ function CompactHeaderRail({
 }) {
   const { t } = useTranslation();
   const sidebarOpen = useIsSidebarOpen();
-  const sidebarItems = useSidebarRailItems();
   const toggleAgentList = usePanelStore((state) => state.toggleAgentListForLayout);
   const handleToggleSidebar = useCallback(
     () => toggleAgentList({ isCompact: true }),
     [toggleAgentList],
   );
+  const menuToggle = (
+    <Stack.Toolbar.Button
+      key="sidebar-toggle"
+      icon="sidebar.leading"
+      selected={sidebarOpen}
+      onPress={handleToggleSidebar}
+    >
+      {t("shell.menu.toggleSidebar")}
+    </Stack.Toolbar.Button>
+  );
+  const { main, footer } = useSidebarRailGroups({
+    toggle: navigation === "menu" ? menuToggle : undefined,
+  });
   const handleBack = useCallback(() => (onBack ? onBack() : router.back()), [onBack]);
-  if (sidebarOpen) return <VerticalBarRail>{sidebarItems}</VerticalBarRail>;
+  const footerGap = toolbarGroupBreak("footer-gap");
+  if (sidebarOpen) return <VerticalBarRail>{[...main, footerGap, ...footer]}</VerticalBarRail>;
+  if (navigation === "menu") {
+    return <VerticalBarRail>{[...main, ...actions, footerGap, ...footer]}</VerticalBarRail>;
+  }
   return (
     <VerticalBarRail>
-      {navigation === "menu" ? (
-        <Stack.Toolbar.Button icon="sidebar.leading" onPress={handleToggleSidebar}>
-          {t("shell.menu.toggleSidebar")}
-        </Stack.Toolbar.Button>
-      ) : (
-        <Stack.Toolbar.Button icon="chevron.backward" onPress={handleBack}>
-          {t("common.actions.back")}
-        </Stack.Toolbar.Button>
-      )}
+      <Stack.Toolbar.Button icon="chevron.backward" onPress={handleBack}>
+        {t("common.actions.back")}
+      </Stack.Toolbar.Button>
       {actions}
     </VerticalBarRail>
   );
