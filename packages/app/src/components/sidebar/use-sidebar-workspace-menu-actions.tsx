@@ -1,5 +1,9 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import {
+  collapseSidebarRow,
+  restoreSidebarRow,
+} from "@/components/sidebar/use-sidebar-row-exit-animation";
 import { useToast } from "@/contexts/toast-context";
 import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
@@ -39,7 +43,6 @@ interface UseSidebarWorkspaceMenuActionsInput {
   canCopyBranchName: boolean;
   /** Absent → the host can't pin, and the menu leaves the row out. */
   onToggleWorkspacePin?: ToggleSidebarWorkspacePin;
-  beforeHide?: () => Promise<void>;
   /**
    * A sidebar row renames in place where the layout allows and draws `titleEditor` over its title.
    * The header has no row to edit in, so it always renames in the dialog.
@@ -51,14 +54,14 @@ interface UseSidebarWorkspaceMenuActionsInput {
  * Every workspace action the sidebar kebab, the sidebar context menu and the workspace header ⋯
  * offer, built once so the three menus can't drift. The rename dialog outlives the menu that opened
  * it, so the caller renders `renameModal` outside the menu. `titleEditor` replaces a row's title
- * while it is renamed in place.
+ * while it is renamed in place. Archiving, deleting and snoozing collapse the workspace's sidebar
+ * row first, whichever menu they come from.
  */
 export function useSidebarWorkspaceMenuActions({
   workspace,
   selected,
   canCopyBranchName,
   onToggleWorkspacePin,
-  beforeHide,
   renameSurface = "row",
 }: UseSidebarWorkspaceMenuActionsInput): {
   actions: SidebarWorkspaceMenuActions;
@@ -88,6 +91,10 @@ export function useSidebarWorkspaceMenuActions({
     workspace.workspaceId,
     (descriptor) => descriptor.projectId,
   );
+  const collapseIntoArchived = useCallback(
+    () => collapseSidebarRow(workspace.workspaceKey, "archived"),
+    [workspace.workspaceKey],
+  );
   const archiveController = useWorkspaceArchive({
     serverId: workspace.serverId,
     workspaceId: workspace.workspaceId,
@@ -98,7 +105,7 @@ export function useSidebarWorkspaceMenuActions({
     diffStat: workspace.diffStat,
     onArchiveStarted: redirectAfterArchive,
     onSetHiding: setIsHidingWorkspace,
-    beforeHide,
+    beforeHide: collapseIntoArchived,
   });
 
   const handleArchive = useCallback(() => {
@@ -133,9 +140,13 @@ export function useSidebarWorkspaceMenuActions({
   const canSnooze =
     supportsSnooze && workspace.statusBucket === "done" && workspace.pinnedAt == null;
   const handleSnooze = useCallback(
-    (until: Date) =>
-      snooze({ serverId: workspace.serverId, workspaceId: workspace.workspaceId }, until),
-    [snooze, workspace.serverId, workspace.workspaceId],
+    (until: Date) => {
+      const { serverId, workspaceId, workspaceKey } = workspace;
+      void collapseSidebarRow(workspaceKey, "scheduled").then(() =>
+        snooze({ serverId, workspaceId }, until, () => restoreSidebarRow(workspaceKey)),
+      );
+    },
+    [snooze, workspace],
   );
 
   const archiveShortcutKeys = useShortcutKeys("archive-workspace");

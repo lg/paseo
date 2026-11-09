@@ -20,6 +20,12 @@ describe("archived sidebar rows", () => {
     );
     expect(sidebarFlipKey("sidebar-status-group-done")).toBe("sidebar-status-group-done");
   });
+
+  it("flip snoozed rows under their own key, so they fade into Scheduled instead of sliding", () => {
+    expect(isSidebarFlipRow("sidebar-snoozed-row-srv:wks_1")).toBe(true);
+    expect(isSidebarFlipRow("sidebar-snoozed-kebab-srv:wks_1")).toBe(false);
+    expect(sidebarFlipKey("sidebar-snoozed-row-srv:wks_1")).toBe("sidebar-snoozed-row-srv:wks_1");
+  });
 });
 
 describe("RemovedRowMemory", () => {

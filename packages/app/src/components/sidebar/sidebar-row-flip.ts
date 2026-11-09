@@ -3,7 +3,7 @@
  * rows themselves match, never a container around them, so no row is moved twice.
  */
 const FLIP_ROW_TEST_ID =
-  /^sidebar-(?:workspace-row|archived-row|archived-day|status-group-show-more)-|^sidebar-status-group-(?!rows-)|^sidebar-(?:pinned-section-header|pinned-show-more)$/;
+  /^sidebar-(?:workspace-row|archived-row|snoozed-row|archived-day|status-group-show-more)-|^sidebar-status-group-(?!rows-)|^sidebar-(?:pinned-section-header|pinned-show-more)$/;
 
 export function isSidebarFlipRow(testID: string): boolean {
   return FLIP_ROW_TEST_ID.test(testID);
@@ -11,7 +11,8 @@ export function isSidebarFlipRow(testID: string): boolean {
 
 /**
  * The key a row is tracked by across commits. An archived row shares its live row's key, so
- * archiving slides the row from its spot in the list into the archived stack.
+ * archiving slides the row from its spot in the list into the archived stack. A snoozed row keeps
+ * its own: Scheduled sorts by wake time, so a slide would cross the rows around it.
  */
 export function sidebarFlipKey(testID: string): string {
   return testID.replace(/^sidebar-archived-row-/, "sidebar-workspace-row-");
@@ -70,6 +71,36 @@ export function planSidebarRowFlip(
       plan.enters.push(key);
     } else if (Math.abs(previousTop - top) >= 1) {
       plan.moves.push({ key, offsetY: previousTop - top });
+    }
+  }
+  return plan;
+}
+
+/** Where a native row was drawn, and whether it sits in a drawer. */
+export interface NativeSidebarRowSpot {
+  top: number;
+  inDrawer: boolean;
+}
+
+/**
+ * The native flipper's plan. List rows move like on web. Rows in a drawer only fade in when they
+ * arrive, from the list or from nowhere, since the drawer eases its own frame and a slide on top of
+ * that would move them twice. A row leaving a drawer for the list fades in too.
+ */
+export function planNativeSidebarRowFlip(
+  before: ReadonlyMap<string, NativeSidebarRowSpot>,
+  after: ReadonlyMap<string, NativeSidebarRowSpot>,
+): SidebarRowFlipPlan {
+  const plan: SidebarRowFlipPlan = { moves: [], enters: [] };
+  if (before.size === 0) return plan;
+  for (const [key, spot] of after) {
+    const previous = before.get(key);
+    if (spot.inDrawer) {
+      if (!previous?.inDrawer) plan.enters.push(key);
+    } else if (!previous || previous.inDrawer) {
+      plan.enters.push(key);
+    } else if (Math.abs(previous.top - spot.top) >= 1) {
+      plan.moves.push({ key, offsetY: previous.top - spot.top });
     }
   }
   return plan;
