@@ -46,9 +46,25 @@ function useOpenWithMenu(
   return useMemo(() => {
     if (!choice || !openWith) return { trigger: null, pages: NO_PAGES };
     const title = t("panels.file.filePanels.openWith");
+    // The row carries the panel the file is open in, like every row that picks a setting.
+    const active = openWith.candidates.find((panel) => panel.id === openWith.activePanelId);
+    // Built inside the memo with the rest of the menu, once per change of the choice.
+    // oxlint-disable-next-line react-perf/jsx-no-jsx-as-prop
+    const activeIcon = active ? (
+      <ThemedPanelIcon
+        icon={filePanelIcon(active)}
+        size={MENU_ICON_SIZE}
+        uniProps={mutedIconMapping}
+      />
+    ) : null;
     return {
       trigger: (
-        <MenuSubTrigger id={OPEN_WITH_PAGE_ID} testID={`${testIDBase}-open-with`}>
+        <MenuSubTrigger
+          id={OPEN_WITH_PAGE_ID}
+          testID={`${testIDBase}-open-with`}
+          value={active ? filePanelOptionLabel(t, active) : undefined}
+          leading={activeIcon}
+        >
           {title}
         </MenuSubTrigger>
       ),

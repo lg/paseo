@@ -29,6 +29,7 @@ import type { AgentMode } from "@getpaseo/protocol/agent-types";
 import type { AgentProviderDefinition } from "@getpaseo/protocol/provider-manifest";
 import { getAgentModeIcon, getAgentModeOptionIcon } from "@/agent-controls/icons";
 import { DensityIcon } from "@/components/ui/density-icon";
+import { nativeMenuIcon } from "@/components/ui/menu/menu-native";
 interface ModeComboboxOptionProps {
   option: ComboboxOption;
   selected: boolean;
@@ -104,9 +105,18 @@ export function AgentModeControl({
   const Icon = getAgentModeIcon(provider, selectedMode?.id ?? "", providerDefinitions);
   const selectedModeLabel = selectedMode ? formatAgentModeLabel(selectedMode) : "";
 
+  // Each mode carries its icon into the native menu too, as the model and thinking menus do.
   const allOptions = useMemo<ComboboxOption[]>(
-    () => modeOptions.map((m) => ({ id: m.id, label: formatAgentModeLabel(m) })),
-    [modeOptions],
+    () =>
+      modeOptions.map((m) => {
+        const ModeIcon = getAgentModeOptionIcon(provider, m.id, providerDefinitions);
+        return {
+          id: m.id,
+          label: formatAgentModeLabel(m),
+          image: ModeIcon ? nativeMenuIcon(<ModeIcon size={16} color="#000" />) : undefined,
+        };
+      }),
+    [modeOptions, provider, providerDefinitions],
   );
   const options = useMemo<ComboboxOption[]>(() => {
     const q = normalizeSearchQuery(searchQuery);

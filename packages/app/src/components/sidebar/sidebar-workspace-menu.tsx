@@ -36,7 +36,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { Shortcut } from "@/components/ui/shortcut";
-import type { MenuPageDefinition } from "@/components/ui/menu";
+import { MenuSeparator, type MenuPageDefinition } from "@/components/ui/menu";
 import { OpenInFileManagerMenuItem } from "@/workspace/open-in-file-manager/menu-item";
 import { resolveSidebarWorkspaceAccessibilityLabel } from "@/components/sidebar/sidebar-workspace-title";
 import { bySizing } from "@/components/ui/control-geometry";
@@ -172,59 +172,105 @@ function WorkspaceMenuItem({
   return <DropdownMenuItem {...props}>{children}</DropdownMenuItem>;
 }
 
+type GroupProps = SidebarWorkspaceMenuItemsProps & { surface: MenuSurface };
+
 export function SidebarWorkspaceMenuItems({
+  beforeDelete,
+  ...props
+}: GroupProps & {
+  /** Rows of the surface's own, after the shared groups and before Delete, which stays last. */
+  beforeDelete?: ReactNode;
+}): ReactNode {
+  const {
+    onArchive,
+    onSnooze,
+    onRename,
+    onMarkAsRead,
+    onMarkAsUnread,
+    onTogglePin,
+    onSelectWorkspace,
+  } = props;
+  const { serverId, workspaceId, onCopyBranchName, onCopyPath, openInFileManagerPath } = props;
+  // Four groups, separated where there's a row on both sides: what to do with the workspace, how
+  // it sits in the list, copying its details, and deleting it.
+  const groups = [
+    Boolean(onArchive || onSnooze || onRename),
+    Boolean(
+      onMarkAsRead || onMarkAsUnread || onTogglePin || onSelectWorkspace || (serverId && workspaceId),
+    ),
+    Boolean(onCopyBranchName || onCopyPath || openInFileManagerPath),
+  ];
+  const separatorBefore = (index: number) =>
+    groups.slice(0, index).some(Boolean) ? <MenuSeparator /> : null;
+  return (
+    <>
+      <WorkspaceActionRows {...props} />
+      {groups[1] ? separatorBefore(1) : null}
+      <WorkspaceListRows {...props} />
+      {groups[2] ? separatorBefore(2) : null}
+      <WorkspaceCopyRows {...props} />
+      {beforeDelete ? (
+        <>
+          {separatorBefore(3)}
+          {beforeDelete}
+        </>
+      ) : null}
+      {props.onDelete ? (
+        <>
+          {beforeDelete ? <MenuSeparator /> : separatorBefore(3)}
+          <WorkspaceMenuItem
+            surface={props.surface}
+            testID={`sidebar-workspace-menu-delete-${props.workspaceKey}`}
+            leading={deleteLeadingIcon}
+            destructive
+            disabled={props.archiveStatus === "pending"}
+            onSelect={props.onDelete}
+          >
+            Delete
+          </WorkspaceMenuItem>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/** Archive, Snooze and Rename. */
+function WorkspaceActionRows({
   surface,
   workspaceKey,
-  serverId,
-  workspaceId,
-  onCopyPath,
-  onCopyBranchName,
-  onRename,
-  onMarkAsRead,
-  onMarkAsUnread,
-  onSelectWorkspace,
   onArchive,
   archiveLabel,
   archiveStatus,
   archivePendingLabel,
   archiveShortcutKeys,
-  onDelete,
-  isPinned,
-  onTogglePin,
   onSnooze,
-  openInFileManagerPath,
-}: SidebarWorkspaceMenuItemsProps & { surface: MenuSurface }): ReactNode {
+  onRename,
+}: GroupProps) {
   const { t } = useTranslation();
   const archiveTrailing = useMemo(
     () => (archiveShortcutKeys ? <Shortcut chord={archiveShortcutKeys} /> : null),
     [archiveShortcutKeys],
   );
-  const labelLeading = useMemo(
-    () => <ThemedTag size={14} uniProps={foregroundMutedColorMapping} />,
-    [],
-  );
-
   return (
     <>
-      {onCopyPath ? (
+      {onArchive ? (
         <WorkspaceMenuItem
           surface={surface}
-          testID={`sidebar-workspace-menu-copy-path-${workspaceKey}`}
-          leading={copyLeadingIcon}
-          onSelect={onCopyPath}
+          testID={`sidebar-workspace-menu-archive-${workspaceKey}`}
+          leading={archiveLeadingIcon}
+          trailing={archiveTrailing}
+          status={archiveStatus}
+          pendingLabel={archivePendingLabel}
+          onSelect={onArchive}
         >
-          {t("sidebar.workspace.actions.copyPath")}
+          {archiveLabel ?? t("sidebar.workspace.actions.archive")}
         </WorkspaceMenuItem>
       ) : null}
-      {onCopyBranchName ? (
-        <WorkspaceMenuItem
-          surface={surface}
-          testID={`sidebar-workspace-menu-copy-branch-name-${workspaceKey}`}
-          leading={copyLeadingIcon}
-          onSelect={onCopyBranchName}
-        >
-          {t("sidebar.workspace.actions.copyBranchName")}
-        </WorkspaceMenuItem>
+      {onSnooze ? (
+        <SnoozeMenuSubTrigger
+          label={t("workspaceSnooze.title")}
+          testID={`sidebar-workspace-menu-snooze-${workspaceKey}`}
+        />
       ) : null}
       {onRename ? (
         <WorkspaceMenuItem
@@ -236,6 +282,29 @@ export function SidebarWorkspaceMenuItems({
           {t("sidebar.workspace.actions.rename")}
         </WorkspaceMenuItem>
       ) : null}
+    </>
+  );
+}
+
+/** Mark as read or unread, Pin and Labels. */
+function WorkspaceListRows({
+  surface,
+  workspaceKey,
+  serverId,
+  workspaceId,
+  onMarkAsRead,
+  onMarkAsUnread,
+  isPinned,
+  onTogglePin,
+  onSelectWorkspace,
+}: GroupProps) {
+  const { t } = useTranslation();
+  const labelLeading = useMemo(
+    () => <ThemedTag size={14} uniProps={foregroundMutedColorMapping} />,
+    [],
+  );
+  return (
+    <>
       {onMarkAsRead ? (
         <WorkspaceMenuItem
           surface={surface}
@@ -275,11 +344,6 @@ export function SidebarWorkspaceMenuItems({
           {t("workspaceLabels.title")}
         </DropdownMenuSubTrigger>
       ) : null}
-      <OpenInFileManagerMenuItem
-        surface={surface}
-        path={openInFileManagerPath}
-        testID={`sidebar-workspace-menu-open-folder-${workspaceKey}`}
-      />
       {onSelectWorkspace ? (
         <WorkspaceMenuItem
           surface={surface}
@@ -290,36 +354,46 @@ export function SidebarWorkspaceMenuItems({
           {t("sidebar.workspace.actions.select")}
         </WorkspaceMenuItem>
       ) : null}
-      {onSnooze ? (
-        <SnoozeMenuSubTrigger
-          label={t("workspaceSnooze.title")}
-          testID={`sidebar-workspace-menu-snooze-${workspaceKey}`}
-        />
-      ) : null}
-      {onArchive ? (
+    </>
+  );
+}
+
+/** Copy branch name, Copy path and Open in file manager. */
+function WorkspaceCopyRows({
+  surface,
+  workspaceKey,
+  onCopyBranchName,
+  onCopyPath,
+  openInFileManagerPath,
+}: GroupProps) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {onCopyBranchName ? (
         <WorkspaceMenuItem
           surface={surface}
-          testID={`sidebar-workspace-menu-archive-${workspaceKey}`}
-          leading={archiveLeadingIcon}
-          trailing={archiveTrailing}
-          status={archiveStatus}
-          pendingLabel={archivePendingLabel}
-          onSelect={onArchive}
+          testID={`sidebar-workspace-menu-copy-branch-name-${workspaceKey}`}
+          leading={copyLeadingIcon}
+          onSelect={onCopyBranchName}
         >
-          {archiveLabel ?? t("sidebar.workspace.actions.archive")}
+          {t("sidebar.workspace.actions.copyBranchName")}
         </WorkspaceMenuItem>
       ) : null}
-      {onDelete ? (
+      {onCopyPath ? (
         <WorkspaceMenuItem
           surface={surface}
-          testID={`sidebar-workspace-menu-delete-${workspaceKey}`}
-          leading={deleteLeadingIcon}
-          disabled={archiveStatus === "pending"}
-          onSelect={onDelete}
+          testID={`sidebar-workspace-menu-copy-path-${workspaceKey}`}
+          leading={copyLeadingIcon}
+          onSelect={onCopyPath}
         >
-          Delete
+          {t("sidebar.workspace.actions.copyPath")}
         </WorkspaceMenuItem>
       ) : null}
+      <OpenInFileManagerMenuItem
+        surface={surface}
+        path={openInFileManagerPath}
+        testID={`sidebar-workspace-menu-open-folder-${workspaceKey}`}
+      />
     </>
   );
 }

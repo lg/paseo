@@ -31,6 +31,8 @@ import type { Theme } from "@/styles/theme";
 import { HEADER_CONTROL_HEIGHT } from "@/components/ui/control-geometry";
 import { extraMutedIconColorMapping } from "@/components/ui/icon-color";
 import { ExitCodeBadge, routeLabelKey, ScriptIcon } from "./script-marks";
+import { useWorkspaceScriptsMenuPages } from "./workspace-scripts-menu-pages";
+import { NATIVE_MENUS } from "@/components/ui/menu";
 import { scriptToneColorMapping } from "./script-status";
 import type { WorkspaceScriptActions } from "./use-workspace-script-actions";
 
@@ -445,7 +447,76 @@ function ScriptRow({
   );
 }
 
-export function WorkspaceScriptsButton({
+/**
+ * The header's Scripts button. Its popover lists each script with its controls in the row; where
+ * menus are native (iOS) the same actions open as the compact menu's script pages instead, since
+ * a native menu can't hold those rows.
+ */
+export function WorkspaceScriptsButton(props: WorkspaceScriptsButtonProps): ReactElement | null {
+  return NATIVE_MENUS ? <NativeScriptsButton {...props} /> : <ScriptsPopoverButton {...props} />;
+}
+
+function NativeScriptsButton({
+  actions,
+  scripts,
+  liveTerminalIds = NO_TERMINALS,
+  onViewTerminal,
+  onOpenUrlInBrowserTab,
+  hideLabels,
+}: WorkspaceScriptsButtonProps): ReactElement | null {
+  const { t } = useTranslation();
+  const menu = useWorkspaceScriptsMenuPages({
+    actions,
+    scripts,
+    liveTerminalIds,
+    onViewTerminal: onViewTerminal ?? noop,
+    onOpenUrlInBrowserTab: onOpenUrlInBrowserTab ?? noop,
+  });
+  if (scripts.length === 0) return null;
+  return (
+    <View style={styles.row}>
+      <View style={styles.splitButton}>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            testID="workspace-scripts-button"
+            style={styles.splitButtonPrimary}
+            accessibilityRole="button"
+            accessibilityLabel={t("workspace.scripts.accessibility.trigger")}
+          >
+            <ScriptsTriggerContent scripts={scripts} hideLabels={hideLabels} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent pages={menu.pages}>{menu.list}</DropdownMenuContent>
+        </DropdownMenu>
+      </View>
+    </View>
+  );
+}
+
+const NO_TERMINALS: string[] = [];
+
+function noop() {}
+
+function ScriptsTriggerContent({
+  scripts,
+  hideLabels,
+}: {
+  scripts: WorkspaceDescriptor["scripts"];
+  hideLabels?: boolean;
+}): ReactElement {
+  const { t } = useTranslation();
+  // The trigger only says whether anything runs; health is for the rows inside.
+  const hasAnyRunning = scripts.some((s) => s.lifecycle === "running");
+  const triggerPlayMapping = scriptToneColorMapping(hasAnyRunning ? "running" : "idle");
+  return (
+    <View style={styles.splitButtonContent}>
+      <ThemedPlay size={14} uniProps={triggerPlayMapping} {...playFillTransparent} />
+      {!hideLabels && <Text style={styles.splitButtonText}>{t("workspace.scripts.title")}</Text>}
+      <ThemedChevronDown size={16} uniProps={extraMutedIconColorMapping} />
+    </View>
+  );
+}
+
+function ScriptsPopoverButton({
   actions,
   scripts,
   liveTerminalIds = [],
@@ -468,10 +539,6 @@ export function WorkspaceScriptsButton({
     return null;
   }
 
-  // The trigger only says whether anything runs; health is for the rows inside.
-  const hasAnyRunning = scripts.some((s) => s.lifecycle === "running");
-  const triggerPlayMapping = scriptToneColorMapping(hasAnyRunning ? "running" : "idle");
-
   return (
     <View style={styles.row}>
       <View style={styles.splitButton}>
@@ -482,13 +549,7 @@ export function WorkspaceScriptsButton({
             accessibilityRole="button"
             accessibilityLabel={t("workspace.scripts.accessibility.trigger")}
           >
-            <View style={styles.splitButtonContent}>
-              <ThemedPlay size={14} uniProps={triggerPlayMapping} {...playFillTransparent} />
-              {!hideLabels && (
-                <Text style={styles.splitButtonText}>{t("workspace.scripts.title")}</Text>
-              )}
-              <ThemedChevronDown size={16} uniProps={extraMutedIconColorMapping} />
-            </View>
+            <ScriptsTriggerContent scripts={scripts} hideLabels={hideLabels} />
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="end"

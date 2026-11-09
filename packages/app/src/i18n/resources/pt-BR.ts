@@ -837,6 +837,7 @@ export const ptBR: TranslationResources = {
       actions: {
         moreOptions: "Mais opções",
         moreActions: "Mais ações",
+        menuTitle: "Git",
         commit: {
           label: "Commit",
           pending: "Fazendo commit...",

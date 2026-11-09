@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { Alert, Platform, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import {
@@ -24,7 +24,85 @@ export interface AdaptiveRenameModalProps {
   testID?: string;
 }
 
-export function AdaptiveRenameModal({
+/**
+ * Renaming something: a sheet with one field, or on iOS the system's own alert with a text field,
+ * which is how iOS asks for a short name.
+ */
+export function AdaptiveRenameModal(props: AdaptiveRenameModalProps) {
+  return Platform.OS === "ios" ? <RenamePrompt {...props} /> : <RenameSheet {...props} />;
+}
+
+/**
+ * The rename as a system prompt. A name that fails validation, or a save that fails, says why and
+ * asks again with what was typed.
+ */
+function RenamePrompt({
+  visible,
+  title,
+  initialValue,
+  submitLabel,
+  onClose,
+  onSubmit,
+  validate,
+  maxLength,
+}: AdaptiveRenameModalProps): null {
+  const { t } = useTranslation();
+  const latest = useRef({ onClose, onSubmit, validate, submitLabel, maxLength, title });
+  latest.current = { onClose, onSubmit, validate, submitLabel, maxLength, title };
+
+  useEffect(() => {
+    if (!visible) return;
+    function ask(value: string) {
+      Alert.prompt(
+        latest.current.title,
+        undefined,
+        [
+          { text: t("common.actions.cancel"), style: "cancel", onPress: latest.current.onClose },
+          {
+            text: latest.current.submitLabel ?? t("renameModal.rename"),
+            onPress: (typed?: string) => void submit(typed),
+          },
+        ],
+        "plain-text",
+        value,
+      );
+    }
+    function retry(message: string, value: string) {
+      Alert.alert(message, undefined, [
+        { text: t("common.actions.retry"), onPress: () => ask(value) },
+      ]);
+    }
+    async function submit(typed: string | undefined) {
+      const current = latest.current;
+      const value = (typed ?? "").slice(0, current.maxLength);
+      if (value === initialValue) {
+        current.onClose();
+        return;
+      }
+      const error = value.trim()
+        ? (current.validate?.(value) ?? null)
+        : t("common.errors.nameRequired");
+      if (error) {
+        retry(error, value);
+        return;
+      }
+      try {
+        await current.onSubmit(value);
+        current.onClose();
+      } catch (err) {
+        retry(
+          err instanceof Error && err.message ? err.message : t("common.errors.unableToSave"),
+          value,
+        );
+      }
+    }
+    ask(initialValue);
+  }, [initialValue, t, visible]);
+
+  return null;
+}
+
+function RenameSheet({
   visible,
   title,
   initialValue,

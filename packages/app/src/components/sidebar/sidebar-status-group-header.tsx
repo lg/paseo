@@ -63,7 +63,7 @@ export function SidebarStatusGroupHeader({
         {hoverAction && (isHovered || isNative) ? (
           <View style={styles.hoverActionSlot}>{hoverAction}</View>
         ) : null}
-        <Text style={styles.count}>{count}</Text>
+        <Text style={[styles.count, hoverAction ? styles.countBesideAction : null]}>{count}</Text>
       </Pressable>
     </View>
   );
@@ -125,13 +125,20 @@ const styles = StyleSheet.create((theme) => ({
     flexShrink: 1,
   },
   // No height of its own, so a button taller than the row overhangs it instead of growing it.
+  // On phones the action gets its own column: a gap, and a count column wide enough for three
+  // digits, so it doesn't shift with the count.
   hoverActionSlot: {
     height: 0,
     justifyContent: "center",
+    marginRight: { xs: theme.spacing[3], md: 0 },
+  },
+  countBesideAction: {
+    minWidth: { xs: 32, md: 0 },
+    textAlign: "right",
   },
   count: {
     color: theme.colors.foregroundExtraMuted,
-    fontSize: theme.fontSize.sm,
+    fontSize: { xs: theme.fontSize.base, md: theme.fontSize.sm },
     fontVariant: ["tabular-nums"],
     paddingRight: theme.spacing[1],
   },

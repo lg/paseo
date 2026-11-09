@@ -13,6 +13,7 @@ import {
 import { useFileExplorerActions } from "@/hooks/use-file-explorer-actions";
 import { useWindowLayout, resolveWorkspaceActionPlacement } from "@/window-layout";
 import { revealWorkspaceTab } from "@/workspace-tabs/navigation";
+import type { LayoutChangeEvent, StyleProp, ViewStyle } from "react-native";
 import { ExplorerSidebarDock } from "@/screens/workspace/explorer-sidebar";
 import { ForgeShorthandProvider } from "@/git/forge-shorthand";
 import { ExplorerFrame } from "./explorer-sidebar/frame";
@@ -49,6 +50,7 @@ import type { Theme } from "@/styles/theme";
 import invariant from "tiny-invariant";
 import { SidebarMenuToggle } from "@/components/headers/sidebar-menu-toggle";
 import { ScreenHeader } from "@/components/headers/screen-header";
+import { CompactHeader } from "@/components/headers/compact-header";
 import { MenuHeader } from "@/components/headers/menu-header";
 import { ArchivedWorkspaceAgentView } from "@/screens/workspace/archived-workspace-agent-view";
 import { FloatingHeaderLayout } from "@/components/floating-header";
@@ -56,7 +58,14 @@ import { StreamTopOverlayProvider, supportsStreamTopOverlay } from "@/agent-stre
 import {
   CompactWorkspaceHeader,
   MobileWorkspaceTabSwitcher,
+  type MobileWorkspaceTabSwitcherProps,
 } from "@/screens/workspace/compact-workspace-header";
+import { useHasVerticalBarRail } from "@/vertical-bar/rail";
+import { SidebarStripBackdrop } from "@/vertical-bar/sidebar-rail";
+import {
+  useHasWideVerticalBarRail,
+  WideWorkspaceRail,
+} from "@/screens/workspace/wide-vertical-bar-rail";
 import { WorkspaceHeaderProjectRow } from "@/screens/workspace/workspace-header-project-row";
 import { ScreenTitle } from "@/components/headers/screen-title";
 import {
@@ -220,6 +229,7 @@ import type { TerminalProfile } from "@getpaseo/protocol/messages";
 import {
   WorkspaceHeaderMenuDesktop,
   WorkspaceHeaderMenuMobile,
+  type WorkspaceHeaderMenuMobileProps,
 } from "@/screens/workspace/workspace-header-menu";
 import { PluginHeaderButtons } from "@/plugins";
 import {
@@ -232,6 +242,7 @@ import {
 import { RenderProfile } from "@/utils/render-profiler";
 import { useWorkspaceCheckoutStatus } from "@/screens/workspace/use-workspace-checkout-status";
 import { useWorkspacePullRequestDiscovery } from "@/panels/pull-request";
+import { hasVerticalStatusBar } from "@/utils/vertical-status-bar";
 
 const NO_SHEETS: readonly SheetTab[] = [];
 const WORKSPACE_FLOATING_PANEL_PORTAL_HOST_PREFIX = "workspace-floating-panels";
@@ -516,6 +527,7 @@ function WorkspaceHeaderTitleBar({
             subtitle={subtitle}
             isSubtitleDistinct={isSubtitleDistinct}
             serverId={normalizedServerId}
+            workspaceId={normalizedWorkspaceId}
           />
         </View>
       )}
@@ -532,6 +544,41 @@ function WorkspaceHeaderTitleBar({
         </View>
       )}
     </View>
+  );
+}
+
+/**
+ * The workspace header with a system bar (the iPhone Duo's inner screen): the front screen's
+ * header, since the bar holds the buttons and the header only the title, so both screens match.
+ */
+function WideRailWorkspaceHeader(props: {
+  loading: boolean;
+  title: string;
+  subtitle: string;
+  isSubtitleDistinct: boolean;
+  serverId: string;
+  workspaceId: string;
+}) {
+  const { subtitle, isSubtitleDistinct, serverId, workspaceId } = props;
+  const projectRow = useMemo(
+    () => (
+      <WorkspaceHeaderProjectRow
+        subtitle={subtitle}
+        isSubtitleDistinct={isSubtitleDistinct}
+        serverId={serverId}
+        workspaceId={workspaceId}
+      />
+    ),
+    [isSubtitleDistinct, serverId, subtitle, workspaceId],
+  );
+  return (
+    <CompactHeader
+      navigation="none"
+      title={props.title}
+      titleTestID="workspace-header-title"
+      loading={props.loading}
+      subtitle={projectRow}
+    />
   );
 }
 
@@ -1048,17 +1095,48 @@ function useLastMainPane(input: {
 function DesktopCenterColumnChrome({
   explorerOpen,
   focusModeEnabled,
+  columnStyle,
   children,
 }: {
   explorerOpen: boolean;
   focusModeEnabled: boolean;
+  columnStyle: StyleProp<ViewStyle>;
   children: ReactNode;
 }) {
   return (
     <WindowChromeRegion corners={explorerOpen && !focusModeEnabled ? "top-left" : "both"}>
-      <View style={styles.centerColumn}>{children}</View>
+      <View style={columnStyle}>{children}</View>
     </WindowChromeRegion>
   );
+}
+
+/** The pane's tab strip, unless a system bar holds the tabs. */
+function showsDesktopTabsRow(rendersPaneFallback: boolean, hasWideRail: boolean): boolean {
+  return rendersPaneFallback && !hasWideRail;
+}
+
+/**
+ * On a wide native layout with a vertical status bar, as on the iPhone Duo's inner screen, the app
+ * root leaves the bar's strip to the workspace screen. The bar carries the workspace's buttons
+ * down the strip, so the chat stops at it and centers in the room left of it. An open explorer
+ * keeps the strip.
+ */
+function useWideColumnClearOfVerticalBar(input: { isMobile: boolean; explorerOpen: boolean }) {
+  const insets = useSafeAreaInsets();
+  const besideBar =
+    isNative && !input.isMobile && !input.explorerOpen && hasVerticalStatusBar(insets);
+  const paddingRight = besideBar ? insets.right : 0;
+  return useMemo(() => [styles.centerColumn, { paddingRight }], [paddingRight]);
+}
+
+/**
+ * On a phone with a vertical status bar (the iPhone Duo's front screen) the bar carries the
+ * workspace's buttons the whole way down, so the content keeps clear of its strip.
+ */
+function useCompactColumnClearOfVerticalBar(isMobile: boolean) {
+  const insets = useSafeAreaInsets();
+  const paddingRight = isNative && isMobile && hasVerticalStatusBar(insets) ? insets.right : 0;
+  return useMemo(() => [styles.centerColumn, { paddingRight }], [paddingRight]);
 }
 
 function WorkspaceScreenContent({
@@ -3238,6 +3316,13 @@ function WorkspaceScreenContent({
     workspaceKey: persistenceKey,
   });
 
+  const explorerSidebarToggleLabel = isExplorerSidebarShowing
+    ? t("workspace.tabs.explorerSidebar.close")
+    : t("workspace.tabs.explorerSidebar.open");
+  const explorerSidebarToggleAccessibilityState = useMemo(
+    () => ({ expanded: isExplorerSidebarShowing }),
+    [isExplorerSidebarShowing],
+  );
   const explorerControls = useWorkspaceExplorerControls({
     hasWorkspace: !!workspaceDirectory,
     compact: isMobile,
@@ -3245,38 +3330,42 @@ function WorkspaceScreenContent({
     expanded: isExplorerSidebarShowing,
     onToggle: handleToggleExplorerSidebar,
   });
+  // A wide screen with a vertical bar (the iPhone Duo's inner screen) puts these in the bar.
+  const hasWideRail = useHasWideVerticalBarRail(isMobile);
   const headerRight = useMemo(
-    () => (
-      <View style={styles.headerRight}>
-        <PluginHeaderButtons serverId={normalizedServerId} workspaceId={normalizedWorkspaceId} />
-        {workspaceDescriptor && workspaceDescriptor.scripts.length > 0 ? (
-          <WorkspaceScriptsButton
-            actions={scriptActions}
-            scripts={workspaceDescriptor.scripts}
-            liveTerminalIds={liveTerminalIds}
-            onViewTerminal={handleViewScriptTerminal}
-            onOpenUrlInBrowserTab={handleOpenUrlInBrowserTab}
-            hideLabels
-          />
-        ) : null}
-        {workspaceDirectory ? (
-          <WorkspaceOpenInEditorButton
-            serverId={normalizedServerId}
-            cwd={workspaceDirectory}
-            projectId={workspaceDescriptor?.projectId ?? null}
-            activeFile={activeFileLocation}
-            hideLabels
-          />
-        ) : null}
-        {workspaceDirectory ? (
-          <>
-            <WorkspaceActions serverId={normalizedServerId} cwd={workspaceDirectory} />
-            {workspaceActionsInBar ? null : explorerControls.headerAction}
-          </>
-        ) : null}
-      </View>
-    ),
+    () =>
+      hasWideRail ? null : (
+        <View style={styles.headerRight}>
+          <PluginHeaderButtons serverId={normalizedServerId} workspaceId={normalizedWorkspaceId} />
+          {workspaceDescriptor && workspaceDescriptor.scripts.length > 0 ? (
+            <WorkspaceScriptsButton
+              actions={scriptActions}
+              scripts={workspaceDescriptor.scripts}
+              liveTerminalIds={liveTerminalIds}
+              onViewTerminal={handleViewScriptTerminal}
+              onOpenUrlInBrowserTab={handleOpenUrlInBrowserTab}
+              hideLabels
+            />
+          ) : null}
+          {workspaceDirectory ? (
+            <WorkspaceOpenInEditorButton
+              serverId={normalizedServerId}
+              cwd={workspaceDirectory}
+              projectId={workspaceDescriptor?.projectId ?? null}
+              activeFile={activeFileLocation}
+              hideLabels
+            />
+          ) : null}
+          {workspaceDirectory ? (
+            <>
+              <WorkspaceActions serverId={normalizedServerId} cwd={workspaceDirectory} />
+              {workspaceActionsInBar ? null : explorerControls.headerAction}
+            </>
+          ) : null}
+        </View>
+      ),
     [
+      hasWideRail,
       workspaceDescriptor,
       normalizedServerId,
       normalizedWorkspaceId,
@@ -3322,45 +3411,57 @@ function WorkspaceScreenContent({
       `${WORKSPACE_FLOATING_PANEL_PORTAL_HOST_PREFIX}:${normalizedServerId}:${normalizedWorkspaceId}`,
     [normalizedServerId, normalizedWorkspaceId],
   );
-  const renderWorkspaceScreenHeader = useCallback(
-    () =>
-      showScreenHeader ? (
-        <ScreenHeader
-          left={
-            <>
-              <SidebarMenuToggle />
-              <WorkspaceHeaderTitleBar
-                isLoading={isWorkspaceHeaderLoading}
-                title={workspaceHeaderTitle}
-                subtitle={workspaceHeaderSubtitle}
-                isSubtitleDistinct={isWorkspaceHeaderSubtitleDistinct}
-                normalizedServerId={normalizedServerId}
-                normalizedWorkspaceId={normalizedWorkspaceId}
-                showWorkspaceSetup={showWorkspaceSetup}
-                importAgentDisabled={!canOpenImportSheet}
-                onOpenImportSheet={openImportSheet}
-                onOpenSetupTab={handleOpenSetupTab}
-              />
-            </>
-          }
-          right={headerRight}
+  const renderWorkspaceScreenHeader = useCallback(() => {
+    if (!showScreenHeader) return null;
+    if (hasWideRail) {
+      return (
+        <WideRailWorkspaceHeader
+          loading={isWorkspaceHeaderLoading}
+          title={workspaceHeaderTitle}
+          subtitle={workspaceHeaderSubtitle}
+          isSubtitleDistinct={isWorkspaceHeaderSubtitleDistinct}
+          serverId={normalizedServerId}
+          workspaceId={normalizedWorkspaceId}
         />
-      ) : null,
-    [
-      canOpenImportSheet,
-      handleOpenSetupTab,
-      headerRight,
-      isWorkspaceHeaderLoading,
-      normalizedServerId,
-      normalizedWorkspaceId,
-      openImportSheet,
-      showScreenHeader,
-      showWorkspaceSetup,
-      workspaceHeaderSubtitle,
-      workspaceHeaderTitle,
-      isWorkspaceHeaderSubtitleDistinct,
-    ],
-  );
+      );
+    }
+    return (
+      <ScreenHeader
+        left={
+          <>
+            <SidebarMenuToggle />
+            <WorkspaceHeaderTitleBar
+              isLoading={isWorkspaceHeaderLoading}
+              title={workspaceHeaderTitle}
+              subtitle={workspaceHeaderSubtitle}
+              isSubtitleDistinct={isWorkspaceHeaderSubtitleDistinct}
+              normalizedServerId={normalizedServerId}
+              normalizedWorkspaceId={normalizedWorkspaceId}
+              showWorkspaceSetup={showWorkspaceSetup}
+              importAgentDisabled={!canOpenImportSheet}
+              onOpenImportSheet={openImportSheet}
+              onOpenSetupTab={handleOpenSetupTab}
+            />
+          </>
+        }
+        right={headerRight}
+      />
+    );
+  }, [
+    canOpenImportSheet,
+    handleOpenSetupTab,
+    hasWideRail,
+    headerRight,
+    isWorkspaceHeaderLoading,
+    normalizedServerId,
+    normalizedWorkspaceId,
+    openImportSheet,
+    showScreenHeader,
+    showWorkspaceSetup,
+    workspaceHeaderSubtitle,
+    workspaceHeaderTitle,
+    isWorkspaceHeaderSubtitleDistinct,
+  ]);
   const compactHeaderScripts = useMemo(
     () => ({
       actions: scriptActions,
@@ -3376,6 +3477,81 @@ function WorkspaceScreenContent({
       handleViewScriptTerminal,
       handleOpenUrlInBrowserTab,
     ],
+  );
+  const compactTabSwitcher = useMemo<MobileWorkspaceTabSwitcherProps>(
+    () => ({
+      tabs,
+      activeTabKey,
+      normalizedServerId,
+      normalizedWorkspaceId,
+      onSelectSwitcherTab: handleSelectSwitcherTab,
+      createTerminalDisabled,
+      onCreateDraftTab: handleCreateDraftTab,
+      onCreateTerminal: handleCreateTerminal,
+      onCopyResumeCommand: handleCopyResumeCommand,
+      onCopyAgentId: handleCopyAgentId,
+      onCopyTerminalId: handleCopyTerminalId,
+      onCopyFilePath: handleCopyFilePath,
+      onReloadAgent: handleReloadAgent,
+      onRenameTab: handleRenameTab,
+      onCloseTab: handleCloseTabById,
+      onCloseTabsAbove: handleCloseTabsToLeft,
+      onCloseTabsBelow: handleCloseTabsToRight,
+      onCloseOtherTabs: handleCloseOtherTabs,
+    }),
+    [
+      activeTabKey,
+      createTerminalDisabled,
+      handleCloseOtherTabs,
+      handleCloseTabById,
+      handleCloseTabsToLeft,
+      handleCloseTabsToRight,
+      handleCopyAgentId,
+      handleCopyFilePath,
+      handleCopyResumeCommand,
+      handleCopyTerminalId,
+      handleCreateDraftTab,
+      handleCreateTerminal,
+      handleReloadAgent,
+      handleRenameTab,
+      handleSelectSwitcherTab,
+      normalizedServerId,
+      normalizedWorkspaceId,
+      tabs,
+    ],
+  );
+  const compactWorkspaceMenu = useMemo<WorkspaceHeaderMenuMobileProps>(
+    () => ({
+      serverId: normalizedServerId,
+      workspaceId: normalizedWorkspaceId,
+      scripts: compactHeaderScripts,
+      showWorkspaceSetup,
+      showCreateBrowserTab,
+      createTerminalDisabled,
+      importAgentDisabled: !canOpenImportSheet,
+      onCreateTerminalWithProfile: handleCreateTerminalWithProfile,
+      onCreateBrowser: handleCreateBrowserTab,
+      onOpenImportSheet: openImportSheet,
+      onOpenSetupTab: handleOpenSetupTab,
+    }),
+    [
+      canOpenImportSheet,
+      compactHeaderScripts,
+      createTerminalDisabled,
+      handleCreateBrowserTab,
+      handleCreateTerminalWithProfile,
+      handleOpenSetupTab,
+      normalizedServerId,
+      normalizedWorkspaceId,
+      openImportSheet,
+      showCreateBrowserTab,
+      showWorkspaceSetup,
+    ],
+  );
+  const hasVerticalBarRail = useHasVerticalBarRail();
+  const compactRail = useMemo(
+    () => ({ tabSwitcher: compactTabSwitcher, workspaceMenu: compactWorkspaceMenu }),
+    [compactTabSwitcher, compactWorkspaceMenu],
   );
   const renderWorkspaceTabSwitcher = useCallback(
     ({
@@ -3441,6 +3617,13 @@ function WorkspaceScreenContent({
           subtitle={workspaceHeaderSubtitle}
           isSubtitleDistinct={isWorkspaceHeaderSubtitleDistinct}
           serverId={normalizedServerId}
+          onToggleExplorer={handleToggleExplorerSidebar}
+          explorerToggleLabel={explorerSidebarToggleLabel}
+          explorerToggleAccessibilityState={explorerSidebarToggleAccessibilityState}
+          workspaceId={normalizedWorkspaceId}
+          verticalBar={(hasVerticalBarRail || hasWideRail) && !actionsOnly}
+          isFocused={isRouteFocused}
+          rail={hasVerticalBarRail && !actionsOnly ? compactRail : null}
         >
           <WorkspaceHeaderMenuMobile
             pane={paneTabs?.actions.pane}
@@ -3464,6 +3647,9 @@ function WorkspaceScreenContent({
       renderWorkspaceTabSwitcher,
       explorerControls.inDesktopTitlebar,
       explorerControls.compactAction,
+      compactRail,
+      explorerSidebarToggleLabel,
+      explorerSidebarToggleAccessibilityState,
       isFocusModeEnabled,
       toggleFocusMode,
       canOpenImportSheet,
@@ -3472,6 +3658,9 @@ function WorkspaceScreenContent({
       handleCreateBrowserTab,
       handleCreateTerminalWithProfile,
       handleOpenSetupTab,
+      handleToggleExplorerSidebar,
+      hasVerticalBarRail,
+      hasWideRail,
       isMobile,
       isRouteFocused,
       isWorkspaceHeaderLoading,
@@ -3607,9 +3796,14 @@ function WorkspaceScreenContent({
     composerFullscreen: useComposerTabFullscreen(workspacePanelKey, activeTabId),
   });
 
+  const compactColumnStyle = useCompactColumnClearOfVerticalBar(isMobile);
+  const wideColumnStyle = useWideColumnClearOfVerticalBar({
+    isMobile,
+    explorerOpen: isExplorerSidebarShowing,
+  });
   // Compact sheets escape to the app overlay host, above both sidebars.
   const workspaceCenterColumn = isMobile ? (
-    <View style={styles.centerColumn}>
+    <View style={compactColumnStyle}>
       <FloatingHeaderLayout
         header={compactHeaderLayout.header}
         floating={compactHeaderLayout.floating}
@@ -3621,18 +3815,31 @@ function WorkspaceScreenContent({
         )}
       </FloatingHeaderLayout>
       <SheetTabs onCloseTab={handleCloseTabById} />
+      <SidebarStripBackdrop />
     </View>
   ) : (
     <DesktopCenterColumnChrome
       explorerOpen={isExplorerSidebarShowing}
       focusModeEnabled={desktopFocusModeEnabled}
+      columnStyle={wideColumnStyle}
     >
+      <WideWorkspaceRail
+        active={isRouteFocused}
+        serverId={normalizedServerId}
+        workspaceDirectory={workspaceDirectory}
+        workspaceMenu={compactWorkspaceMenu}
+        tabSwitcher={compactTabSwitcher}
+        explorerLabel={explorerSidebarToggleLabel}
+        explorerOpen={isExplorerSidebarShowing}
+        onToggleExplorer={handleToggleExplorerSidebar}
+      />
       {rendersDesktopSplitContent ? null : (
         <AdaptiveWorkspaceChrome compactHeader={centerColumnCompactHeader}>
           {fullWorkspaceActions}
           {renderWorkspaceScreenHeader()}
 
-          {shouldRenderDesktopPaneFallback ? (
+          {/* With a system bar, the tabs are the bar's tabs menu. */}
+          {showsDesktopTabsRow(shouldRenderDesktopPaneFallback, hasWideRail) ? (
             <NewTabLauncherProvider value={newTabLauncher}>
               <WorkspaceDesktopTabsRow
                 paneId={focusedPaneIdOrUndefined}

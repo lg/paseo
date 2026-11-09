@@ -841,6 +841,7 @@ export const es: TranslationResources = {
       actions: {
         moreOptions: "Más opciones",
         moreActions: "Más acciones",
+        menuTitle: "Git",
         commit: {
           label: "Comprometerse",
           pending: "Comprometiéndose...",

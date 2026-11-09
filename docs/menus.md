@@ -8,13 +8,14 @@ directly only when you are building a third trigger shape.
 Do not add a third menu implementation. The two that existed were byte-identical from
 `computePosition` down, and the copies drifted: only one of them ever grew a sheet.
 
-## Two presentations
+## Presentations
 
-`MenuRoot` picks one from form factor, never from platform — a tablet in a narrow split view
-sheets the same way a phone does.
+On iOS every menu is a native UIKit menu, on any screen. Elsewhere `MenuRoot` picks from form
+factor, never from platform — a tablet in a narrow split view sheets the same way a phone does.
 
-| Screen                         | Surface                         | Submenus                                           |
+| Where                          | Surface                         | Submenus                                           |
 | ------------------------------ | ------------------------------- | -------------------------------------------------- |
+| iOS                            | UIKit menu                      | Native submenus                                    |
 | Wide                           | Popover anchored to the trigger | Flyout overlapping the row, opened by hover intent |
 | Compact, `compactMode="sheet"` | Bottom sheet                    | The page is replaced in place, with a back header  |
 | Compact, default               | Popover                         | Same as wide                                       |
@@ -25,6 +26,55 @@ when you have actually looked at it on a phone.
 
 `ContextMenu` is the exception: it defaults to `compactMode="sheet"` and enables native long press.
 Disable mobile triggering explicitly on draggable rows, where long press belongs to drag instead.
+
+## Native menus
+
+A native menu is drawn from the same rows as the others. Under a native menu, `MenuItem`,
+`MenuSubTrigger`, `MenuSeparator`, `MenuLabel` and `MenuHint` draw nothing and describe themselves
+to a collector (`menu/menu-native.tsx`), which builds the tree the `paseo-menu` module shows. The
+trigger gets a native layer: a press menu takes its taps, a long-press menu adds a context menu
+to the row, which lifts the way the system's own list rows do. A menu opened from code, or by a
+trigger of the caller's own, presents itself over its trigger.
+
+What carries over:
+
+- **Icons.** An SVG `leading` icon converts on its own, tinted like an SF Symbol when it is one
+  color. A `leading` that is a view (a status dot, a profile icon) has nothing to convert: give
+  the row `systemImage` or `nativeImage`.
+- **Values and trailing text.** A row's `description`, or the text it shows at its end such as a
+  time, is its subtitle. A submenu's `value` is the submenu's subtitle.
+- **Separators and labels** split a page into the menu's inline sections.
+
+A native menu holds rows and nothing else. Content that isn't a row disappears from it, so a menu
+with any has to answer for it in one of two ways:
+
+- **Adapt in the same component.** `useIsCollectingNativeMenu()` tells a page it is being
+  collected. The labels create page shows its colors as rows and asks for the name with the
+  system prompt; the project launcher lists projects instead of its icon row; the Scripts button
+  uses the script pages the compact menu already has. The data and actions stay in one place.
+- **Opt out with `native={false}`** when no native form exists: the composer's tracks pill, whose
+  rows open a subagent as a page that fills the sheet, and a plugin's popover button, which is the
+  plugin's own view. A plugin popover reached from inside a native menu opens in a sheet of its
+  own (`PluginPopoverSheetHost`).
+
+`HeadlessNativeMenu` collects a menu with no trigger, for a surface that draws menus itself from
+nodes: the iPhone Duo's vertical bar turns them into toolbar items (`vertical-bar/toolbar-menu.tsx`).
+The bar's menus are the header and sidebar menus, collected; don't build a second copy of a menu
+for it.
+
+`Combobox` opens as a native menu too when its options are a plain list (`combobox-native.tsx`).
+A picker that searches a remote source, takes a typed value, keeps itself open, draws content of
+its own, or has more options than a menu can usefully scroll keeps its sheet.
+
+While any native menu is open, a tap outside it only closes it. UIKit closes the menu and hands
+the tap to whatever is underneath as well, so closing a menu over the diff would comment on a line.
+`paseo-menu` stops that for every menu in the window, the bar's included
+(`modules/paseo-menu/ios/MenuTouchShield.swift`).
+
+The bar keeps a button across updates by its React key, so give each bar item a key that stays
+the same while it means the same thing: a panel's toggle keeps its key when the panel opens and the
+bar changes around it. A rail state is one flat keyed list, since a key under a different parent
+array is a different button. Without that the bar rebuilds the button and it fades out and back in.
 
 ## When the items differ per form factor
 

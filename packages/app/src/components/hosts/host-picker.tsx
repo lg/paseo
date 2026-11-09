@@ -11,7 +11,11 @@ import { Text, View } from "react-native";
 import { Check, Plus, Server } from "lucide-react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { HostStatusDot } from "@/components/host-status-dot";
-import { Combobox, type ComboboxProps } from "@/components/ui/combobox";
+import {
+  Combobox,
+  type ComboboxOption,
+  type ComboboxProps,
+} from "@/components/ui/combobox";
 import { PressHighlight } from "@/components/ui/press-highlight";
 import { useLocalDaemonServerId } from "@/hooks/use-is-local-daemon";
 import { defaultHostAppearance, resolveHostIcon, type HostAppearance } from "@/hosts/appearance";
@@ -291,17 +295,30 @@ export function HostPicker({
   }, [open, orderedHosts]);
 
   const options = useMemo(() => {
-    const hostOptions = orderedHosts.map((host) => ({ id: host.serverId, label: host.label }));
+    const hostOptions: ComboboxOption[] = orderedHosts.map((host) => ({
+      id: host.serverId,
+      label: host.label,
+      systemImage: "desktopcomputer",
+    }));
     if (includeAllHost) {
-      hostOptions.unshift({ id: ALL_HOSTS_OPTION_ID, label: t("sidebar.display.hostFilter.all") });
+      hostOptions.unshift({
+        id: ALL_HOSTS_OPTION_ID,
+        label: t("sidebar.display.hostFilter.all"),
+        systemImage: "server.rack",
+      });
     }
     if (includeAddHost) {
-      hostOptions.push({ id: ADD_HOST_OPTION_ID, label: t("settings.addHost") });
+      hostOptions.push({
+        id: ADD_HOST_OPTION_ID,
+        label: t("settings.addHost"),
+        systemImage: "plus",
+      });
     }
     if (includeEnableBuiltInDaemon) {
       hostOptions.push({
         id: ENABLE_BUILT_IN_DAEMON_OPTION_ID,
         label: t("settings.enableBuiltInDaemon"),
+        systemImage: "power",
       });
     }
     return hostOptions;

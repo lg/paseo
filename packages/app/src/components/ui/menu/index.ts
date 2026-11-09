@@ -32,6 +32,12 @@ export {
 } from "./menu-item";
 export { MENU_ITEM_HEIGHT } from "./menu-geometry";
 export {
+  NATIVE_MENUS,
+  nativeMenuImageFromMarkup,
+  useIsCollectingNativeMenu,
+  type NativeMenuImage,
+} from "./menu-native";
+export {
   useMenuContext,
   useMenuDepth,
   type MenuCompactMode,
