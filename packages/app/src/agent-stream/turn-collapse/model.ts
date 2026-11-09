@@ -59,8 +59,16 @@ function hasWork(summary: TurnSummary): boolean {
   return Object.keys(paseoActions).length > 0 || Object.values(counts).some((count) => count > 0);
 }
 
+// Images the agent read or showed mid-turn arrive as their own assistant messages. Folding them
+// would leave the user with no way to see a screenshot short of opening the turn.
+const MARKDOWN_IMAGE = /!\[[^\]]*\]\([^)]+\)/;
+
 function staysVisibleWhenCollapsed(item: StreamItem): boolean {
-  return isTurnTrigger(item) || item.kind === "compaction";
+  return (
+    isTurnTrigger(item) ||
+    item.kind === "compaction" ||
+    (item.kind === "assistant_message" && MARKDOWN_IMAGE.test(item.text))
+  );
 }
 
 function findLastAssistantIndex(tail: StreamItem[], start: number, end: number): number {
