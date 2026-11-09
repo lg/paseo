@@ -1083,6 +1083,7 @@ export const ar: TranslationResources = {
     presets: {
       inOneHour: "بعد ساعة",
       thisEvening: "هذا المساء",
+      tonight: "الليلة",
       tomorrow: "غدًا",
       nextWeek: "الأسبوع القادم",
     },

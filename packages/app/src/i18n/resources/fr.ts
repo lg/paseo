@@ -1109,6 +1109,7 @@ export const fr: TranslationResources = {
     presets: {
       inOneHour: "Dans 1 heure",
       thisEvening: "Ce soir",
+      tonight: "Plus tard ce soir",
       tomorrow: "Demain",
       nextWeek: "La semaine prochaine",
     },
