@@ -1183,6 +1183,7 @@ export const en = {
     presets: {
       inOneHour: "In 1 hour",
       thisEvening: "This evening",
+      tonight: "Tonight",
       tomorrow: "Tomorrow",
       nextWeek: "Next week",
     },
