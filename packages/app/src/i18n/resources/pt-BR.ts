@@ -1172,7 +1172,8 @@ export const ptBR: TranslationResources = {
     failed: "Não foi possível adiar o espaço de trabalho",
     presets: {
       inOneHour: "Em 1 hora",
-      thisEvening: "Hoje à noite",
+      thisEvening: "No fim da tarde",
+      tonight: "Hoje à noite",
       tomorrow: "Amanhã",
       nextWeek: "Próxima semana",
     },

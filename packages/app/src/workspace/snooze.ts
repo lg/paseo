@@ -3,11 +3,12 @@ import type { WorkspaceDescriptor } from "@/stores/session-store";
 type WorkspaceStatus = WorkspaceDescriptor["status"];
 
 const EVENING_HOUR = 18;
+const TONIGHT_HOUR = 21;
 const MORNING_HOUR = 9;
-/** "This evening" is left out once it is less than this many hours away. */
-const EVENING_LEAD_HOURS = 1;
+/** "This evening" and "Tonight" are left out once they are less than this many hours away. */
+const LATER_TODAY_LEAD_MS = 60 * 60 * 1000;
 
-export type SnoozePresetKey = "inOneHour" | "thisEvening" | "tomorrow" | "nextWeek";
+export type SnoozePresetKey = "inOneHour" | "thisEvening" | "tonight" | "tomorrow" | "nextWeek";
 
 export interface SnoozePreset {
   key: SnoozePresetKey;
@@ -58,9 +59,9 @@ export function nextSnoozeWakeTime(
 }
 
 /**
- * The menu's snooze times, in local time: an hour from now, 6 PM today, 9 AM tomorrow and 9 AM
- * next Monday. Evening drops out once it is under an hour away, and next week drops out when
- * tomorrow is already Monday.
+ * The menu's snooze times, in local time: an hour from now, 6 PM today, 9 PM today, 9 AM tomorrow
+ * and 9 AM next Monday. The two times later today drop out once they are under an hour away, and
+ * next week drops out when tomorrow is already Monday.
  */
 export function buildSnoozePresets(now: Date): SnoozePreset[] {
   const inOneHour = new Date(now);
@@ -68,13 +69,17 @@ export function buildSnoozePresets(now: Date): SnoozePreset[] {
   inOneHour.setHours(inOneHour.getHours() + 1);
 
   const thisEvening = atHour(now, 0, EVENING_HOUR);
+  const tonight = atHour(now, 0, TONIGHT_HOUR);
   const tomorrow = atHour(now, 1, MORNING_HOUR);
   const daysToMonday = (8 - now.getDay()) % 7 || 7;
   const nextWeek = atHour(now, daysToMonday, MORNING_HOUR);
 
   const presets: SnoozePreset[] = [{ key: "inOneHour", until: inOneHour }];
-  if (thisEvening.getTime() - now.getTime() >= EVENING_LEAD_HOURS * 60 * 60 * 1000) {
+  if (thisEvening.getTime() - now.getTime() >= LATER_TODAY_LEAD_MS) {
     presets.push({ key: "thisEvening", until: thisEvening });
+  }
+  if (tonight.getTime() - now.getTime() >= LATER_TODAY_LEAD_MS) {
+    presets.push({ key: "tonight", until: tonight });
   }
   presets.push({ key: "tomorrow", until: tomorrow });
   if (nextWeek.getTime() !== tomorrow.getTime()) {

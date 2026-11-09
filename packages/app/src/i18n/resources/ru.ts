@@ -1168,6 +1168,7 @@ export const ru: TranslationResources = {
     presets: {
       inOneHour: "Через час",
       thisEvening: "Сегодня вечером",
+      tonight: "Поздно вечером",
       tomorrow: "Завтра",
       nextWeek: "На следующей неделе",
     },

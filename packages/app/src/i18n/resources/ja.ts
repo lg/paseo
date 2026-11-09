@@ -1162,7 +1162,8 @@ export const ja: TranslationResources = {
     failed: "ワークスペースをスヌーズできませんでした",
     presets: {
       inOneHour: "1時間後",
-      thisEvening: "今夜",
+      thisEvening: "夕方",
+      tonight: "今夜",
       tomorrow: "明日",
       nextWeek: "来週",
     },
