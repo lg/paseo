@@ -11,9 +11,13 @@ export interface WorkspaceSnoozeTarget {
 
 /**
  * Snoozes a workspace until a time, or wakes it now with null. The daemon's workspace update moves
- * the row, so nothing here touches the sidebar.
+ * the row, so nothing here touches the sidebar. `onError` runs after the failure toast.
  */
-export function useWorkspaceSnooze(): (target: WorkspaceSnoozeTarget, until: Date | null) => void {
+export function useWorkspaceSnooze(): (
+  target: WorkspaceSnoozeTarget,
+  until: Date | null,
+  onError?: () => void,
+) => void {
   const { t } = useTranslation();
   const toast = useToast();
   const { mutate } = useMutation({
@@ -33,7 +37,8 @@ export function useWorkspaceSnooze(): (target: WorkspaceSnoozeTarget, until: Dat
     },
   });
   return useCallback(
-    (target: WorkspaceSnoozeTarget, until: Date | null) => mutate({ target, until }),
+    (target: WorkspaceSnoozeTarget, until: Date | null, onError?: () => void) =>
+      mutate({ target, until }, { onError }),
     [mutate],
   );
 }

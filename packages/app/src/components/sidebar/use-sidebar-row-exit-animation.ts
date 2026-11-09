@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import type { LayoutChangeEvent } from "react-native";
 import {
   Easing,
@@ -7,15 +7,45 @@ import {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import { SIDEBAR_ROWS_FLIP } from "@/components/sidebar/sidebar-row-flipper";
+import { SIDEBAR_ROWS_SLIDE_INTO_DRAWERS } from "@/components/sidebar/sidebar-row-flipper";
+import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 
 const EXIT_TIMING = { duration: 180, easing: Easing.inOut(Easing.quad) };
 
+/** The drawer a workspace goes to when it leaves the list. */
+export type SidebarRowDestination = "archived" | "scheduled";
+
+interface SidebarRowExit {
+  collapse: () => Promise<void>;
+  restore: () => void;
+}
+
+/** The mounted rows by workspace key, so any menu or shortcut can collapse a row it doesn't own. */
+const rowExits = new Map<string, SidebarRowExit>();
+
 /**
- * Fades and collapses a sidebar row before it leaves the list, so the rows below slide up
- * into its place. The row is expected to unmount once `collapse` resolves.
+ * Fades and collapses a workspace's sidebar row before it leaves the list, so the rows below slide
+ * up into its place. Resolves once it has collapsed, or at once if the workspace has no row. Where
+ * rows slide into drawers and Archived is open, an archived row slides onto the stack instead.
  */
-export function useSidebarRowExitAnimation() {
+export function collapseSidebarRow(
+  workspaceKey: string,
+  destination: SidebarRowDestination,
+): Promise<void> {
+  const { archivedExpanded } = useSidebarCollapsedSectionsStore.getState();
+  if (SIDEBAR_ROWS_SLIDE_INTO_DRAWERS && destination === "archived" && archivedExpanded) {
+    return Promise.resolve();
+  }
+  return rowExits.get(workspaceKey)?.collapse() ?? Promise.resolve();
+}
+
+/** Opens a collapsed row back up, for when the change that was to remove it failed. */
+export function restoreSidebarRow(workspaceKey: string): void {
+  rowExits.get(workspaceKey)?.restore();
+}
+
+/** The row's side of `collapseSidebarRow`. The row is expected to unmount once it has collapsed. */
+export function useSidebarRowExitAnimation(workspaceKey: string) {
   const height = useSharedValue(0);
   const progress = useSharedValue(1);
 
@@ -34,15 +64,23 @@ export function useSidebarRowExitAnimation() {
       : { height: height.value * progress.value, opacity: progress.value, overflow: "hidden" },
   );
 
-  const collapse = useCallback(() => {
-    // Where rows flip, the archived row slides into the sidebar's archived stack instead.
-    if (SIDEBAR_ROWS_FLIP) return Promise.resolve();
-    return new Promise<void>((resolve) => {
-      progress.value = withTiming(0, EXIT_TIMING, () => {
-        runOnJS(resolve)();
-      });
-    });
-  }, [progress]);
+  useEffect(() => {
+    const exit: SidebarRowExit = {
+      collapse: () =>
+        new Promise<void>((resolve) => {
+          progress.value = withTiming(0, EXIT_TIMING, () => {
+            runOnJS(resolve)();
+          });
+        }),
+      restore: () => {
+        progress.value = withTiming(1, EXIT_TIMING);
+      },
+    };
+    rowExits.set(workspaceKey, exit);
+    return () => {
+      if (rowExits.get(workspaceKey) === exit) rowExits.delete(workspaceKey);
+    };
+  }, [progress, workspaceKey]);
 
-  return { style, onLayout, collapse };
+  return { style, onLayout };
 }
