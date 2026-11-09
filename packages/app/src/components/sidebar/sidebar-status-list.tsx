@@ -77,6 +77,7 @@ import { DraggableList, type DraggableRenderItemInfo } from "@/components/dragga
 import type { DraggableListDragHandleProps } from "@/components/draggable-list.types";
 import { useLongPressDragInteraction } from "@/components/sidebar/use-long-press-drag-interaction";
 import Animated from "react-native-reanimated";
+import { SidebarFlipRow } from "@/components/sidebar/sidebar-row-flipper";
 import { useSidebarRowExitAnimation } from "@/components/sidebar/use-sidebar-row-exit-animation";
 import { useSidebarWorkspaceMenuActions } from "@/components/sidebar/use-sidebar-workspace-menu-actions";
 
@@ -309,12 +310,14 @@ export function SidebarStatusWorkspaceList({
       {showNoTasks ? <SidebarNoTasksEmptyState /> : null}
       {pinnedWorkspaces.length > 0 ? (
         <View style={styles.pinnedSection} testID="sidebar-pinned-section">
-          <SidebarSectionHeader
-            title={t("sidebar.pinned.title")}
-            collapsed={pinnedCollapsed}
-            onToggle={togglePinnedCollapsed}
-            testID="sidebar-pinned-section-header"
-          />
+          <SidebarFlipRow flipKey="pinned-header">
+            <SidebarSectionHeader
+              title={t("sidebar.pinned.title")}
+              collapsed={pinnedCollapsed}
+              onToggle={togglePinnedCollapsed}
+              testID="sidebar-pinned-section-header"
+            />
+          </SidebarFlipRow>
           {pinnedCollapsed ? (
             selectCollapsedSidebarGroupRows(pinnedWorkspaces, activeWorkspaceSelection).map(
               (workspace) => renderPinnedWorkspaceRow(workspace),
@@ -335,11 +338,13 @@ export function SidebarStatusWorkspaceList({
                 gestureHostPresented={dragGestureHostActive}
               />
               {canTogglePinnedWorkspaces ? (
-                <SidebarGroupToggleRow
-                  expanded={pinnedWorkspacesExpanded}
-                  onPress={togglePinnedWorkspacesExpanded}
-                  testID="sidebar-pinned-show-more"
-                />
+                <SidebarFlipRow flipKey="pinned-show-more">
+                  <SidebarGroupToggleRow
+                    expanded={pinnedWorkspacesExpanded}
+                    onPress={togglePinnedWorkspacesExpanded}
+                    testID="sidebar-pinned-show-more"
+                  />
+                </SidebarFlipRow>
               ) : null}
             </>
           )}
@@ -652,7 +657,9 @@ function StatusGroupRows({
 
   return (
     <View style={rows.length > 0 ? styles.statusGroupBlockExpanded : undefined}>
-      <StatusGroupHeader group={group} collapsed={collapsed} />
+      <SidebarFlipRow flipKey={`group:${group.key}`}>
+        <StatusGroupHeader group={group} collapsed={collapsed} />
+      </SidebarFlipRow>
       {rows.length > 0 ? (
         <View
           style={styles.statusWorkspaceListContainer}
@@ -660,12 +667,14 @@ function StatusGroupRows({
         >
           {rows.map(renderWorkspaceRow)}
           {!collapsed && canToggleWorkspaces ? (
-            <SidebarGroupToggleRow
-              expanded={workspacesExpanded}
-              onPress={toggleWorkspacesExpanded}
-              indented
-              testID={`sidebar-status-group-show-more-${group.key}`}
-            />
+            <SidebarFlipRow flipKey={`show-more:${group.key}`}>
+              <SidebarGroupToggleRow
+                expanded={workspacesExpanded}
+                onPress={toggleWorkspacesExpanded}
+                indented
+                testID={`sidebar-status-group-show-more-${group.key}`}
+              />
+            </SidebarFlipRow>
           ) : null}
         </View>
       ) : null}
@@ -840,13 +849,12 @@ function StatusWorkspaceRowWithMenu({
   isDragging?: boolean;
   dragHandleProps?: DraggableListDragHandleProps;
 }) {
-  const exitAnimation = useSidebarRowExitAnimation();
+  const exitAnimation = useSidebarRowExitAnimation(workspace.workspaceKey);
   const { actions, isArchiving, renameModal, titleEditor } = useSidebarWorkspaceMenuActions({
     workspace,
     selected,
     canCopyBranchName: workspace.projectKind === "git",
     onToggleWorkspacePin: canPin ? onToggleWorkspacePin : undefined,
-    beforeHide: exitAnimation.collapse,
   });
 
   const handleSelectWorkspace = useCallback(() => {
@@ -855,38 +863,40 @@ function StatusWorkspaceRowWithMenu({
 
   return (
     <Animated.View style={exitAnimation.style} onLayout={exitAnimation.onLayout}>
-      <StatusWorkspaceRowInner
-        workspace={workspace}
-        hostBadge={hostBadge}
-        projectName={projectName}
-        projectIconDataUri={projectIconDataUri}
-        selected={selected}
-        shortcutNumber={shortcutNumber}
-        showShortcutBadge={showShortcutBadge}
-        onPress={onPress}
-        isArchiving={isArchiving}
-        archiveLabel={actions.archiveLabel}
-        archiveStatus={actions.archiveStatus}
-        archivePendingLabel={actions.archivePendingLabel}
-        onSelectWorkspace={handleSelectWorkspace}
-        onArchive={actions.onArchive}
-        onDelete={actions.onDelete}
-        onCopyBranchName={actions.onCopyBranchName}
-        onCopyPath={actions.onCopyPath}
-        onRename={actions.onRename}
-        titleEditor={titleEditor}
-        onMarkAsRead={actions.onMarkAsRead}
-        onMarkAsUnread={actions.onMarkAsUnread}
-        archiveShortcutKeys={actions.archiveShortcutKeys}
-        isPinned={actions.isPinned}
-        onTogglePin={actions.onTogglePin}
-        onSnooze={actions.onSnooze}
-        reserveIdleStatusIndicatorSpace={reserveIdleStatusIndicatorSpace}
-        inStatusGroup={inStatusGroup}
-        drag={drag}
-        isDragging={isDragging}
-        dragHandleProps={dragHandleProps}
-      />
+      <SidebarFlipRow flipKey={`workspace:${workspace.workspaceKey}`}>
+        <StatusWorkspaceRowInner
+          workspace={workspace}
+          hostBadge={hostBadge}
+          projectName={projectName}
+          projectIconDataUri={projectIconDataUri}
+          selected={selected}
+          shortcutNumber={shortcutNumber}
+          showShortcutBadge={showShortcutBadge}
+          onPress={onPress}
+          isArchiving={isArchiving}
+          archiveLabel={actions.archiveLabel}
+          archiveStatus={actions.archiveStatus}
+          archivePendingLabel={actions.archivePendingLabel}
+          onSelectWorkspace={handleSelectWorkspace}
+          onArchive={actions.onArchive}
+          onDelete={actions.onDelete}
+          onCopyBranchName={actions.onCopyBranchName}
+          onCopyPath={actions.onCopyPath}
+          onRename={actions.onRename}
+          titleEditor={titleEditor}
+          onMarkAsRead={actions.onMarkAsRead}
+          onMarkAsUnread={actions.onMarkAsUnread}
+          archiveShortcutKeys={actions.archiveShortcutKeys}
+          isPinned={actions.isPinned}
+          onTogglePin={actions.onTogglePin}
+          onSnooze={actions.onSnooze}
+          reserveIdleStatusIndicatorSpace={reserveIdleStatusIndicatorSpace}
+          inStatusGroup={inStatusGroup}
+          drag={drag}
+          isDragging={isDragging}
+          dragHandleProps={dragHandleProps}
+        />
+      </SidebarFlipRow>
       {renameModal}
     </Animated.View>
   );

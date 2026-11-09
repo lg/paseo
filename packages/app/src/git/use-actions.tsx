@@ -35,6 +35,7 @@ import {
 import { redirectIfArchivingActiveWorkspace } from "@/utils/sidebar-workspace-archive-redirect";
 import { type WorktreeArchiveWarningLabels } from "@/git/worktree-archive-warning";
 import { useWorkspaceArchive } from "@/workspace/use-workspace-archive";
+import { collapseSidebarRow } from "@/components/sidebar/use-sidebar-row-exit-animation";
 import { resolveWorkspaceMapKeyByIdentity } from "@/utils/workspace-identity";
 import { readValidatedString } from "@/storage/validated-storage";
 
@@ -302,16 +303,22 @@ function useWorkspaceScreenArchiveController({
     [activeWorkspaceSelection, sessionWorkspaces, workspaceDirectory],
   );
   const archiveRisk = resolveWorkspaceArchiveRisk(workspaceDescriptor, gitStatus);
+  const workspaceId = workspaceDescriptor?.id ?? "";
+  const collapseIntoArchived = useCallback(
+    () => collapseSidebarRow(`${serverId}:${workspaceId}`, "archived"),
+    [serverId, workspaceId],
+  );
 
   const controller = useWorkspaceArchive({
     serverId,
-    workspaceId: workspaceDescriptor?.id ?? "",
+    workspaceId,
     workspaceKind: workspaceDescriptor?.workspaceKind ?? "directory",
     workspaceDirectory: workspaceDescriptor?.workspaceDirectory ?? "",
     name: workspaceDescriptor?.name ?? branchLabel,
     diffStat: workspaceDescriptor?.diffStat ?? null,
     warningLabels: getWorktreeArchiveWarningLabels(t),
     onSetHiding: setIsHidingWorkspace,
+    beforeHide: collapseIntoArchived,
     onArchiveStarted: (archived) => {
       redirectIfArchivingActiveWorkspace({ ...archived, activeWorkspaceSelection });
     },

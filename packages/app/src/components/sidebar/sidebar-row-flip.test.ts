@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { isSidebarFlipRow, planSidebarRowFlip } from "@/components/sidebar/sidebar-row-flip";
+import {
+  isSidebarFlipRow,
+  planNativeSidebarRowFlip,
+  planSidebarRowFlip,
+} from "@/components/sidebar/sidebar-row-flip";
 
 describe("planSidebarRowFlip", () => {
   it("slides moved rows back from their old position and fades in new rows", () => {
@@ -67,5 +71,63 @@ describe("isSidebarFlipRow", () => {
         isSidebarFlipRow,
       ),
     ).toEqual([]);
+  });
+});
+
+describe("planNativeSidebarRowFlip", () => {
+  const list = (top: number) => ({ top, inDrawer: false });
+  const drawer = (top: number) => ({ top, inDrawer: true });
+
+  it("slides list rows and fades in new ones", () => {
+    const before = new Map([
+      ["workspace:a", list(0)],
+      ["workspace:b", list(38)],
+    ]);
+    const after = new Map([
+      ["workspace:c", list(0)],
+      ["workspace:a", list(38)],
+      ["workspace:b", list(76)],
+    ]);
+
+    expect(planNativeSidebarRowFlip(before, after)).toEqual({
+      moves: [
+        { key: "workspace:a", offsetY: -38 },
+        { key: "workspace:b", offsetY: -38 },
+      ],
+      enters: ["workspace:c"],
+    });
+  });
+
+  it("only fades in a row that arrives in a drawer, and leaves drawer rows that shift alone", () => {
+    const before = new Map([
+      ["workspace:a", list(0)],
+      ["workspace:b", drawer(500)],
+    ]);
+    const after = new Map([
+      ["workspace:a", drawer(460)],
+      ["workspace:b", drawer(498)],
+    ]);
+
+    expect(planNativeSidebarRowFlip(before, after)).toEqual({
+      moves: [],
+      enters: ["workspace:a"],
+    });
+  });
+
+  it("fades in a row that leaves a drawer for the list", () => {
+    const before = new Map([["workspace:a", drawer(500)]]);
+    const after = new Map([["workspace:a", list(0)]]);
+
+    expect(planNativeSidebarRowFlip(before, after)).toEqual({
+      moves: [],
+      enters: ["workspace:a"],
+    });
+  });
+
+  it("animates nothing on the first load", () => {
+    expect(planNativeSidebarRowFlip(new Map(), new Map([["workspace:a", list(0)]]))).toEqual({
+      moves: [],
+      enters: [],
+    });
   });
 });

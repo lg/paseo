@@ -12,7 +12,10 @@ import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import type { Theme } from "@/styles/theme";
 import { type GestureType } from "react-native-gesture-handler";
 import { ExternalLink } from "lucide-react-native";
-import { SidebarRowFlipper } from "@/components/sidebar/sidebar-row-flipper";
+import {
+  SidebarRowFlipper,
+  skipNextSidebarRowFlip,
+} from "@/components/sidebar/sidebar-row-flipper";
 import { SidebarArchivedWorkspaces } from "@/components/sidebar/sidebar-archived-workspaces";
 import { SidebarScheduled } from "@/components/sidebar/sidebar-scheduled";
 import { useArchivedWorkspaces } from "@/workspace/use-archived-workspaces";
@@ -182,6 +185,8 @@ export function SidebarWorkspaceList({
         return;
       }
 
+      // The drag already moved the rows into place.
+      skipNextSidebarRowFlip();
       setPinnedWorkspaceOrder(
         mergeWithRemainder({
           currentOrder,
