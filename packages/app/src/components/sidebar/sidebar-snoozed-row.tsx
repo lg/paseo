@@ -21,6 +21,7 @@ import { useIsCompactFormFactor } from "@/constants/layout";
 import { isNative, isWeb } from "@/constants/platform";
 import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
 import type { HostBadgeModel } from "@/hosts/appearance";
+import { SidebarFlipRow } from "@/components/sidebar/sidebar-row-flipper";
 import { HostCornerBadge } from "@/hosts/host-corner-badge";
 import { formatScheduledRunTime } from "@/schedules/sidebar-scheduled";
 import {
@@ -172,21 +173,23 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
   );
 
   return (
-    <SidebarDrawerRow
-      renderIcon={renderIcon}
-      label={workspace.name}
-      detail={detail}
-      trailingLabel={wakeTime}
-      renderTrailing={isTouch ? renderTouchTrailing : undefined}
-      renderActions={renderActions}
-      actionCount={isTouch ? 1 : 2}
-      actionsPending={!isTouch && menuOpen}
-      showActionsOnHover={!isTouch}
-      selected={selected}
-      onPress={handlePress}
-      accessibilityLabel={`${workspace.projectName}, ${workspace.name}, ${t("workspaceSnooze.snoozed")}`}
-      testID={`sidebar-snoozed-row-${workspaceKey}`}
-    />
+    <SidebarFlipRow flipKey={`snoozed:${workspaceKey}`}>
+      <SidebarDrawerRow
+        renderIcon={renderIcon}
+        label={workspace.name}
+        detail={detail}
+        trailingLabel={wakeTime}
+        renderTrailing={isTouch ? renderTouchTrailing : undefined}
+        renderActions={renderActions}
+        actionCount={isTouch ? 1 : 2}
+        actionsPending={!isTouch && menuOpen}
+        showActionsOnHover={!isTouch}
+        selected={selected}
+        onPress={handlePress}
+        accessibilityLabel={`${workspace.projectName}, ${workspace.name}, ${t("workspaceSnooze.snoozed")}`}
+        testID={`sidebar-snoozed-row-${workspaceKey}`}
+      />
+    </SidebarFlipRow>
   );
 });
 

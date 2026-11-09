@@ -18,6 +18,7 @@ import { StyleSheet as RNStyleSheet } from "react-native";
 import Animated, { LinearTransition } from "react-native-reanimated";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { isWeb } from "@/constants/platform";
+import { SidebarDrawerRows } from "@/components/sidebar/sidebar-row-flipper";
 import { SidebarStatusGroupHeader } from "@/components/sidebar/sidebar-status-group-header";
 import { useSidebarDrawerSlide } from "@/components/sidebar/use-sidebar-drawer-slide";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -174,7 +175,7 @@ export function SidebarDrawerGroup({
   // animate a view whose style Unistyles also patches.
   return (
     <Animated.View layout={DRAWER_LAYOUT_TRANSITION} style={staticStyles.clip}>
-      {section}
+      <SidebarDrawerRows>{section}</SidebarDrawerRows>
     </Animated.View>
   );
 }

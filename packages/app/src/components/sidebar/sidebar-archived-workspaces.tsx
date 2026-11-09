@@ -5,6 +5,7 @@ import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { ArchiveRestore, CircleArrowDown, Trash2 } from "lucide-react-native";
 import { ProjectIconView } from "@/components/project-icon-view";
 import { SidebarArchivedEnd } from "@/components/sidebar/sidebar-archived-end";
+import { SidebarFlipRow } from "@/components/sidebar/sidebar-row-flipper";
 import {
   SidebarDrawerDivider,
   SidebarDrawerGroup,
@@ -275,17 +276,19 @@ const ArchivedWorkspaceRow = memo(function ArchivedWorkspaceRow({
   );
 
   return (
-    <SidebarDrawerRow
-      renderIcon={renderIcon}
-      label={label}
-      renderTrailing={renderTrailing}
-      renderActions={renderActions}
-      actionsPending={anyPending}
-      selected={selected}
-      onPress={handlePress}
-      accessibilityLabel={`${workspace.projectName}, ${label}, archived`}
-      testID={`sidebar-archived-row-${row.workspace.key}`}
-    />
+    <SidebarFlipRow flipKey={`archived:${row.workspace.key}`}>
+      <SidebarDrawerRow
+        renderIcon={renderIcon}
+        label={label}
+        renderTrailing={renderTrailing}
+        renderActions={renderActions}
+        actionsPending={anyPending}
+        selected={selected}
+        onPress={handlePress}
+        accessibilityLabel={`${workspace.projectName}, ${label}, archived`}
+        testID={`sidebar-archived-row-${row.workspace.key}`}
+      />
+    </SidebarFlipRow>
   );
 });
 
