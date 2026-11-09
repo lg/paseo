@@ -1107,7 +1107,8 @@ export const zhCN: TranslationResources = {
     failed: "无法延后工作区",
     presets: {
       inOneHour: "1 小时后",
-      thisEvening: "今晚",
+      thisEvening: "傍晚",
+      tonight: "今晚",
       tomorrow: "明天",
       nextWeek: "下周",
     },
