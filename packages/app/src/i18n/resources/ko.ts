@@ -1130,6 +1130,7 @@ export const ko: TranslationResources = {
     presets: {
       inOneHour: "1시간 후",
       thisEvening: "오늘 저녁",
+      tonight: "오늘 밤",
       tomorrow: "내일",
       nextWeek: "다음 주",
     },
