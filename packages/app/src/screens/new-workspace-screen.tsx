@@ -1918,7 +1918,7 @@ function NewWorkspaceLayout({
         <MenuHeader
           borderless
           rightContent={isCompact ? importSessionButton : undefined}
-          railActions={importSessionRailActions}
+          railActions={isCompact ? importSessionRailActions : undefined}
         />
       )}
       <View style={styles.content}>
