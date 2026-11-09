@@ -10,7 +10,12 @@ import { useIsCompactFormFactor } from "@/constants/layout";
 import { PaneContentToolbar } from "@/components/ui/pane-content-toolbar";
 import { isWeb, isNative } from "@/constants/platform";
 import { DiffDocument } from "@/git/diff-document";
-import { ChangesSurface, DiffLayoutToggle, resolveDiffLayout } from "@/git/diff-pane";
+import {
+  ChangesInExplorerContext,
+  ChangesSurface,
+  DiffLayoutToggle,
+  resolveDiffLayout,
+} from "@/git/diff-pane";
 import { useCommitDiffFiles } from "@/git/use-diff-files";
 import { useChangesPreferences } from "@/hooks/use-changes-preferences";
 import { useAppSettings } from "@/hooks/use-settings";
@@ -128,21 +133,23 @@ function ChangesPanel() {
   return (
     <View style={styles.container} testID={testID}>
       <RenderProfile id={profileId}>
-        <ChangesSurface
-          serverId={serverId}
-          workspaceId={workspaceId}
-          cwd={cwd}
-          enabled={isActive}
-          presentation={presentation}
-          focusPath={target.kind === "working_diff" ? target.focusPath : undefined}
-          focusRequestId={target.kind === "working_diff" ? target.focusRequestId : undefined}
-          onSelectDiffFile={isTree ? handleSelectDiffFile : undefined}
-          onOpenFile={handleOpenFile}
-          onOpenToSide={isTree && openTargetToSide ? handleOpenDiffToSide : undefined}
-          onAddToChat={canAddToChat ? addFile : undefined}
-          state={changesState}
-          onStateChange={setChangesState}
-        />
+        <ChangesInExplorerContext.Provider value={isTree}>
+          <ChangesSurface
+            serverId={serverId}
+            workspaceId={workspaceId}
+            cwd={cwd}
+            enabled={isActive}
+            presentation={presentation}
+            focusPath={target.kind === "working_diff" ? target.focusPath : undefined}
+            focusRequestId={target.kind === "working_diff" ? target.focusRequestId : undefined}
+            onSelectDiffFile={isTree ? handleSelectDiffFile : undefined}
+            onOpenFile={handleOpenFile}
+            onOpenToSide={isTree && openTargetToSide ? handleOpenDiffToSide : undefined}
+            onAddToChat={canAddToChat ? addFile : undefined}
+            state={changesState}
+            onStateChange={setChangesState}
+          />
+        </ChangesInExplorerContext.Provider>
       </RenderProfile>
     </View>
   );

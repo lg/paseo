@@ -57,6 +57,7 @@ import { WorkspacePinShortcutHandler } from "@/components/workspace-pin-shortcut
 import { WorkspaceRenameHost } from "@/components/workspace-rename-host";
 import { WorkspaceArchiveUndoShortcutHost } from "@/workspace/archive-undo";
 import { ScheduleFormHost } from "@/components/schedules/schedule-form-host";
+import { PluginPopoverSheetHost } from "@/plugins";
 import { WorkspaceExplorerOpenGesture } from "@/mobile-panels/explorer-open-gesture";
 import { ProviderSettingsHost } from "@/components/provider-settings-host";
 import { WorkspaceSetupDialog } from "@/components/workspace-setup-dialog";
@@ -149,6 +150,7 @@ import {
 import { PluginCatalogSync } from "@/plugins";
 import { NotificationOpenRouter } from "@/notification-open/react";
 import { ensureOsNotificationPermission } from "@/utils/os-notifications";
+import { hasVerticalStatusBar } from "@/utils/vertical-status-bar";
 
 polyfillCrypto();
 
@@ -390,6 +392,17 @@ interface AppContainerProps {
 
 const WINDOW_SIDEBAR_TOGGLE_HORIZONTAL_PADDING = 12;
 
+/**
+ * A workspace screen takes over a vertical status bar's strip, which the bar only covers at the
+ * top, and keeps its own header rows and explorer clear of the bar.
+ */
+function resolveRootRightPadding(
+  insets: { left: number; right: number },
+  isWorkspaceRoute: boolean,
+): number {
+  return isNative && isWorkspaceRoute && hasVerticalStatusBar(insets) ? 0 : insets.right;
+}
+
 function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppContainerProps) {
   const keyboardActionDispatcher = useKeyboardActionDispatcher();
   const daemons = useHosts();
@@ -509,8 +522,9 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
   if (isWeb) {
     themedSidebarChrome = <AppearanceStyleBoundary>{sidebarChrome}</AppearanceStyleBoundary>;
   }
+  const rootRightPadding = resolveRootRightPadding(insets, isWorkspaceRoute);
   const workspaceChrome = (
-    <WindowLayoutSurface compact={isCompactLayout} style={rowStyle}>
+    <WindowLayoutSurface compact={isCompactLayout} style={rowStyle} rightPadding={rootRightPadding}>
       <WorkspaceLayoutModePublisher />
       {!isCompactLayout ? (
         <WindowChromeRegion corners={appChromeLayout.sidebarCorners}>
@@ -572,6 +586,7 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
         <WorkspaceRenameHost />
         <WorkspaceArchiveUndoShortcutHost />
         <ScheduleFormHost />
+        <PluginPopoverSheetHost />
         <CommandCenter />
         <AddProjectFlowHost />
         <HostChooserModal />

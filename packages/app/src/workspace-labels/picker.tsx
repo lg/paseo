@@ -6,7 +6,7 @@ import {
   useSyncExternalStore,
   type ReactElement,
 } from "react";
-import { View } from "react-native";
+import { Alert, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import { Plus } from "lucide-react-native";
@@ -23,6 +23,7 @@ import {
   MenuSubTrigger,
   MenuTextField,
   menuRowContentInset,
+  useIsCollectingNativeMenu,
   useMenuContext,
   type MenuPageDefinition,
 } from "@/components/ui/menu";
@@ -34,7 +35,12 @@ import {
   type WorkspaceLabelPickerRow,
 } from "@/workspace-labels";
 import type { Theme } from "@/styles/theme";
-import { WorkspaceLabelDot, WorkspaceLabelSwatchRow } from "./swatch";
+import {
+  WorkspaceLabelDot,
+  WorkspaceLabelSwatchRow,
+  workspaceLabelColorName,
+  workspaceLabelDotImage,
+} from "./swatch";
 
 /** The `MenuSubTrigger` on a workspace's menu that opens the assign page. */
 export const WORKSPACE_LABEL_PAGE_ID = "workspaceLabels";
@@ -187,6 +193,7 @@ function WorkspaceLabelAssignRow({
   return (
     <MenuItem
       leading={leading}
+      nativeImage={workspaceLabelDotImage(row.color)}
       selected={row.assigned}
       disabled={offline}
       status={pending ? "pending" : "idle"}
@@ -222,6 +229,36 @@ function WorkspaceLabelCreatePage({
   const [error, setError] = useState<string | null>(null);
   const offline = host?.status !== "online";
 
+  const native = useIsCollectingNativeMenu();
+  const promptForName = useCallback(
+    (labelColor: WorkspaceLabelColor) => {
+      Alert.prompt(
+        t("workspaceLabels.create"),
+        undefined,
+        [
+          { text: t("common.actions.cancel"), style: "cancel" },
+          {
+            text: t("workspaceLabels.createConfirm"),
+            onPress: (value?: string) => {
+              const trimmed = normalizeWorkspaceLabelName(value ?? "");
+              if (!trimmed) return;
+              workspaceLabels
+                .setAssignment({
+                  serverId,
+                  workspaceId,
+                  label: { name: trimmed, color: labelColor },
+                  assigned: true,
+                })
+                .catch((cause: unknown) => Alert.alert(workspaceLabelErrorMessage(cause)));
+            },
+          },
+        ],
+        "plain-text",
+      );
+    },
+    [serverId, t, workspaceId],
+  );
+
   const submit = useCallback(() => {
     const trimmed = normalizeWorkspaceLabelName(name);
     if (!trimmed || pending) return;
@@ -238,6 +275,18 @@ function WorkspaceLabelCreatePage({
       .catch((cause: unknown) => setError(workspaceLabelErrorMessage(cause)))
       .finally(() => setPending(false));
   }, [color, menu, name, pending, serverId, workspaceId]);
+
+  // A native menu has no text field, so there the page is the colors, and picking one asks for
+  // the name.
+  if (native) {
+    return (
+      <>
+        {WORKSPACE_LABEL_COLORS.map((swatch) => (
+          <CreateColorRow key={swatch} color={swatch} disabled={offline} onPick={promptForName} />
+        ))}
+      </>
+    );
+  }
 
   return (
     <>
@@ -270,6 +319,23 @@ function WorkspaceLabelCreatePage({
       </MenuItem>
       {error ? <MenuHint testID="workspace-label-picker-error">{error}</MenuHint> : null}
     </>
+  );
+}
+
+function CreateColorRow({
+  color,
+  disabled,
+  onPick,
+}: {
+  color: WorkspaceLabelColor;
+  disabled: boolean;
+  onPick: (color: WorkspaceLabelColor) => void;
+}): ReactElement {
+  const select = useCallback(() => onPick(color), [color, onPick]);
+  return (
+    <MenuItem nativeImage={workspaceLabelDotImage(color)} disabled={disabled} onSelect={select}>
+      {workspaceLabelColorName(color)}
+    </MenuItem>
   );
 }
 

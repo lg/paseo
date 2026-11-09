@@ -92,6 +92,22 @@ const patchedPackages = [
     nodeModulesPath: "node_modules/react-native-svg",
     patchPrefix: "react-native-svg+",
   },
+  // Decode base64 data URIs synchronously for bar button and menu icons. UIKit copies a menu
+  // action's image when the menu is built, so the async loader's later image never shows. Paseo
+  // renders its native menu icons (status dots, provider logos) as data URIs.
+  // Keep bar button items with an `identifier` across header updates, updating them in place, and
+  // only re-set the bar's items when they change, animated only when a shared item moves. Without
+  // it every prop change rebuilt and faded every button in the bar. Local only.
+  {
+    nodeModulesPath: "node_modules/react-native-screens",
+    patchPrefix: "react-native-screens+",
+  },
+  // Give each header toolbar button and menu its React key as an `identifier`, which the
+  // react-native-screens patch above keeps its bar button item by. Local only.
+  {
+    nodeModulesPath: "node_modules/expo-router",
+    patchPrefix: "expo-router+",
+  },
   {
     nodeModulesPath: "node_modules/@mattermost/react-native-paste-input",
     patchPrefix: "@mattermost+react-native-paste-input+",

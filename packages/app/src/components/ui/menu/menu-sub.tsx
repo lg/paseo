@@ -14,6 +14,14 @@ import { useMenuContext, useMenuDepth } from "./menu-context";
 import { isSubPageOpen } from "./menu-navigation";
 import { useMenuSurface } from "./menu-surface";
 import { MenuItem } from "./menu-item";
+import {
+  NativeMenuSubPage,
+  nativeMenuIcon,
+  nativeMenuText,
+  useNativeMenuRow,
+  type NativeMenuImage,
+} from "./menu-native";
+import type { SFSymbol } from "sf-symbols-typescript";
 
 const ThemedChevronRight = withUnistyles(ChevronRight);
 const mutedIconMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
@@ -32,6 +40,8 @@ export function MenuSubTrigger({
   value,
   indicator = false,
   leading,
+  systemImage,
+  nativeImage,
   disabled,
   testID,
   children,
@@ -48,9 +58,13 @@ export function MenuSubTrigger({
    * of the column.
    */
   leading?: ReactElement | null;
+  /** The row's icon in a native menu, as an SF Symbol. */
+  systemImage?: SFSymbol;
+  /** The row's icon in a native menu. */
+  nativeImage?: NativeMenuImage;
   disabled?: boolean;
   testID?: string;
-}>): ReactElement {
+}>): ReactElement | null {
   const menu = useMenuContext("MenuSubTrigger");
   const depth = useMenuDepth();
   const { registerSubAnchor, hoverOpen, hoverClose, cancelHoverClose } =
@@ -81,6 +95,17 @@ export function MenuSubTrigger({
     () => <MenuSubTrailing value={value} indicator={indicator} />,
     [value, indicator],
   );
+  const image = systemImage ? undefined : (nativeImage ?? nativeMenuIcon(leading));
+  const nativeKey = useNativeMenuRow({
+    kind: "submenu",
+    title: nativeMenuText(children),
+    subtitle: value,
+    systemImage,
+    image: image?.uri,
+    imageTemplate: image?.template,
+    disabled,
+  });
+  if (nativeKey) return <NativeMenuSubPage id={id} parentKey={nativeKey} />;
 
   return (
     <View

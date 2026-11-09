@@ -1,0 +1,201 @@
+// Native menu items are plain props that UIKit rebuilds with the menu, not memoized children, so
+// their handlers are built with them.
+/* oxlint-disable react-perf/jsx-no-new-function-as-prop */
+import { Stack } from "expo-router";
+import { type ReactElement, useCallback, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { GitAction } from "@/git/policy";
+import { useGitActionRunner } from "@/git/use-actions";
+import type { NativeMenuSnapshot } from "@/components/ui/menu/menu-headless";
+import {
+  ExplorerNewTabMenuSource,
+  useExplorerRailItems,
+} from "@/screens/workspace/compact-workspace-header/explorer-rail-items";
+import {
+  WorkspaceHeaderMenuSource,
+  type WorkspaceHeaderMenuMobileProps,
+  type WorkspaceHeaderMenuNodes,
+} from "@/screens/workspace/workspace-header-menu";
+import {
+  toolbarGroupBreak,
+  toolbarMenuItems,
+  workspaceActionsToolbarMenu,
+} from "@/vertical-bar/toolbar-menu";
+import { usePanelStore } from "@/stores/panel-store";
+import { VerticalBarRail } from "@/vertical-bar/rail";
+import { withUnistyles } from "react-native-unistyles";
+import {
+  railColorMapping,
+  useTabPresentations,
+  useTabsToolbarMenu,
+  type RailColors,
+  type TabPresentations,
+} from "@/screens/workspace/compact-workspace-header/vertical-bar-rail";
+import type { MobileWorkspaceTabSwitcherProps } from "@/screens/workspace/compact-workspace-header/tab-switcher";
+import { useSidebarRailGroups } from "@/vertical-bar/sidebar-rail";
+import { GitActionsSource, gitActionsToolbarMenu } from "@/vertical-bar/git-menu";
+import { useHasVerticalBarRail, useHasWideVerticalBarRail } from "@/vertical-bar/has-rail";
+
+export interface WideWorkspaceRailProps {
+  /** Only the workspace on display owns the bar's items. */
+  active: boolean;
+  serverId: string;
+  workspaceDirectory: string | null;
+  workspaceMenu: WorkspaceHeaderMenuMobileProps;
+  /** The tabs, which the bar holds instead of the tab strip. */
+  tabSwitcher: MobileWorkspaceTabSwitcherProps;
+  explorerLabel: string;
+  explorerOpen: boolean;
+  onToggleExplorer: () => void;
+}
+
+/**
+ * The wide workspace header's actions in the system's vertical bar, on a wide screen that has one
+ * (the iPhone Duo's inner screen in landscape): the sidebar, the git actions, the workspace ⋯
+ * (scripts and plugin buttons included) and the explorer. The tab strip stays in the content.
+ */
+export function WideWorkspaceRail(props: WideWorkspaceRailProps): ReactElement | null {
+  const hasRail = useHasWideVerticalBarRail(false);
+  if (!hasRail || !props.active) return null;
+  return <WideWorkspaceRailItems {...props} />;
+}
+
+export { useHasWideVerticalBarRail } from "@/vertical-bar/has-rail";
+
+function WideWorkspaceRailItems(props: WideWorkspaceRailProps): ReactElement {
+  const [actionsMenu, setActionsMenu] = useState<WorkspaceHeaderMenuNodes | null>(null);
+  const [explorerNewTabMenu, setExplorerNewTabMenu] = useState<NativeMenuSnapshot | null>(null);
+  const [presentations, tabPresentationsSource] = useTabPresentations(props.tabSwitcher);
+  const railProps = { actionsMenu, explorerNewTabMenu, presentations };
+  return (
+    <>
+      {tabPresentationsSource}
+      <WorkspaceHeaderMenuSource props={props.workspaceMenu} onChange={setActionsMenu} />
+      <ExplorerNewTabMenuSource serverId={props.serverId} onChange={setExplorerNewTabMenu} />
+      {props.workspaceDirectory ? (
+        <GitActionsSource serverId={props.serverId} cwd={props.workspaceDirectory}>
+          {(gitActions) => (
+            <ThemedRailItems
+              {...props}
+              {...railProps}
+              gitActions={gitActions}
+              uniProps={railColorMapping}
+            />
+          )}
+        </GitActionsSource>
+      ) : (
+        <ThemedRailItems {...props} {...railProps} gitActions={null} uniProps={railColorMapping} />
+      )}
+    </>
+  );
+}
+
+function RailItems({
+  actionsMenu,
+  explorerNewTabMenu,
+  presentations,
+  gitActions,
+  colors,
+  ...props
+}: WideWorkspaceRailProps & {
+  actionsMenu: WorkspaceHeaderMenuNodes | null;
+  explorerNewTabMenu: NativeMenuSnapshot | null;
+  presentations: TabPresentations;
+  gitActions: GitAction[] | null;
+  colors: RailColors;
+}): ReactElement {
+  const { t } = useTranslation();
+  const sidebarOpen = usePanelStore((state) => state.desktop.agentListOpen);
+  const toggleAgentList = usePanelStore((state) => state.toggleAgentListForLayout);
+  const runGitAction = useGitActionRunner();
+  const tabsMenu = useTabsToolbarMenu(props.tabSwitcher, presentations, colors);
+  const hasVerticalBar = useHasVerticalBarRail();
+  const { explorerOpen, onToggleExplorer } = props;
+  // The sidebar and the explorer don't both fit beside the chat here, so they take turns.
+  const handleToggleSidebar = useCallback(() => {
+    if (!sidebarOpen && explorerOpen) onToggleExplorer();
+    toggleAgentList({ isCompact: false });
+  }, [explorerOpen, onToggleExplorer, sidebarOpen, toggleAgentList]);
+  const handleToggleExplorer = useCallback(() => {
+    if (!explorerOpen && sidebarOpen) toggleAgentList({ isCompact: false });
+    onToggleExplorer();
+  }, [explorerOpen, onToggleExplorer, sidebarOpen, toggleAgentList]);
+  const sidebarToggle = (
+    <Stack.Toolbar.Button
+      key="sidebar-toggle"
+      icon="sidebar.leading"
+      selected={sidebarOpen}
+      onPress={handleToggleSidebar}
+    >
+      {t("shell.menu.toggleSidebar")}
+    </Stack.Toolbar.Button>
+  );
+  const sidebarGroups = useSidebarRailGroups({ toggle: sidebarToggle, closeBeforeNavigate: false });
+  const gitMenu = gitActionsToolbarMenu({
+    key: "git",
+    title: t("workspace.git.actions.menuTitle"),
+    actions: gitActions ?? [],
+    run: runGitAction,
+  });
+  const actionsTitle = t("workspace.header.actions.workspaceActions");
+  const openExplorerItems = useExplorerRailItems({
+    closeLabel: props.explorerLabel,
+    onClose: handleToggleExplorer,
+    newTabMenu: explorerNewTabMenu,
+    tabsAsMenu: !hasVerticalBar,
+  });
+  // While a panel is open the bar is mostly the panel's, as the phone's is, and the workspace
+  // keeps its ⋯ with its tabs and git folded in (and the explorer, beside the sidebar) until the
+  // panel closes.
+  const workspaceMenu = (
+    <Stack.Toolbar.Menu key="workspace-actions" icon="ellipsis" title={actionsTitle}>
+      {tabsMenu}
+      {gitMenu}
+      <Stack.Toolbar.Menu inline>{toolbarMenuItems(actionsMenu?.menu ?? null)}</Stack.Toolbar.Menu>
+      {sidebarOpen ? (
+        <Stack.Toolbar.Menu inline>
+          <Stack.Toolbar.MenuAction icon="sidebar.trailing" onPress={handleToggleExplorer}>
+            {props.explorerLabel}
+          </Stack.Toolbar.MenuAction>
+        </Stack.Toolbar.Menu>
+      ) : null}
+    </Stack.Toolbar.Menu>
+  );
+  const explorerToggle = (
+    <Stack.Toolbar.Button
+      key="explorer-toggle"
+      icon="sidebar.trailing"
+      onPress={handleToggleExplorer}
+    >
+      {props.explorerLabel}
+    </Stack.Toolbar.Button>
+  );
+  // Each state is one keyed list per end of the bar, and the toggles and the ⋯ keep their keys
+  // across states, so the bar keeps those buttons instead of fading new ones in. A vertical bar
+  // holds everything in one column. The bar across the top in portrait has room at both ends:
+  // the sidebar and workspace at the leading end, the explorer at the trailing.
+  let leading: ReactElement[];
+  let trailing: ReactElement[];
+  if (sidebarOpen) {
+    leading = sidebarGroups.main;
+    trailing = [...sidebarGroups.footer, toolbarGroupBreak("workspace-gap"), workspaceMenu];
+  } else if (explorerOpen) {
+    leading = [sidebarToggle, workspaceMenu];
+    trailing = openExplorerItems;
+  } else {
+    leading = [
+      sidebarToggle,
+      ...[tabsMenu, gitMenu, workspaceActionsToolbarMenu(actionsMenu, actionsTitle)].filter(
+        (item): item is ReactElement => item !== null,
+      ),
+    ];
+    trailing = [explorerToggle];
+  }
+  if (!hasVerticalBar) {
+    return <VerticalBarRail leading={leading}>{trailing}</VerticalBarRail>;
+  }
+  const gap = sidebarOpen || explorerOpen ? [toolbarGroupBreak("panel-gap")] : [];
+  return <VerticalBarRail>{[...leading, ...gap, ...trailing]}</VerticalBarRail>;
+}
+
+const ThemedRailItems = withUnistyles(RailItems);

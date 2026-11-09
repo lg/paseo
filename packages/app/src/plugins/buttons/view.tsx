@@ -21,6 +21,7 @@ import {
   MenuItem,
   MenuSeparator,
   MenuSubTrigger,
+  useIsCollectingNativeMenu,
   useMenuContext,
   type MenuPageDefinition,
 } from "@/components/ui/menu";
@@ -136,10 +137,23 @@ function ButtonMenuItem({
   pageId: string;
 }) {
   const select = useCallback(() => pressButton(view, path), [view, path]);
+  const openPopover = useCallback(
+    () => openPluginPopoverSheet({ entry: view.entry, path, title }),
+    [path, title, view.entry],
+  );
   const leading = useMemo(
     () => (icon ? <ButtonIcon view={view} icon={icon} /> : null),
     [icon, view],
   );
+  // A native menu can't hold the plugin's own view, so there the popover opens in a sheet.
+  const native = useIsCollectingNativeMenu();
+  if (native && behavior.kind === "popover") {
+    return (
+      <MenuItem onSelect={openPopover} leading={leading} disabled={disabled}>
+        {title}
+      </MenuItem>
+    );
+  }
   if (behavior.kind !== "action") {
     return (
       <MenuSubTrigger id={pageId} leading={leading} disabled={disabled}>
@@ -327,7 +341,13 @@ function ButtonControl({ view }: { view: ButtonView }) {
     [view, entry.key, button.behavior],
   );
   return (
-    <MenuRoot compactMode="sheet" open={entry.open} onOpenChange={setOpen}>
+    <MenuRoot
+      compactMode="sheet"
+      open={entry.open}
+      onOpenChange={setOpen}
+      // A popover button opens the plugin's own view, which a native menu can't hold.
+      native={button.behavior.kind !== "popover"}
+    >
       <Tooltip enabledOnMobile={false}>
         <TooltipTrigger asChild>{trigger}</TooltipTrigger>
         <TooltipContent>
@@ -588,6 +608,105 @@ export function PluginComposerPills({
   ));
 }
 
+interface PluginPopoverSheetRequest {
+  entry: RegisteredPluginButton;
+  path: readonly string[];
+  title: string;
+}
+
+let popoverSheetRequest: PluginPopoverSheetRequest | null = null;
+const popoverSheetListeners = new Set<() => void>();
+
+function setPopoverSheetRequest(request: PluginPopoverSheetRequest | null) {
+  popoverSheetRequest = request;
+  for (const listener of popoverSheetListeners) listener();
+}
+
+/** Opens a popover button's content in a sheet, from a native menu that can't hold it. */
+export function openPluginPopoverSheet(request: PluginPopoverSheetRequest) {
+  setPopoverSheetRequest(request);
+}
+
+function subscribePopoverSheet(listener: () => void) {
+  popoverSheetListeners.add(listener);
+  return () => popoverSheetListeners.delete(listener);
+}
+
+function getPopoverSheetRequest() {
+  return popoverSheetRequest;
+}
+
+function closePopoverSheet() {
+  setPopoverSheetRequest(null);
+}
+
+/** Shows the popover sheet a native menu asked for. Mounted once, at the app's root. */
+export function PluginPopoverSheetHost() {
+  const request = useSyncExternalStore(
+    subscribePopoverSheet,
+    getPopoverSheetRequest,
+    getPopoverSheetRequest,
+  );
+  if (!request) return null;
+  return (
+    <PluginButtonPopoverSheet
+      entry={request.entry}
+      path={request.path}
+      title={request.title}
+      onClose={closePopoverSheet}
+    />
+  );
+}
+
+/**
+ * One popover button's content in a sheet of its own, for a menu that can't host it: a native
+ * menu. `path` leads to a popover inside a menu button.
+ */
+function PluginButtonPopoverSheet({
+  entry,
+  path,
+  title,
+  onClose,
+}: {
+  entry: RegisteredPluginButton;
+  path: readonly string[];
+  title: string;
+  onClose: () => void;
+}) {
+  const behavior = behaviorAtPath(entry.button.behavior, path);
+  const handleOpenChange = useCallback(
+    (open: boolean) => (open ? undefined : onClose()),
+    [onClose],
+  );
+  if (!behavior || behavior.kind !== "popover") return null;
+  return (
+    // A plugin's popover is its own view, which a native menu can't hold.
+    <MenuRoot compactMode="sheet" open onOpenChange={handleOpenChange} native={false}>
+      <MenuTrigger style={styles.hiddenTrigger}>
+        <View />
+      </MenuTrigger>
+      <PluginPopoverSurface sheetTitle={title}>
+        <ThemedMenuButtonPage
+          entry={entry}
+          behavior={behavior}
+          path={path}
+          uniProps={pluginThemeMapping}
+        />
+      </PluginPopoverSurface>
+    </MenuRoot>
+  );
+}
+
+function behaviorAtPath(
+  behavior: PluginButtonBehavior,
+  path: readonly string[],
+): PluginButtonBehavior | null {
+  if (path.length === 0) return behavior;
+  if (behavior.kind !== "menu") return null;
+  const item = behavior.items.find((entry) => entry.id === path[0]);
+  return item && item.kind === "item" ? behaviorAtPath(item.behavior, path.slice(1)) : null;
+}
+
 /**
  * A workspace's header buttons as rows and pages of a host menu. Compact headers have no room for
  * the buttons themselves, so the workspace menu carries them instead.
@@ -650,6 +769,10 @@ export function PluginHeaderButtons({
 }
 
 const styles = StyleSheet.create((theme) => ({
+  // The popover sheet opens from code; it has no trigger of its own.
+  hiddenTrigger: {
+    display: "none",
+  },
   headerButtons: {
     flexDirection: "row",
     alignItems: "center",

@@ -127,7 +127,9 @@ export function ComposerTrackPill({
   pages,
 }: ComposerTrackPillProps): ReactElement {
   return (
-    <MenuRoot compactMode="sheet">
+    // Not a native menu: a row opens its subagent as a page that fills the sheet, and its
+    // actions show on hover, neither of which a native menu can hold.
+    <MenuRoot compactMode="sheet" native={false}>
       <ComposerTrackPillTrigger
         segments={segments}
         testID={testID}
