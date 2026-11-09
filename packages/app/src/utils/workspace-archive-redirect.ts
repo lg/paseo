@@ -1,7 +1,6 @@
 import type { Href } from "expo-router";
 import type { ActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
-import type { WorkspaceDescriptor } from "@/stores/session-store";
-import { buildWorkspaceArchiveRedirectRoute } from "@/utils/workspace-archive-navigation";
+import { buildOpenProjectRoute } from "@/utils/host-routes";
 
 export interface RedirectIfArchivingActiveWorkspaceInput {
   serverId: string;
@@ -11,7 +10,8 @@ export interface RedirectIfArchivingActiveWorkspaceInput {
 
 export interface RedirectIfArchivingActiveWorkspaceDeps {
   navigateToRoute: (route: Href) => void;
-  readWorkspaces: (serverId: string) => Iterable<WorkspaceDescriptor>;
+  /** Opens the left sidebar on compact layouts, so the next workspace is one tap away. */
+  revealSidebar: () => void;
 }
 
 export function redirectIfArchivingActiveWorkspace(
@@ -25,12 +25,7 @@ export function redirectIfArchivingActiveWorkspace(
     return false;
   }
 
-  deps.navigateToRoute(
-    buildWorkspaceArchiveRedirectRoute({
-      serverId: input.serverId,
-      archivedWorkspaceId: input.workspaceId,
-      workspaces: deps.readWorkspaces(input.serverId),
-    }),
-  );
+  deps.navigateToRoute(buildOpenProjectRoute());
+  deps.revealSidebar();
   return true;
 }
