@@ -1,74 +1,49 @@
-import { useLayoutEffect, useState } from "react";
-import { makeMutable, type SharedValue, useSharedValue } from "react-native-reanimated";
-import { scheduleOnUI } from "react-native-worklets";
+import { useLayoutEffect } from "react";
+import { Animated, Easing } from "react-native";
 import { useRetainedPanelActive } from "@/components/retained-panel";
-import { getStatusRingRotation } from "@/components/status-ring/geometry";
+import { STATUS_RING_PERIOD_MS } from "@/components/status-ring/geometry";
 
-const sharedRotation = makeMutable(getStatusRingRotation(Date.now()));
-const activeRingCount = makeMutable(0);
-const clockRunning = makeMutable(false);
-let nextListenerId = 1;
+// One turn, 0 to 1, shared by every ring so they stay in step.
+//
+// React Native's own `Animated` with the native driver, not Reanimated: Reanimated commits the
+// shadow tree on every frame an animated style changes, and a ring turns for as long as an agent
+// runs. Unistyles' commit after a window-size change (a fold, a rotation) then loses the race to
+// those commits on every retry, which freezes the JS thread and trips React Native's
+// commit-exhaustion assert in debug builds. The native driver sets the transform on the view and
+// leaves the shadow tree alone.
+const turn = new Animated.Value(0);
+const rotation = turn.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] });
+let activeRings = 0;
+let spin: Animated.CompositeAnimation | null = null;
 
-function advanceSharedRotation(): void {
-  "worklet";
-  if (activeRingCount.value === 0) {
-    clockRunning.value = false;
-    return;
-  }
-
-  sharedRotation.value = getStatusRingRotation(Date.now());
-  requestAnimationFrame(advanceSharedRotation);
-}
-
-function registerStatusRing(
-  rotation: SharedValue<number>,
-  registered: SharedValue<boolean>,
-  listenerId: number,
-): void {
-  "worklet";
-  if (registered.value) {
-    return;
-  }
-
-  registered.value = true;
-  rotation.value = getStatusRingRotation(Date.now());
-  sharedRotation.addListener(listenerId, (value) => {
-    rotation.value = value;
-  });
-  activeRingCount.value += 1;
-
-  if (!clockRunning.value) {
-    clockRunning.value = true;
-    sharedRotation.value = getStatusRingRotation(Date.now());
-    requestAnimationFrame(advanceSharedRotation);
-  }
-}
-
-function unregisterStatusRing(registered: SharedValue<boolean>, listenerId: number): void {
-  "worklet";
-  if (!registered.value) {
-    return;
-  }
-
-  registered.value = false;
-  sharedRotation.removeListener(listenerId);
-  activeRingCount.value -= 1;
-}
-
-export function useStatusRingRotation(): SharedValue<number> {
+/** The shared rotation for a ring on screen, or null for a hidden retained one, which stays still. */
+export function useStatusRingRotation(): Animated.AnimatedInterpolation<string> | null {
   const active = useRetainedPanelActive();
-  // Hidden retained views must not subscribe their animated styles to the shared clock.
-  const rotation = useSharedValue(getStatusRingRotation(Date.now()));
-  const registered = useSharedValue(false);
-  const [listenerId] = useState(() => nextListenerId++);
 
   useLayoutEffect(() => {
     if (!active) return;
-    scheduleOnUI(registerStatusRing, rotation, registered, listenerId);
+    activeRings += 1;
+    if (activeRings === 1) {
+      // The last loop stopped mid-turn, and a loop repeats from where it starts.
+      turn.setValue(0);
+      spin = Animated.loop(
+        Animated.timing(turn, {
+          toValue: 1,
+          duration: STATUS_RING_PERIOD_MS,
+          easing: Easing.linear,
+          useNativeDriver: true,
+        }),
+      );
+      spin.start();
+    }
     return () => {
-      scheduleOnUI(unregisterStatusRing, registered, listenerId);
+      activeRings -= 1;
+      if (activeRings === 0) {
+        spin?.stop();
+        spin = null;
+      }
     };
-  }, [active, listenerId, registered, rotation]);
+  }, [active]);
 
-  return rotation;
+  return active ? rotation : null;
 }
