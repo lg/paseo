@@ -753,7 +753,18 @@ test("plugin items are gated in provider child streams, child fetches, and rewin
   ]);
   expect(oldChild.window).toEqual(newChild.window);
 
+  capable.clear();
   await capable.client.sendMessage(agent.id, "Rewind target");
+  // Rewind needs the provider's echo of the prompt. The mock echoes it on a timer and skips the
+  // echo once the turn is cancelled, so wait for the reply it streams after the echo.
+  await capable.next(
+    (message) =>
+      message.type === "agent_stream" &&
+      message.payload.agentId === agent.id &&
+      message.payload.event.type === "timeline" &&
+      message.payload.event.item.type === "assistant_message",
+    "assistant reply after the prompt echo",
+  );
   await capable.client.cancelAgent(agent.id);
   const timeline = await capable.client.fetchAgentTimeline(agent.id, {
     direction: "tail",
