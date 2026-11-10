@@ -42,6 +42,24 @@ describe("buildArchiveActivity", () => {
     expect(day(4)).toMatchObject({ count: 0, level: 0 });
   });
 
+  it("counts the archives from each day through today", () => {
+    const activity = buildArchiveActivity(
+      [at(11, 2), at(11, 2), at(11, 5), at(11, 8, 1), at(5, 1)],
+      today,
+    );
+    const since = (date: number) =>
+      activity.weeks
+        .flat()
+        .find((cell) => cell.date.getMonth() === 10 && cell.date.getDate() === date)?.countSince;
+
+    expect(since(8)).toBe(1);
+    expect(since(6)).toBe(1);
+    expect(since(5)).toBe(2);
+    expect(since(2)).toBe(4);
+    // May is outside the three months.
+    expect(activity.weeks[0]?.[0]?.countSince).toBe(4);
+  });
+
   it("labels the columns where a month starts", () => {
     const activity = buildArchiveActivity([], today);
 

@@ -1279,6 +1279,8 @@ export const en = {
     },
     noTasks: {
       title: "Nothing left to do",
+      archivedCount: "{{count}} archived",
+      nothingArchived: "Nothing archived",
     },
     filterEmpty: {
       title: "No workspaces match",

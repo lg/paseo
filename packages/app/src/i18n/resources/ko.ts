@@ -1275,6 +1275,8 @@ export const ko: TranslationResources = {
     },
     noTasks: {
       title: "더 할 일이 없습니다",
+      archivedCount: "{{count}}개 보관됨",
+      nothingArchived: "보관된 항목 없음",
     },
     filterEmpty: {
       title: "일치하는 워크스페이스가 없습니다",
