@@ -216,6 +216,10 @@ export function SidebarDrawerGroup({
   // animate a view whose style Unistyles also patches. It is the stack's flex item here, so it
   // takes the open section's shrinking. Without that it keeps its rows' full height and runs out
   // of the bottom of the stack, over the sidebar's footer.
+  //
+  // The transition can stop partway while Reanimated reports it finished. The group is then drawn
+  // a row or two tall with its rows laid out at full size, so taps miss them. Opening with 200
+  // rows did it on the simulator, which is why a closed Archived drawer keeps one page of rows.
   const clipStyle = [
     staticStyles.clip,
     expanded && {
