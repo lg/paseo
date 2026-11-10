@@ -333,16 +333,20 @@ export type WorkspaceGitBranchValidationResult = BranchCheckoutResolution;
 export type WorkspaceGitBranchSuggestion = BranchSuggestion;
 export type WorkspaceGitWorktreeInfo = PaseoWorktreeInfo;
 
+// `waitFor: "git"` resolves as soon as the git half of the load lands. The forge half still
+// loads, but the returned snapshot's `forge` may be stale or empty, so only read `git` from it.
 export type WorkspaceGitSnapshotOptions =
   | {
       force?: false;
       includeForge?: boolean;
+      waitFor?: "git";
       reason?: string;
     }
   | {
       force: true;
       includeForge?: boolean;
       afterInFlight?: boolean;
+      waitFor?: "git";
       reason: string;
     };
 
@@ -396,6 +400,9 @@ type WorkspaceGitRefreshState =
   | {
       status: "in-flight";
       promise: Promise<WorkspaceGitRuntimeSnapshot>;
+      // Settles when the first pass has its git half, before any forge lookup.
+      gitHalf: Promise<WorkspaceGitRuntimeSnapshot>;
+      resolveGitHalf: (snapshot: WorkspaceGitRuntimeSnapshot) => void;
       request: WorkspaceGitRefreshRequest;
       queued: WorkspaceGitRefreshRequest | null;
     };
@@ -831,7 +838,11 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
       await this.resumeWorkspaceIfFolderRestored(target);
     }
 
-    return this.requestWorkspaceSnapshot(target, request);
+    const loaded = this.requestWorkspaceSnapshot(target, request);
+    if (options?.waitFor === "git" && target.refreshState.status === "in-flight") {
+      return target.refreshState.gitHalf;
+    }
+    return loaded;
   }
 
   async getCheckout(
@@ -3404,9 +3415,18 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
       }
     });
     this.pendingRefreshes.add(promise);
+    let resolveGitHalf: (snapshot: WorkspaceGitRuntimeSnapshot) => void = () => {};
+    // A load that fails or is skipped before its git half lands settles with the loop instead.
+    const gitHalf = new Promise<WorkspaceGitRuntimeSnapshot>((resolveHalf, rejectHalf) => {
+      resolveGitHalf = resolveHalf;
+      promise.then(resolveHalf, rejectHalf);
+    });
+    gitHalf.catch(() => {});
     target.refreshState = {
       status: "in-flight",
       promise,
+      gitHalf,
+      resolveGitHalf,
       request,
       queued: null,
     };
@@ -3619,6 +3639,9 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
     }
     if (!facts) {
       facts = await this.refreshGitSnapshot(target, request, runRefreshGitCommand);
+    }
+    if (target.refreshState.status === "in-flight") {
+      target.refreshState.resolveGitHalf(this.combineSnapshot(target));
     }
     if (request.includeForge) {
       await this.refreshForgeSnapshot(target, request, facts, runRefreshGitCommand);

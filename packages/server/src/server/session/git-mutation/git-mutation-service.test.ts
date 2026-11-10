@@ -34,14 +34,24 @@ function createFakeGit(opts: FakeGitOptions = {}) {
   const resolution = opts.resolution ?? { kind: "local", name: "main" };
   const isDirty = opts.isDirty ?? false;
   const branchExists = opts.branchExists ?? false;
-  const snapshotCalls: Array<{ cwd: string; force: boolean; reason?: string }> = [];
+  const snapshotCalls: Array<{
+    cwd: string;
+    force: boolean;
+    includeForge?: boolean;
+    reason?: string;
+  }> = [];
   const invalidateCalls: Array<{ cwd: string }> = [];
   const git: GitSource = {
     async validateBranchRef() {
       return resolution;
     },
     async getSnapshot(cwd, options) {
-      snapshotCalls.push({ cwd, force: options?.force === true, reason: options?.reason });
+      snapshotCalls.push({
+        cwd,
+        force: options?.force === true,
+        includeForge: options?.includeForge,
+        reason: options?.reason,
+      });
       if (opts.getSnapshotThrows) {
         throw new Error("snapshot boom");
       }
@@ -275,6 +285,14 @@ describe("notifyGitMutation", () => {
     await service.notifyGitMutation("/tmp/repo", "pull");
     expect(invalidateCalls).toEqual([]);
     expect(snapshotCalls).toEqual([{ cwd: "/tmp/repo", force: true, reason: "pull" }]);
+  });
+
+  test("refreshes without the forge lookup when includeForge is false", async () => {
+    const { service, snapshotCalls } = buildService();
+    await service.notifyGitMutation("/tmp/repo", "commit-changes", { includeForge: false });
+    expect(snapshotCalls).toEqual([
+      { cwd: "/tmp/repo", force: true, includeForge: false, reason: "commit-changes" },
+    ]);
   });
 
   test("swallows a snapshot-refresh failure", async () => {
