@@ -14,6 +14,7 @@ import {
 import {
   WorkspaceHeaderMenuSource,
   type WorkspaceHeaderMenuMobileProps,
+  type WorkspaceHeaderBarActions,
   type WorkspaceHeaderMenuNodes,
 } from "@/screens/workspace/workspace-header-menu";
 import {
@@ -35,6 +36,7 @@ import type { MobileWorkspaceTabSwitcherProps } from "@/screens/workspace/compac
 import { useSidebarRailGroups } from "@/vertical-bar/sidebar-rail";
 import { GitActionsSource, gitActionsToolbarMenu } from "@/vertical-bar/git-menu";
 import { useHasVerticalBarRail, useHasWideVerticalBarRail } from "@/vertical-bar/has-rail";
+import { useIsSidebarUnderBar } from "@/vertical-bar/sidebar-under-bar";
 
 export interface WideWorkspaceRailProps {
   /** Only the workspace on display owns the bar's items. */
@@ -64,13 +66,18 @@ export { useHasWideVerticalBarRail } from "@/vertical-bar/has-rail";
 
 function WideWorkspaceRailItems(props: WideWorkspaceRailProps): ReactElement {
   const [actionsMenu, setActionsMenu] = useState<WorkspaceHeaderMenuNodes | null>(null);
+  const hasVerticalBar = useHasVerticalBarRail();
   const [explorerNewTabMenu, setExplorerNewTabMenu] = useState<NativeMenuSnapshot | null>(null);
   const [presentations, tabPresentationsSource] = useTabPresentations(props.tabSwitcher);
   const railProps = { actionsMenu, explorerNewTabMenu, presentations };
   return (
     <>
       {tabPresentationsSource}
-      <WorkspaceHeaderMenuSource props={props.workspaceMenu} onChange={setActionsMenu} />
+      <WorkspaceHeaderMenuSource
+        props={props.workspaceMenu}
+        actionsInBar={!hasVerticalBar && !props.explorerOpen}
+        onChange={setActionsMenu}
+      />
       <ExplorerNewTabMenuSource serverId={props.serverId} onChange={setExplorerNewTabMenu} />
       {props.workspaceDirectory ? (
         <GitActionsSource serverId={props.serverId} cwd={props.workspaceDirectory}>
@@ -110,6 +117,7 @@ function RailItems({
   const runGitAction = useGitActionRunner();
   const tabsMenu = useTabsToolbarMenu(props.tabSwitcher, presentations, colors);
   const hasVerticalBar = useHasVerticalBarRail();
+  const sidebarUnderBar = useIsSidebarUnderBar();
   const { explorerOpen, onToggleExplorer, tabSwitcher } = props;
   const activeTabId = tabSwitcher.activeTabKey;
   const showsFile = tabSwitcher.tabs.some(
@@ -191,7 +199,20 @@ function RailItems({
   // the sidebar and workspace at the leading end, the explorer at the trailing.
   let leading: ReactElement[];
   let trailing: ReactElement[];
-  if (sidebarOpen) {
+  if (!hasVerticalBar && !explorerOpen) {
+    ({ leading, trailing } = topBarItems({
+      sidebarItems: sidebarUnderBar ? sidebarGroups.main : [sidebarToggle],
+      sidebarUnderBar,
+      backButton,
+      actionsMenu,
+      tabsMenu,
+      gitMenu,
+      actionsTitle,
+      snoozeTitle: t("workspaceSnooze.title"),
+      explorer: { label: props.explorerLabel, toggle: handleToggleExplorer },
+      explorerToggle,
+    }));
+  } else if (sidebarOpen) {
     leading = sidebarGroups.main;
     trailing = [...sidebarGroups.footer, toolbarGroupBreak("workspace-gap"), workspaceMenu];
   } else if (explorerOpen) {
@@ -217,3 +238,94 @@ function RailItems({
 }
 
 const ThemedRailItems = withUnistyles(RailItems);
+
+/**
+ * The bar across the top in portrait: the sidebar's buttons at the leading end (its toggle, search
+ * and + over the sidebar while it's pinned there), the workspace's at the trailing end, the same
+ * with the sidebar open or closed: Archive, Snooze, Rename and a ⋯ with the rest. Over the sidebar's
+ * width that end fits four buttons, so a file's back button moves Rename into the ⋯ while the
+ * sidebar is open, and the explorer's toggle only joins them, as a group of its own, once it's
+ * closed.
+ */
+function topBarItems(input: {
+  sidebarItems: ReactElement[];
+  sidebarUnderBar: boolean;
+  backButton: ReactElement | null;
+  actionsMenu: WorkspaceHeaderMenuNodes | null;
+  tabsMenu: ReactElement;
+  gitMenu: ReactElement | null;
+  actionsTitle: string;
+  snoozeTitle: string;
+  explorer: { label: string; toggle: () => void };
+  explorerToggle: ReactElement;
+}): { leading: ReactElement[]; trailing: ReactElement[] } {
+  const { backButton, actionsMenu } = input;
+  const renameInMenu = backButton !== null && input.sidebarUnderBar;
+  const bar = actionsMenu?.barActions ?? null;
+  const buttons = bar
+    ? workspaceBarButtons(bar, { renameInMenu, snoozeTitle: input.snoozeTitle })
+    : [];
+  const more = (
+    <Stack.Toolbar.Menu
+      key="workspace-actions"
+      icon={actionsMenu?.needsAttention ? "exclamationmark.circle" : "ellipsis"}
+      title={input.actionsTitle}
+    >
+      {input.tabsMenu}
+      {input.gitMenu}
+      {bar && renameInMenu ? (
+        <Stack.Toolbar.MenuAction icon="pencil" onPress={bar.rename.run}>
+          {bar.rename.label}
+        </Stack.Toolbar.MenuAction>
+      ) : null}
+      <Stack.Toolbar.Menu inline>{toolbarMenuItems(actionsMenu?.menu ?? null)}</Stack.Toolbar.Menu>
+      {input.sidebarUnderBar ? (
+        <Stack.Toolbar.Menu inline>
+          <Stack.Toolbar.MenuAction icon="sidebar.trailing" onPress={input.explorer.toggle}>
+            {input.explorer.label}
+          </Stack.Toolbar.MenuAction>
+        </Stack.Toolbar.Menu>
+      ) : null}
+    </Stack.Toolbar.Menu>
+  );
+  // With the sidebar closed there's room for the explorer's toggle, as a group of its own.
+  const explorer = input.sidebarUnderBar
+    ? []
+    : [toolbarGroupBreak("explorer-gap"), input.explorerToggle];
+  return {
+    leading: input.sidebarItems,
+    trailing: [...(backButton ? [backButton] : []), ...buttons, more, ...explorer],
+  };
+}
+
+/** Archive, Snooze and Rename as the bar's own buttons, which the workspace ⋯ then leaves out. */
+function workspaceBarButtons(
+  bar: WorkspaceHeaderBarActions,
+  { renameInMenu, snoozeTitle }: { renameInMenu: boolean; snoozeTitle: string },
+): ReactElement[] {
+  const buttons = [
+    <Stack.Toolbar.Button
+      key="archive"
+      icon="archivebox"
+      disabled={bar.archive.pending}
+      onPress={bar.archive.run}
+    >
+      {bar.archive.label}
+    </Stack.Toolbar.Button>,
+  ];
+  if (bar.snooze) {
+    buttons.push(
+      <Stack.Toolbar.Menu key="snooze" icon="alarm" title={snoozeTitle}>
+        {toolbarMenuItems(bar.snooze)}
+      </Stack.Toolbar.Menu>,
+    );
+  }
+  if (!renameInMenu) {
+    buttons.push(
+      <Stack.Toolbar.Button key="rename" icon="pencil" onPress={bar.rename.run}>
+        {bar.rename.label}
+      </Stack.Toolbar.Button>,
+    );
+  }
+  return buttons;
+}
