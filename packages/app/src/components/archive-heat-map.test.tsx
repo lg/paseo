@@ -6,7 +6,7 @@ import React from "react";
 import { act, fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
-import { ArchiveHeatMap } from "@/components/archive-heat-map";
+import { ArchiveHeatMap, archiveHeatMapDays } from "@/components/archive-heat-map";
 import { usePanelStore } from "@/stores/panel-store";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import { buildArchiveActivity } from "@/workspace/archive-activity";
@@ -38,11 +38,10 @@ function at(month: number, date: number): Date {
   return new Date(2026, month - 1, date, 12);
 }
 
-// Monday, November 9 2026. Three archives on the 3rd, one on the 7th and two today.
-const ACTIVITY = buildArchiveActivity(
-  [at(11, 3), at(11, 3), at(11, 3), at(11, 7), at(11, 9), at(11, 9)],
-  at(11, 9),
-);
+// Monday, November 9 2026. Three archives on the 3rd, one on the 7th and two today, and one in June
+// that only a longer chart reaches.
+const ARCHIVED_AT = [at(6, 2), at(11, 3), at(11, 3), at(11, 3), at(11, 7), at(11, 9), at(11, 9)];
+const ACTIVITY = buildArchiveActivity(ARCHIVED_AT, at(11, 9), 90);
 
 let root: Root | null = null;
 let container: HTMLElement | null = null;
@@ -65,15 +64,32 @@ function caption(): string | null | undefined {
   return document.querySelector('[data-testid="archive-heat-map-caption"]')?.textContent;
 }
 
-function render(options: { compact?: boolean } = {}): void {
+function render(options: { compact?: boolean; days?: number } = {}): void {
   layout.compact = options.compact ?? false;
-  container = document.createElement("div");
-  document.body.appendChild(container);
-  root = createRoot(container);
+  if (!root) {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  }
+  const activity = options.days
+    ? buildArchiveActivity(ARCHIVED_AT, at(11, 9), options.days)
+    : ACTIVITY;
   act(() => {
-    root?.render(<ArchiveHeatMap activity={ACTIVITY} />);
+    root?.render(<ArchiveHeatMap activity={activity} />);
   });
 }
+
+describe("archiveHeatMapDays", () => {
+  it("reaches three months back until six fit at full size, then twelve", () => {
+    // 36 for the weekday labels, then 21 a column less the last gap: 27 columns and 53.
+    expect(archiveHeatMapDays(320)).toBe(90);
+    expect(archiveHeatMapDays(599)).toBe(90);
+    expect(archiveHeatMapDays(600)).toBe(182);
+    expect(archiveHeatMapDays(1145)).toBe(182);
+    expect(archiveHeatMapDays(1146)).toBe(364);
+    expect(archiveHeatMapDays(2400)).toBe(364);
+  });
+});
 
 describe("ArchiveHeatMap", () => {
   beforeEach(() => {
@@ -188,6 +204,15 @@ describe("ArchiveHeatMap", () => {
 
     expect(caption()).toBe("1 archivedNov 7");
     expect(useSidebarCollapsedSectionsStore.getState().archivedOpenRequested).toBe(false);
+  });
+
+  it("goes back to today when the chart shortens to after the touched day", () => {
+    render({ compact: true, days: 182 });
+    press("2026-6-2");
+    expect(caption()).toBe("1 archivedJun 2");
+
+    render({ compact: true, days: 90 });
+    expect(caption()).toBe("2 archivedToday");
   });
 
   it("says a touched empty day has nothing and opens nothing for it", () => {

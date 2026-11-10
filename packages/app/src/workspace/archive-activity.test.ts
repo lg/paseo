@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildArchiveActivity } from "@/workspace/archive-activity";
+import { archiveActivityColumns, buildArchiveActivity } from "@/workspace/archive-activity";
 
 function at(month: number, day: number, hour = 12): Date {
   return new Date(2026, month - 1, day, hour);
@@ -10,13 +10,37 @@ describe("buildArchiveActivity", () => {
   const today = at(11, 8, 9);
 
   it("lays out weeks from the Sunday three months back through today", () => {
-    const activity = buildArchiveActivity([], today);
+    const activity = buildArchiveActivity([], today, 90);
 
     // Ninety days back is Monday August 10, so the grid starts on Sunday August 9.
     expect(activity.weeks[0]?.[0]?.date).toEqual(at(8, 9, 0));
     expect(activity.weeks).toHaveLength(14);
     expect(activity.weeks.slice(0, 13).every((week) => week.length === 7)).toBe(true);
     expect(activity.weeks[13]).toHaveLength(1);
+  });
+
+  it("reaches six and twelve months back when asked to", () => {
+    const halfYear = buildArchiveActivity([at(2, 1), at(6, 1)], today, 182);
+    // 182 days back is Sunday May 10.
+    expect(halfYear.weeks[0]?.[0]?.date).toEqual(at(5, 10, 0));
+    expect(halfYear.weeks).toHaveLength(27);
+    expect(halfYear.weeks[0]?.[0]?.countSince).toBe(1);
+
+    const year = buildArchiveActivity([at(2, 1), at(6, 1)], today, 364);
+    // 364 days back is Sunday November 9 2025.
+    expect(year.weeks[0]?.[0]?.date).toEqual(new Date(2025, 10, 9));
+    expect(year.weeks).toHaveLength(53);
+    expect(year.weeks[0]?.[0]?.countSince).toBe(2);
+  });
+
+  it("never lays out more columns than a range is said to take", () => {
+    for (const days of [90, 182, 364]) {
+      const columns = Array.from(
+        { length: 7 },
+        (_, weekday) => buildArchiveActivity([], at(11, 8 + weekday), days).weeks.length,
+      );
+      expect(Math.max(...columns)).toBe(archiveActivityColumns(days));
+    }
   });
 
   it("counts archives per local day and shades them against the busiest day", () => {
@@ -30,6 +54,7 @@ describe("buildArchiveActivity", () => {
         at(11, 9, 1),
       ],
       today,
+      90,
     );
     const day = (date: number) =>
       activity.weeks
@@ -46,6 +71,7 @@ describe("buildArchiveActivity", () => {
     const activity = buildArchiveActivity(
       [at(11, 2), at(11, 2), at(11, 5), at(11, 8, 1), at(5, 1)],
       today,
+      90,
     );
     const since = (date: number) =>
       activity.weeks
@@ -61,7 +87,7 @@ describe("buildArchiveActivity", () => {
   });
 
   it("labels the columns where a month starts", () => {
-    const activity = buildArchiveActivity([], today);
+    const activity = buildArchiveActivity([], today, 90);
 
     expect(activity.months.map(({ column, date }) => [column, date.getMonth() + 1])).toEqual([
       [0, 8],
@@ -74,7 +100,7 @@ describe("buildArchiveActivity", () => {
   it("drops the first label when the next month starts one column later", () => {
     // Ninety days before Tuesday December 1 is Wednesday September 2, so the grid starts on
     // Sunday August 30 and September takes the second column.
-    const activity = buildArchiveActivity([], at(12, 1));
+    const activity = buildArchiveActivity([], at(12, 1), 90);
 
     expect(activity.weeks[0]?.[0]?.date).toEqual(at(8, 30, 0));
     expect(activity.months.map(({ column, date }) => [column, date.getMonth() + 1])).toEqual([
