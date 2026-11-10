@@ -7,10 +7,12 @@ import { useIsCompactFormFactor } from "@/constants/layout";
 import { isNative } from "@/constants/platform";
 import { usePanelStore } from "@/stores/panel-store";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
-import type {
-  ArchiveActivity,
-  ArchiveActivityDay,
-  ArchiveActivityLevel,
+import {
+  ARCHIVE_ACTIVITY_RANGES,
+  type ArchiveActivity,
+  type ArchiveActivityDay,
+  type ArchiveActivityLevel,
+  archiveActivityColumns,
 } from "@/workspace/archive-activity";
 import { archivedDayLabel } from "@/workspace/archived-workspaces";
 
@@ -32,8 +34,24 @@ const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
 // GitHub labels every other row, starting at Monday.
 const LABELED_WEEKDAYS = new Set([1, 3, 5]);
 
+/** The chart's width with its cells at full size. */
+function fullWidth(columns: number): number {
+  return WEEKDAY_WIDTH + WEEKDAY_GAP + columns * (MAX_CELL_SIZE + CELL_GAP) - CELL_GAP;
+}
+
 /**
- * The last three months of archived workspaces as GitHub's contribution chart, on the home screen.
+ * How many days back the chart reaches in `width`: the longest range that fits with its cells at
+ * full size. Three months is the least, and its cells shrink to fit.
+ */
+export function archiveHeatMapDays(width: number): number {
+  return (
+    ARCHIVE_ACTIVITY_RANGES.findLast((days) => fullWidth(archiveActivityColumns(days)) <= width) ??
+    ARCHIVE_ACTIVITY_RANGES[0]
+  );
+}
+
+/**
+ * The last months of archived workspaces as GitHub's contribution chart, on the home screen.
  *
  * Hovering a day says how many workspaces were archived then, and pressing a day that has some
  * opens the sidebar's Archived drawer and scrolls to that day. Touch has no hover, so there the
@@ -44,27 +62,29 @@ export function ArchiveHeatMap({ activity }: { activity: ArchiveActivity }) {
   const { weeks } = activity;
   const isCompact = useIsCompactFormFactor();
   const opensOnSecondPress = isNative || isCompact;
-  const [pressedDay, setPressedDay] = useState<ArchiveActivityDay | null>(null);
+  const [pressedKey, setPressedKey] = useState<string | null>(null);
   const revealArchivedDay = useSidebarCollapsedSectionsStore((state) => state.revealArchivedDay);
   const openAgentListForLayout = usePanelStore((state) => state.openAgentListForLayout);
-  // Touch starts on today, the chart's last day, and returns to it once a pressed day has opened.
-  const selectedDay = opensOnSecondPress ? (pressedDay ?? weeks.at(-1)?.at(-1)) : undefined;
+  // Touch starts on today, the chart's last day, and returns to it once a pressed day has opened,
+  // or when less room shortens the chart to after that day.
+  const selectedDay = opensOnSecondPress
+    ? (weeks.flat().find((day) => day.key === pressedKey) ?? weeks.at(-1)?.at(-1))
+    : undefined;
   const selectedKey = selectedDay?.key;
   const handleDayPress = useCallback(
     (day: ArchiveActivityDay) => {
       if (opensOnSecondPress && day.key !== selectedKey) {
-        setPressedDay(day);
+        setPressedKey(day.key);
         return;
       }
       if (day.count === 0) return;
-      setPressedDay(null);
+      setPressedKey(null);
       revealArchivedDay({ key: day.key, rowCount: day.countSince });
       openAgentListForLayout({ isCompact });
     },
     [isCompact, openAgentListForLayout, opensOnSecondPress, revealArchivedDay, selectedKey],
   );
-  const maxWidth =
-    WEEKDAY_WIDTH + WEEKDAY_GAP + weeks.length * (MAX_CELL_SIZE + CELL_GAP) - CELL_GAP;
+  const maxWidth = fullWidth(weeks.length);
 
   return (
     <View style={[styles.root, { maxWidth }]} testID="archive-heat-map">
@@ -167,7 +187,7 @@ function HeatMapDay({
       <TooltipTrigger
         style={cellStyle}
         onPress={pressable ? handlePress : undefined}
-        // Ninety tab stops would bury the rest of the screen. The drawer's header opens it too.
+        // A tab stop per day would bury the rest of the screen. The drawer's header opens it too.
         focusable={false}
         accessibilityLabel={`${labels.count}, ${labels.date}`}
         testID={`archive-heat-map-day-${day.key}`}
