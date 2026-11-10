@@ -37,24 +37,27 @@ const LABELED_WEEKDAYS = new Set([1, 3, 5]);
  *
  * Hovering a day says how many workspaces were archived then, and pressing a day that has some
  * opens the sidebar's Archived drawer and scrolls to that day. Touch has no hover, so there the
- * first press on a day says it under the chart and a second press opens it.
+ * chart says one day under it, today to begin with. A press on another day moves to it and a
+ * press on the day it says opens it.
  */
 export function ArchiveHeatMap({ activity }: { activity: ArchiveActivity }) {
   const { weeks } = activity;
   const isCompact = useIsCompactFormFactor();
   const opensOnSecondPress = isNative || isCompact;
-  const [selectedDay, setSelectedDay] = useState<ArchiveActivityDay | null>(null);
+  const [pressedDay, setPressedDay] = useState<ArchiveActivityDay | null>(null);
   const revealArchivedDay = useSidebarCollapsedSectionsStore((state) => state.revealArchivedDay);
   const openAgentListForLayout = usePanelStore((state) => state.openAgentListForLayout);
+  // Touch starts on today, the chart's last day, and returns to it once a pressed day has opened.
+  const selectedDay = opensOnSecondPress ? (pressedDay ?? weeks.at(-1)?.at(-1)) : undefined;
   const selectedKey = selectedDay?.key;
   const handleDayPress = useCallback(
     (day: ArchiveActivityDay) => {
       if (opensOnSecondPress && day.key !== selectedKey) {
-        setSelectedDay(day);
+        setPressedDay(day);
         return;
       }
       if (day.count === 0) return;
-      setSelectedDay(null);
+      setPressedDay(null);
       revealArchivedDay({ key: day.key, rowCount: day.countSince });
       openAgentListForLayout({ isCompact });
     },
