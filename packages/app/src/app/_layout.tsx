@@ -154,6 +154,7 @@ import { NotificationOpenRouter } from "@/notification-open/react";
 import { ensureOsNotificationPermission } from "@/utils/os-notifications";
 import { hasVerticalStatusBar } from "@/utils/vertical-status-bar";
 import { useMenuScreenRouteToolbar } from "@/vertical-bar/menu-screen-rail";
+import { SidebarUnderBarProvider, useSidebarUnderBarWidth } from "@/vertical-bar/sidebar-under-bar";
 import { RAIL_SCREEN_OPTIONS } from "@/vertical-bar/rail";
 
 polyfillCrypto();
@@ -497,6 +498,11 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
   useLayoutEffect(() => {
     applyPanelLayout({ isCompact: isCompactLayout, leftSidebar: sidebarPresentation });
   }, [applyPanelLayout, isCompactLayout, sidebarPresentation]);
+  const sidebarUnderBarWidth = useSidebarUnderBarWidth({
+    isCompactLayout,
+    sidebarVisible: desktopSidebarVisible,
+    sidebarWidth,
+  });
   const hasTopLeftWindowControls = useHasWindowChromeObstruction("top-left");
   const appChromeLayout = resolveDesktopAppChromeLayout({
     desktopSidebarRendered: desktopSidebarVisible,
@@ -599,7 +605,10 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
   );
 
   return (
-    <AppContainerLifetime sidebarGesturesEnabled={sidebarPresentation === "overlay"}>
+    <AppContainerLifetime
+      sidebarGesturesEnabled={sidebarPresentation === "overlay"}
+      sidebarUnderBarWidth={sidebarUnderBarWidth}
+    >
       <SheetHostScope enabled={isCompactLayout}>{surface}</SheetHostScope>
     </AppContainerLifetime>
   );
@@ -636,18 +645,22 @@ function CompactSidebarHost({
 function AppContainerLifetime({
   children,
   sidebarGesturesEnabled,
+  sidebarUnderBarWidth,
 }: {
   children: ReactNode;
   sidebarGesturesEnabled: boolean;
+  sidebarUnderBarWidth: number;
 }) {
   return (
-    <ComposerEditingSessionsProvider>
-      <CommandCenterProvider>
-        <MobileGestureWrapper chromeEnabled={sidebarGesturesEnabled}>
-          {children}
-        </MobileGestureWrapper>
-      </CommandCenterProvider>
-    </ComposerEditingSessionsProvider>
+    <SidebarUnderBarProvider value={sidebarUnderBarWidth}>
+      <ComposerEditingSessionsProvider>
+        <CommandCenterProvider>
+          <MobileGestureWrapper chromeEnabled={sidebarGesturesEnabled}>
+            {children}
+          </MobileGestureWrapper>
+        </CommandCenterProvider>
+      </ComposerEditingSessionsProvider>
+    </SidebarUnderBarProvider>
   );
 }
 
@@ -926,6 +939,7 @@ function RootStack() {
       screenOptions={ROOT_STACK_SCREEN_OPTIONS}
       nestedNavigatorScreens={ROOT_STACK_NESTED_NAVIGATOR_SCREENS}
       screenOwnedAppearance={ROOT_STACK_SCREEN_OWNED_APPEARANCE}
+      sidebarUnderBarClearance
     >
       <Stack.Screen name="index" />
       <Stack.Protected guard={storeReady}>

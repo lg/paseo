@@ -1,5 +1,5 @@
 import type { WorkspaceCompactHeaderActions } from "./adaptive-workspace-chrome";
-import React, { useCallback, useMemo } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import { useRouter, type Href } from "expo-router";
 import { useTranslation } from "react-i18next";
@@ -35,6 +35,7 @@ import {
 import { usePluginWorkspaceMenu } from "@/plugins";
 import { providerMenuImage } from "@/components/provider-icons";
 import { HeadlessNativeMenu, type NativeMenuSnapshot } from "@/components/ui/menu/menu-headless";
+import { SnoozeMenuSubTrigger } from "@/workspace/snooze-menu";
 import {
   SidebarWorkspaceMenuItems,
   useWorkspaceMenuPages,
@@ -148,10 +149,13 @@ function WorkspaceHeaderWorkspaceActionItems({
   onOpenImportSheet,
   onOpenSetupTab,
   extraRows,
+  actionsInBar = false,
 }: Omit<WorkspaceHeaderWorkspaceActions, "serverId" | "workspaceId"> & {
   workspace: SidebarWorkspaceEntry;
   sidebarActions: SidebarWorkspaceMenuActions;
   extraRows?: React.ReactNode;
+  /** The surface shows Archive, Snooze and Rename as buttons of their own. */
+  actionsInBar?: boolean;
 }) {
   const { t } = useTranslation();
   const beforeDelete = (
@@ -186,6 +190,9 @@ function WorkspaceHeaderWorkspaceActionItems({
       openInFileManagerPath={workspace.workspaceDirectory}
       beforeDelete={beforeDelete}
       {...sidebarActions}
+      onArchive={actionsInBar ? undefined : sidebarActions.onArchive}
+      onSnooze={actionsInBar ? undefined : sidebarActions.onSnooze}
+      onRename={actionsInBar ? undefined : sidebarActions.onRename}
     />
   );
 }
@@ -320,8 +327,9 @@ function useWorkspaceHeaderMenuContent({
   onCreateBrowser,
   pane,
   onExitFocusMode,
+  actionsInBar,
   ...workspaceActions
-}: WorkspaceHeaderMenuMobileProps & { workspace: SidebarWorkspaceEntry }) {
+}: WorkspaceHeaderMenuMobileProps & { workspace: SidebarWorkspaceEntry; actionsInBar?: boolean }) {
   const paneId = pane?.id;
   const handleCreateBrowser = useCallback(
     () => onCreateBrowser({ paneId }),
@@ -425,11 +433,23 @@ function useWorkspaceHeaderMenuContent({
       workspace={workspace}
       sidebarActions={sidebarMenu.actions}
       extraRows={extraRows}
+      actionsInBar={actionsInBar}
     />
+  );
+  const { onArchive, archiveLabel, archiveStatus, onRename, onSnooze } = sidebarMenu.actions;
+  const renameLabel = t("sidebar.workspace.actions.rename");
+  const barActions = useMemo(
+    () => ({
+      archive: { label: archiveLabel, pending: archiveStatus === "pending", run: onArchive },
+      rename: { label: renameLabel, run: onRename },
+      canSnooze: onSnooze !== undefined,
+    }),
+    [archiveLabel, archiveStatus, onArchive, onRename, onSnooze, renameLabel],
   );
   return {
     rows,
     pages,
+    barActions,
     needsAttention: scriptsMenu.needsAttention,
     renameModal: sidebarMenu.renameModal,
   };
@@ -476,9 +496,18 @@ function WorkspaceHeaderMenuMobileContent(
   );
 }
 
+export interface WorkspaceHeaderBarActions {
+  archive: { label: string; pending: boolean; run: () => void };
+  rename: { label: string; run: () => void };
+  /** The snooze times, or null where the workspace can't snooze. */
+  snooze: NativeMenuSnapshot | null;
+}
+
 /** The compact header menu's rows for a surface that draws menus itself, such as the vertical bar. */
 export interface WorkspaceHeaderMenuNodes {
   menu: NativeMenuSnapshot | null;
+  /** The actions a surface shows as buttons of its own, which `actionsInBar` leaves out of `menu`. */
+  barActions: WorkspaceHeaderBarActions | null;
   /** A running service reports unhealthy, so whatever opens the menu should say so. */
   needsAttention: boolean;
 }
@@ -489,37 +518,60 @@ export interface WorkspaceHeaderMenuNodes {
  */
 export function WorkspaceHeaderMenuSource({
   props,
+  actionsInBar,
   onChange,
 }: {
   props: WorkspaceHeaderMenuMobileProps;
+  /** Leaves Archive, Snooze and Rename out of the menu, for a bar that shows them as buttons. */
+  actionsInBar?: boolean;
   onChange: (nodes: WorkspaceHeaderMenuNodes) => void;
 }) {
   const workspace = useWorkspaceHeaderEntry(props.serverId, props.workspaceId);
   return workspace ? (
-    <WorkspaceHeaderMenuSourceContent props={props} workspace={workspace} onChange={onChange} />
+    <WorkspaceHeaderMenuSourceContent
+      props={props}
+      workspace={workspace}
+      actionsInBar={actionsInBar}
+      onChange={onChange}
+    />
   ) : null;
 }
 
 function WorkspaceHeaderMenuSourceContent({
   props,
   workspace,
+  actionsInBar,
   onChange,
 }: {
   props: WorkspaceHeaderMenuMobileProps;
   workspace: SidebarWorkspaceEntry;
+  actionsInBar?: boolean;
   onChange: (nodes: WorkspaceHeaderMenuNodes) => void;
 }) {
-  const content = useWorkspaceHeaderMenuContent({ ...props, workspace });
-  const { needsAttention } = content;
-  const handleChange = useCallback(
-    (menu: NativeMenuSnapshot) => onChange({ menu, needsAttention }),
-    [needsAttention, onChange],
-  );
+  const { t } = useTranslation();
+  const content = useWorkspaceHeaderMenuContent({ ...props, workspace, actionsInBar });
+  const { needsAttention, barActions } = content;
+  const [menu, setMenu] = useState<NativeMenuSnapshot | null>(null);
+  const [snoozeMenu, setSnoozeMenu] = useState<NativeMenuSnapshot | null>(null);
+  useEffect(() => {
+    // The snooze menu holds the Snooze row; the bar shows its times.
+    const snoozeRow = snoozeMenu?.nodes[0];
+    const snooze =
+      barActions.canSnooze && snoozeMenu && snoozeRow
+        ? { nodes: snoozeRow.children ?? [], select: snoozeMenu.select }
+        : null;
+    onChange({ menu, needsAttention, barActions: { ...barActions, snooze } });
+  }, [barActions, menu, needsAttention, onChange, snoozeMenu]);
   return (
     <>
-      <HeadlessNativeMenu pages={content.pages} onChange={handleChange}>
+      <HeadlessNativeMenu pages={content.pages} onChange={setMenu}>
         {content.rows}
       </HeadlessNativeMenu>
+      {actionsInBar && barActions.canSnooze ? (
+        <HeadlessNativeMenu pages={content.pages} onChange={setSnoozeMenu}>
+          <SnoozeMenuSubTrigger label={t("workspaceSnooze.title")} testID="workspace-bar-snooze" />
+        </HeadlessNativeMenu>
+      ) : null}
       {content.renameModal}
     </>
   );

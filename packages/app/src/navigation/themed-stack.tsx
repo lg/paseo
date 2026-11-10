@@ -10,6 +10,7 @@ import {
 import { withUnistyles } from "react-native-unistyles";
 import { AppearanceStyleBoundary } from "@/components/appearance-style-boundary";
 import { VerticalBarStripClearance } from "@/vertical-bar/rail";
+import { SidebarUnderBarClearance } from "@/vertical-bar/sidebar-under-bar";
 
 type NativeStackNavigationOptions = Exclude<
   NonNullable<ComponentProps<typeof Stack>["screenOptions"]>,
@@ -25,6 +26,8 @@ interface ThemedStackBaseProps {
   nestedNavigatorScreens?: readonly string[];
   /** Screens with retained lifetime owners update appearance at their own leaves. */
   screenOwnedAppearance?: readonly string[];
+  /** Keeps every screen clear of a pinned sidebar under the bar. Set on the stack beside it. */
+  sidebarUnderBarClearance?: boolean;
 }
 
 interface ScreenContent {
@@ -38,6 +41,7 @@ function ThemedStackBase({
   screenOptions,
   nestedNavigatorScreens,
   screenOwnedAppearance,
+  sidebarUnderBarClearance = false,
 }: ThemedStackBaseProps) {
   const themedScreenOptions = useMemo<NativeStackNavigationOptions>(
     () => ({
@@ -50,19 +54,21 @@ function ThemedStackBase({
   // and its screen containers keep their identity. See docs/unistyles.md.
   const screenLayout = useCallback(
     ({ route, children: content }: ScreenContent): ReactElement => {
-      if (
+      const ownsAppearance =
         (nestedNavigatorScreens?.includes(route.name) ||
           screenOwnedAppearance?.includes(route.name)) &&
-        isValidElement(content)
-      )
-        return content;
-      return (
+        isValidElement(content);
+      const screen = ownsAppearance ? (
+        content
+      ) : (
         <AppearanceStyleBoundary>
           <VerticalBarStripClearance>{content}</VerticalBarStripClearance>
         </AppearanceStyleBoundary>
       );
+      if (!sidebarUnderBarClearance) return screen as ReactElement;
+      return <SidebarUnderBarClearance>{screen}</SidebarUnderBarClearance>;
     },
-    [nestedNavigatorScreens, screenOwnedAppearance],
+    [nestedNavigatorScreens, screenOwnedAppearance, sidebarUnderBarClearance],
   );
 
   return (
