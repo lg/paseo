@@ -1,9 +1,9 @@
 import { promisify } from "util";
 import { constants as fsConstants, type Dirent, realpath } from "fs";
-import { copyFile, mkdir, readdir, rm, stat } from "fs/promises";
+import { copyFile, mkdir, readdir, rename, rm, stat } from "fs/promises";
 import { join, basename, dirname, isAbsolute, resolve, sep } from "path";
 import net from "node:net";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import stripAnsi from "strip-ansi";
 import pLimit from "p-limit";
 import { execCommand } from "@getpaseo/plugin/server";
@@ -1612,6 +1612,16 @@ async function deletePaseoWorktreeAtRepositoryRoot({
     }
   }
 
+  // Deleting a worktree that holds node_modules takes seconds and a rename takes none, so the
+  // worktree leaves its path first and its files are deleted after this returns. Pruning then
+  // drops the admin entry, whose worktree is no longer where git recorded it.
+  if (await moveWorktreeAside(resolvedWorktree)) {
+    await pruneWorktreesBestEffort(cwd);
+    await startWorktreeRemovals(dirname(resolvedWorktree));
+    return;
+  }
+
+  // The rename fails when the worktree is already gone, and on Windows while a file in it is open.
   if (cwd) {
     try {
       await runGitCommand(["worktree", "remove", resolvedWorktree, "--force"], {
@@ -1655,6 +1665,63 @@ async function assertNoNestedLinkedWorktrees(worktreePath: string): Promise<void
       }
     }
   }
+}
+
+const REMOVED_WORKTREE_PREFIX = ".paseo-removing-";
+const worktreeRemovals = new Map<string, Promise<void>>();
+
+// Stays beside the worktree so the rename never crosses a volume.
+async function moveWorktreeAside(worktreePath: string): Promise<boolean> {
+  const suffix = randomBytes(4).toString("hex");
+  const aside = join(
+    dirname(worktreePath),
+    `${REMOVED_WORKTREE_PREFIX}${basename(worktreePath)}-${suffix}`,
+  );
+  try {
+    await rename(worktreePath, aside);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Starts deleting every moved-aside worktree in `parent`, including any a daemon that stopped
+// mid-removal left behind.
+async function startWorktreeRemovals(parent: string): Promise<void> {
+  const names = await readdir(parent).catch(() => []);
+  for (const name of names) {
+    const path = join(parent, name);
+    if (!name.startsWith(REMOVED_WORKTREE_PREFIX) || worktreeRemovals.has(path)) {
+      continue;
+    }
+    const removal = removeDirectoryOutOfProcess(path)
+      .catch(() => {})
+      .finally(() => worktreeRemovals.delete(path));
+    worktreeRemovals.set(path, removal);
+  }
+}
+
+// `rm` from fs/promises deletes through the libuv thread pool and held every other file call in
+// the daemon up by 190ms on average while it removed a 156,000 file worktree. A separate
+// process doesn't, and being detached it finishes even if the daemon stops first.
+async function removeDirectoryOutOfProcess(path: string): Promise<void> {
+  if (process.platform !== "win32") {
+    const exitCode = await new Promise<number | null>((resolveExit) => {
+      const child = spawnProcess("rm", ["-rf", path], { detached: true, stdio: "ignore" });
+      child.once("error", () => resolveExit(null));
+      child.once("exit", resolveExit);
+      child.unref();
+    });
+    if (exitCode === 0) {
+      return;
+    }
+  }
+  await removeDirectoryWithRetries(path);
+}
+
+/** Resolves once every worktree removal started so far has finished deleting its files. */
+export async function waitForWorktreeRemovals(): Promise<void> {
+  await Promise.all(worktreeRemovals.values());
 }
 
 async function isLinkedGitWorktree(directory: string): Promise<boolean> {

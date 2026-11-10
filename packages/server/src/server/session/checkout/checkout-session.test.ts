@@ -97,7 +97,7 @@ interface RecordedGitMutationCalls {
   notifyGitMutation: Array<{
     cwd: string;
     reason: string;
-    options?: { invalidateForge?: boolean };
+    options?: { invalidateForge?: boolean; includeForge?: boolean };
   }>;
   checkoutExistingBranch: Array<{ cwd: string; branch: string }>;
 }
@@ -495,7 +495,7 @@ describe("CheckoutSession", () => {
           "original\n",
         );
         expect(gitMutationCalls.notifyGitMutation).toEqual([
-          { cwd, reason: "discard-changes", options: undefined },
+          { cwd, reason: "discard-changes", options: { includeForge: false } },
         ]);
         expect(refreshedCwds).toEqual([cwd]);
         expect(emitted).toEqual([
