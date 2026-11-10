@@ -1,4 +1,15 @@
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
+
+// Specs stay off GitHub unless PASEO_TEST_EXTERNAL_SERVICES=1. gh reads its logins from
+// GH_CONFIG_DIR, so a directory that does not exist makes `gh auth status` fail without a network
+// call. Workers and the daemons they start inherit it, and hasGithubAuth() skips the specs.
+if (process.env.PASEO_TEST_EXTERNAL_SERVICES !== "1") {
+  process.env.GH_CONFIG_DIR = path.join(tmpdir(), "paseo-test-no-gh-login");
+  delete process.env.GH_TOKEN;
+  delete process.env.GITHUB_TOKEN;
+}
 
 // E2E_METRO_PORT is set dynamically by global-setup.ts after finding a free port
 // This allows multiple test runs in parallel across different worktrees
