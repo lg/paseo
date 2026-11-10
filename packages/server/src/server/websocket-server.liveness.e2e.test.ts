@@ -2,9 +2,11 @@ import { expect, test } from "vitest";
 import { WebSocket, type RawData } from "ws";
 import { createTestPaseoDaemon, type TestPaseoDaemon } from "./test-utils/index.js";
 import { WSOutboundMessageSchema, type WSOutboundMessage } from "./messages.js";
+import { MAX_PHYSICAL_SOCKET_BUFFERED_BYTES } from "./websocket/physical-socket.js";
 
 const LARGE_REQUEST_BYTES = 512 * 1024;
-const BURST_MESSAGE_COUNT = 32;
+// Twice the daemon's bound, so the cutoff comes well before the burst runs out.
+const BURST_MESSAGE_COUNT = (2 * MAX_PHYSICAL_SOCKET_BUFFERED_BYTES) / LARGE_REQUEST_BYTES;
 const TEST_TIMEOUT_MS = 30_000;
 
 interface SocketClose {
@@ -34,32 +36,26 @@ class ResumedPhysicalSocketSession {
     this.replacement = await connectSocket(this.daemon.port, "stale-physical-socket");
   }
 
-  async broadcastUntilOriginalCloses(): Promise<SocketClose> {
-    const replacement = this.requireReplacement();
+  async oweRepliesUntilOriginalCloses(): Promise<SocketClose> {
     const originalClose = waitForClose(this.original);
-    const finalRequestId = largeRequestId(BURST_MESSAGE_COUNT - 1);
-    const finalResponse = waitForMessage(replacement, (message) => {
-      return (
-        message.type === "session" &&
-        message.message.type === "pong" &&
-        message.message.payload.requestId === finalRequestId
-      );
-    });
 
-    for (let index = 0; index < BURST_MESSAGE_COUNT; index += 1) {
-      replacement.send(
-        JSON.stringify({
-          type: "session",
-          message: {
-            type: "ping",
-            requestId: largeRequestId(index),
-            clientSentAt: index,
-          },
-        }),
-      );
+    // A reply goes only to the socket that asked, so the abandoned socket has to be owed the
+    // backlog itself. It keeps asking without reading until the daemon cuts it off.
+    for (
+      let index = 0;
+      index < BURST_MESSAGE_COUNT && this.original.readyState === WebSocket.OPEN;
+      index += 1
+    ) {
+      await sendFlushed(this.original, {
+        type: "session",
+        message: {
+          type: "ping",
+          requestId: largeRequestId(index),
+          clientSentAt: index,
+        },
+      });
     }
 
-    await finalResponse;
     this.original.resume();
     return originalClose;
   }
@@ -100,7 +96,7 @@ test(
       await session.abandonOriginal();
       await session.resumeSameClient();
 
-      const originalClose = await session.broadcastUntilOriginalCloses();
+      const originalClose = await session.oweRepliesUntilOriginalCloses();
 
       expect(originalClose).toEqual({ code: 1006, reason: "" });
       await session.replacementRoundTrip();
@@ -143,6 +139,13 @@ function sendAndWait(
   const response = waitForMessage(socket, matches);
   socket.send(JSON.stringify(message));
   return response;
+}
+
+function sendFlushed(socket: WebSocket, message: unknown): Promise<void> {
+  return new Promise((resolve) => {
+    // A failed write means the socket is closing, which the close wait reports.
+    socket.send(JSON.stringify(message), () => resolve());
+  });
 }
 
 function waitForOpen(socket: WebSocket): Promise<void> {

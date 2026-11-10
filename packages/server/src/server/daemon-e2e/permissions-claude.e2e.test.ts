@@ -37,6 +37,7 @@ describe("daemon E2E - permission flow: Claude", () => {
         modeId: "default",
       });
 
+      await collector.follow(agent.id);
       collector.clear();
       await ctx.client.sendMessage(
         agent.id,
@@ -48,7 +49,12 @@ describe("daemon E2E - permission flow: Claude", () => {
       expect(permissionState.final?.pendingPermissions?.length).toBeGreaterThan(0);
       const permission = permissionState.final!.pendingPermissions[0];
 
-      await ctx.client.respondToPermission(agent.id, permission.id, { behavior: "allow" });
+      // The daemon holds the provider's permission_resolved event until the response is applied,
+      // which can be after a fast turn has already completed. Its reply comes after that event.
+      const resolved = await ctx.client.respondToPermissionAndWait(agent.id, permission.id, {
+        behavior: "allow",
+      });
+      expect(resolved.resolution.behavior).toBe("allow");
 
       const finalState = await ctx.client.waitForFinish(agent.id, 5_000);
       expect(finalState.status).toBe("idle");
@@ -84,6 +90,7 @@ describe("daemon E2E - permission flow: Claude", () => {
         modeId: "default",
       });
 
+      await collector.follow(agent.id);
       collector.clear();
       await ctx.client.sendMessage(
         agent.id,
@@ -95,10 +102,11 @@ describe("daemon E2E - permission flow: Claude", () => {
       expect(permissionState.final?.pendingPermissions?.length).toBeGreaterThan(0);
       const permission = permissionState.final!.pendingPermissions[0];
 
-      await ctx.client.respondToPermission(agent.id, permission.id, {
+      const resolved = await ctx.client.respondToPermissionAndWait(agent.id, permission.id, {
         behavior: "deny",
         message: "Not allowed.",
       });
+      expect(resolved.resolution.behavior).toBe("deny");
 
       const finalState = await ctx.client.waitForFinish(agent.id, 5_000);
       expect(finalState.status).toBe("idle");
