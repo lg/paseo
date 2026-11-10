@@ -149,6 +149,9 @@ async function pollForMergeable(
   let lastMergeable: PullRequestMergeable = "UNKNOWN";
 
   while (Date.now() < deadline) {
+    // PR status is served from the daemon's snapshot, which only asks GitHub again on its own
+    // slow poll. A refresh makes each pass a new lookup.
+    await ctx.client.checkoutRefresh(worktreePath);
     const prStatus = await ctx.client.checkoutPrStatus(worktreePath);
     expect(prStatus.error).toBeNull();
     expect(prStatus.githubFeaturesEnabled).toBe(true);
@@ -289,8 +292,8 @@ describe("daemon checkout PR merge loop", () => {
         });
         expect(archiveResult.error).toBeNull();
         expect(archiveResult.success).toBe(true);
-        // Archiving leaves the worktree on disk; disk deletion is a separate step.
-        expect(existsSync(worktree.worktreePath)).toBe(true);
+        // Archiving a worktree's last workspace removes the worktree from git and from disk.
+        expect(existsSync(worktree.worktreePath)).toBe(false);
 
         const remainingAgents = await ctx.client.fetchAgents();
         expect(remainingAgents.entries.some((entry) => entry.agent.id === agent.id)).toBe(false);
