@@ -5,6 +5,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useMemo,
   useState,
 } from "react";
 import {
@@ -16,9 +17,11 @@ import {
   View,
 } from "react-native";
 import { StyleSheet as RNStyleSheet } from "react-native";
-import Animated, { LinearTransition } from "react-native-reanimated";
+import Animated, { LinearTransition, useAnimatedReaction } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { isWeb } from "@/constants/platform";
+import { useKeyboardShift } from "@/keyboard/shift";
 import { SidebarStatusGroupHeader } from "@/components/sidebar/sidebar-status-group-header";
 import { useSidebarDrawerSlide } from "@/components/sidebar/use-sidebar-drawer-slide";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -59,11 +62,29 @@ export interface SidebarDrawerDetailItem {
 const foregroundMutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
 /**
+ * Whether the keyboard holds room at the screen's bottom. It follows the room the keyboard takes
+ * at its boundaries, so it changes twice per keyboard and never per frame.
+ */
+function useIsKeyboardUp(): boolean {
+  const { layoutShift } = useKeyboardShift();
+  const [keyboardUp, setKeyboardUp] = useState(false);
+  useAnimatedReaction(
+    () => layoutShift.value > 0,
+    (up, before) => {
+      if (up !== before) scheduleOnRN(setKeyboardUp, up);
+    },
+    [layoutShift],
+  );
+  return keyboardUp;
+}
+
+/**
  * Pins Working, Scheduled and Archived to the bottom of the sidebar, over the list, which scrolls
  * behind them. `onHeightChange` reports the stack's height, so the list can pad its end by it and
  * scroll its last row clear of the stack.
  *
- * The stack takes up to 70% of the sidebar. Past that, the open groups shrink and scroll inside.
+ * The stack takes up to 70% of the sidebar, or all of it beside a keyboard. Past that, the open
+ * groups shrink and scroll inside.
  * Scheduled or Archived gives up its room before Working does.
  * Only the groups paint a background, not the stack, so the list shows through the room a group
  * slides out of instead of a blank band.
@@ -79,8 +100,15 @@ export function SidebarDrawers({
     (event: LayoutChangeEvent) => onHeightChange(event.nativeEvent.layout.height),
     [onHeightChange],
   );
+  // A keyboard takes its height off the sidebar's end, which on a short screen leaves the stack's
+  // usual share too small for its headers, and they'd run on under the keyboard.
+  const keyboardUp = useIsKeyboardUp();
+  const style = useMemo(
+    () => [styles.drawers, keyboardUp && styles.drawersBesideKeyboard],
+    [keyboardUp],
+  );
   return (
-    <View style={styles.drawers} onLayout={handleLayout} testID="sidebar-drawers">
+    <View style={style} onLayout={handleLayout} testID="sidebar-drawers">
       {children}
       <View style={styles.drawersEnd} />
     </View>
@@ -389,6 +417,9 @@ const styles = StyleSheet.create((theme) => ({
     bottom: 0,
     maxHeight: "70%",
     paddingHorizontal: theme.spacing[2],
+  },
+  drawersBesideKeyboard: {
+    maxHeight: "100%",
   },
   // The Archived drawer ends the list. With its header's margin, this puts its label as far above
   // the footer line as Scheduled's label is above Archived's.
