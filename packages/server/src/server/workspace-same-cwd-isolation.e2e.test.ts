@@ -236,7 +236,9 @@ async function seedWorkspaceWithLegacyAgent(): Promise<{ paseoHomeRoot: string; 
     lastUserMessageAt: null,
     title: "Legacy cwd-only agent",
     labels: {},
-    lastStatus: "running",
+    // Startup closes records left running by the previous daemon, so seed a status that
+    // survives a restart and still shows up on the owning workspace.
+    lastStatus: "error",
     lastModeId: null,
     config: null,
     runtimeInfo: { provider: "codex", sessionId: null },
@@ -291,7 +293,7 @@ test("daemon bootstrap migrates cwd-only legacy agents before same-cwd workspace
     await client.connect();
     expect(await legacyAgentWorkspaceId(client)).toBe(LEGACY_OWNER_WORKSPACE);
     expect(await statusByWorkspaceId(client)).toEqual(
-      new Map([[LEGACY_OWNER_WORKSPACE, "running"]]),
+      new Map([[LEGACY_OWNER_WORKSPACE, "failed"]]),
     );
 
     const created = await client.createWorkspace({
@@ -313,7 +315,7 @@ test("daemon bootstrap migrates cwd-only legacy agents before same-cwd workspace
     expect(await agentIdsOwnedByWorkspace(client, createdWorkspaceId)).toEqual([]);
     expect(await statusByWorkspaceId(client)).toEqual(
       new Map([
-        [LEGACY_OWNER_WORKSPACE, "running"],
+        [LEGACY_OWNER_WORKSPACE, "failed"],
         [createdWorkspaceId, "done"],
       ]),
     );
@@ -413,7 +415,9 @@ test("local workspace auto-title does not broadcast provider snapshot warm-up to
 
 test("create_agent_request with workspaceId does not retitle an existing workspace", async () => {
   const cwd = mkdtempSync(path.join(tmpdir(), "paseo-agent-submit-title-"));
+  // The mock provider is registered only on a dev daemon, and creating an agent needs it there.
   const daemon = await createTestPaseoDaemon({
+    isDev: true,
     agentClients: { mock: new MockLoadTestAgentClient() },
   });
   const client = new DaemonClient({
@@ -457,6 +461,7 @@ test("create_agent_request with workspaceId does not retitle an existing workspa
 test("creating another same-cwd local workspace keeps running status on the owning workspace only", async () => {
   const cwd = mkdtempSync(path.join(tmpdir(), "paseo-running-same-cwd-create-"));
   const daemon = await createTestPaseoDaemon({
+    isDev: true,
     agentClients: { mock: new MockLoadTestAgentClient() },
   });
   const client = new DaemonClient({
