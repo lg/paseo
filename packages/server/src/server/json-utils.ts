@@ -47,6 +47,8 @@ export function ensureValidJson<T>(value: T): T {
       seen.add(current);
       const obj: Record<string, JsonValue> = {};
       for (const [key, val] of Object.entries(current as Record<string, unknown>)) {
+        // Like JSON.stringify, omit undefined properties so optional schema fields stay absent.
+        if (val === undefined) continue;
         obj[key] = sanitize(val);
       }
       seen.delete(current);
