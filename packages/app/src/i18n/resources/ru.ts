@@ -1260,6 +1260,7 @@ export const ru: TranslationResources = {
       settings: "Настройки",
       closeSidebar: "Закрыть боковую панель",
       moreActions: "Дополнительные действия",
+      more: "Ещё",
     },
     help: {
       trigger: "Помощь и поддержка",

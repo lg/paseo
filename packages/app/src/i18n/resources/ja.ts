@@ -1255,6 +1255,7 @@ export const ja: TranslationResources = {
       settings: "設定",
       closeSidebar: "サイドバーを閉じる",
       moreActions: "その他のアクション",
+      more: "その他",
     },
     help: {
       trigger: "ヘルプとサポート",
