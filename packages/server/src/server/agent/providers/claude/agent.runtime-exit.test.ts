@@ -12,6 +12,7 @@ import * as spawnUtils from "../../../../utils/spawn.js";
 import type { AgentStreamEvent } from "../../agent-sdk-types.js";
 import { ClaudeAgentClient } from "./agent.js";
 import type { ClaudeQueryInput } from "./query.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 
 interface QueryMockOptions {
   // Runs while the session retires this query, modelling a process that dies as
@@ -146,6 +147,7 @@ describe("Claude runtime exit", () => {
     const child = createChildProcessStub();
     vi.spyOn(spawnUtils, "spawnProcess").mockReturnValue(child);
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -178,6 +180,7 @@ describe("Claude runtime exit", () => {
     const child = createChildProcessStub();
     vi.spyOn(spawnUtils, "spawnProcess").mockReturnValue(child);
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -211,6 +214,7 @@ describe("Claude runtime exit", () => {
     const child = createChildProcessStub();
     vi.spyOn(spawnUtils, "spawnProcess").mockReturnValue(child);
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -243,6 +247,7 @@ describe("Claude runtime exit", () => {
     });
     vi.spyOn(spawnUtils, "spawnProcess").mockReturnValue(child);
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -288,6 +293,7 @@ describe("Claude runtime exit", () => {
     const child = createChildProcessStub();
     vi.spyOn(spawnUtils, "spawnProcess").mockReturnValue(child);
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -322,6 +328,7 @@ describe("Claude runtime exit", () => {
     const child = createChildProcessStub();
     vi.spyOn(spawnUtils, "spawnProcess").mockReturnValue(child);
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",

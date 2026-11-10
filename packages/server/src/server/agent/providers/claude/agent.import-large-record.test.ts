@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import pino from "pino";
 import { ClaudeAgentClient } from "./agent.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 
 test("lists a session containing a large image record and retains the final prompt", async () => {
   const configDir = await fs.mkdtemp(path.join(os.tmpdir(), "paseo-import-image-"));
@@ -35,6 +36,7 @@ test("lists a session containing a large image record and retains the final prom
       [first, image, last].map((record) => JSON.stringify(record)).join("\n"),
     );
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: pino({ level: "silent" }),
       runtimeSettings: { env: { CLAUDE_CONFIG_DIR: configDir } },
     });

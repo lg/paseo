@@ -81,6 +81,10 @@ vi.mock("../../executable-resolution/executable-resolution.js", () => ({
 
 vi.mock("./providers/claude/agent.js", async () => {
   const { resolveConfiguredClaudeModel } = await import("./providers/claude/models.js");
+  const { ClaudeModelCatalog } = await import("./providers/claude/model-catalog.js");
+  const { CLAUDE_CODE_MODELS } = await import("./providers/claude/model-catalog.fixture.js");
+  const catalog = new ClaudeModelCatalog();
+  catalog.replace(CLAUDE_CODE_MODELS);
   return {
     ClaudeAgentClient: class ClaudeAgentClient {
       readonly capabilities = {
@@ -116,8 +120,8 @@ vi.mock("./providers/claude/agent.js", async () => {
         };
       }
 
-      resolveConfiguredModel(model: AgentModelDefinition): AgentModelDefinition {
-        return resolveConfiguredClaudeModel(model);
+      async resolveConfiguredModel(model: AgentModelDefinition): Promise<AgentModelDefinition> {
+        return resolveConfiguredClaudeModel(model, catalog);
       }
 
       async isAvailable(): Promise<boolean> {

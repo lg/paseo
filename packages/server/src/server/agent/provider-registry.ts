@@ -357,15 +357,18 @@ function mapModel(
   return normalizeAgentModelDefinition({ ...model, provider });
 }
 
-function resolveConfiguredModels(
+// Resolved per catalog fetch: a provider may need its own catalog loaded to fill in defaults.
+async function resolveConfiguredModels(
   provider: AgentProvider,
   client: AgentClient,
   models: ProviderProfileModel[],
-): AgentModelDefinition[] {
-  return models.map((model) => {
-    const mapped = mapModel(provider, model);
-    return client.resolveConfiguredModel?.(mapped) ?? mapped;
-  });
+): Promise<AgentModelDefinition[]> {
+  return await Promise.all(
+    models.map(async (model) => {
+      const mapped = mapModel(provider, model);
+      return (await client.resolveConfiguredModel?.(mapped)) ?? mapped;
+    }),
+  );
 }
 
 function mergeModels(
@@ -535,9 +538,13 @@ function wrapClientProvider(
       const catalog = await inner.fetchCatalog({ ...options, providerOptions }, context);
       return {
         ...catalog,
-        models: mergeModels(provider, profileModels, additionalModels, catalog.models, {
-          profileModelsAreAdditive,
-        }),
+        models: mergeModels(
+          provider,
+          await resolveConfiguredModels(provider, inner, profileModels),
+          await resolveConfiguredModels(provider, inner, additionalModels),
+          catalog.models,
+          { profileModelsAreAdditive },
+        ),
         modes: catalog.modes,
       };
     },
@@ -618,16 +625,8 @@ function createRegistryEntry(
   resolved: ResolvedProvider,
 ): ProviderDefinition {
   const modelClient = createResolvedProviderClient(logger, provider, resolved);
-  const profileModels = resolveConfiguredModels(provider, modelClient, resolved.profileModels);
-  const additionalModels = resolveConfiguredModels(
-    provider,
-    modelClient,
-    resolved.additionalModels,
-  );
-  const hasReplacementModels = profileModels.length > 0 && !resolved.profileModelsAreAdditive;
-  const replacementModels = hasReplacementModels
-    ? profileModels.map((model) => mapModel(provider, model))
-    : [];
+  const hasReplacementModels =
+    resolved.profileModels.length > 0 && !resolved.profileModelsAreAdditive;
 
   const decorateModes = (modes: AgentMode[]): AgentMode[] =>
     modes.map((mode) => {
@@ -671,10 +670,24 @@ function createRegistryEntry(
       context?: ProviderRefreshContext,
     ) => {
       const catalogClient = client ?? modelClient;
+      const resolveConfigured = async () => ({
+        profileModels: await resolveConfiguredModels(
+          provider,
+          catalogClient,
+          resolved.profileModels,
+        ),
+        additionalModels: await resolveConfiguredModels(
+          provider,
+          catalogClient,
+          resolved.additionalModels,
+        ),
+      });
       if (hasReplacementModels) {
+        const { profileModels, additionalModels } = await resolveConfigured();
         // Replacement models skip runtime model discovery, but additionalModels
         // must still be merged on top. If modes are dynamic, probe for modes via
         // the single catalog API; otherwise use static/empty modes with no runtime.
+        const replacementModels = profileModels.map((model) => mapModel(provider, model));
         const models = mergeModelAdditions(provider, replacementModels, additionalModels);
         if (hasStaticModes) {
           const defaultModeId = await runProviderRefreshActivity(
@@ -700,6 +713,7 @@ function createRegistryEntry(
       }
 
       const catalog = await catalogClient.fetchCatalog(options, context);
+      const { profileModels, additionalModels } = await resolveConfigured();
       return {
         ...catalog,
         models: mergeModels(provider, profileModels, additionalModels, catalog.models, {
@@ -717,13 +731,11 @@ function createResolvedProviderClient(
   resolved: ResolvedProvider,
 ): AgentClient {
   const inner = resolved.createBaseClient(logger);
-  const profileModels = resolveConfiguredModels(provider, inner, resolved.profileModels);
-  const additionalModels = resolveConfiguredModels(provider, inner, resolved.additionalModels);
   return wrapClientProvider(
     provider,
     inner,
-    profileModels,
-    additionalModels,
+    resolved.profileModels,
+    resolved.additionalModels,
     resolved.profileModelsAreAdditive,
     resolved.providerOptions,
   );

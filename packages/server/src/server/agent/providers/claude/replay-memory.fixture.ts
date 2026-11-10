@@ -94,7 +94,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     queryFactory: () => {
       throw new Error("Replay must not query Claude");
     },
-    resolveVersion: async () => "2.1.220",
+    discoverModels: async () => [],
   });
   const session = await client.resumeSession(
     { provider: "claude", sessionId: "large-session" },

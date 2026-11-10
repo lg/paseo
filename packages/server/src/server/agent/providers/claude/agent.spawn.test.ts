@@ -11,6 +11,7 @@ import { createTestLogger } from "../../../../test-utils/test-logger.js";
 import * as spawnUtils from "../../../../utils/spawn.js";
 import { ClaudeAgentClient } from "./agent.js";
 import type { ClaudeQueryInput } from "./query.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 
 function createQueryMock(events: unknown[]): Query {
   let index = 0;
@@ -75,6 +76,7 @@ describe("Claude spawn override", () => {
     });
     const spawnSpy = vi.spyOn(spawnUtils, "spawnProcess").mockReturnValue(createChildProcessStub());
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",

@@ -10,6 +10,7 @@ import { createTestLogger } from "../../../../test-utils/test-logger.js";
 import type { AgentStreamEvent } from "../../agent-sdk-types.js";
 import { streamSession } from "../test-utils/session-stream-adapter.js";
 import { ClaudeAgentClient } from "./agent.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 import { claudeProjectDirSync } from "./project-dir.js";
 
 /**
@@ -249,7 +250,7 @@ describe("ClaudeAgentSession persisted subagent replay", () => {
     const client = new ClaudeAgentClient({
       logger,
       queryFactory,
-      resolveVersion: async () => "2.1.220",
+      discoverModels: discoverTestClaudeModels,
     });
     const session = await client.resumeSession(
       { provider: "claude", sessionId: "replay-session" },
@@ -1358,7 +1359,7 @@ describe("ClaudeAgentSession persisted subagent replay", () => {
     const session = await new ClaudeAgentClient({
       logger,
       queryFactory: liveQuery,
-      resolveVersion: async () => "2.1.309",
+      discoverModels: discoverTestClaudeModels,
       resolveBinary: async () => "/test/claude/bin",
     }).resumeSession({ provider: "claude", sessionId: "replay-session" }, { cwd });
     const events: AgentStreamEvent[] = [];

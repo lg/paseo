@@ -4,6 +4,7 @@ import * as path from "node:path";
 import pino from "pino";
 import { expect, test } from "vitest";
 import { ClaudeAgentClient } from "./agent.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 
 test("the real SDK passes the user's settings file contents alongside Paseo flags", async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "paseo-claude-settings-argv-"));
@@ -22,6 +23,7 @@ test("the real SDK passes the user's settings file contents alongside Paseo flag
     );
     await fs.writeFile(settingsPath, JSON.stringify(userSettings));
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: pino({ level: "silent" }),
       resolveBinary: async () => binaryPath,
     });

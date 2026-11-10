@@ -3,6 +3,7 @@ import { createTestLogger } from "../../../../test-utils/test-logger.js";
 import { collectSessionTurnEvents } from "../test-utils/session-stream-adapter.js";
 import { ClaudeAgentClient } from "./agent.js";
 import type { ClaudeQueryFactory } from "./query.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 
 // A query dependency that speaks the same stream interface as Claude Code.
 // Each request repeats init so a second turn exercises runtime-limit retention.
@@ -86,6 +87,7 @@ test.each([
   "streams the context limit for $selected resolved as $runtime",
   async ({ selected, runtime, expected }) => {
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       queryFactory: contextQuery({ runtimeModel: runtime, reportedLimit: 800_000 }),
       resolveBinary: async () => process.execPath,
@@ -131,6 +133,7 @@ test("completed turns use the active model's window after switching both ways", 
   const haiku = "claude-haiku-4-5";
   const opus = "claude-opus-5-5";
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger: createTestLogger(),
     resolveBinary: async () => process.execPath,
     queryFactory: contextQuery({
@@ -195,6 +198,7 @@ test.each([
   },
 ])("preserves $name without using another model's window", async ({ model, windows, expected }) => {
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger: createTestLogger(),
     resolveBinary: async () => process.execPath,
     queryFactory: contextQuery({

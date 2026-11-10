@@ -1,5 +1,5 @@
 import type { AgentFeature, AgentFeatureToggle } from "../../agent-sdk-types.js";
-import { claudeManifestModelSupportsFastMode } from "./model-manifest.js";
+import type { ClaudeModelCatalog } from "./model-catalog.js";
 
 export const CLAUDE_FAST_MODE_FEATURE: Omit<AgentFeatureToggle, "value"> = {
   type: "toggle",
@@ -19,15 +19,12 @@ export class ClaudeFastModeUnavailableError extends Error {
   }
 }
 
-export function claudeModelSupportsFastMode(modelId: string | null | undefined): boolean {
-  return claudeManifestModelSupportsFastMode(modelId);
-}
-
 export function buildClaudeFeatures(input: {
+  catalog: ClaudeModelCatalog;
   modelId: string | null | undefined;
   fastModeEnabled: boolean;
 }): AgentFeature[] {
-  if (!claudeModelSupportsFastMode(input.modelId)) {
+  if (!input.catalog.supportsFastMode(input.modelId)) {
     return [];
   }
 

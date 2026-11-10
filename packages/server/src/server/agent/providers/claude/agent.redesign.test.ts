@@ -6,6 +6,7 @@ import { asInternals } from "../../../test-utils/class-mocks.js";
 import { ClaudeAgentClient, readEventIdentifiers } from "./agent.js";
 import { streamSession } from "../test-utils/session-stream-adapter.js";
 import type { AgentStreamEvent, AgentTimelineItem } from "../../agent-sdk-types.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 
 interface QueryMock {
   next: ReturnType<typeof vi.fn>;
@@ -66,6 +67,7 @@ function createBaseQueryMock(nextImpl: QueryMock["next"]): QueryMock {
 
 async function createSession() {
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger: createTestLogger(),
     queryFactory: sdkQueryFactory,
     resolveBinary: async () => "/test/claude/bin",
@@ -78,6 +80,7 @@ async function createSession() {
 
 function createSessionWithLogger(logger: Logger) {
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger,
     queryFactory: sdkQueryFactory,
     resolveBinary: async () => "/test/claude/bin",
@@ -224,6 +227,7 @@ test.each([
   { env: { CLAUDE_CODE_USE_VERTEX: "true" }, expected: "default" },
 ])("defaults to $expected for transport environment $env", async ({ env, expected }) => {
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger: createTestLogger(),
     runtimeSettings: { env },
   });
@@ -237,6 +241,7 @@ test.each([
 
 test("launch environment participates in the Claude default mode", async () => {
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger: createTestLogger(),
     runtimeSettings: { env: {} },
   });
@@ -251,6 +256,7 @@ test("launch environment participates in the Claude default mode", async () => {
 
 test("keeps Auto mode available when hosted-transport flags are explicitly disabled", async () => {
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger: createTestLogger(),
     runtimeSettings: {
       env: { CLAUDE_CODE_USE_BEDROCK: "off", CLAUDE_CODE_USE_VERTEX: "0" },
@@ -270,6 +276,7 @@ test("allows launch env to disable inherited Bedrock transport for auto mode", a
   const queryMock = createBaseQueryMock(vi.fn(async () => ({ done: true, value: undefined })));
   sdkQueryFactory.mockImplementation(() => queryMock);
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger: createTestLogger(),
     queryFactory: sdkQueryFactory,
     resolveBinary: async () => "/test/claude/bin",
@@ -300,6 +307,7 @@ test("fails an auto mode turn when Claude Code uses Vertex", async () => {
     throw new Error("query should not start");
   });
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger: createTestLogger(),
     queryFactory: sdkQueryFactory,
     resolveBinary: async () => "/test/claude/bin",
@@ -333,6 +341,7 @@ test("switches an auto mode session to another mode when Claude Code uses Bedroc
   const queryMock = createBaseQueryMock(vi.fn(async () => ({ done: true, value: undefined })));
   sdkQueryFactory.mockImplementation(() => queryMock);
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger: createTestLogger(),
     queryFactory: sdkQueryFactory,
     resolveBinary: async () => "/test/claude/bin",
@@ -431,6 +440,7 @@ test("logs redacted query summary and never leaks sentinel secrets", async () =>
 
   const spy = createSpyLogger();
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger: spy.logger,
     queryFactory: sdkQueryFactory,
     runtimeSettings: {
@@ -1018,6 +1028,7 @@ test("captures Claude stderr in the turn failure diagnostic when stderr arrives 
 
   const loggerSpy = createSpyLogger();
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger: loggerSpy.logger,
     queryFactory: sdkQueryFactory,
     resolveBinary: async () => "/test/claude/bin",

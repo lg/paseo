@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { createTestLogger } from "../../../../test-utils/test-logger.js";
 import type { ProviderSubagentInputEvent } from "../../provider-subagents/store.js";
 import { ClaudeAgentClient } from "./agent.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 
 /**
  * A subagent's lifecycle when its turn is interrupted.
@@ -82,6 +83,7 @@ describe("subagent lifecycle across an interrupt", () => {
     const channel = buildOpenQueryMock();
     queryFactory.mockImplementation(() => channel.query);
     const session = await new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",

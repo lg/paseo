@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -79,7 +79,10 @@ describe("default provider availability", () => {
     const codexExe = join(codexBinDir, "codex.exe");
     mkdirSync(emptyPathDir, { recursive: true });
     mkdirSync(codexBinDir, { recursive: true });
-    copyFileSync(process.execPath, codexExe);
+    // Homebrew's Node loads libnode relative to its own path, so a copy elsewhere can't start.
+    // Windows Node is one self-contained file, and symlinks there need extra privileges.
+    if (originalPlatform === "win32") copyFileSync(process.execPath, codexExe);
+    else symlinkSync(process.execPath, codexExe);
     Object.defineProperty(process, "platform", { value: "win32", writable: true });
     process.env.LOCALAPPDATA = root;
     isolatePathTo(emptyPathDir);

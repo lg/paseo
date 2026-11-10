@@ -8,6 +8,7 @@ import { ClaudeAgentClient } from "./agent.js";
 import { claudeProjectDirSync } from "./project-dir.js";
 import { streamSession } from "../test-utils/session-stream-adapter.js";
 import type { AgentPersistenceHandle, AgentStreamEvent } from "../../agent-sdk-types.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 
 const queryFactory = vi.fn();
 let lastQuery: ReturnType<typeof buildSdkQueryMock> | null = null;
@@ -199,6 +200,7 @@ describe("ClaudeAgentSession history replay regression", () => {
   test("does not replay persisted history during the first live stream turn", async () => {
     const logger = createTestLogger();
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -240,6 +242,7 @@ describe("ClaudeAgentSession history replay regression", () => {
   test("still exposes persisted history through streamHistory", async () => {
     const logger = createTestLogger();
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -272,6 +275,7 @@ describe("ClaudeAgentSession history replay regression", () => {
 
   test("replays persisted sidechains as provider subagent timelines", async () => {
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -331,6 +335,7 @@ describe("ClaudeAgentSession history replay regression", () => {
   test("listCommands includes rewind command", async () => {
     const logger = createTestLogger();
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -357,6 +362,7 @@ describe("ClaudeAgentSession history replay regression", () => {
   test("slash /rewind uses latest user message id from persisted history", async () => {
     const logger = createTestLogger();
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",

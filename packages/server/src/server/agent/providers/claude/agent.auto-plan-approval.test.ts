@@ -3,6 +3,7 @@ import type { CanUseTool, PermissionMode, Query } from "@anthropic-ai/claude-age
 import { createTestLogger } from "../../../../test-utils/test-logger.js";
 import type { AgentPermissionRequest } from "../../agent-sdk-types.js";
 import { ClaudeAgentClient } from "./agent.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 
 // The injected SDK adapter supplies requests through Claude's permission callback.
 async function createPlanApproval(mode: PermissionMode) {
@@ -15,6 +16,7 @@ async function createPlanApproval(mode: PermissionMode) {
     close() {},
   });
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger: createTestLogger(),
     resolveBinary: async () => "/test/claude",
     queryFactory: ({ options }) => {

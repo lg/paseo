@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createTestPaseoDaemon } from "../../../test-utils/paseo-daemon.js";
 import type { ClaudeRewindSdk } from "./rewind.js";
 import { ClaudeAgentClient } from "./agent.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 import { claudeProjectDirSync } from "./project-dir.js";
 import { withClaudeReplayHistory } from "./transcript-history.js";
 import type { AgentSession, AgentStreamEvent } from "../../agent-sdk-types.js";
@@ -49,7 +50,7 @@ describe("ClaudeAgentSession persisted history load", () => {
           throw new Error("history load must not start a query");
         }),
       resolveBinary: async () => process.execPath,
-      resolveVersion: async () => "2.1.220",
+      discoverModels: discoverTestClaudeModels,
       rewindSdk,
     });
     return client.resumeSession({ provider: "claude", sessionId: SESSION_ID }, { cwd });

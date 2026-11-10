@@ -6,6 +6,7 @@ import { describe, expect, test } from "vitest";
 import { createTestLogger } from "../../../../test-utils/test-logger.js";
 import type { AgentStreamEvent, AgentTimelineItem } from "../../agent-sdk-types.js";
 import { ClaudeAgentClient } from "./agent.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 
 const ONE_BY_ONE_PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X1r0AAAAASUVORK5CYII=";
@@ -19,6 +20,7 @@ interface ClaudeImageTestSession {
 
 async function createSession(): Promise<ClaudeImageTestSession> {
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger: createTestLogger(),
     resolveBinary: async () => "/test/claude/bin",
   });

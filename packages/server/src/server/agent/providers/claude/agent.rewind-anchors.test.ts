@@ -9,6 +9,7 @@ import { claudeProjectDir } from "./project-dir.js";
 import { FakeClaudeSdk } from "./test-rewind-claude-sdk.js";
 import { streamSession } from "../test-utils/session-stream-adapter.js";
 import type { AgentSession } from "../../agent-sdk-types.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 
 const SESSION_ID = "session-1";
 
@@ -178,6 +179,7 @@ async function createSession(
   rewindSdk: FakeClaudeSdk,
 ): Promise<AgentSession> {
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger: createTestLogger(),
     queryFactory: conversation.queryFactory as never,
     resolveBinary: async () => "/test/claude/bin",

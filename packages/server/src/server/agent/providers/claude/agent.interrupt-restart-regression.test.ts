@@ -4,6 +4,7 @@ import { createTestLogger } from "../../../../test-utils/test-logger.js";
 import { ClaudeAgentClient } from "./agent.js";
 import { streamSession } from "../test-utils/session-stream-adapter.js";
 import type { AgentSession, AgentStreamEvent } from "../../agent-sdk-types.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 
 interface QueryMock {
   next: ReturnType<typeof vi.fn>;
@@ -290,6 +291,7 @@ test("interrupt only calls query.interrupt and leaves the query open", async () 
   });
 
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger,
     queryFactory,
     resolveBinary: async () => "/test/claude/bin",
@@ -332,6 +334,7 @@ async function startSteeredTurn(sessionId: string): Promise<{
   });
 
   const session = await new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger: createTestLogger(),
     queryFactory,
     resolveBinary: async () => "/test/claude/bin",
@@ -499,6 +502,7 @@ async function startInterruptedToolTurn(sessionId: string): Promise<{
   });
 
   const session = await new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger: createTestLogger(),
     queryFactory,
     resolveBinary: async () => "/test/claude/bin",
@@ -608,6 +612,7 @@ test("reuses the existing query after interrupt before starting the next prompt"
   });
 
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger,
     queryFactory,
     resolveBinary: async () => "/test/claude/bin",
@@ -663,6 +668,7 @@ test("emits an assistant system notice when Claude changes session id mid-turn",
   });
 
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger,
     queryFactory,
     resolveBinary: async () => "/test/claude/bin",
@@ -757,6 +763,7 @@ test("recovers when the query pump sees a single interrupt abort before the next
   });
 
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger,
     queryFactory,
     resolveBinary: async () => "/test/claude/bin",
@@ -795,6 +802,7 @@ test("stale abort result after replacement start does not poison the new foregro
   });
 
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger,
     queryFactory,
     resolveBinary: async () => "/test/claude/bin",
@@ -876,6 +884,7 @@ test("creates an autonomous live turn when Claude starts a turn without a foregr
   });
 
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger,
     queryFactory,
     resolveBinary: async () => "/test/claude/bin",
@@ -956,6 +965,7 @@ test("steers an autonomous turn through its existing query without restarting it
   });
 
   const session = await new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger,
     queryFactory,
     resolveBinary: async () => "/test/claude/bin",
@@ -1038,6 +1048,7 @@ test("auto-completes an open autonomous turn when a foreground prompt starts", a
   });
 
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger,
     queryFactory,
     resolveBinary: async () => "/test/claude/bin",

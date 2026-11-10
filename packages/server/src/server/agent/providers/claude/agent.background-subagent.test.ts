@@ -11,6 +11,7 @@ import type { AgentTimelineRow } from "../../agent-manager.js";
 import { projectTimelineRows } from "../../timeline-projection.js";
 import { ClaudeAgentClient } from "./agent.js";
 import { streamSession } from "../test-utils/session-stream-adapter.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 
 /**
  * A backgrounded Task subagent emits NO frames carrying parent_tool_use_id — verified against
@@ -151,6 +152,7 @@ describe("background Claude subagents", () => {
   async function runStream(): Promise<AgentStreamEvent[]> {
     queryFactory.mockImplementation(() => buildQueryMock(BACKGROUND_SUBAGENT_STREAM));
     const session = await new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -253,6 +255,7 @@ describe("background Claude subagents", () => {
       ]),
     );
     const session = await new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -441,6 +444,7 @@ describe("background Claude subagents", () => {
       ]),
     );
     const session = await new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -588,6 +592,7 @@ describe("background Claude subagents", () => {
         ]),
       );
       const session = await new ClaudeAgentClient({
+        discoverModels: discoverTestClaudeModels,
         logger: createTestLogger(),
         queryFactory,
         resolveBinary: async () => "/test/claude/bin",
@@ -680,6 +685,7 @@ describe("background Claude subagents", () => {
         ]),
       );
       const session = await new ClaudeAgentClient({
+        discoverModels: discoverTestClaudeModels,
         logger: createTestLogger(),
         queryFactory,
         resolveBinary: async () => "/test/claude/bin",
@@ -787,6 +793,7 @@ test("Claude session runtime safety observes pumped background work and autonomo
     },
   } as unknown as Query;
   const session = await new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger: createTestLogger(),
     resolveBinary: async () => "/test/claude/bin",
     queryFactory: ({ prompt }) => {
@@ -885,6 +892,7 @@ describe("background Claude tasks", () => {
       ]),
     );
     const session = await new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -954,6 +962,7 @@ describe("background Claude tasks", () => {
       ]),
     );
     const session = await new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",

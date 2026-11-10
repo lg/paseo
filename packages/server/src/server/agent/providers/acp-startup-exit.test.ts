@@ -73,7 +73,8 @@ describe("ACP catalog startup failures", () => {
     `;
     const result = await promisify(execFile)(
       process.execPath,
-      ["--import", "tsx", "--input-type=module", "-e", script],
+      // Node 26 warns that tsx's module.register() is deprecated; any other stderr is a failure.
+      ["--no-deprecation", "--import", "tsx", "--input-type=module", "-e", script],
       { timeout: 10_000 },
     );
     expect(result.stdout).toContain("host stayed alive");

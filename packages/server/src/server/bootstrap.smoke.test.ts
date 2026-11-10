@@ -44,6 +44,7 @@ import type {
   HubSocketCredentials,
   HubSocketEvents,
 } from "./hub/relationship-remote.js";
+import { discoverTestClaudeModels } from "./agent/providers/claude/model-catalog.fixture.js";
 
 interface HeldAgentClose {
   started: Promise<void>;
@@ -1182,6 +1183,7 @@ test.each(["reject", "stall"] as const)(
     });
     const never = new Promise<never>(() => {});
     const claude = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: pino({ level: "silent" }),
       resolveBinary: async () => process.execPath,
       queryFactory: ({ options }) => {

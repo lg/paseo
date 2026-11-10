@@ -15,6 +15,7 @@ import { DaemonClient } from "../test-utils/daemon-client.js";
 import { createTestAgentClients } from "../test-utils/fake-agent-client.js";
 import { CodexAppServerAgentClient } from "./providers/codex-app-server-agent.js";
 import { ClaudeAgentClient } from "./providers/claude/agent.js";
+import { discoverTestClaudeModels } from "./providers/claude/model-catalog.fixture.js";
 
 // Opt in to the same workflow with the installed providers instead of test clients.
 const real = process.env.PASEO_ARCHIVE_REAL === "1";
@@ -32,7 +33,7 @@ test.each(["codex", "claude"] as const)(
             [provider]:
               provider === "codex"
                 ? new CodexAppServerAgentClient(logger)
-                : new ClaudeAgentClient({ logger }),
+                : new ClaudeAgentClient({ discoverModels: discoverTestClaudeModels, logger }),
           }
         : createTestAgentClients(),
       pluginsEnabled: false,

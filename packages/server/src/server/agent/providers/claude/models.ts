@@ -3,12 +3,7 @@ import * as path from "node:path";
 import type { Logger } from "pino";
 
 import type { AgentModelDefinition } from "../../agent-sdk-types.js";
-import {
-  getClaudeCustomModelThinkingOptions,
-  getClaudeManifestModels,
-  normalizeClaudeManifestModelId,
-  normalizeClaudeRuntimeModelId as normalizeClaudeManifestRuntimeModelId,
-} from "./model-manifest.js";
+import { getClaudeCustomModelThinkingOptions, type ClaudeModelCatalog } from "./model-catalog.js";
 
 const CLAUDE_SETTINGS_MODEL_ENV_KEYS = [
   "ANTHROPIC_MODEL",
@@ -19,73 +14,38 @@ const CLAUDE_SETTINGS_MODEL_ENV_KEYS = [
   "ANTHROPIC_DEFAULT_HAIKU_MODEL",
 ] as const;
 
-export function getClaudeModels(claudeCodeVersion?: string): AgentModelDefinition[] {
-  return getClaudeManifestModels(claudeCodeVersion);
-}
-
-export function resolveConfiguredClaudeModel(model: AgentModelDefinition): AgentModelDefinition {
+export function resolveConfiguredClaudeModel(
+  model: AgentModelDefinition,
+  catalog: ClaudeModelCatalog,
+): AgentModelDefinition {
   if (model.thinkingOptions !== undefined) return model;
-
-  const manifestModelId = normalizeClaudeManifestModelId(model.id);
-  const manifestModel = manifestModelId
-    ? getClaudeModels().find((candidate) => candidate.id === manifestModelId)
-    : undefined;
-  if (manifestModel) {
-    return manifestModel.thinkingOptions
-      ? { ...model, thinkingOptions: manifestModel.thinkingOptions }
+  const catalogModel = catalog.find(model.id);
+  if (catalogModel) {
+    return catalogModel.thinkingOptions
+      ? { ...model, thinkingOptions: catalogModel.thinkingOptions }
       : model;
   }
   return { ...model, thinkingOptions: getClaudeCustomModelThinkingOptions() };
 }
 
-export function findClaudeModel(
-  modelId: string | null | undefined,
-): AgentModelDefinition | undefined {
-  const normalizedModelId = normalizeClaudeRuntimeModelId(modelId);
-  if (!normalizedModelId) {
-    return undefined;
-  }
-  return getClaudeModels().find((model) => model.id === normalizedModelId);
-}
-
-export function getClaudeContextWindowMaxTokens(
-  modelId: string | null | undefined,
-): number | undefined {
-  if (modelId?.trim().toLowerCase().endsWith("[1m]")) {
-    return 1_000_000;
-  }
-  return findClaudeModel(modelId)?.contextWindowMaxTokens;
-}
-
+/** The models Claude Code reports, plus any named in its settings.json that it doesn't. */
 export async function getClaudeModelsWithSettings(
   logger: Logger,
   configDir: string,
-  claudeCodeVersion?: string,
-  discoveredModelIds: ReadonlySet<string> = new Set(),
+  catalog: ClaudeModelCatalog,
 ): Promise<AgentModelDefinition[]> {
-  const hardcodedModels = getClaudeManifestModels(claudeCodeVersion, discoveredModelIds);
-  const settingsModels = await readClaudeSettingsModels(logger, configDir);
-  if (settingsModels.length === 0) {
-    return hardcodedModels;
+  const models = catalog.list();
+  for (const model of await readClaudeSettingsModels(logger, configDir)) {
+    if (models.some((candidate) => candidate.id === model.id)) continue;
+    const catalogModel = catalog.find(model.id);
+    models.push({
+      ...model,
+      ...(catalogModel?.thinkingOptions && {
+        thinkingOptions: catalogModel.thinkingOptions,
+        defaultThinkingOptionId: catalogModel.defaultThinkingOptionId,
+      }),
+    });
   }
-
-  const models = [...hardcodedModels];
-
-  for (const model of settingsModels) {
-    const existingIndex = models.findIndex((candidate) => candidate.id === model.id);
-    if (existingIndex !== -1) {
-      const existing = models[existingIndex];
-      if (existing?.isSelectable === false) {
-        models[existingIndex] = { ...existing, ...model, isSelectable: true };
-      }
-      continue;
-    }
-    const manifestModel = getClaudeModels(claudeCodeVersion).find(
-      (candidate) => candidate.id === model.id,
-    );
-    models.push({ ...manifestModel, ...model });
-  }
-
   return models;
 }
 
@@ -155,31 +115,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Normalize a runtime model string (from SDK init message) to a known model ID.
- * Handles the `[1m]` suffix that the SDK appends for 1M context sessions.
- */
-export function normalizeClaudeRuntimeModelId(value: string | null | undefined): string | null {
-  return normalizeClaudeManifestRuntimeModelId(value);
-}
-
-/**
  * Placeholder model values Claude Code writes on frames with no real inference behind them.
  * These are not models and must never be displayed.
  */
 const CLAUDE_PLACEHOLDER_MODEL_IDS = new Set(["<synthetic>"]);
 
 /**
- * Resolve a model id observed on a Claude assistant frame, for display.
- *
- * Prefers the manifest-normalized id so equivalent spellings collapse (a dated alias and a
- * gateway prefix are the same model), but falls back to the raw string when the manifest does
- * not know it. The fallback matters: Claude Code is an Anthropic-compatible client, so subagents
- * routinely report models that are not Anthropic's — Z.AI GLM ids via `ANTHROPIC_BASE_URL`
- * (docs/custom-providers.md) among them. Manifest-only resolution would blank the model for
- * exactly those users.
- *
- * A `[1m]` suffix is preserved where it names its own manifest entry. Models such as Fable 5
- * that only have a 1M entry normalize the retired suffixed spelling to the canonical ID.
+ * Resolve a model id observed on a Claude assistant frame, for display. Kept as reported:
+ * subagents routinely run models that are not Anthropic's, such as Z.AI GLM ids through
+ * `ANTHROPIC_BASE_URL` (docs/custom-providers.md).
  *
  * Returns null for placeholders and empty values, meaning "not observed".
  */
@@ -188,5 +132,5 @@ export function resolveObservedClaudeModelId(value: string | null | undefined): 
   if (!trimmed || CLAUDE_PLACEHOLDER_MODEL_IDS.has(trimmed)) {
     return null;
   }
-  return normalizeClaudeManifestRuntimeModelId(trimmed) ?? trimmed;
+  return trimmed;
 }

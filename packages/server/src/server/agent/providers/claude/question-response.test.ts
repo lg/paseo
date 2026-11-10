@@ -4,6 +4,7 @@ import { ClaudeAgentClient } from "./agent.js";
 import type { ClaudeQueryFactory } from "./query.js";
 import type { AgentPermissionResponse } from "../../agent-sdk-types.js";
 import { createTestLogger } from "../../../../test-utils/test-logger.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 
 // The SDK dependency receives the same permission callback as a real Claude process.
 // Keep its stream open until close; permission state belongs entirely to the session.
@@ -65,6 +66,7 @@ describe("Claude question permission responses", () => {
     async (_label, response) => {
       const sdk = createSdkFake();
       const session = await new ClaudeAgentClient({
+        discoverModels: discoverTestClaudeModels,
         logger: createTestLogger(),
         queryFactory: sdk.queryFactory,
         resolveBinary: async () => "/test/claude/bin",
@@ -119,6 +121,7 @@ describe("Claude question permission responses", () => {
   ])("delivers answers keyed by %s", async (_label, input, answers, expected) => {
     const sdk = createSdkFake();
     const session = await new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       queryFactory: sdk.queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -145,6 +148,7 @@ describe("Claude question permission responses", () => {
   test("allows denying a question without answers", async () => {
     const sdk = createSdkFake();
     const session = await new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       queryFactory: sdk.queryFactory,
       resolveBinary: async () => "/test/claude/bin",

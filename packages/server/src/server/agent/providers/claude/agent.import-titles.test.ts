@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { createTestLogger } from "../../../../test-utils/test-logger.js";
 import { ClaudeAgentClient } from "./agent.js";
 import { claudeProjectDirSync } from "./project-dir.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 
 const SESSION_CWD = "/tmp/paseo-claude-renamed-import";
 
@@ -49,6 +50,7 @@ async function writeSession({ sessionId, records }: WriteSessionInput): Promise<
 // path without starting Claude Code.
 async function importSession(sessionId: string) {
   const client = new ClaudeAgentClient({
+    discoverModels: discoverTestClaudeModels,
     logger: createTestLogger(),
     resolveBinary: async () => "/test/claude/bin",
   });
@@ -94,6 +96,7 @@ describe("importing a renamed Claude session", () => {
           .join("\n") + "\n",
       );
       const client = new ClaudeAgentClient({
+        discoverModels: discoverTestClaudeModels,
         logger: createTestLogger(),
         runtimeSettings:
           source === "provider" ? { env: { CLAUDE_CONFIG_DIR: providerConfigDir } } : undefined,

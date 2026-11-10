@@ -4,6 +4,7 @@ import { createTestLogger } from "../../../../test-utils/test-logger.js";
 import type { AgentStreamEvent } from "../../agent-sdk-types.js";
 import { ClaudeAgentClient } from "./agent.js";
 import type { ClaudeQueryInput } from "./query.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -86,6 +87,7 @@ test.each(["mode", "model", "commands"] as const)(
     const queries: ForegroundQuery[] = [];
     const efforts: ClaudeQueryInput["options"]["effort"][] = [];
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       resolveBinary: async () => "/test/claude",
       queryFactory: (input) => {

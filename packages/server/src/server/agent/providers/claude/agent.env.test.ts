@@ -6,6 +6,7 @@ import { createTestLogger } from "../../../../test-utils/test-logger.js";
 import type { AgentLaunchContext } from "../../agent-sdk-types.js";
 import { ClaudeAgentClient } from "./agent.js";
 import { claudeQuery, type ClaudeQueryInput } from "./query.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 
 function createQueryMock(events: unknown[]): Query {
   let index = 0;
@@ -117,6 +118,7 @@ describe("Claude SDK env", () => {
     });
 
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -187,6 +189,7 @@ describe("Claude SDK env", () => {
     });
 
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",

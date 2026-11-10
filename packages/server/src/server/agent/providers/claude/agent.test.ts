@@ -30,6 +30,7 @@ import type {
 } from "../../agent-sdk-types.js";
 import type { AgentAttachment } from "@getpaseo/protocol/messages";
 import { buildAgentPrompt, renderPromptAttachmentAsText } from "../../prompt-attachments.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 
 interface TestClaudeSession {
   translateMessageToEvents(message: SDKMessage): Promise<AgentStreamEvent[]>;
@@ -423,156 +424,6 @@ describe("convertClaudeHistoryEntry", () => {
 // "interrupting message should produce coherent text without garbling from race condition"
 // in daemon.e2e.test.ts which exercises the full flow through the WebSocket API.
 
-describe("ClaudeAgentClient.fetchCatalog", () => {
-  const logger = createTestLogger();
-
-  test("returns hardcoded claude models", async () => {
-    const emptyConfigDir = await fs.mkdtemp(path.join(os.tmpdir(), "paseo-claude-models-empty-"));
-    try {
-      const client = new ClaudeAgentClient({
-        logger,
-        discoverModels: async () => [
-          {
-            value: "mythos",
-            resolvedModel: "claude-mythos-5-1",
-            displayName: "Mythos",
-            description: "",
-          },
-        ],
-        resolveBinary: async () => "/test/claude/bin",
-        resolveVersion: async () => "2.1.219",
-        runtimeSettings: { env: { CLAUDE_CONFIG_DIR: emptyConfigDir } },
-      });
-      const { models } = await client.fetchCatalog({
-        scope: "workspace",
-        cwd: "/tmp/claude-models",
-        force: false,
-      });
-
-      expect(models.map((m) => m.id)).toEqual([
-        "claude-opus-5",
-        "claude-mythos-5-1",
-        "claude-fable-5-1",
-        "claude-fable-5",
-        "claude-fable-5[1m]",
-        "claude-opus-4-8[1m]",
-        "claude-opus-4-8",
-        "claude-sonnet-5",
-        "claude-sonnet-5[1m]",
-        "claude-opus-4-7[1m]",
-        "claude-opus-4-7",
-        "claude-opus-4-6[1m]",
-        "claude-opus-4-6",
-        "claude-sonnet-4-6[1m]",
-        "claude-sonnet-4-6",
-        "claude-haiku-4-5",
-      ]);
-      expect(models.find((model) => model.id === "claude-fable-5[1m]")?.isSelectable).toBe(false);
-
-      for (const model of models) {
-        expect(model.provider).toBe("claude");
-        expect(model.label.length).toBeGreaterThan(0);
-      }
-
-      const defaultModel = models.find((m) => m.isDefault);
-      expect(defaultModel?.id).toBe("claude-opus-5");
-    } finally {
-      await fs.rm(emptyConfigDir, { recursive: true, force: true });
-    }
-  });
-
-  test("preserves the catalog when Claude Code version detection fails", async () => {
-    const emptyConfigDir = await fs.mkdtemp(path.join(os.tmpdir(), "paseo-claude-models-empty-"));
-    try {
-      const client = new ClaudeAgentClient({
-        logger,
-        discoverModels: async () => [
-          {
-            value: "mythos",
-            resolvedModel: "claude-mythos-5-1",
-            displayName: "Mythos",
-            description: "",
-          },
-        ],
-        resolveVersion: async () => {
-          throw new Error("unrecognized version output");
-        },
-        runtimeSettings: { env: { CLAUDE_CONFIG_DIR: emptyConfigDir } },
-      });
-      const { models } = await client.fetchCatalog({
-        scope: "workspace",
-        cwd: "/tmp/claude-models",
-        force: false,
-      });
-
-      expect(models.find((model) => model.isDefault)?.id).toBe("claude-opus-5-5");
-      expect(models.map((model) => model.id)).toContain("claude-fable-5");
-    } finally {
-      await fs.rm(emptyConfigDir, { recursive: true, force: true });
-    }
-  });
-
-  test("exposes Ultra Code on xhigh-capable Claude models", async () => {
-    const emptyConfigDir = await fs.mkdtemp(path.join(os.tmpdir(), "paseo-claude-models-empty-"));
-    try {
-      const client = new ClaudeAgentClient({
-        logger,
-        discoverModels: async () => [
-          {
-            value: "mythos",
-            resolvedModel: "claude-mythos-5-1",
-            displayName: "Mythos",
-            description: "",
-          },
-        ],
-        resolveBinary: async () => "/test/claude/bin",
-        resolveVersion: async () => "2.1.293",
-        runtimeSettings: { env: { CLAUDE_CONFIG_DIR: emptyConfigDir } },
-      });
-      const { models } = await client.fetchCatalog({
-        scope: "workspace",
-        cwd: "/tmp/claude-models",
-        force: false,
-      });
-      const getThinkingIds = (modelId: string) => {
-        return models.find((model) => model.id === modelId)?.thinkingOptions?.map(({ id }) => id);
-      };
-
-      expect(getThinkingIds("claude-opus-5")).toContain("ultracode");
-      expect(getThinkingIds("claude-mythos-5-1")).toEqual([
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max",
-        "ultracode",
-      ]);
-      expect(getThinkingIds("claude-fable-5-1")).toContain("ultracode");
-      expect(getThinkingIds("claude-fable-5")).toContain("ultracode");
-      expect(getThinkingIds("claude-opus-4-8[1m]")).toContain("ultracode");
-      expect(getThinkingIds("claude-opus-4-8")).toContain("ultracode");
-      expect(getThinkingIds("claude-sonnet-5")).toContain("xhigh");
-      expect(getThinkingIds("claude-sonnet-5")).toContain("ultracode");
-      expect(getThinkingIds("claude-haiku-5-5")).toEqual([
-        "off",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max",
-        "ultracode",
-      ]);
-      expect(getThinkingIds("claude-sonnet-5-5")).toContain("xhigh");
-      expect(getThinkingIds("claude-sonnet-5-5")).not.toContain("off");
-      expect(getThinkingIds("claude-opus-4-7[1m]")).toContain("ultracode");
-      expect(getThinkingIds("claude-opus-4-7")).toContain("ultracode");
-      expect(getThinkingIds("claude-sonnet-4-6")).not.toContain("ultracode");
-    } finally {
-      await fs.rm(emptyConfigDir, { recursive: true, force: true });
-    }
-  });
-});
-
 describe("ClaudeAgentClient binary resolution", () => {
   const logger = createTestLogger();
 
@@ -619,6 +470,7 @@ describe("ClaudeAgentClient binary resolution", () => {
     }));
 
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -665,6 +517,7 @@ describe("ClaudeAgentClient binary resolution", () => {
     }));
 
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       runtimeSettings: {
@@ -733,6 +586,7 @@ describe("ClaudeAgentSession features", () => {
   test("publishes a resolution when the SDK aborts a permission callback", async () => {
     const { queryFactory } = createQueryMock();
     const session = await new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -769,6 +623,7 @@ describe("ClaudeAgentSession features", () => {
   test("does not duplicate a resolution when interruption later aborts the SDK callback", async () => {
     const { queryFactory } = createQueryMock();
     const session = await new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -807,6 +662,7 @@ describe("ClaudeAgentSession features", () => {
   test("passes exact configured Fable 5 IDs through to Claude Code", async () => {
     const { queryFactory, queryMock } = createQueryMock();
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -832,6 +688,7 @@ describe("ClaudeAgentSession features", () => {
   test("preapproves only granted Hub MCP tools while preserving Claude denies", async () => {
     const { queryFactory } = createQueryMock();
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -868,6 +725,7 @@ describe("ClaudeAgentSession features", () => {
   test("passes extra Claude Code CLI arguments to the SDK", async () => {
     const { queryFactory, launches } = createQueryMock();
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -897,6 +755,7 @@ describe("ClaudeAgentSession features", () => {
     );
     const { queryFactory } = createQueryMock();
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -926,6 +785,7 @@ describe("ClaudeAgentSession features", () => {
   test("keeps inline extraArgs settings JSON for internal agents", async () => {
     const { queryFactory } = createQueryMock();
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -951,7 +811,11 @@ describe("ClaudeAgentSession features", () => {
   });
 
   test("lists fast mode only for supported Opus models", async () => {
-    const client = new ClaudeAgentClient({ logger, resolveBinary: async () => "/test/claude/bin" });
+    const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
+      logger,
+      resolveBinary: async () => "/test/claude/bin",
+    });
 
     await expect(
       client.listFeatures({
@@ -1013,6 +877,7 @@ describe("ClaudeAgentSession features", () => {
   test("passes initial fast mode through Claude flag settings", async () => {
     const { queryFactory, queryMock } = createQueryMock();
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -1054,6 +919,7 @@ describe("ClaudeAgentSession features", () => {
       return queryMock;
     });
     const session = await new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -1132,6 +998,7 @@ describe("ClaudeAgentSession features", () => {
   test("maps Ultracode to xhigh effort and Claude ultracode settings", async () => {
     const { queryFactory } = createQueryMock();
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -1159,6 +1026,7 @@ describe("ClaudeAgentSession features", () => {
   test("disables Claude hooks for internal agents only", async () => {
     const { queryFactory } = createQueryMock();
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -1188,6 +1056,7 @@ describe("ClaudeAgentSession features", () => {
   test("turns Claude thinking off without retaining an effort level", async () => {
     const { queryFactory, launches } = createQueryMock();
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -1212,6 +1081,7 @@ describe("ClaudeAgentSession features", () => {
   test("pushes a steer into the exact active Claude query without starting another turn", async () => {
     const { queryFactory } = createQueryMock();
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -1261,6 +1131,7 @@ describe("ClaudeAgentSession features", () => {
   test("a human steer supersedes blocking permissions until Claude reads it", async () => {
     const { queryFactory } = createQueryMock();
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -1334,6 +1205,7 @@ describe("ClaudeAgentSession features", () => {
   test("a non-human steer leaves a pending permission for the user", async () => {
     const { queryFactory } = createQueryMock();
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -1364,14 +1236,14 @@ describe("ClaudeAgentSession features", () => {
 
   test.each([
     ["supported model", "claude-opus-4-8", { type: "disabled" }, undefined],
-    ["Mythos 5.1", "claude-mythos-5-1", { type: "adaptive", display: "summarized" }, "high"],
-    ["Haiku 5.5", "claude-haiku-5-5", { type: "disabled" }, undefined],
+    ["Haiku 5.5", "claude-haiku-5-5", { type: "adaptive", display: "summarized" }, "high"],
     ["unsupported model", "claude-fable-5", { type: "adaptive", display: "summarized" }, "high"],
     ["custom model", "openrouter/anthropic/claude-opus-4-8", undefined, undefined],
     ["provider default", null, undefined, undefined],
   ])("reconciles Off when switching to a %s", async (_label, modelId, thinking, effort) => {
     const { queryFactory, launches } = createQueryMock();
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -1395,6 +1267,7 @@ describe("ClaudeAgentSession features", () => {
   test("rejects disabled thinking when the active model does not support it", async () => {
     const { queryFactory } = createQueryMock();
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -1415,6 +1288,7 @@ describe("ClaudeAgentSession features", () => {
   test("rejects disabled thinking on Sonnet 5.5, which only runs with adaptive thinking", async () => {
     const { queryFactory } = createQueryMock();
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -1435,6 +1309,7 @@ describe("ClaudeAgentSession features", () => {
   test("rejects an initial disabled-thinking config for an unsupported model", async () => {
     const { queryFactory } = createQueryMock();
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -1453,6 +1328,7 @@ describe("ClaudeAgentSession features", () => {
   test("returns a next-turn notice when changing Claude thinking during an active turn", async () => {
     const { queryFactory } = createQueryMock();
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -1478,6 +1354,7 @@ describe("ClaudeAgentSession features", () => {
   test("toggles fast mode on the active query without restarting it", async () => {
     const { queryFactory, queryMock } = createQueryMock();
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -1511,6 +1388,7 @@ describe("ClaudeAgentSession features", () => {
       return { fast_mode_disabled_reason: "extra_usage_disabled" };
     });
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -1544,6 +1422,7 @@ describe("ClaudeAgentSession features", () => {
     const { queryFactory, queryMock, launches } = createQueryMock();
     queryMock.reinitialize.mockResolvedValue({ fast_mode_disabled_reason: "extra_usage_disabled" });
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -1658,6 +1537,7 @@ describe("normalizeClaudeAskUserQuestionUpdatedInput", () => {
 
   test("respondToPermission preserves full question input when UI returns answers-only payload", async () => {
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       resolveBinary: async () => "/test/claude/bin",
     });
@@ -1732,6 +1612,7 @@ describe("normalizeClaudeAskUserQuestionUpdatedInput", () => {
 
   test("denying a plan leaves the plan readable in the timeline", async () => {
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       resolveBinary: async () => "/test/claude/bin",
     });
@@ -1790,6 +1671,7 @@ describe("normalizeClaudeAskUserQuestionUpdatedInput", () => {
 
   test("respondToPermission maps other answer text back to Claude question keys", async () => {
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       resolveBinary: async () => "/test/claude/bin",
     });
@@ -2076,6 +1958,7 @@ describe("ClaudeAgentClient.listImportableSessions", () => {
       await fs.utimes(sessionFile, timestamp, timestamp);
 
       const client = new ClaudeAgentClient({
+        discoverModels: discoverTestClaudeModels,
         logger: createTestLogger(),
         runtimeSettings: { env: { CLAUDE_CONFIG_DIR: configDir } },
       });
@@ -2234,6 +2117,7 @@ describe("ClaudeAgentClient.listImportableSessions", () => {
         prefix + padding + "🐢" + "x".repeat(remaining) + suffix,
       );
       const client = new ClaudeAgentClient({
+        discoverModels: discoverTestClaudeModels,
         logger: createTestLogger(),
         runtimeSettings: { env: { CLAUDE_CONFIG_DIR: configDir } },
       });
@@ -2262,7 +2146,10 @@ describe("ClaudeAgentClient.listImportableSessions", () => {
   test("rejects a cancelled listing before doing filesystem work", async () => {
     const controller = new AbortController();
     controller.abort(new Error("Picker closed"));
-    const client = new ClaudeAgentClient({ logger: createTestLogger() });
+    const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
+      logger: createTestLogger(),
+    });
     await expect(client.listImportableSessions({ signal: controller.signal })).rejects.toThrow(
       "Picker closed",
     );
@@ -2296,6 +2183,7 @@ describe("ClaudeAgentClient.listImportableSessions", () => {
       );
 
       const client = new ClaudeAgentClient({
+        discoverModels: discoverTestClaudeModels,
         logger: createTestLogger(),
         resolveBinary: async () => "/test/claude/bin",
       });
@@ -2367,6 +2255,7 @@ describe("ClaudeAgentClient.listImportableSessions", () => {
       await writeSession(busyProjectDir, "newer-session-3", busyCwd, 4);
 
       const client = new ClaudeAgentClient({
+        discoverModels: discoverTestClaudeModels,
         logger: createTestLogger(),
         resolveBinary: async () => "/test/claude/bin",
       });
@@ -2451,6 +2340,7 @@ describe("ClaudeAgentClient.listImportableSessions", () => {
       );
 
       const client = new ClaudeAgentClient({
+        discoverModels: discoverTestClaudeModels,
         logger: createTestLogger(),
         resolveBinary: async () => "/test/claude/bin",
       });
@@ -2493,7 +2383,11 @@ describe("ClaudeAgentSession context window usage", () => {
   }
 
   async function createSessionForTest(): Promise<TestClaudeSession> {
-    const client = new ClaudeAgentClient({ logger, resolveBinary: async () => "/test/claude/bin" });
+    const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
+      logger,
+      resolveBinary: async () => "/test/claude/bin",
+    });
     const session = await client.createSession({
       provider: "claude",
       cwd: process.cwd(),
@@ -2506,6 +2400,7 @@ describe("ClaudeAgentSession context window usage", () => {
     options?: QueryFactoryForTurnsOptions,
   ): Promise<AgentSession> {
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory: createQueryFactoryForTurns(turns, options),
       resolveBinary: async () => "/test/claude/bin",
@@ -2815,6 +2710,7 @@ describe("ClaudeAgentSession context window usage", () => {
 
     const nonPersistedQueryFactory = createQueryFactoryForTurns([createResultTurn("session-1")]);
     const nonPersistedClient = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory: nonPersistedQueryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -2834,6 +2730,7 @@ describe("ClaudeAgentSession context window usage", () => {
 
     const persistedQueryFactory = createQueryFactoryForTurns([createResultTurn("session-2")]);
     const persistedClient = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory: persistedQueryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -2893,6 +2790,7 @@ describe("ClaudeAgentSession context window usage", () => {
       };
     });
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -2974,6 +2872,7 @@ describe("ClaudeAgentSession context window usage", () => {
         ],
       ]);
       const client = new ClaudeAgentClient({
+        discoverModels: discoverTestClaudeModels,
         logger,
         queryFactory,
         resolveBinary: async () => "/test/claude/bin",
@@ -3040,6 +2939,7 @@ describe("ClaudeAgentSession context window usage", () => {
         ],
       ]);
       const client = new ClaudeAgentClient({
+        discoverModels: discoverTestClaudeModels,
         logger,
         queryFactory,
         resolveBinary: async () => "/test/claude/bin",
@@ -3834,6 +3734,7 @@ describe("ClaudeAgentSession context window usage", () => {
     // Claude Code announces a mode it switched to itself as a status message
     // carrying the new permissionMode, right after the EnterPlanMode tool call.
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory: createQueryFactoryForTurns([
         [
@@ -4060,6 +3961,7 @@ describe("ClaudeAgentSession context window usage", () => {
       ],
     ]);
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -4151,6 +4053,7 @@ describe("Claude question permission notifications", () => {
     input: Record<string, unknown>,
   ): Promise<Extract<AgentStreamEvent, { type: "permission_requested" }>["request"]> {
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger: createTestLogger(),
       resolveBinary: async () => "/test/claude/bin",
     });

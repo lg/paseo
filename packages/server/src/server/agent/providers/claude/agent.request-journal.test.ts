@@ -8,6 +8,7 @@ import { createTestLogger } from "../../../../test-utils/test-logger.js";
 import { ClaudeAgentClient } from "./agent.js";
 import { claudeProjectDirSync } from "./project-dir.js";
 import { projectTimelineRows } from "../../timeline-projection.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 
 describe("Claude session request journal replay", () => {
   let root: string;
@@ -32,7 +33,10 @@ describe("Claude session request journal replay", () => {
       path.join(historyDir, "journal-session.jsonl"),
       records.map((record) => JSON.stringify(record)).join("\n"),
     );
-    const client = new ClaudeAgentClient({ logger: createTestLogger() });
+    const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
+      logger: createTestLogger(),
+    });
     const session = await client.resumeSession(
       { provider: "claude", sessionId: "journal-session" },
       { cwd },

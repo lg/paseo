@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import pino from "pino";
@@ -34,7 +34,16 @@ describe("bootstrap provider availability", () => {
     })
       .split(/\r?\n/)[0]
       .trim();
-    process.env.PATH = path.dirname(gitPath);
+    // Git's own directory can hold Codex too (Homebrew's /opt/homebrew/bin), so PATH gets a
+    // directory with only git in it. Git for Windows' cmd directory holds only git.
+    const gitDir = path.join(root, "git-bin");
+    if (process.platform === "win32") {
+      process.env.PATH = path.dirname(gitPath);
+    } else {
+      await mkdir(gitDir);
+      await symlink(gitPath, path.join(gitDir, "git"));
+      process.env.PATH = gitDir;
+    }
     expect(execFileSync("git", ["--version"], { encoding: "utf8" })).toMatch(/git version/i);
     const paseoHome = path.join(root, ".paseo");
     const staticDir = path.join(root, "static");

@@ -14,7 +14,7 @@ describe("buildClaudeSubagentSubtitle", () => {
     ).toBe("general-purpose · Opus 5 · High · 16.5k tokens");
   });
 
-  it("uses the manifest label for dated and context-window model variants", () => {
+  it("formats a readable label for context-window model variants", () => {
     expect(buildClaudeSubagentSubtitle({ model: "claude-opus-4-8[1m]" })).toBe("Opus 4.8 1M");
   });
 

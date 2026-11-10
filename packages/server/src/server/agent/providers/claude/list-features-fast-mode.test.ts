@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { createTestLogger } from "../../../../test-utils/test-logger.js";
 import { ClaudeAgentClient } from "./agent.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 
 describe("ClaudeAgentClient.listFeatures fast mode check", () => {
   const logger = createTestLogger();
@@ -18,6 +19,7 @@ describe("ClaudeAgentClient.listFeatures fast mode check", () => {
     };
     const queryFactory = vi.fn(() => queryMock);
     const client = new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",

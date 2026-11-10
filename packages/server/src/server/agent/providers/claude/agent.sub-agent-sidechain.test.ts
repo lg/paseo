@@ -6,6 +6,7 @@ import type { AgentTimelineRow } from "../../agent-manager.js";
 import { projectTimelineRows } from "../../timeline-projection.js";
 import { ClaudeAgentClient } from "./agent.js";
 import { streamSession } from "../test-utils/session-stream-adapter.js";
+import { discoverTestClaudeModels } from "./model-catalog.fixture.js";
 
 const queryFactory = vi.fn();
 
@@ -275,6 +276,7 @@ describe("ClaudeAgentSession sub-agent sidechain updates", () => {
 
   test("labels the Task card from its input and preserves callId lifecycle collapse", async () => {
     const session = await new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -362,6 +364,7 @@ describe("ClaudeAgentSession sub-agent sidechain updates", () => {
 
   test("keeps sidechain assistant text out of the parent transcript", async () => {
     const session = await new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -476,6 +479,7 @@ describe("ClaudeAgentSession sub-agent sidechain updates", () => {
       ]),
     );
     const session = await new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -532,6 +536,7 @@ describe("ClaudeAgentSession sub-agent sidechain updates", () => {
     };
     queryFactory.mockImplementation(() => buildQueryMock(failedEvents));
     const session = await new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -552,6 +557,7 @@ describe("ClaudeAgentSession sub-agent sidechain updates", () => {
     queryFactory.mockImplementation(() => buildQueryMock(buildTailScenarioEvents(205)));
 
     const session = await new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",
@@ -641,6 +647,7 @@ describe("ClaudeAgentSession sub-agent sidechain updates", () => {
       ]),
     );
     const session = await new ClaudeAgentClient({
+      discoverModels: discoverTestClaudeModels,
       logger,
       queryFactory,
       resolveBinary: async () => "/test/claude/bin",

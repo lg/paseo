@@ -1,5 +1,5 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { parseClaudeCodeVersion } from "./model-manifest.js";
+import { parseClaudeCodeVersion } from "./model-catalog.js";
 
 /** Process-local background ownership. Completion delivery can follow an empty roster. */
 export class ClaudeRuntimeSafety {
