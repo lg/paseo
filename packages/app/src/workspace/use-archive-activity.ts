@@ -12,14 +12,14 @@ import {
   fetchArchivedWorkspaces,
 } from "@/workspace/archived-workspaces";
 
-/** Enough rows per host for three busy months. The Archived drawer pages 100 at a time. */
-const ARCHIVE_ACTIVITY_LIMIT = 2000;
+/** Rows asked of each host per day of the range, enough for busy months. The Archived drawer pages 100 at a time. */
+const ARCHIVE_ACTIVITY_ROWS_PER_DAY = 25;
 
 /**
- * The last three months of archived workspaces on the online hosts, per day. Null until the hosts answer,
- * and while no online host can list its archived workspaces.
+ * The last `days` of archived workspaces on the online hosts, per day. Null until the range is
+ * known and the hosts answer, and while no online host can list its archived workspaces.
  */
-export function useArchiveActivity(): ArchiveActivity | null {
+export function useArchiveActivity(days: number | null): ArchiveActivity | null {
   const hosts = useHosts();
   const serverIds = useMemo(() => hosts.map((host) => host.serverId), [hosts]);
   const connectionStatuses = useHostRuntimeConnectionStatuses(serverIds);
@@ -33,11 +33,13 @@ export function useArchiveActivity(): ArchiveActivity | null {
     [connectionStatuses, serverIds, supportsList],
   );
   const [today] = useState(() => new Date());
+  const limit = (days ?? 0) * ARCHIVE_ACTIVITY_ROWS_PER_DAY;
 
-  // Shares the Archived drawer's query root, so archiving updates both.
+  // Shares the Archived drawer's query root, so archiving updates both. A longer range keeps the
+  // shorter one's rows on screen until its own arrive.
   const { data } = useFetchQuery({
-    queryKey: archivedWorkspacesQueryKey(listServerIds, ARCHIVE_ACTIVITY_LIMIT),
-    enabled: listServerIds.length > 0,
+    queryKey: archivedWorkspacesQueryKey(listServerIds, limit),
+    enabled: days !== null && listServerIds.length > 0,
     dataShape: "list",
     staleTimeMs: 30_000,
     queryFn: () =>
@@ -46,18 +48,19 @@ export function useArchiveActivity(): ArchiveActivity | null {
           const client = getHostRuntimeStore().getClient(serverId);
           return client ? [{ serverId, client }] : [];
         }),
-        limit: ARCHIVE_ACTIVITY_LIMIT,
+        limit,
       }),
   });
 
   return useMemo(
     () =>
-      data && listServerIds.length > 0
+      data && days !== null && listServerIds.length > 0
         ? buildArchiveActivity(
             data.workspaces.map((workspace) => workspace.archivedAt),
             today,
+            days,
           )
         : null,
-    [data, listServerIds.length, today],
+    [data, days, listServerIds.length, today],
   );
 }

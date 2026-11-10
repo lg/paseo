@@ -1,7 +1,15 @@
 import { archivedDayKey } from "@/workspace/archived-workspaces";
 
-/** How far back the heat map reaches. It starts on the Sunday on or before this many days ago. */
-export const ARCHIVE_ACTIVITY_DAYS = 90;
+/**
+ * How far back the heat map can reach: three, six and twelve months, shortest first. The chart
+ * starts on the Sunday on or before that many days ago.
+ */
+export const ARCHIVE_ACTIVITY_RANGES = [90, 182, 364] as const;
+
+/** The most week columns a range takes, which is when it starts on a Saturday. */
+export function archiveActivityColumns(days: number): number {
+  return Math.ceil((days + 7) / 7);
+}
 
 export type ArchiveActivityLevel = 0 | 1 | 2 | 3 | 4;
 
@@ -25,12 +33,12 @@ export interface ArchiveActivity {
  * Archives per local day as GitHub's contribution chart lays them out: a column per week, rows
  * Sunday to Saturday, shaded in four steps of the busiest day.
  */
-export function buildArchiveActivity(archivedAt: readonly Date[], today: Date): ArchiveActivity {
-  const start = new Date(
-    today.getFullYear(),
-    today.getMonth(),
-    today.getDate() - ARCHIVE_ACTIVITY_DAYS,
-  );
+export function buildArchiveActivity(
+  archivedAt: readonly Date[],
+  today: Date,
+  days: number,
+): ArchiveActivity {
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - days);
   start.setDate(start.getDate() - start.getDay());
   const end = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
 
