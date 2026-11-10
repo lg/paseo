@@ -7019,9 +7019,13 @@ export class Session {
       workspaceGitService: this.workspaceGitService,
       workspaceProvisioning: this.workspaceProvisioning,
     });
+    // Creating a worktree changes nothing a forge reports. The new worktree's first load already
+    // looks its pull request up, and forcing a second lookup doubled the wait for its status.
     void Promise.all([
-      this.gitMutation.notifyGitMutation(input.cwd, "create-worktree"),
-      this.gitMutation.notifyGitMutation(result.worktree.worktreePath, "create-worktree"),
+      this.gitMutation.notifyGitMutation(input.cwd, "create-worktree", { includeForge: false }),
+      this.gitMutation.notifyGitMutation(result.worktree.worktreePath, "create-worktree", {
+        includeForge: false,
+      }),
     ]).catch((error) => {
       this.sessionLogger.warn(
         { err: error, cwd: input.cwd, worktreePath: result.worktree.worktreePath },

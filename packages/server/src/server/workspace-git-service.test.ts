@@ -885,6 +885,67 @@ describe("WorkspaceGitServiceImpl", () => {
     service.dispose();
   });
 
+  test("a read that waits for git resolves before the pull request lookup of the same load", async () => {
+    let finishLookup: () => void = () => {};
+    const lookupFinished = new Promise<void>((resolve) => {
+      finishLookup = resolve;
+    });
+    const getPullRequestStatus = vi.fn(async () => {
+      await lookupFinished;
+      return createPullRequestStatusResult({
+        status: {
+          url: "https://github.com/acme/repo/pull/999",
+          title: "Ship runtime centralization",
+          state: "open",
+          baseRefName: "main",
+          headRefName: "workspace-git-service",
+          isMerged: false,
+        },
+      });
+    });
+    const service = createService({ getPullRequestStatus });
+
+    const full = service.getSnapshot(REPO_CWD);
+    const gitOnly = await service.getSnapshot(REPO_CWD, { waitFor: "git" });
+    expect(gitOnly.git).toEqual(createSnapshot(REPO_CWD).git);
+
+    finishLookup();
+    expect((await full).forge.pullRequest?.url).toBe("https://github.com/acme/repo/pull/999");
+    expect(getPullRequestStatus).toHaveBeenCalledTimes(1);
+
+    service.dispose();
+  });
+
+  test("a read that waits for git still loads the pull request for later reads", async () => {
+    let finishLookup: () => void = () => {};
+    const lookupFinished = new Promise<void>((resolve) => {
+      finishLookup = resolve;
+    });
+    const getPullRequestStatus = vi.fn(async () => {
+      await lookupFinished;
+      return createPullRequestStatusResult({
+        status: {
+          url: "https://github.com/acme/repo/pull/999",
+          title: "Ship runtime centralization",
+          state: "open",
+          baseRefName: "main",
+          headRefName: "workspace-git-service",
+          isMerged: false,
+        },
+      });
+    });
+    const service = createService({ getPullRequestStatus });
+
+    await service.getSnapshot(REPO_CWD, { waitFor: "git" });
+    const full = service.getSnapshot(REPO_CWD);
+    finishLookup();
+
+    expect((await full).forge.pullRequest?.url).toBe("https://github.com/acme/repo/pull/999");
+    expect(getPullRequestStatus).toHaveBeenCalledTimes(1);
+
+    service.dispose();
+  });
+
   test("getSnapshot does not probe isAuthenticated for a forge adapter that never throws from it", async () => {
     const gitlabIsAuthenticated = vi.fn(async () => false);
     const gitlabStub: ForgeService = {
