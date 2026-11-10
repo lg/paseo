@@ -10,6 +10,8 @@ const captured = vi.hoisted(() => ({
 vi.mock("react-native", () => ({
   Platform: { OS: "web" },
   StatusBar: {},
+  // The native menu, which the context menu imports, makes a stylesheet when it loads.
+  StyleSheet: { create: (styles: unknown) => styles },
 }));
 
 vi.mock("@/constants/platform", () => ({
