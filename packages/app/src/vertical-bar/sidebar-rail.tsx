@@ -49,6 +49,8 @@ interface SidebarRailOptions {
 export function useSidebarRailGroups(options: SidebarRailOptions = {}): {
   main: ReactElement[];
   footer: ReactElement[];
+  /** The footer's buttons as one ⋯, for a bar with no room for them: the one across the top. */
+  more: ReactElement;
 } {
   const { t } = useTranslation();
   const { toggle, closeBeforeNavigate = true } = options;
@@ -81,14 +83,7 @@ export function useSidebarRailGroups(options: SidebarRailOptions = {}): {
       {toolbarMenuItems(newWorkspaceMenu)}
     </Stack.Toolbar.Menu>,
   ];
-  const footer = [
-    <Stack.Toolbar.Button
-      key="add-project"
-      icon="folder.badge.plus"
-      onPress={() => void openProjectPicker()}
-    >
-      {t("sidebar.actions.addProject")}
-    </Stack.Toolbar.Button>,
+  const hostsMenu = (
     <Stack.Toolbar.Menu key="hosts" icon="server.rack" title={t("sidebar.actions.hosts")}>
       <Stack.Toolbar.Menu inline>
         {hosts.map((host) => (
@@ -109,19 +104,41 @@ export function useSidebarRailGroups(options: SidebarRailOptions = {}): {
           {t("settings.addHost")}
         </Stack.Toolbar.MenuAction>
       </Stack.Toolbar.Menu>
-    </Stack.Toolbar.Menu>,
+    </Stack.Toolbar.Menu>
+  );
+  const helpMenuItem = (
     <Stack.Toolbar.Menu key="help" icon="questionmark.circle" title={t("sidebar.help.trigger")}>
       {toolbarMenuItems(helpMenu)}
-    </Stack.Toolbar.Menu>,
+    </Stack.Toolbar.Menu>
+  );
+  const openSettings = go(() => router.push(buildSettingsRoute()));
+  const footer = [
     <Stack.Toolbar.Button
-      key="settings"
-      icon="gearshape"
-      onPress={go(() => router.push(buildSettingsRoute()))}
+      key="add-project"
+      icon="folder.badge.plus"
+      onPress={() => void openProjectPicker()}
     >
+      {t("sidebar.actions.addProject")}
+    </Stack.Toolbar.Button>,
+    hostsMenu,
+    helpMenuItem,
+    <Stack.Toolbar.Button key="settings" icon="gearshape" onPress={openSettings}>
       {t("sidebar.actions.settings")}
     </Stack.Toolbar.Button>,
   ];
-  return { main, footer };
+  const more = (
+    <Stack.Toolbar.Menu key="sidebar-more" icon="ellipsis" title={t("sidebar.actions.more")}>
+      <Stack.Toolbar.MenuAction icon="folder.badge.plus" onPress={() => void openProjectPicker()}>
+        {t("sidebar.actions.addProject")}
+      </Stack.Toolbar.MenuAction>
+      {hostsMenu}
+      {helpMenuItem}
+      <Stack.Toolbar.MenuAction icon="gearshape" onPress={openSettings}>
+        {t("sidebar.actions.settings")}
+      </Stack.Toolbar.MenuAction>
+    </Stack.Toolbar.Menu>
+  );
+  return { main, footer, more };
 }
 
 /**

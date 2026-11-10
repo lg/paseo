@@ -601,8 +601,7 @@ function DesktopSidebar({
   const setSidebarWidth = usePanelStore((state) => state.setSidebarWidth);
   const hasWideRail = useHasWideVerticalBarRail(false);
   // Under the bar the sidebar draws over the screens, which paint its color behind it. It lets
-  // touches through where it's empty, so the bar's buttons above it stay tappable, and keeps its
-  // footer's buttons, since the bar only has room for its main ones.
+  // touches through where it's empty, so the bar's buttons above it stay tappable.
   const underBar = useIsSidebarUnderBar();
   const { width: windowWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -757,7 +756,7 @@ function DesktopSidebar({
           labels={labels}
           handleAddHost={handleAddHost}
           handleOpenHostSettings={handleOpenHostSettings}
-          buttonsInRail={hasWideRail && !underBar}
+          buttonsInRail={hasWideRail}
         />
 
         <SidebarResizeHandle

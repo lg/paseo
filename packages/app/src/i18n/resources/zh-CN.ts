@@ -1183,6 +1183,7 @@ export const zhCN: TranslationResources = {
       hosts: "Hosts",
       settings: "设置",
       closeSidebar: "关闭侧边栏",
+      more: "更多",
     },
     help: {
       trigger: "帮助与支持",

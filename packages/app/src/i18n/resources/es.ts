@@ -1227,6 +1227,7 @@ export const es: TranslationResources = {
       hosts: "Hosts",
       settings: "Ajustes",
       closeSidebar: "Cerrar barra lateral",
+      more: "Más",
     },
     help: {
       trigger: "Ayuda y soporte",

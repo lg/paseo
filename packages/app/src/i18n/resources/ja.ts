@@ -1205,6 +1205,7 @@ export const ja: TranslationResources = {
       hosts: "ホスト",
       settings: "設定",
       closeSidebar: "サイドバーを閉じる",
+      more: "その他",
     },
     help: {
       trigger: "ヘルプとサポート",

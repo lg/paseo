@@ -1209,6 +1209,7 @@ export const ru: TranslationResources = {
       hosts: "Хосты",
       settings: "Настройки",
       closeSidebar: "Закрыть боковую панель",
+      more: "Ещё",
     },
     help: {
       trigger: "Помощь и поддержка",

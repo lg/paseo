@@ -1191,6 +1191,7 @@ export const ar: TranslationResources = {
       hosts: "المضيفون",
       settings: "إعدادات",
       closeSidebar: "إغلاق الشريط الجانبي",
+      more: "المزيد",
     },
     help: {
       trigger: "المساعدة والدعم",
