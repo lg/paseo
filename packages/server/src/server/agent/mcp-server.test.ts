@@ -2548,6 +2548,7 @@ describe("create_agent MCP tool", () => {
 
       expect(workspaceGitService.getSnapshot).toHaveBeenCalledWith(repoDir, {
         force: true,
+        includeForge: false,
         reason: "archive-worktree",
       });
       expect(archiveWorkspaceRecord).toHaveBeenCalledWith(

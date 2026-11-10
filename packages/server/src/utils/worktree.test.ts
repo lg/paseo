@@ -8,6 +8,7 @@ import {
   mapWorkspaceCwdToWorktree,
   runWorktreeTeardownCommands,
   slugify,
+  waitForWorktreeRemovals,
   type CreateWorktreeOptions,
   type WorktreeConfig,
 } from "./worktree";
@@ -19,11 +20,12 @@ import {
   rmSync,
   existsSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   symlinkSync,
   writeFileSync,
 } from "fs";
-import { join } from "path";
+import { dirname, join } from "path";
 import { createServer, type AddressInfo, type Socket } from "net";
 import { tmpdir } from "os";
 import { createRealpathAwarePathMatcher } from "./path";
@@ -386,6 +388,45 @@ describe("paseo worktree manager", () => {
     await expect(
       deletePaseoWorktree({ cwd: repoDir, worktreePath: created.worktreePath, paseoHome }),
     ).resolves.toBeUndefined();
+  });
+
+  it("drops the worktree from its path and from git, then leaves nothing beside it", async () => {
+    const created = await createLegacyWorktreeForTest({
+      branchName: "removal-branch",
+      cwd: repoDir,
+      baseBranch: "main",
+      worktreeSlug: "removal",
+      paseoHome,
+    });
+    mkdirSync(join(created.worktreePath, "node_modules", "pkg"), { recursive: true });
+    writeFileSync(join(created.worktreePath, "node_modules", "pkg", "index.js"), "");
+
+    await deletePaseoWorktree({ cwd: repoDir, worktreePath: created.worktreePath, paseoHome });
+
+    expect(existsSync(created.worktreePath)).toBe(false);
+    expect(
+      execFileSync("git", ["worktree", "list"], { cwd: repoDir, encoding: "utf8" }),
+    ).not.toContain("removal");
+    await waitForWorktreeRemovals();
+    expect(readdirSync(dirname(created.worktreePath))).toEqual([]);
+  });
+
+  it("deletes what an interrupted removal left beside the worktree", async () => {
+    const created = await createLegacyWorktreeForTest({
+      branchName: "leftover-branch",
+      cwd: repoDir,
+      baseBranch: "main",
+      worktreeSlug: "leftover",
+      paseoHome,
+    });
+    const leftover = join(dirname(created.worktreePath), ".paseo-removing-older-1a2b3c4d");
+    mkdirSync(join(leftover, "node_modules"), { recursive: true });
+    writeFileSync(join(leftover, "node_modules", "index.js"), "");
+
+    await deletePaseoWorktree({ cwd: repoDir, worktreePath: created.worktreePath, paseoHome });
+    await waitForWorktreeRemovals();
+
+    expect(readdirSync(dirname(created.worktreePath))).toEqual([]);
   });
 
   it("deletes a worktree when the parent repo root is not available", async () => {
