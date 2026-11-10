@@ -1,7 +1,5 @@
 import { useCallback, useLayoutEffect, useState } from "react";
 import { Button, Text, View } from "react-native";
-import { useAnimatedReaction, useSharedValue } from "react-native-reanimated";
-import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
 import { RetainedPanel } from "@/components/retained-panel";
 import { useStatusRingRotation } from "@/components/status-ring/clock";
 import { StatusRing } from "@/components/status-ring";
@@ -16,33 +14,25 @@ declare global {
   var __ringReaders: Record<string, () => void>;
 }
 
-function recordSample(name: string, value: { updates: number; rotation: number }) {
-  globalThis.__ringSamples[name] = value;
-}
-
 function Probe({ name }: { name: string }) {
   const rotation = useStatusRingRotation();
-  const updates = useSharedValue(0);
-  useAnimatedReaction(
-    () => rotation.value,
-    () => {
-      updates.value += 1;
-    },
-  );
-  // Read the real UI runtime, without scheduling a continuous JS observer.
+  // Counts the native driver's updates to the shared rotation. A hidden ring has none to listen
+  // to, so its count holds.
   useLayoutEffect(() => {
     globalThis.__ringSamples ??= {};
     globalThis.__ringReaders ??= {};
-    globalThis.__ringReaders[name] = () =>
-      scheduleOnUI(() => {
-        "worklet";
-        const sample = { updates: updates.value, rotation: rotation.value };
-        scheduleOnRN(recordSample, name, sample);
-      });
+    const sample = (globalThis.__ringSamples[name] ??= { updates: 0, rotation: 0 });
+    const listener = rotation?.addListener(({ value }: { value: number | string }) => {
+      sample.updates += 1;
+      sample.rotation = typeof value === "number" ? value : Number.parseFloat(value);
+    });
+    // The samples are already on the JS runtime; the runner still calls a reader per probe.
+    globalThis.__ringReaders[name] = () => undefined;
     return () => {
+      if (listener) rotation?.removeListener(listener);
       delete globalThis.__ringReaders[name];
     };
-  }, [name, rotation, updates]);
+  }, [name, rotation]);
   return <StatusRing />;
 }
 
