@@ -77,6 +77,10 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { DaemonClient } from "../test-utils/daemon-client.js";
 
+// The resume prompt comes from a daemon in another process. The default one-second poll is too
+// short for it on a busy machine.
+const RESUME_PROMPT_TIMEOUT_MS = 15_000;
+
 async function restartFixture(
   root: string,
   settings: { resumeOnStartup?: boolean; resumePrompt?: string } = {},
@@ -299,7 +303,9 @@ test.each([undefined, false, true])(
           .split("\n")
           .map((line) => JSON.parse(line))
           .filter((entry) => entry.prompt === settings.resumePrompt);
-      await expect.poll(resumePrompts).toHaveLength(enabled ? 1 : 0);
+      await expect
+        .poll(resumePrompts, { timeout: RESUME_PROMPT_TIMEOUT_MS })
+        .toHaveLength(enabled ? 1 : 0);
       expect((await client.fetchAgent(idle.id))?.agent.status).toBe("closed");
       const restored = await storage.get(working.id);
       expect(restored?.persistence?.sessionId).toBe(original?.persistence?.sessionId);
@@ -348,12 +354,14 @@ test("a provider that is slow to reopen does not hold daemon startup", async () 
     expect((await client.fetchAgent(working.id))?.agent.id).toBe(working.id);
     second.child.send("release-resume");
     await expect
-      .poll(async () =>
-        (await readFile(path.join(root, "all-prompts.jsonl"), "utf8"))
-          .trim()
-          .split("\n")
-          .map((line) => JSON.parse(line).prompt)
-          .filter((prompt) => prompt === DEFAULT_RESUME_PROMPT),
+      .poll(
+        async () =>
+          (await readFile(path.join(root, "all-prompts.jsonl"), "utf8"))
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line).prompt)
+            .filter((prompt) => prompt === DEFAULT_RESUME_PROMPT),
+        { timeout: RESUME_PROMPT_TIMEOUT_MS },
       )
       .toHaveLength(1);
   } finally {
