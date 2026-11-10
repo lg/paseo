@@ -1109,12 +1109,14 @@ function resolveOlderTimelineAvailability(input: {
   currentCursor: TimelineCursor | undefined;
 }): TimelinePathResult["older"] {
   const { payload, cursor, currentCursor } = input;
-  if (
-    payload.direction !== "before" ||
-    !cursor ||
-    !currentCursor ||
-    cursor.startSeq === currentCursor.startSeq
-  ) {
+  if (!cursor) {
+    return "unchanged";
+  }
+  // The first page fixes where loaded history starts, whichever direction asked for it.
+  if (!currentCursor) {
+    return payload.hasOlder ? "available" : "none";
+  }
+  if (payload.direction !== "before" || cursor.startSeq === currentCursor.startSeq) {
     return "unchanged";
   }
   const connectedRetainedRange = currentCursor.retainedRanges?.find(
