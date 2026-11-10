@@ -110,7 +110,22 @@ function RailItems({
   const runGitAction = useGitActionRunner();
   const tabsMenu = useTabsToolbarMenu(props.tabSwitcher, presentations, colors);
   const hasVerticalBar = useHasVerticalBarRail();
-  const { explorerOpen, onToggleExplorer } = props;
+  const { explorerOpen, onToggleExplorer, tabSwitcher } = props;
+  const activeTabId = tabSwitcher.activeTabKey;
+  const showsFile = tabSwitcher.tabs.some(
+    (tab) => tab.tabId === activeTabId && tab.target.kind === "file",
+  );
+  // No tab strip here, so a file opened from the chat gets a way back to it. Closing the tab
+  // focuses the tab it was opened from.
+  const backButton = showsFile ? (
+    <Stack.Toolbar.Button
+      key="back"
+      icon="chevron.backward"
+      onPress={() => void tabSwitcher.onCloseTab(activeTabId)}
+    >
+      {t("common.back")}
+    </Stack.Toolbar.Button>
+  ) : null;
   // The sidebar and the explorer don't both fit beside the chat here, so they take turns.
   const handleToggleSidebar = useCallback(() => {
     if (!sidebarOpen && explorerOpen) onToggleExplorer();
@@ -180,15 +195,18 @@ function RailItems({
     leading = sidebarGroups.main;
     trailing = [...sidebarGroups.footer, toolbarGroupBreak("workspace-gap"), workspaceMenu];
   } else if (explorerOpen) {
-    leading = [sidebarToggle, workspaceMenu];
+    leading = [backButton, sidebarToggle, workspaceMenu].filter(
+      (item): item is ReactElement => item !== null,
+    );
     trailing = openExplorerItems;
   } else {
     leading = [
+      backButton,
       sidebarToggle,
-      ...[tabsMenu, gitMenu, workspaceActionsToolbarMenu(actionsMenu, actionsTitle)].filter(
-        (item): item is ReactElement => item !== null,
-      ),
-    ];
+      tabsMenu,
+      gitMenu,
+      workspaceActionsToolbarMenu(actionsMenu, actionsTitle),
+    ].filter((item): item is ReactElement => item !== null);
     trailing = [explorerToggle];
   }
   if (!hasVerticalBar) {
