@@ -233,6 +233,11 @@ static NSCache<NSString *, RCTUIImage *> *_processedImageCache;
     }
 
     dispatch_async(dispatch_get_main_queue(), ^{
+      // A render for another width was requested since this one started. Applying this
+      // one would leave its box stretched into the current bounds for good, because the
+      // key check above skips every later request for the current width.
+      if (![strongSelf.lastProcessedKey isEqualToString:processedKey])
+        return;
       strongSelf.loadedImage = processedImage;
       if (strongSelf.isInline) {
         strongSelf.bounds = CGRectMake(0, 0, strongSelf.cachedHeight, strongSelf.cachedHeight);
