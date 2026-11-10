@@ -319,6 +319,16 @@ function Sidebar() {
 
 This is one of the rare places `useUnistyles()` is the right tool: there is no `withUnistyles(Animated.View)` equivalent, the affected component is small, and the alternative is a crash.
 
+## Endless Animations Stay Off Reanimated
+
+Do not drive an animation that runs indefinitely with Reanimated on native: a spinner, a shimmer, a `withRepeat(..., -1)`, a `requestAnimationFrame` clock. Use React Native's `Animated` with `useNativeDriver: true`. `status-ring/clock.ts` is the worked example, and `ui/looping-view.tsx` runs keyframe loops.
+
+Reanimated commits the Fabric shadow tree on every frame an animated style changes. After a window-size change (a fold, a rotation) Unistyles recomputes styles and commits the same tree from the JS thread. That commit clones the tree and lays it out, which takes longer than a frame, so it finds a newer revision each time it finishes and retries. Reanimated only pauses its commits for React's, so the JS thread stays in that loop for as long as the animation runs. Debug builds abort after 1024 attempts with `react_native_assert(attempts < 1024)` in `ShadowTree::commit`, about a minute after the screen stops responding. Release builds have no such assert and keep retrying.
+
+The native driver sets the transform or opacity on the view and leaves the shadow tree alone. Reanimated is fine for animations that end, and for ones driven by a gesture or scroll.
+
+To see who is committing, `sample <pid> 3` the simulator app: a stuck JS thread sits in `ShadowTreeManager::updateShadowTree`, and per-frame commits show on the main thread as `ReanimatedModuleProxy::commitUpdates`.
+
 ## Adaptive Themes And Persisted Settings
 
 Unistyles [`initialTheme`](https://www.unistyl.es/v3/guides/theming#select-theme) and [`adaptiveThemes`](https://www.unistyl.es/v3/guides/theming#adaptive-themes) are mutually exclusive. `initialTheme` can be a string or a synchronous function, but it cannot wait on async storage.
