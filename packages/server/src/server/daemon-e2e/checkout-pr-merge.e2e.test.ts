@@ -145,7 +145,9 @@ async function pollForMergeable(
   ctx: DaemonTestContext,
   worktreePath: string,
 ): Promise<number | undefined> {
-  const deadline = Date.now() + 30000;
+  // GitHub works mergeability out in the background after a pull request opens. It has taken
+  // 34 seconds on a new repository, so the wait allows for a slow day.
+  const deadline = Date.now() + 120_000;
   let lastMergeable: PullRequestMergeable = "UNKNOWN";
 
   while (Date.now() < deadline) {
