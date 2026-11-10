@@ -10,6 +10,10 @@ import {
   createTempGithubRepoName,
   type DaemonTestContext,
 } from "../test-utils/index.js";
+import { installFakeGitHub } from "../test-utils/fake-github.js";
+
+// GitHub is the local fake unless the run opts in to outside services.
+installFakeGitHub();
 
 const cleanupContexts = new Set<DaemonTestContext>();
 const cleanupPaths = new Set<string>();
