@@ -7,6 +7,7 @@ import { useHasVerticalBarRail, useHasWideVerticalBarRail } from "./has-rail";
 import { VerticalBarRail } from "./rail";
 import { useSidebarRailGroups } from "./sidebar-rail";
 import { toolbarGroupBreak } from "./toolbar-menu";
+import { useIsSidebarUnderBar } from "./sidebar-under-bar";
 
 interface MenuScreenRailItems {
   /** Set where the bar runs across the top (a foldable's inner screen in portrait). */
@@ -38,6 +39,7 @@ function useMenuScreenRailItems({
   const sidebarOpen = usePanelStore((state) => selectIsAgentListOpen(state, { isCompact }));
   const toggleAgentList = usePanelStore((state) => state.toggleAgentListForLayout);
   const hasVerticalBar = useHasVerticalBarRail();
+  const sidebarUnderBar = useIsSidebarUnderBar();
   const handleToggleSidebar = useCallback(
     () => toggleAgentList({ isCompact }),
     [isCompact, toggleAgentList],
@@ -57,7 +59,8 @@ function useMenuScreenRailItems({
   });
   // The phone sidebar covers the screen, so the screen's own actions step aside while it's open.
   const leading = sidebarOpen && isCompact ? main : [...main, ...actions];
-  if (!hasVerticalBar) return { leading, trailing: footer };
+  // A sidebar under the bar shows its footer's buttons itself.
+  if (!hasVerticalBar) return { leading, trailing: sidebarUnderBar ? [] : footer };
   return { trailing: [...leading, toolbarGroupBreak("footer-gap"), ...footer] };
 }
 

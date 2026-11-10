@@ -137,6 +137,8 @@ export interface SidebarWorkspaceMenuItemsProps extends Omit<
   "onArchive" | "open" | "onOpenChange"
 > {
   onArchive?: () => void;
+  /** Keeps Regenerate name for a surface that shows Rename itself. Defaults to having Rename. */
+  canRegenerateName?: boolean;
 }
 
 type MenuSurface = "context" | "dropdown";
@@ -190,11 +192,12 @@ export function SidebarWorkspaceMenuItems({
   beforeDelete?: ReactNode;
 }): ReactNode {
   const { onArchive, onSnooze, onRename, onMarkAsRead, onMarkAsUnread, onTogglePin } = props;
+  const canRegenerateName = props.canRegenerateName ?? Boolean(onRename);
   const { serverId, workspaceId, onCopyBranchName, onCopyPath, openInFileManagerPath } = props;
   // Four groups, separated where there's a row on both sides: what to do with the workspace, how
   // it sits in the list, copying its details, and deleting it.
   const groups = [
-    Boolean(onArchive || onSnooze || onRename),
+    Boolean(onArchive || onSnooze || onRename || canRegenerateName),
     Boolean(onMarkAsRead || onMarkAsUnread || onTogglePin || (serverId && workspaceId)),
     Boolean(onCopyBranchName || onCopyPath || openInFileManagerPath),
   ];
@@ -202,7 +205,7 @@ export function SidebarWorkspaceMenuItems({
     groups.slice(0, index).some(Boolean) ? <MenuSeparator /> : null;
   return (
     <>
-      <WorkspaceActionRows {...props} />
+      <WorkspaceActionRows {...props} canRegenerateName={canRegenerateName} />
       {groups[1] ? separatorBefore(1) : null}
       <WorkspaceListRows {...props} />
       {groups[2] ? separatorBefore(2) : null}
@@ -245,6 +248,7 @@ function WorkspaceActionRows({
   archiveShortcutKeys,
   onSnooze,
   onRename,
+  canRegenerateName,
 }: GroupProps) {
   const { t } = useTranslation();
   const archiveTrailing = useMemo(
@@ -282,7 +286,7 @@ function WorkspaceActionRows({
           {t("sidebar.workspace.actions.rename")}
         </WorkspaceMenuItem>
       ) : null}
-      {onRename && serverId && workspaceId ? (
+      {canRegenerateName && serverId && workspaceId ? (
         <RegenerateNameMenuItem
           surface={surface}
           workspaceKey={workspaceKey}

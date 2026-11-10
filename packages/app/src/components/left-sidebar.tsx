@@ -64,6 +64,7 @@ import { SidebarCalloutSlot } from "./sidebar-callout-slot";
 import { SidebarWorkspaceList } from "./sidebar-workspace-list";
 import { useHasVerticalBarRail } from "@/vertical-bar/rail";
 import { useHasWideVerticalBarRail } from "@/vertical-bar/has-rail";
+import { useIsSidebarUnderBar } from "@/vertical-bar/sidebar-under-bar";
 import { resolveVerticalBarBottomInset } from "@/utils/vertical-status-bar";
 
 type SidebarTheme = ReturnType<typeof useUnistyles>["theme"];
@@ -599,6 +600,10 @@ function DesktopSidebar({
   const sidebarWidth = usePanelStore((state) => state.sidebarWidth);
   const setSidebarWidth = usePanelStore((state) => state.setSidebarWidth);
   const hasWideRail = useHasWideVerticalBarRail(false);
+  // Under the bar the sidebar draws over the screens, which paint its color behind it. It lets
+  // touches through where it's empty, so the bar's buttons above it stay tappable, and keeps its
+  // footer's buttons, since the bar only has room for its main ones.
+  const underBar = useIsSidebarUnderBar();
   const { width: windowWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const viewportWidth = windowWidth - insets.left - insets.right;
@@ -664,17 +669,19 @@ function DesktopSidebar({
   const desktopSidebarStyle = useMemo(
     () => [
       staticStyles.desktopSidebar,
+      underBar && staticStyles.desktopSidebarUnderBar,
       !active && staticStyles.desktopSidebarHidden,
       resizeAnimatedStyle,
     ],
-    [active, resizeAnimatedStyle],
+    [active, resizeAnimatedStyle, underBar],
   );
   const desktopSidebarBorderStyle = useMemo(
     () => [
       styles.desktopSidebarBorder,
+      underBar && staticStyles.transparent,
       { flex: 1, paddingTop: insetsTop, paddingBottom: insets.bottom },
     ],
-    [insetsTop, insets.bottom],
+    [insetsTop, insets.bottom, underBar],
   );
   const sidebarHeaderGroupStyle = useMemo(
     () => [styles.sidebarHeaderGroup, styles.sidebarHeaderGroupBelowChrome],
@@ -685,16 +692,21 @@ function DesktopSidebar({
     <Animated.View
       accessibilityElementsHidden={!active}
       importantForAccessibility={active ? "auto" : "no-hide-descendants"}
-      pointerEvents={active ? "auto" : "none"}
+      pointerEvents={resolveDesktopSidebarPointerEvents(active, underBar)}
       style={desktopSidebarStyle}
     >
-      <View style={desktopSidebarBorderStyle} testID="left-sidebar">
-        <View style={styles.sidebarDragArea}>
+      <View
+        pointerEvents={underBar ? "box-none" : "auto"}
+        style={desktopSidebarBorderStyle}
+        testID="left-sidebar"
+      >
+        <View pointerEvents={underBar ? "box-none" : "auto"} style={styles.sidebarDragArea}>
           {/* The top row shares the window controls' line where the sidebar owns that corner, and
             holds Search and the new workspace menu at its right edge. */}
           <WindowChromeSafeArea
             placement="inline"
             horizontalPadding={DESKTOP_CHROME_ROW_PADDING}
+            pointerEvents={underBar ? "box-none" : undefined}
             style={styles.desktopChromeRow}
           >
             <TitlebarDragRegion />
@@ -745,7 +757,7 @@ function DesktopSidebar({
           labels={labels}
           handleAddHost={handleAddHost}
           handleOpenHostSettings={handleOpenHostSettings}
-          buttonsInRail={hasWideRail}
+          buttonsInRail={hasWideRail && !underBar}
         />
 
         <SidebarResizeHandle
@@ -759,6 +771,14 @@ function DesktopSidebar({
   );
 }
 
+function resolveDesktopSidebarPointerEvents(
+  active: boolean,
+  underBar: boolean,
+): "auto" | "box-none" | "none" {
+  if (!active) return "none";
+  return underBar ? "box-none" : "auto";
+}
+
 // Static styles for Animated.Views — must NOT use Unistyles dynamic theme to
 // avoid the "Unable to find node on an unmounted component" crash when Unistyles
 // tries to patch the native node that Reanimated also manages.
@@ -766,8 +786,18 @@ const staticStyles = RNStyleSheet.create({
   desktopSidebar: {
     position: "relative" as const,
   },
+  desktopSidebarUnderBar: {
+    position: "absolute" as const,
+    top: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 1,
+  },
   desktopSidebarHidden: {
     display: "none",
+  },
+  transparent: {
+    backgroundColor: "transparent",
   },
 });
 
