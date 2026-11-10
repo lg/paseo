@@ -9,11 +9,15 @@ import {
   createTempGithubRepoName,
   type DaemonTestContext,
 } from "../test-utils/index.js";
+import { installFakeGitHub } from "../test-utils/fake-github.js";
 import {
   createWorktree as createWorktreePrimitive,
   type CreateWorktreeOptions,
   type WorktreeConfig,
 } from "../../utils/worktree.js";
+
+// GitHub is the local fake unless the run opts in to outside services.
+installFakeGitHub();
 
 interface LegacyCreateWorktreeTestOptions {
   branchName: string;
