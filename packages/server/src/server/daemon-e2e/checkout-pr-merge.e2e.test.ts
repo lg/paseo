@@ -10,8 +10,12 @@ import {
   createTempGithubRepoName,
   type DaemonTestContext,
 } from "../test-utils/index.js";
+import { installFakeGitHub } from "../test-utils/fake-github.js";
 import { createWorktree as createWorktreePrimitive } from "../../utils/worktree.js";
 import type { PullRequestMergeable } from "@getpaseo/protocol/messages";
+
+// GitHub is the local fake unless the run opts in to outside services.
+installFakeGitHub();
 
 const GhPrViewSchema = z.object({
   state: z.string(),
