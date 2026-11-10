@@ -1211,6 +1211,8 @@ export const zhCN: TranslationResources = {
     },
     noTasks: {
       title: "没有要做的事了",
+      archivedCount: "已归档 {{count}} 个",
+      nothingArchived: "没有归档",
     },
     filterEmpty: {
       title: "没有匹配的工作区",

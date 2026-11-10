@@ -1237,6 +1237,8 @@ export const ru: TranslationResources = {
     },
     noTasks: {
       title: "Больше нечего делать",
+      archivedCount: "В архиве: {{count}}",
+      nothingArchived: "Ничего не архивировано",
     },
     filterEmpty: {
       title: "Нет подходящих рабочих пространств",
