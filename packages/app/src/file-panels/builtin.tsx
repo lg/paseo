@@ -3,7 +3,9 @@ import { useCallback, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { ZoomableImage } from "@/components/zoomable-viewport/image";
+import { usePaneContext } from "@/panels/pane-context";
 import { useSessionStore } from "@/stores/session-store";
+import { useHasWideVerticalBarRail } from "@/vertical-bar/has-rail";
 import { FileHtmlPreview } from "./html-preview";
 import { FilePanelLoading } from "./loading";
 import { FileMarkdownPreview } from "./markdown-preview";
@@ -60,9 +62,18 @@ function HtmlPreview({ text }: TextFilePreviewProps) {
 
 function ImagePanel({ file }: PluginFilePanelProps) {
   const url = useFileUrl(file);
+  const { closeCurrentTab } = usePaneContext();
+  // With no tab strip (the iPhone Duo's inner screen), a tap beside the image dismisses it.
+  const dismissible = useHasWideVerticalBarRail(false);
   if (url.status === "loading") return <FilePanelLoading />;
   if (url.status === "error") return <FilePanelError message={url.error.message} />;
-  return <ZoomableImage uri={url.url} testID="image-file-preview" />;
+  return (
+    <ZoomableImage
+      uri={url.url}
+      onPressOutsideContent={dismissible ? closeCurrentTab : undefined}
+      testID="image-file-preview"
+    />
+  );
 }
 
 function FilePanelError({ message }: { message: string }) {
