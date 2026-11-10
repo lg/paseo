@@ -40,7 +40,7 @@ index 9e429b8..1d10014 100644
 -    return InputConnectionCompat.createWrapper(ic!!, outAttrs, callback)
 +    return InputConnectionCompat.createWrapper(ic, outAttrs, callback)
 diff --git a/node_modules/@mattermost/react-native-paste-input/ios/PasteInputModule.mm b/node_modules/@mattermost/react-native-paste-input/ios/PasteInputModule.mm
-index 59ff531..8166d43 100644
+index 59ff531..b9128c4 100644
 --- a/node_modules/@mattermost/react-native-paste-input/ios/PasteInputModule.mm
 +++ b/node_modules/@mattermost/react-native-paste-input/ios/PasteInputModule.mm
 @@ -223,6 +223,12 @@ RCT_EXPORT_MODULE()
@@ -84,8 +84,42 @@ index 59ff531..8166d43 100644
  /**
   * Recursively search for a view with a specific nativeID
   */
+@@ -330,7 +357,15 @@ RCT_EXPORT_MODULE()
+ 
+     // Check if already subclassed
+     if (objc_getAssociatedObject(view, kOriginalClassKey)) {
+-        // Already subclassed, just update config
++        // Fabric recycles text views across inputs, so this view may still carry the
++        // registration of an input that no longer owns it. Hand it to the new input.
++        NSString *previousNativeID = objc_getAssociatedObject(view, kPasteInputNativeIDKey);
++        if (previousNativeID && ![previousNativeID isEqualToString:nativeID] &&
++            self.registeredViews[previousNativeID] == view) {
++            [self.registeredViews removeObjectForKey:previousNativeID];
++        }
++        objc_setAssociatedObject(view, kPasteInputModuleKey, self, OBJC_ASSOCIATION_ASSIGN);
++        objc_setAssociatedObject(view, kPasteInputNativeIDKey, nativeID, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+         objc_setAssociatedObject(view, kPasteInputConfigKey, config, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+         [self applySmartPunctuationSettings:view config:config];
+         return;
+@@ -481,8 +516,15 @@ static void pasteInputInterceptedPasteIMP(id self, SEL _cmd, id sender)
+         }
+     }
+ 
++    // Report the input that owns this view now. The registered ID can be stale when Fabric
++    // has recycled the view for another input, which sent pastes to a different composer.
++    // The text view sits directly in its RCTTextInputComponentView, whose tag is the live
++    // React tag (Fabric zeroes it when the view goes back to the recycle pool).
++    NSInteger liveTag = ((UIView *)self).superview.tag;
++    NSString *targetNativeID = liveTag > 0 ? [NSString stringWithFormat:@"PasteInput_%ld", (long)liveTag] : nativeID;
++
+     NSMutableDictionary *payload = [@{
+-        @"nativeID": nativeID,
++        @"nativeID": targetNativeID,
+         @"data": files,
+     } mutableCopy];
+     if (error) {
 diff --git a/node_modules/@mattermost/react-native-paste-input/lib/commonjs/PasteInput.js b/node_modules/@mattermost/react-native-paste-input/lib/commonjs/PasteInput.js
-index 51b9dfa..501badf 100644
+index 51b9dfa..4a779c3 100644
 --- a/node_modules/@mattermost/react-native-paste-input/lib/commonjs/PasteInput.js
 +++ b/node_modules/@mattermost/react-native-paste-input/lib/commonjs/PasteInput.js
 @@ -54,17 +54,25 @@ function PasteInputIOSComponent(props, forwardedRef) {
@@ -125,7 +159,31 @@ index 51b9dfa..501badf 100644
  
    // Register/unregister with native module on mount/unmount
    (0, _react.useEffect)(() => {
-@@ -125,17 +133,15 @@ function PasteInputAndroidComponent(props, forwardedRef) {
+@@ -112,9 +120,22 @@ function PasteInputIOSComponent(props, forwardedRef) {
+       });
+     }
+   }, [disableCopyPaste, smartPunctuation]);
++  // Fabric tears down the native views of a subtree hidden with display: none, and the
++  // TextInput comes back with a different text view that was never hooked. Paste needs
++  // focus, so register again whenever the input gains it.
++  const handleFocus = event => {
++    if (nativeIDRef.current) {
++      _NativePasteInputModule.default.registerTextInput(nativeIDRef.current, {
++        disableCopyPaste,
++        smartPunctuation
++      });
++    }
++    textInputProps.onFocus?.(event);
++  };
+   return /*#__PURE__*/(0, _jsxRuntime.jsx)(_reactNative.TextInput, {
+     ref: textInputRef,
+-    ...textInputProps
++    ...textInputProps,
++    onFocus: handleFocus
+   });
+ }
+ function PasteInputAndroidComponent(props, forwardedRef) {
+@@ -125,17 +146,15 @@ function PasteInputAndroidComponent(props, forwardedRef) {
    const pasteTextInputRef = (0, _react.useRef)(null);
  
    // Expose the PasteTextInput ref to parent components (same as iOS)
@@ -202,7 +260,7 @@ index 5119e65..287216a 100644
      setMostRecentEventCount(event.nativeEvent.eventCount);
    };
 diff --git a/node_modules/@mattermost/react-native-paste-input/lib/module/PasteInput.js b/node_modules/@mattermost/react-native-paste-input/lib/module/PasteInput.js
-index 75fe015..1d3cd64 100644
+index 75fe015..04011be 100644
 --- a/node_modules/@mattermost/react-native-paste-input/lib/module/PasteInput.js
 +++ b/node_modules/@mattermost/react-native-paste-input/lib/module/PasteInput.js
 @@ -49,17 +49,25 @@ function PasteInputIOSComponent(props, forwardedRef) {
@@ -242,7 +300,31 @@ index 75fe015..1d3cd64 100644
  
    // Register/unregister with native module on mount/unmount
    useEffect(() => {
-@@ -120,17 +128,15 @@ function PasteInputAndroidComponent(props, forwardedRef) {
+@@ -107,9 +115,22 @@ function PasteInputIOSComponent(props, forwardedRef) {
+       });
+     }
+   }, [disableCopyPaste, smartPunctuation]);
++  // Fabric tears down the native views of a subtree hidden with display: none, and the
++  // TextInput comes back with a different text view that was never hooked. Paste needs
++  // focus, so register again whenever the input gains it.
++  const handleFocus = event => {
++    if (nativeIDRef.current) {
++      NativePasteInputModule.registerTextInput(nativeIDRef.current, {
++        disableCopyPaste,
++        smartPunctuation
++      });
++    }
++    textInputProps.onFocus?.(event);
++  };
+   return /*#__PURE__*/_jsx(TextInput, {
+     ref: textInputRef,
+-    ...textInputProps
++    ...textInputProps,
++    onFocus: handleFocus
+   });
+ }
+ function PasteInputAndroidComponent(props, forwardedRef) {
+@@ -120,17 +141,15 @@ function PasteInputAndroidComponent(props, forwardedRef) {
    const pasteTextInputRef = useRef(null);
  
    // Expose the PasteTextInput ref to parent components (same as iOS)
@@ -319,7 +401,7 @@ index 39bd607..f2b1d2f 100644
      setMostRecentEventCount(event.nativeEvent.eventCount);
    };
 diff --git a/node_modules/@mattermost/react-native-paste-input/src/PasteInput.tsx b/node_modules/@mattermost/react-native-paste-input/src/PasteInput.tsx
-index 12befab..0d23ca5 100644
+index 12befab..9698f0f 100644
 --- a/node_modules/@mattermost/react-native-paste-input/src/PasteInput.tsx
 +++ b/node_modules/@mattermost/react-native-paste-input/src/PasteInput.tsx
 @@ -64,17 +64,25 @@ function PasteInputIOSComponent(
@@ -359,7 +441,29 @@ index 12befab..0d23ca5 100644
  
      // Register/unregister with native module on mount/unmount
      useEffect(() => {
-@@ -143,17 +151,15 @@ function PasteInputAndroidComponent(
+@@ -131,7 +139,20 @@ function PasteInputIOSComponent(
+         }
+     }, [disableCopyPaste, smartPunctuation]);
+ 
+-    return <TextInput ref={textInputRef} {...textInputProps} />;
++    // Fabric tears down the native views of a subtree hidden with display: none, and the
++    // TextInput comes back with a different text view that was never hooked. Paste needs
++    // focus, so register again whenever the input gains it.
++    const handleFocus: PasteInputProps['onFocus'] = (event) => {
++        if (nativeIDRef.current) {
++            NativePasteInputModule.registerTextInput(nativeIDRef.current, {
++                disableCopyPaste,
++                smartPunctuation,
++            });
++        }
++        textInputProps.onFocus?.(event);
++    };
++
++    return <TextInput ref={textInputRef} {...textInputProps} onFocus={handleFocus} />;
+ }
+ 
+ function PasteInputAndroidComponent(
+@@ -143,17 +164,15 @@ function PasteInputAndroidComponent(
      const pasteTextInputRef = useRef<PasteTextInputInstance>(null);
  
      // Expose the PasteTextInput ref to parent components (same as iOS)
