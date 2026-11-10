@@ -103,6 +103,7 @@ import { SidebarCalloutSlot } from "./sidebar-callout-slot";
 import { SidebarWorkspaceList } from "./sidebar-workspace-list";
 import { useHasVerticalBarRail } from "@/vertical-bar/rail";
 import { useHasWideVerticalBarRail } from "@/vertical-bar/has-rail";
+import { useIsSidebarUnderBar } from "@/vertical-bar/sidebar-under-bar";
 import { resolveVerticalBarBottomInset } from "@/utils/vertical-status-bar";
 
 type SidebarTheme = ReturnType<typeof useUnistyles>["theme"];
@@ -716,6 +717,10 @@ function DesktopSidebar({
 }: DesktopSidebarProps) {
   const setSidebarWidth = usePanelStore((state) => state.setSidebarWidth);
   const hasWideRail = useHasWideVerticalBarRail(false);
+  // Under the bar the sidebar draws over the screens, which paint its color behind it. It lets
+  // touches through where it's empty, so the bar's buttons above it stay tappable, and keeps its
+  // footer's buttons, since the bar only has room for its main ones.
+  const underBar = useIsSidebarUnderBar();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const viewportWidth = windowWidth - insets.left - insets.right;
@@ -797,6 +802,7 @@ function DesktopSidebar({
   const desktopSidebarBorderStyle = useMemo(
     () => [
       styles.desktopSidebarBorder(divisionLayout !== null),
+      underBar && staticStyles.transparent,
       {
         flex: 1,
         paddingTop: insetsTop,
@@ -804,7 +810,7 @@ function DesktopSidebar({
         paddingLeft: resolveDesktopSidebarInsetLeft({ overlay, safeAreaLeft: insets.left }),
       },
     ],
-    [insetsTop, insets.bottom, insets.left, overlay, divisionLayout],
+    [insetsTop, insets.bottom, insets.left, overlay, divisionLayout, underBar],
   );
   // With every top item hidden the sidebar starts at the Workspaces section, as before the
   // nav scroller existed: no strip above it and no divider below it.
@@ -821,15 +827,27 @@ function DesktopSidebar({
       presentation={overlay ? "overlay" : "dock"}
       dockVisible={active}
       closeGesture={closeGesture}
+      // Under the bar the dock itself leaves the row and draws over the screens. Its frame takes
+      // the position, since a child's zIndex would stay inside the dock.
+      frameStyle={underBar ? staticStyles.desktopSidebarUnderBar : undefined}
+      touchesPassEmptyAreas={underBar}
     >
-      <Animated.View style={desktopSidebarStyle}>
-        <View style={desktopSidebarBorderStyle} testID="left-sidebar">
-          <View style={styles.sidebarDragArea}>
+      <Animated.View
+        pointerEvents={resolveDesktopSidebarPointerEvents(active, underBar)}
+        style={desktopSidebarStyle}
+      >
+        <View
+          pointerEvents={underBar ? "box-none" : "auto"}
+          style={desktopSidebarBorderStyle}
+          testID="left-sidebar"
+        >
+          <View pointerEvents={underBar ? "box-none" : "auto"} style={styles.sidebarDragArea}>
             {/* The top row shares the window controls' line where the sidebar owns that corner,
               and holds Search and the new workspace menu at its right edge. */}
             <WindowChromeSafeArea
               placement="inline"
               horizontalPadding={DESKTOP_CHROME_ROW_PADDING}
+              pointerEvents={underBar ? "box-none" : undefined}
               style={styles.desktopChromeRow}
             >
               <TitlebarDragRegion />
@@ -895,7 +913,7 @@ function DesktopSidebar({
             handleAddHost={handleAddHost}
             handleOpenHostSettings={handleOpenHostSettings}
             onBeforeNavigate={closeSidebar}
-            buttonsInRail={hasWideRail}
+            buttonsInRail={hasWideRail && !underBar}
           />
 
           {!overlay && divisionLayout === null ? (
@@ -912,6 +930,14 @@ function DesktopSidebar({
   );
 }
 
+function resolveDesktopSidebarPointerEvents(
+  active: boolean,
+  underBar: boolean,
+): "auto" | "box-none" | "none" {
+  if (!active) return "none";
+  return underBar ? "box-none" : "auto";
+}
+
 // Static styles for Animated.Views — must NOT use Unistyles dynamic theme to
 // avoid the "Unable to find node on an unmounted component" crash when Unistyles
 // tries to patch the native node that Reanimated also manages.
@@ -919,6 +945,19 @@ const staticStyles = RNStyleSheet.create({
   desktopSidebar: {
     position: "relative" as const,
     flex: 1,
+  },
+  desktopSidebarUnderBar: {
+    position: "absolute" as const,
+    top: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 1,
+  },
+  desktopSidebarHidden: {
+    display: "none",
+  },
+  transparent: {
+    backgroundColor: "transparent",
   },
 });
 
