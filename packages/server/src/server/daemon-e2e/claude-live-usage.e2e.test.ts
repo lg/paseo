@@ -5,6 +5,7 @@ import pino from "pino";
 import { describe, expect, test, vi } from "vitest";
 
 import { ClaudeAgentClient } from "../agent/providers/claude/agent.js";
+import { discoverTestClaudeModels } from "../agent/providers/claude/model-catalog.fixture.js";
 import { DaemonClient } from "../test-utils/daemon-client.js";
 import { createTestPaseoDaemon } from "../test-utils/paseo-daemon.js";
 
@@ -139,6 +140,8 @@ describe("daemon E2E (claude live usage)", () => {
     const daemon = await createTestPaseoDaemon({
       agentClients: {
         claude: new ClaudeAgentClient({
+          // The context window limit comes from the models Claude Code reports.
+          discoverModels: discoverTestClaudeModels,
           logger,
           queryFactory: createControlledClaudeQueryFactory(resultGate.promise),
           resolveBinary: async () => "/test/claude/bin",
@@ -170,9 +173,13 @@ describe("daemon E2E (claude live usage)", () => {
         10_000,
       );
 
+      // The cost prices the streamed usage at Sonnet 4.6 rates per million tokens:
+      // 100 input at $3, 20 cache writes at $3.75, 30 cache reads at $0.30, 25 output at $15.
       expect(activeSnapshot.lastUsage).toEqual({
         contextWindowMaxTokens: 200_000,
         contextWindowUsedTokens: 175,
+        turnCostUsd: expect.closeTo(0.000759, 9),
+        sessionCostUsd: expect.closeTo(0.000759, 9),
       });
 
       resultGate.resolve();
