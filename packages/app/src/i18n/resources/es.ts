@@ -1311,6 +1311,7 @@ export const es: TranslationResources = {
       settings: "Ajustes",
       closeSidebar: "Cerrar barra lateral",
       moreActions: "Más acciones",
+      more: "Más",
     },
     help: {
       trigger: "Ayuda y soporte",

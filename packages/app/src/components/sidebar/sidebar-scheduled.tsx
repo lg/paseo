@@ -59,7 +59,7 @@ import {
 } from "@/schedules/sidebar-scheduled";
 import { useSessionStore, type SessionState } from "@/stores/session-store";
 import { useScheduleFormStore } from "@/stores/schedule-form-store";
-import { useHasVerticalBarRail } from "@/vertical-bar/has-rail";
+import { useHasVerticalBarRail, useHasWideVerticalBarRail } from "@/vertical-bar/has-rail";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import { densityIconProps } from "@/styles/density";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
@@ -159,7 +159,9 @@ export function SidebarScheduled({
   const openCreate = useScheduleFormStore((state) => state.openCreate);
   const openEdit = useScheduleFormStore((state) => state.openEdit);
   const newScheduleButton = useMemo(() => <NewScheduleButton onPress={openCreate} />, [openCreate]);
-  const hasRail = useHasVerticalBarRail();
+  const hasVerticalBar = useHasVerticalBarRail();
+  const hasWideRail = useHasWideVerticalBarRail(false);
+  const hasRail = hasVerticalBar || hasWideRail;
 
   return (
     <SidebarDrawerGroup
@@ -168,7 +170,7 @@ export function SidebarScheduled({
       count={
         loadState.status === "loaded" || snoozedWorkspaces.length > 0 ? String(items.length) : ""
       }
-      // With a vertical bar the + is in the bar, beside the sidebar's other actions.
+      // With a system bar the bar's + menu has New schedule, beside the sidebar's other actions.
       headerAction={hasRail ? undefined : newScheduleButton}
       expanded={expanded}
       onToggle={toggleScheduledExpanded}

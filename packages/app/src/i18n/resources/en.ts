@@ -1285,6 +1285,7 @@ export const en = {
       settings: "Settings",
       closeSidebar: "Close sidebar",
       moreActions: "More actions",
+      more: "More",
     },
     help: {
       trigger: "Help and support",

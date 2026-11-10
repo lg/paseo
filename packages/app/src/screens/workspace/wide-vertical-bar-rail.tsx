@@ -201,7 +201,7 @@ function RailItems({
   let trailing: ReactElement[];
   if (!hasVerticalBar && !explorerOpen) {
     ({ leading, trailing } = topBarItems({
-      sidebarItems: sidebarUnderBar ? sidebarGroups.main : [sidebarToggle],
+      sidebarItems: sidebarUnderBar ? [...sidebarGroups.main, sidebarGroups.more] : [sidebarToggle],
       sidebarUnderBar,
       backButton,
       actionsMenu,
@@ -240,8 +240,9 @@ function RailItems({
 const ThemedRailItems = withUnistyles(RailItems);
 
 /**
- * The bar across the top in portrait: the sidebar's buttons at the leading end (its toggle, search
- * and + over the sidebar while it's pinned there), the workspace's at the trailing end, the same
+ * The bar across the top in portrait: the sidebar's buttons at the leading end (its toggle, search,
+ * + and a ⋯ with its footer's, over the sidebar while it's pinned there), the workspace's at the
+ * trailing end, the same
  * with the sidebar open or closed: Archive, Snooze, Rename and a ⋯ with the rest. Over the sidebar's
  * width that end fits four buttons, so a file's back button moves Rename into the ⋯ while the
  * sidebar is open, and the explorer's toggle only joins them, as a group of its own, once it's
