@@ -18,6 +18,11 @@ interface MobilePanelOverlayProps {
   dockVisible?: boolean;
   frameStyle?: ComponentProps<typeof Animated.View>["style"];
   panelStyle?: ComponentProps<typeof Animated.View>["style"];
+  /**
+   * Lets touches through the panel's own empty areas. A dock drawn over the screens, under a
+   * system bar, needs it so the bar's buttons above its empty top stay tappable.
+   */
+  touchesPassEmptyAreas?: boolean;
 }
 
 export function MobilePanelOverlay({
@@ -28,6 +33,7 @@ export function MobilePanelOverlay({
   presentation = "overlay",
   dockVisible = false,
   frameStyle,
+  touchesPassEmptyAreas = false,
 }: MobilePanelOverlayProps) {
   const { leftPanelWidth, position, windowWidth } = useMobilePanelsRuntime();
   const showMobileAgent = usePanelStore((state) => state.showMobileAgent);
@@ -116,13 +122,24 @@ export function MobilePanelOverlay({
             <Animated.View pointerEvents="none" style={backdropStyle} />
           </Pressable>
 
-          <Animated.View pointerEvents={isOpen ? "auto" : "none"} style={combinedPanelStyle}>
+          <Animated.View
+            pointerEvents={resolvePanelPointerEvents(isOpen, touchesPassEmptyAreas)}
+            style={combinedPanelStyle}
+          >
             <WindowChromeRootRegion corners="both">{children}</WindowChromeRootRegion>
           </Animated.View>
         </Animated.View>
       </Animated.View>
     </GestureDetector>
   );
+}
+
+function resolvePanelPointerEvents(
+  isOpen: boolean,
+  touchesPassEmptyAreas: boolean,
+): "auto" | "box-none" | "none" {
+  if (!isOpen) return "none";
+  return touchesPassEmptyAreas ? "box-none" : "auto";
 }
 
 // Reanimated owns only these static native styles and the derived transform.
