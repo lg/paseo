@@ -133,10 +133,11 @@ function requireElement(testID: string): HTMLElement {
 }
 
 /** Reports the day block's layout the way the browser's ResizeObserver does. */
-async function layOutDayBlock(top: number): Promise<void> {
+async function layOutDayBlock(top: number, height = 0): Promise<void> {
   const block = requireElement(`sidebar-archived-day-${DAY_KEY}`).parentElement;
   if (!block) throw new Error("Missing day block");
   Object.defineProperty(block, "offsetTop", { value: top });
+  Object.defineProperty(block, "offsetHeight", { value: height });
   await act(async () => {
     for (const observer of resizeObservers) observer.callback([{ target: block }]);
     // React Native Web measures on the next tick.
@@ -229,6 +230,38 @@ describe("SidebarArchivedWorkspaces group", () => {
     expect(useSidebarCollapsedSectionsStore.getState().archivedRevealDay).toBeNull();
   });
 
+  it("scrolls a drawer that is open already to a day it laid out before the press", async () => {
+    render([WORKSPACE]);
+    const scroll = vi.fn();
+    Object.assign(requireElement("sidebar-archived-rows-scroll"), { scroll });
+    await layOutDayBlock(420, 80);
+    expect(scroll).not.toHaveBeenCalled();
+
+    await act(async () => {
+      useSidebarCollapsedSectionsStore.getState().revealArchivedDay({ key: DAY_KEY, rowCount: 1 });
+      // React Native Web measures on the next tick.
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+
+    expect(scroll).toHaveBeenCalledWith({ top: 420, left: 0, behavior: "smooth" });
+    expect(useSidebarCollapsedSectionsStore.getState().archivedRevealDay).toBeNull();
+  });
+
+  it("waits for a day that has no height yet instead of measuring it", async () => {
+    render([WORKSPACE]);
+    const scroll = vi.fn();
+    Object.assign(requireElement("sidebar-archived-rows-scroll"), { scroll });
+
+    await act(async () => {
+      useSidebarCollapsedSectionsStore.getState().revealArchivedDay({ key: DAY_KEY, rowCount: 1 });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(scroll).not.toHaveBeenCalled();
+
+    await layOutDayBlock(420, 80);
+    expect(scroll).toHaveBeenCalledWith({ top: 420, left: 0, behavior: "smooth" });
+  });
+
   it("leaves the scroll alone when another day is laid out", async () => {
     render([WORKSPACE], [], { expanded: false });
     const scroll = vi.fn();
@@ -242,6 +275,22 @@ describe("SidebarArchivedWorkspaces group", () => {
     await layOutDayBlock(420);
 
     expect(scroll).not.toHaveBeenCalled();
+  });
+
+  it("keeps the day when the open drawer is unmounted before reaching it", () => {
+    render([WORKSPACE], [], { expanded: false });
+    act(() => {
+      useSidebarCollapsedSectionsStore.getState().revealArchivedDay({ key: DAY_KEY, rowCount: 1 });
+    });
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
+
+    expect(useSidebarCollapsedSectionsStore.getState().archivedRevealDay).toEqual({
+      key: DAY_KEY,
+      rowCount: 1,
+    });
   });
 
   it("gives up on a day when the drawer closes before reaching it", () => {

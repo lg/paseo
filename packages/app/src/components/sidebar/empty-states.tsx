@@ -1,22 +1,15 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Text, View } from "react-native";
-import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import Svg, { Circle, Path } from "react-native-svg";
 import { LoopingView } from "@/components/ui/looping-view";
 import type { LoopMotion } from "@/components/ui/loop-motion";
 import { Button } from "@/components/ui/button";
-import { SidebarArchiveHeatMap } from "@/components/sidebar/sidebar-archive-heat-map";
 import { useSidebarViewStore } from "@/stores/sidebar-view-store";
 import type { Theme } from "@/styles/theme";
-import { useArchiveActivity } from "@/workspace/use-archive-activity";
 
 const mutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
-// Slower than a drawer's 200ms slide, so the empty state eases away and back rather than blinking.
-const NO_TASKS_FADE_MS = 250;
-const noTasksEntering = FadeIn.duration(NO_TASKS_FADE_MS);
-const noTasksExiting = FadeOut.duration(NO_TASKS_FADE_MS);
 
 function SidebarEmptyStateCard({
   testID,
@@ -72,27 +65,17 @@ export function SidebarFilterEmptyState() {
 }
 
 /**
- * What the top of the sidebar says when no workspace has a task in a status group, above a heat
- * map of the last three months' archives. The drawers still sit at the bottom, and opening one
- * fades this out, closing it fades this back in.
+ * What the top of the sidebar says when no workspace has a task in a status group. The drawers
+ * still sit at the bottom, and an open one takes this message's room.
  */
 export function SidebarNoTasksEmptyState() {
   const { t } = useTranslation();
-  const activity = useArchiveActivity();
 
   return (
-    <Animated.View
-      style={styles.noTasks}
-      entering={noTasksEntering}
-      exiting={noTasksExiting}
-      testID="sidebar-no-tasks-empty-state"
-    >
-      <View style={styles.noTasksMessage}>
-        <ThemedSunshine uniProps={mutedColorMapping} />
-        <Text style={styles.noTasksText}>{t("sidebar.noTasks.title")}</Text>
-      </View>
-      {activity ? <SidebarArchiveHeatMap activity={activity} /> : null}
-    </Animated.View>
+    <View style={styles.noTasks} testID="sidebar-no-tasks-empty-state">
+      <ThemedSunshine uniProps={mutedColorMapping} />
+      <Text style={styles.noTasksText}>{t("sidebar.noTasks.title")}</Text>
+    </View>
   );
 }
 
@@ -193,11 +176,6 @@ const styles = StyleSheet.create((theme) => ({
   noTasks: {
     flexGrow: 1,
     justifyContent: "center",
-    alignItems: "center",
-    gap: theme.spacing[8],
-  },
-  // The heat map stays at full strength, since its lightest cells are faint already.
-  noTasksMessage: {
     alignItems: "center",
     opacity: 0.6,
   },
