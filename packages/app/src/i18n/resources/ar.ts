@@ -1212,6 +1212,8 @@ export const ar: TranslationResources = {
     },
     noTasks: {
       title: "لم يتبقَّ شيء لفعله",
+      archivedCount: "المؤرشفة: {{count}}",
+      nothingArchived: "لا شيء مؤرشف",
     },
     filterEmpty: {
       title: "لا توجد مساحات عمل مطابقة",

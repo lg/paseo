@@ -1,5 +1,14 @@
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
-import { View } from "react-native";
+import {
+  memo,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { type LayoutChangeEvent, type ScrollView, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { ArchiveRestore, CircleArrowDown, Trash2 } from "lucide-react-native";
@@ -71,7 +80,8 @@ interface ArchivedDay {
  *
  * A row's testID ends in the same workspace key as its live row, so the web row flipper slides
  * it from where the live row was into the top of this stack. Scrolling near the stack's end loads
- * older History. Each day starts with a divider, "Today" or its date.
+ * older History. Each day starts with a divider, "Today" or its date. Pressing a day in the heat
+ * map opens the drawer and scrolls to that day's divider.
  */
 export function SidebarArchivedWorkspaces({
   workspaces,
@@ -103,6 +113,11 @@ export function SidebarArchivedWorkspaces({
   const clearArchivedCloseRequest = useSidebarCollapsedSectionsStore(
     (state) => state.clearArchivedCloseRequest,
   );
+  const openRequested = useSidebarCollapsedSectionsStore((state) => state.archivedOpenRequested);
+  const clearArchivedOpenRequest = useSidebarCollapsedSectionsStore(
+    (state) => state.clearArchivedOpenRequest,
+  );
+  const { scrollRef, onDayLayout } = useArchivedDayReveal(expanded);
   const today = useToday();
   const { days, iconTargets } = useMemo(() => {
     const liveTargetByProject = new Map(
@@ -156,12 +171,15 @@ export function SidebarArchivedWorkspaces({
       onToggle={toggleArchivedExpanded}
       closeRequested={closeRequested}
       onCloseRequestHandled={clearArchivedCloseRequest}
+      openRequested={openRequested}
+      onOpenRequestHandled={clearArchivedOpenRequest}
+      scrollRef={scrollRef}
       rowCount={rowCount}
       name="archived"
     >
       {/* Each day is its own block, so its sticky divider leaves with its last row. */}
       {days.map((day) => (
-        <View key={day.key}>
+        <ArchivedDayBlock key={day.key} dayKey={day.key} onLayout={onDayLayout}>
           <SidebarDrawerDivider label={day.label} testID={`sidebar-archived-day-${day.key}`} />
           {day.rows.map((row) => (
             <ArchivedWorkspaceRow
@@ -172,11 +190,57 @@ export function SidebarArchivedWorkspaces({
               onWorkspacePress={onWorkspacePress}
             />
           ))}
-        </View>
+        </ArchivedDayBlock>
       ))}
       <SidebarArchivedEnd onVisibleChange={onEndVisibleChange} />
     </SidebarDrawerGroup>
   );
+}
+
+/**
+ * Scrolls the open drawer to the day a heat map press asked for. The day's block reports its place
+ * when it's laid out, which happens once the drawer is open and the day's page of rows has loaded.
+ */
+function useArchivedDayReveal(expanded: boolean): {
+  scrollRef: RefObject<ScrollView | null>;
+  onDayLayout: (dayKey: string, top: number) => void;
+} {
+  const scrollRef = useRef<ScrollView>(null);
+  const revealDayKey = useSidebarCollapsedSectionsStore(
+    (state) => state.archivedRevealDay?.key ?? null,
+  );
+  const clearRevealDay = useSidebarCollapsedSectionsStore((state) => state.clearArchivedRevealDay);
+
+  // Closing the drawer gives up on a day that never loaded, so it can't scroll the drawer later.
+  useEffect(() => (expanded ? clearRevealDay : undefined), [clearRevealDay, expanded]);
+
+  const onDayLayout = useCallback(
+    (dayKey: string, top: number) => {
+      // A collapsed drawer lays its blocks out at zero.
+      if (!expanded || dayKey !== revealDayKey) return;
+      scrollRef.current?.scrollTo({ y: top, animated: true });
+      clearRevealDay();
+    },
+    [clearRevealDay, expanded, revealDayKey],
+  );
+
+  return { scrollRef, onDayLayout };
+}
+
+function ArchivedDayBlock({
+  dayKey,
+  onLayout,
+  children,
+}: {
+  dayKey: string;
+  onLayout: (dayKey: string, top: number) => void;
+  children: ReactNode;
+}) {
+  const handleLayout = useCallback(
+    (event: LayoutChangeEvent) => onLayout(dayKey, event.nativeEvent.layout.y),
+    [dayKey, onLayout],
+  );
+  return <View onLayout={handleLayout}>{children}</View>;
 }
 
 const ArchivedWorkspaceRow = memo(function ArchivedWorkspaceRow({

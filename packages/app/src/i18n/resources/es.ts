@@ -1248,6 +1248,8 @@ export const es: TranslationResources = {
     },
     noTasks: {
       title: "No queda nada por hacer",
+      archivedCount: "Archivados: {{count}}",
+      nothingArchived: "Nada archivado",
     },
     filterEmpty: {
       title: "Ningún espacio de trabajo coincide",

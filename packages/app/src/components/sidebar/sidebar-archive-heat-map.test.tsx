@@ -1,0 +1,127 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { i18n as testI18n } from "@/i18n/i18next";
+import React from "react";
+import { act, fireEvent } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createRoot, type Root } from "react-dom/client";
+import { SidebarArchiveHeatMap } from "@/components/sidebar/sidebar-archive-heat-map";
+import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
+import { buildArchiveActivity } from "@/workspace/archive-activity";
+
+void testI18n;
+
+await vi.hoisted(async () => {
+  (globalThis as unknown as { React: unknown }).React = await import("react");
+});
+
+vi.mock("react-native-unistyles", async () => {
+  const { lightTheme: theme } =
+    await vi.importActual<typeof import("@/styles/theme")>("@/styles/theme");
+  return {
+    StyleSheet: {
+      create: (factory: unknown) => (typeof factory === "function" ? factory(theme) : factory),
+    },
+  };
+});
+vi.mock("@/constants/layout", () => ({ useIsCompactFormFactor: () => false }));
+vi.mock("react-native-reanimated", () => ({
+  default: { View: "div" },
+  FadeIn: { duration: () => ({}) },
+  FadeOut: { duration: () => ({}) },
+}));
+
+function at(month: number, date: number): Date {
+  return new Date(2026, month - 1, date, 12);
+}
+
+// Monday, November 9 2026. Three archives on the 3rd, one on the 7th and two today.
+const ACTIVITY = buildArchiveActivity(
+  [at(11, 3), at(11, 3), at(11, 3), at(11, 7), at(11, 9), at(11, 9)],
+  at(11, 9),
+);
+
+let root: Root | null = null;
+let container: HTMLElement | null = null;
+
+function day(key: string): HTMLElement {
+  const element = document.querySelector<HTMLElement>(
+    `[data-testid="sidebar-archive-heat-map-day-${key}"]`,
+  );
+  if (!element) throw new Error(`Missing day ${key}`);
+  return element;
+}
+
+describe("SidebarArchiveHeatMap", () => {
+  beforeEach(() => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.useFakeTimers({ now: at(11, 9) });
+    document.body.innerHTML = "";
+    useSidebarCollapsedSectionsStore.setState({
+      archivedOpenRequested: false,
+      archivedRevealDay: null,
+    });
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(<SidebarArchiveHeatMap activity={ACTIVITY} />);
+    });
+  });
+
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
+    container?.remove();
+    container = null;
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("says how many workspaces were archived on the hovered day", async () => {
+    await act(async () => {
+      fireEvent.pointerEnter(day("2026-11-3"));
+      await vi.runAllTimersAsync();
+    });
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("3 archivedNov 3");
+  });
+
+  it("names today and an empty day in the tooltip", async () => {
+    await act(async () => {
+      fireEvent.pointerEnter(day("2026-11-9"));
+      await vi.runAllTimersAsync();
+    });
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("2 archivedToday");
+
+    await act(async () => {
+      fireEvent.pointerLeave(day("2026-11-9"));
+      fireEvent.pointerEnter(day("2026-11-4"));
+      await vi.runAllTimersAsync();
+    });
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("Nothing archivedNov 4");
+  });
+
+  it("asks the Archived drawer to open on a pressed day, with the rows down to it", () => {
+    act(() => {
+      fireEvent.click(day("2026-11-3"));
+    });
+
+    const state = useSidebarCollapsedSectionsStore.getState();
+    expect(state.archivedOpenRequested).toBe(true);
+    // Its own three, the one from the 7th and today's two.
+    expect(state.archivedRevealDay).toEqual({ key: "2026-11-3", rowCount: 6 });
+  });
+
+  it("does nothing when a day without archives is pressed", () => {
+    act(() => {
+      fireEvent.click(day("2026-11-4"));
+    });
+
+    const state = useSidebarCollapsedSectionsStore.getState();
+    expect(state.archivedOpenRequested).toBe(false);
+    expect(state.archivedRevealDay).toBeNull();
+  });
+});
