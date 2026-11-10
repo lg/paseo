@@ -131,6 +131,10 @@ export interface CheckoutSessionOptions {
   logger: pino.Logger;
 }
 
+// A commit, stash or discard changes nothing a forge reports until it is pushed, so the refresh
+// that follows skips the pull request lookup the response would otherwise wait on.
+const LOCAL_ONLY_MUTATION = { includeForge: false } as const;
+
 /**
  * A client's checkout view, both sides: the read & live-stream side (status
  * queries, branch validation/suggestions, manual refresh, live git-diff and
@@ -238,7 +242,8 @@ export class CheckoutSession {
     const resolvedCwd = expandTilde(cwd);
 
     try {
-      const snapshot = await this.workspaceGitService.getSnapshot(resolvedCwd);
+      // The status payload is built from git data alone, so it doesn't wait on the forge.
+      const snapshot = await this.workspaceGitService.getSnapshot(resolvedCwd, { waitFor: "git" });
       this.host.emit({
         type: "checkout_status_response",
         payload: buildCheckoutStatusPayloadFromSnapshot({
@@ -655,7 +660,7 @@ export class CheckoutSession {
     const { cwd, paths, requestId } = msg;
     try {
       await discardChanges(cwd, paths);
-      await this.gitMutation.notifyGitMutation(cwd, "discard-changes");
+      await this.gitMutation.notifyGitMutation(cwd, "discard-changes", LOCAL_ONLY_MUTATION);
       this.scheduleDiffRefresh(cwd);
       this.host.emit({
         type: "checkout.discard_changes.response",
@@ -682,7 +687,7 @@ export class CheckoutSession {
         cwd,
         timeout: 120_000,
       });
-      await this.gitMutation.notifyGitMutation(cwd, "stash-push");
+      await this.gitMutation.notifyGitMutation(cwd, "stash-push", LOCAL_ONLY_MUTATION);
       this.scheduleDiffRefresh(cwd);
       this.host.emit({
         type: "stash_save_response",
@@ -705,7 +710,7 @@ export class CheckoutSession {
         cwd,
         timeout: 120_000,
       });
-      await this.gitMutation.notifyGitMutation(cwd, "stash-pop");
+      await this.gitMutation.notifyGitMutation(cwd, "stash-pop", LOCAL_ONLY_MUTATION);
       this.scheduleDiffRefresh(cwd);
       this.host.emit({
         type: "stash_pop_response",
@@ -757,7 +762,7 @@ export class CheckoutSession {
         message,
         addAll: msg.addAll ?? true,
       });
-      await this.gitMutation.notifyGitMutation(cwd, "commit-changes");
+      await this.gitMutation.notifyGitMutation(cwd, "commit-changes", LOCAL_ONLY_MUTATION);
       this.scheduleDiffRefresh(cwd);
 
       this.host.emit({

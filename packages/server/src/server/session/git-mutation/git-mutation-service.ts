@@ -30,7 +30,7 @@ export interface GitMutationService {
   notifyGitMutation(
     cwd: string,
     reason: GitMutationRefreshReason,
-    options?: { invalidateForge?: boolean },
+    options?: { invalidateForge?: boolean; includeForge?: boolean },
   ): Promise<void>;
 }
 
@@ -75,13 +75,17 @@ export function createGitMutationService(deps: {
   async function notifyGitMutation(
     cwd: string,
     reason: GitMutationRefreshReason,
-    options?: { invalidateForge?: boolean },
+    options?: { invalidateForge?: boolean; includeForge?: boolean },
   ): Promise<void> {
     if (options?.invalidateForge) {
       workspaceGitService.invalidateForge(cwd);
     }
     try {
-      await workspaceGitService.getSnapshot(cwd, { force: true, reason });
+      await workspaceGitService.getSnapshot(cwd, {
+        force: true,
+        includeForge: options?.includeForge,
+        reason,
+      });
     } catch (error) {
       logger.warn(
         { err: error, cwd, reason },

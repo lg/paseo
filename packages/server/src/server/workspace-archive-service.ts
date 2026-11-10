@@ -170,8 +170,11 @@ async function archiveByScopeWithPriority(
 
     if (target.backing?.mainRepoRoot) {
       try {
+        // Archiving changes nothing the forge reports for the main checkout, and forcing its
+        // pull request lookup held the response for about two seconds.
         await dependencies.workspaceGitService.getSnapshot(target.backing.mainRepoRoot, {
           force: true,
+          includeForge: false,
           reason: "archive-worktree",
         });
       } catch (error) {
