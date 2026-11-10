@@ -90,6 +90,13 @@ export function usageFromStoredCost(record: StoredAgentRecord | null): AgentUsag
   return { turnCostUsd: record.cost.turnUsd, sessionCostUsd: record.cost.sessionUsd };
 }
 
+// An absent key, not undefined: the MCP tools serialize undefined as null, and the snapshot
+// schema does not allow a null lastUsage.
+function storedUsageField(record: StoredAgentRecord): { lastUsage?: AgentUsage } {
+  const usage = usageFromStoredCost(record);
+  return usage ? { lastUsage: usage } : {};
+}
+
 export function toStoredAgentRecord(
   agent: ManagedAgent,
   options?: ProjectionOptions,
@@ -348,7 +355,7 @@ export function buildStoredAgentPayload(
     metadata: record.metadata,
     ...(typeof record.lastError === "string" ? { lastError: record.lastError } : {}),
     ...projectSessionMetrics(record.sessionMetrics),
-    lastUsage: usageFromStoredCost(record),
+    ...storedUsageField(record),
     ...(providerAvailable ? {} : { providerUnavailable: true }),
   };
 }
