@@ -1304,6 +1304,7 @@ export const ko: TranslationResources = {
       settings: "설정",
       closeSidebar: "사이드바 닫기",
       moreActions: "추가 작업",
+      more: "더 보기",
     },
     help: {
       trigger: "도움말 및 지원",

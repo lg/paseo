@@ -1297,6 +1297,7 @@ export const ar: TranslationResources = {
       settings: "إعدادات",
       closeSidebar: "إغلاق الشريط الجانبي",
       moreActions: "المزيد من الإجراءات",
+      more: "المزيد",
     },
     help: {
       trigger: "المساعدة والدعم",

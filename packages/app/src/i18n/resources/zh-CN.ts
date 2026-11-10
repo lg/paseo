@@ -1289,6 +1289,7 @@ export const zhCN: TranslationResources = {
       settings: "设置",
       closeSidebar: "关闭侧边栏",
       moreActions: "更多操作",
+      more: "更多",
     },
     help: {
       trigger: "帮助与支持",
