@@ -8,22 +8,27 @@ import { createTestPaseoDaemon } from "../test-utils/paseo-daemon.js";
 
 test("an RPC-only plugin receives no agent, project or provider data", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "paseo-quiet-plugin-"));
-  await writeFile(path.join(directory, "paseo-plugin.json"), JSON.stringify({ id: "quiet" }));
+  await writeFile(
+    path.join(directory, "paseo-plugin.json"),
+    JSON.stringify({ id: "quiet", requirements: { paseo: ">=0.8.0" } }),
+  );
   await writeFile(
     path.join(directory, "index.server.ts"),
     `
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 export default function contribute(server) {
-  const counts = {};
+  const frames = {};
+  let invocations = 0;
   const observe = message => {
+    if (message.type === "invoke") invocations += 1;
     if (message.type !== "paseo_frame" || typeof message.data !== "string") return;
     const frame = JSON.parse(message.data);
     const type = frame.message?.type;
-    if (type) counts[type] = (counts[type] ?? 0) + 1;
+    if (type) frames[type] = (frames[type] ?? 0) + 1;
   };
   process.on("message", observe);
-  server.handle(defineRpc({name:"counts", input:z.object({}), output:z.record(z.string(),z.number())}), () => counts);
+  server.handle(defineRpc({name:"counts", input:z.object({}), output:z.object({invocations:z.number(), frames:z.record(z.string(),z.number())})}), () => ({ invocations, frames }));
   return () => process.off("message", observe);
 }`,
   );
@@ -33,6 +38,7 @@ export default function contribute(server) {
   const legacy = new DaemonClient({
     url: `ws://127.0.0.1:${daemon.port}/ws`,
     capabilities: {
+      owned_subscriptions: false,
       selective_agent_timeline: false,
       explicit_event_subscriptions: false,
       provider_snapshot_references: false,
@@ -65,7 +71,8 @@ export default function contribute(server) {
     await client.waitForFinish(agent.id);
     await client.refreshProvidersSnapshot({ cwd: directory });
     const counts = await client.invokePluginRpc("quiet", "counts", {});
-    expect(counts).toEqual({ status: 1 });
+    // Seeing its own RPC call proves the observer is attached. No session message reached it.
+    expect(counts).toEqual({ invocations: 1, frames: {} });
     await legacy.getDaemonConfig();
     expect(legacyTypes).toEqual(
       expect.arrayContaining(["project.update", "providers_snapshot_update", "agent_stream"]),
