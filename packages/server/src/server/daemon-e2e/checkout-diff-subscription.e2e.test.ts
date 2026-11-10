@@ -141,8 +141,9 @@ test("keeps the socket usable after rejecting an oversized structured diff", asy
     commitFile(cwd, "large-a.js", "const value = 0;\n");
     commitFile(cwd, "large-b.js", "const value = 0;\n");
     // Short lines stay eligible for highlighting; a giant single line is skipped
-    // before token expansion and cannot exercise the structured-payload limit.
-    const denseExpression = `const value = ${"a+".repeat(100)}a;\n`.repeat(4_000);
+    // before token expansion and cannot exercise the structured-payload limit. Each file also
+    // stays under the highlighter's 768 KiB source limit, past which it emits no tokens.
+    const denseExpression = `const value = ${"a+".repeat(100)}a;\n`.repeat(3_400);
     writeFileSync(path.join(cwd, "large-a.js"), denseExpression);
     writeFileSync(path.join(cwd, "large-b.js"), denseExpression);
 

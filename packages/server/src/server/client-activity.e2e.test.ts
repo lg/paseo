@@ -57,6 +57,9 @@ describe("client activity tracking", () => {
       messageQueueLimit: null,
     });
     await client.connect();
+    // Attention events only reach a client that asks for them, and only a subscription that
+    // takes notifications is told to notify.
+    await client.observeEvents(["agent_attention_required"], { notifications: true }).ready;
     return client;
   }
 
