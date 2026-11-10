@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { ArchiveRestore, CircleArrowDown, Trash2 } from "lucide-react-native";
 import { ProjectIconView } from "@/components/project-icon-view";
+import { useRetainedPanelActive } from "@/components/retained-panel";
 import { SidebarArchivedEnd } from "@/components/sidebar/sidebar-archived-end";
 import { SidebarFlipRow } from "@/components/sidebar/sidebar-row-flipper";
 import {
@@ -117,7 +118,7 @@ export function SidebarArchivedWorkspaces({
   const clearArchivedOpenRequest = useSidebarCollapsedSectionsStore(
     (state) => state.clearArchivedOpenRequest,
   );
-  const { scrollRef, onDayLayout } = useArchivedDayReveal(expanded);
+  const { scrollRef, revealDayKey, onDayLayout } = useArchivedDayReveal(expanded);
   const today = useToday();
   const { days, iconTargets } = useMemo(() => {
     const liveTargetByProject = new Map(
@@ -179,7 +180,12 @@ export function SidebarArchivedWorkspaces({
     >
       {/* Each day is its own block, so its sticky divider leaves with its last row. */}
       {days.map((day) => (
-        <ArchivedDayBlock key={day.key} dayKey={day.key} onLayout={onDayLayout}>
+        <ArchivedDayBlock
+          key={day.key}
+          dayKey={day.key}
+          revealing={day.key === revealDayKey}
+          onLayout={onDayLayout}
+        >
           <SidebarDrawerDivider label={day.label} testID={`sidebar-archived-day-${day.key}`} />
           {day.rows.map((row) => (
             <ArchivedWorkspaceRow
@@ -200,47 +206,76 @@ export function SidebarArchivedWorkspaces({
 /**
  * Scrolls the open drawer to the day a heat map press asked for. The day's block reports its place
  * when it's laid out, which happens once the drawer is open and the day's page of rows has loaded.
+ * In a drawer that was open already the block is asked for its place instead.
  */
 function useArchivedDayReveal(expanded: boolean): {
   scrollRef: RefObject<ScrollView | null>;
+  /** The day to scroll to, while the open drawer is on screen. */
+  revealDayKey: string | null;
   onDayLayout: (dayKey: string, top: number) => void;
 } {
   const scrollRef = useRef<ScrollView>(null);
-  const revealDayKey = useSidebarCollapsedSectionsStore(
-    (state) => state.archivedRevealDay?.key ?? null,
+  // A press on the home screen can open the drawer before the sidebar itself is on screen, and a
+  // hidden sidebar lays its blocks out at zero, like a collapsed drawer does.
+  const onScreen = useRetainedPanelActive() && expanded;
+  const revealDayKey = useSidebarCollapsedSectionsStore((state) =>
+    onScreen ? (state.archivedRevealDay?.key ?? null) : null,
   );
   const clearRevealDay = useSidebarCollapsedSectionsStore((state) => state.clearArchivedRevealDay);
 
   // Closing the drawer gives up on a day that never loaded, so it can't scroll the drawer later.
-  useEffect(() => (expanded ? clearRevealDay : undefined), [clearRevealDay, expanded]);
+  // Only closing does: the sidebar mounts its list again the first time it opens, and a press on
+  // the home screen is what opened it.
+  const wasExpanded = useRef(expanded);
+  useEffect(() => {
+    if (wasExpanded.current && !expanded) clearRevealDay();
+    wasExpanded.current = expanded;
+  }, [clearRevealDay, expanded]);
 
   const onDayLayout = useCallback(
     (dayKey: string, top: number) => {
-      // A collapsed drawer lays its blocks out at zero.
-      if (!expanded || dayKey !== revealDayKey) return;
+      if (dayKey !== revealDayKey) return;
       scrollRef.current?.scrollTo({ y: top, animated: true });
       clearRevealDay();
     },
-    [clearRevealDay, expanded, revealDayKey],
+    [clearRevealDay, revealDayKey],
   );
 
-  return { scrollRef, onDayLayout };
+  return { scrollRef, revealDayKey, onDayLayout };
 }
 
 function ArchivedDayBlock({
   dayKey,
+  revealing,
   onLayout,
   children,
 }: {
   dayKey: string;
+  /** The open drawer was asked to scroll here. */
+  revealing: boolean;
   onLayout: (dayKey: string, top: number) => void;
   children: ReactNode;
 }) {
+  const ref = useRef<View>(null);
+  // A collapsed drawer and a hidden sidebar lay the block out with no height.
+  const hasHeight = useRef(false);
   const handleLayout = useCallback(
-    (event: LayoutChangeEvent) => onLayout(dayKey, event.nativeEvent.layout.y),
+    (event: LayoutChangeEvent) => {
+      hasHeight.current = event.nativeEvent.layout.height > 0;
+      onLayout(dayKey, event.nativeEvent.layout.y);
+    },
     [dayKey, onLayout],
   );
-  return <View onLayout={handleLayout}>{children}</View>;
+  // A block that is on screen already reports nothing new, so it's measured. One that isn't yet
+  // reports its place once it is, and scrolling before then would be lost.
+  useEffect(() => {
+    if (revealing && hasHeight.current) ref.current?.measure((_x, y) => onLayout(dayKey, y));
+  }, [dayKey, onLayout, revealing]);
+  return (
+    <View ref={ref} onLayout={handleLayout}>
+      {children}
+    </View>
+  );
 }
 
 const ArchivedWorkspaceRow = memo(function ArchivedWorkspaceRow({
