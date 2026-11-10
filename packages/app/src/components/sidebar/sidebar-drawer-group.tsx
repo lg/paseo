@@ -19,6 +19,7 @@ import {
 import { StyleSheet as RNStyleSheet } from "react-native";
 import Animated, { LinearTransition } from "react-native-reanimated";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { useIsCompactFormFactor } from "@/constants/layout";
 import { isWeb } from "@/constants/platform";
 import { useSettledKeyboardShift } from "@/keyboard/shift";
 import { SidebarDrawerRows } from "@/components/sidebar/sidebar-row-flipper";
@@ -27,7 +28,7 @@ import { useSidebarDrawerSlide } from "@/components/sidebar/use-sidebar-drawer-s
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { HOST_BADGE_ICON_SIZE } from "@/hosts/host-badge";
 import { density } from "@/styles/density";
-import { ICON_SIZE, type Theme } from "@/styles/theme";
+import { ICON_SIZE, SPACING, type Theme } from "@/styles/theme";
 
 /** Rows an open group keeps when the sidebar is too short for all of them. */
 const MIN_VISIBLE_ROWS = 2;
@@ -42,6 +43,16 @@ const DAY_LINE_TOP = DAY_LABEL_LINE_HEIGHT / 2 + DAY_PILL_INSET_Y;
 /** A row action button's 14px icon plus its padding. */
 export const ACTION_BUTTON_SIZE = 18;
 const ACTION_BUTTON_GAP = 2;
+
+/** How short an open group gets: its header, as tall as `headerHeight`, over its first rows. */
+function expandedMinHeight(headerHeight: number, minRows: number): number {
+  return headerHeight + SPACING[0.5] + minRows * (ROW_LINE_HEIGHT + SPACING[1] * 2);
+}
+
+/** How readily an open group gives up its room. Working shrinks by so little that the others go first. */
+function expandedFlexShrink(exclusive: boolean): number {
+  return exclusive ? 1 : 0.001;
+}
 
 const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
 
@@ -148,6 +159,7 @@ export function SidebarDrawerGroup({
   collapsedChildren?: ReactNode;
 }) {
   const slide = useSidebarDrawerSlide({ expanded, onToggle, exclusive });
+  const isCompact = useIsCompactFormFactor();
   const minRows = Math.min(rowCount, MIN_VISIBLE_ROWS);
   const toggle = slide.toggle;
   useEffect(() => {
@@ -164,7 +176,11 @@ export function SidebarDrawerGroup({
   const section = (
     <View
       ref={slide.sectionRef}
-      style={[styles.section, expanded && styles.sectionExpanded(minRows, exclusive)]}
+      style={[
+        styles.section,
+        expanded && styles.sectionExpanded(minRows, exclusive),
+        !isWeb && staticStyles.fitClip,
+      ]}
       testID={`sidebar-${name}-section`}
     >
       <View style={styles.header}>
@@ -197,9 +213,21 @@ export function SidebarDrawerGroup({
   if (isWeb) return section;
   // Native has no slide of its own: the group's frame eases between its sizes instead, clipping
   // the rows, and the drawers above move with it. A separate view, since Reanimated must not
-  // animate a view whose style Unistyles also patches.
+  // animate a view whose style Unistyles also patches. It is the stack's flex item here, so it
+  // takes the open section's shrinking. Without that it keeps its rows' full height and runs out
+  // of the bottom of the stack, over the sidebar's footer.
+  const clipStyle = [
+    staticStyles.clip,
+    expanded && {
+      flexShrink: expandedFlexShrink(exclusive),
+      minHeight: expandedMinHeight(
+        isCompact ? density.tightRowHeight.xs : density.tightRowHeight.md,
+        minRows,
+      ),
+    },
+  ];
   return (
-    <Animated.View layout={DRAWER_LAYOUT_TRANSITION} style={staticStyles.clip}>
+    <Animated.View layout={DRAWER_LAYOUT_TRANSITION} style={clipStyle}>
       <SidebarDrawerRows>{section}</SidebarDrawerRows>
     </Animated.View>
   );
@@ -210,6 +238,8 @@ const DRAWER_LAYOUT_TRANSITION = LinearTransition.duration(200);
 
 const staticStyles = RNStyleSheet.create({
   clip: { overflow: "hidden" },
+  // The section follows its clip view down, whatever its own share of the stack's shrinking.
+  fitClip: { flexShrink: 1 },
 });
 
 /**
@@ -415,16 +445,13 @@ const styles = StyleSheet.create((theme) => ({
   // each group in proportion to its height, so without the floor a long Archived squeezes Working
   // to a sliver that the headers below paint over. Working shrinks by so little that Scheduled or
   // Archived gives up its room first.
-  sectionExpanded: (minRows: number, exclusive: boolean) => {
-    const below = theme.spacing[0.5] + minRows * (ROW_LINE_HEIGHT + theme.spacing[1] * 2);
-    return {
-      flexShrink: exclusive ? 1 : 0.001,
-      minHeight: {
-        xs: density.tightRowHeight.xs + below,
-        md: density.tightRowHeight.md + below,
-      },
-    };
-  },
+  sectionExpanded: (minRows: number, exclusive: boolean) => ({
+    flexShrink: expandedFlexShrink(exclusive),
+    minHeight: {
+      xs: expandedMinHeight(density.tightRowHeight.xs, minRows),
+      md: expandedMinHeight(density.tightRowHeight.md, minRows),
+    },
+  }),
   // The header and rows carry the background, since they are what slides.
   header: {
     backgroundColor: theme.colors.surfaceSidebar,
