@@ -6,7 +6,8 @@ import React from "react";
 import { act, fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
-import { SidebarArchiveHeatMap } from "@/components/sidebar/sidebar-archive-heat-map";
+import { ArchiveHeatMap } from "@/components/archive-heat-map";
+import { usePanelStore } from "@/stores/panel-store";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import { buildArchiveActivity } from "@/workspace/archive-activity";
 
@@ -25,7 +26,8 @@ vi.mock("react-native-unistyles", async () => {
     },
   };
 });
-vi.mock("@/constants/layout", () => ({ useIsCompactFormFactor: () => false }));
+const layout = vi.hoisted(() => ({ compact: false }));
+vi.mock("@/constants/layout", () => ({ useIsCompactFormFactor: () => layout.compact }));
 vi.mock("react-native-reanimated", () => ({
   default: { View: "div" },
   FadeIn: { duration: () => ({}) },
@@ -47,13 +49,33 @@ let container: HTMLElement | null = null;
 
 function day(key: string): HTMLElement {
   const element = document.querySelector<HTMLElement>(
-    `[data-testid="sidebar-archive-heat-map-day-${key}"]`,
+    `[data-testid="archive-heat-map-day-${key}"]`,
   );
   if (!element) throw new Error(`Missing day ${key}`);
   return element;
 }
 
-describe("SidebarArchiveHeatMap", () => {
+function press(key: string): void {
+  act(() => {
+    fireEvent.click(day(key));
+  });
+}
+
+function caption(): string | null | undefined {
+  return document.querySelector('[data-testid="archive-heat-map-caption"]')?.textContent;
+}
+
+function render(options: { compact?: boolean } = {}): void {
+  layout.compact = options.compact ?? false;
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  act(() => {
+    root?.render(<ArchiveHeatMap activity={ACTIVITY} />);
+  });
+}
+
+describe("ArchiveHeatMap", () => {
   beforeEach(() => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     vi.useFakeTimers({ now: at(11, 9) });
@@ -62,12 +84,8 @@ describe("SidebarArchiveHeatMap", () => {
       archivedOpenRequested: false,
       archivedRevealDay: null,
     });
-    container = document.createElement("div");
-    document.body.appendChild(container);
-    root = createRoot(container);
-    act(() => {
-      root?.render(<SidebarArchiveHeatMap activity={ACTIVITY} />);
-    });
+    usePanelStore.getState().closeDesktopAgentList();
+    usePanelStore.getState().showMobileAgent();
   });
 
   afterEach(() => {
@@ -82,6 +100,7 @@ describe("SidebarArchiveHeatMap", () => {
   });
 
   it("says how many workspaces were archived on the hovered day", async () => {
+    render();
     await act(async () => {
       fireEvent.pointerEnter(day("2026-11-3"));
       await vi.runAllTimersAsync();
@@ -90,6 +109,7 @@ describe("SidebarArchiveHeatMap", () => {
   });
 
   it("names today and an empty day in the tooltip", async () => {
+    render();
     await act(async () => {
       fireEvent.pointerEnter(day("2026-11-9"));
       await vi.runAllTimersAsync();
@@ -105,9 +125,8 @@ describe("SidebarArchiveHeatMap", () => {
   });
 
   it("asks the Archived drawer to open on a pressed day, with the rows down to it", () => {
-    act(() => {
-      fireEvent.click(day("2026-11-3"));
-    });
+    render();
+    press("2026-11-3");
 
     const state = useSidebarCollapsedSectionsStore.getState();
     expect(state.archivedOpenRequested).toBe(true);
@@ -115,13 +134,58 @@ describe("SidebarArchiveHeatMap", () => {
     expect(state.archivedRevealDay).toEqual({ key: "2026-11-3", rowCount: 6 });
   });
 
+  it("opens a closed sidebar for the pressed day", () => {
+    render();
+    expect(usePanelStore.getState().desktop.agentListOpen).toBe(false);
+    press("2026-11-3");
+
+    expect(usePanelStore.getState().desktop.agentListOpen).toBe(true);
+  });
+
   it("does nothing when a day without archives is pressed", () => {
-    act(() => {
-      fireEvent.click(day("2026-11-4"));
-    });
+    render();
+    press("2026-11-4");
 
     const state = useSidebarCollapsedSectionsStore.getState();
     expect(state.archivedOpenRequested).toBe(false);
     expect(state.archivedRevealDay).toBeNull();
+    expect(usePanelStore.getState().desktop.agentListOpen).toBe(false);
+  });
+
+  it("says the day under the chart on the first touch and opens it on the second", () => {
+    render({ compact: true });
+    expect(caption()).toBe("");
+
+    press("2026-11-3");
+    expect(caption()).toBe("3 archivedNov 3");
+    expect(useSidebarCollapsedSectionsStore.getState().archivedOpenRequested).toBe(false);
+    expect(usePanelStore.getState().mobilePanel.target).toBe("agent");
+
+    press("2026-11-3");
+    expect(useSidebarCollapsedSectionsStore.getState().archivedRevealDay).toEqual({
+      key: "2026-11-3",
+      rowCount: 6,
+    });
+    expect(usePanelStore.getState().mobilePanel.target).toBe("agent-list");
+    expect(caption()).toBe("");
+  });
+
+  it("moves to another day on a touch there", () => {
+    render({ compact: true });
+    press("2026-11-3");
+    press("2026-11-7");
+
+    expect(caption()).toBe("1 archivedNov 7");
+    expect(useSidebarCollapsedSectionsStore.getState().archivedOpenRequested).toBe(false);
+  });
+
+  it("says a touched empty day has nothing and opens nothing for it", () => {
+    render({ compact: true });
+    press("2026-11-4");
+    press("2026-11-4");
+
+    expect(caption()).toBe("Nothing archivedNov 4");
+    expect(useSidebarCollapsedSectionsStore.getState().archivedOpenRequested).toBe(false);
+    expect(usePanelStore.getState().mobilePanel.target).toBe("agent");
   });
 });
