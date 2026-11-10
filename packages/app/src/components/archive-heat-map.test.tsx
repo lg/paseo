@@ -152,9 +152,20 @@ describe("ArchiveHeatMap", () => {
     expect(usePanelStore.getState().desktop.agentListOpen).toBe(false);
   });
 
+  it("starts on today under the chart on touch, and opens it on a press", () => {
+    render({ compact: true });
+    expect(caption()).toBe("2 archivedToday");
+
+    press("2026-11-9");
+    expect(useSidebarCollapsedSectionsStore.getState().archivedRevealDay).toEqual({
+      key: "2026-11-9",
+      rowCount: 2,
+    });
+    expect(usePanelStore.getState().mobilePanel.target).toBe("agent-list");
+  });
+
   it("says the day under the chart on the first touch and opens it on the second", () => {
     render({ compact: true });
-    expect(caption()).toBe("");
 
     press("2026-11-3");
     expect(caption()).toBe("3 archivedNov 3");
@@ -167,7 +178,7 @@ describe("ArchiveHeatMap", () => {
       rowCount: 6,
     });
     expect(usePanelStore.getState().mobilePanel.target).toBe("agent-list");
-    expect(caption()).toBe("");
+    expect(caption()).toBe("2 archivedToday");
   });
 
   it("moves to another day on a touch there", () => {
