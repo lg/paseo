@@ -46,6 +46,9 @@ describe("OpenCode reasoning events (e2e)", () => {
 
     expect(agent.id).toBeTruthy();
 
+    // The daemon streams an agent's timeline only to a client that subscribed to it.
+    await ctx.client.subscribeAgentTimeline(agent.id, () => {}).ready;
+
     // Send a message that should trigger reasoning
     await ctx.client.sendMessage(agent.id, "What is 2+2? Think step by step.");
 
