@@ -907,6 +907,9 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
     if (!request.force && target.latestSnapshot) {
       return target.latestSnapshot;
     }
+    if (request.force) {
+      this.invalidateCheckoutDiffs(target);
+    }
 
     const loaded = this.requestWorkspaceSnapshot(target, request);
     if (options?.waitFor === "git" && target.refreshState.status === "in-flight") {
@@ -1007,6 +1010,19 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
 
   private invalidateCheckoutDiffCache(cwd: string, mode: CheckoutDiffCompare["mode"]): void {
     this.checkoutDiffCache.invalidate(cwd, mode);
+  }
+
+  // A forced read follows a change Paseo made itself, such as a commit. The watcher reports that
+  // change a moment later, and a diff read in between would otherwise be served from the cache.
+  private invalidateCheckoutDiffs(target: WorkspaceGitTarget): void {
+    const roots = new Set([target.cwd]);
+    if (target.latestFacts?.isGit) {
+      roots.add(target.latestFacts.worktreeRoot);
+    }
+    for (const root of roots) {
+      this.invalidateCheckoutDiffCache(root, "uncommitted");
+      this.invalidateCheckoutDiffCache(root, "base");
+    }
   }
 
   validateBranchRef(
