@@ -496,6 +496,20 @@ describe("toAgentPayload", () => {
     ).not.toHaveProperty("lastError");
   });
 
+  it("leaves lastUsage off a stored payload that has no recorded cost", () => {
+    const record = toStoredAgentRecord(
+      createManagedAgent({ provider: "codex", config: { provider: "codex" } }),
+    );
+
+    expect(buildStoredAgentPayload({ ...record, cost: undefined }, ["codex"])).not.toHaveProperty(
+      "lastUsage",
+    );
+    expect(
+      buildStoredAgentPayload({ ...record, cost: { turnUsd: 0.01, sessionUsd: 0.05 } }, ["codex"])
+        .lastUsage,
+    ).toEqual({ turnCostUsd: 0.01, sessionCostUsd: 0.05 });
+  });
+
   it("omits lastUsage when not available", () => {
     const agent = createManagedAgent({ lastUsage: undefined });
     const payload = toAgentPayload(agent);
