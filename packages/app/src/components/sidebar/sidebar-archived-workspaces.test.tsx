@@ -274,7 +274,18 @@ describe("SidebarArchivedWorkspaces group", () => {
 
     await layOutDayBlock(420);
 
-    expect(scroll).not.toHaveBeenCalled();
+    expect(scroll).not.toHaveBeenCalledWith(expect.objectContaining({ behavior: "smooth" }));
+  });
+
+  it("opens at the top, since a closed drawer drops the rows it was scrolled to", () => {
+    render([WORKSPACE], [], { expanded: false });
+    const scroll = vi.fn();
+    Object.assign(requireElement("sidebar-archived-rows-scroll"), { scroll });
+    act(() => {
+      fireEvent.click(requireElement("sidebar-status-group-archived"));
+    });
+
+    expect(scroll).toHaveBeenCalledWith({ top: 0, left: 0, behavior: "auto" });
   });
 
   it("keeps the day when the open drawer is unmounted before reaching it", () => {

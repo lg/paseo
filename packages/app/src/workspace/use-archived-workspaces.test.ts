@@ -191,6 +191,42 @@ describe("useArchivedWorkspaces when a heat map day is pressed", () => {
   });
 });
 
+function onePerPage(limit: number) {
+  return Array.from({ length: limit / ARCHIVED_WORKSPACES_PAGE_SIZE }, (_, index) => ({
+    workspaceId: `row-${index}`,
+    archivedAt: `2026-11-0${index + 1}T12:00:00.000Z`,
+    agentId: `agent-${index}`,
+    placement: placement(`row-${index}`),
+  }));
+}
+
+describe("useArchivedWorkspaces when the Archived drawer closes", () => {
+  beforeEach(() => {
+    resetHistory();
+    hosts.current = [{ serverId: "new", list: true }];
+    useSidebarCollapsedSectionsStore.setState({ archivedExpanded: true, archivedRevealDay: null });
+  });
+
+  it("goes back to the first page", async () => {
+    // One row a page, so the row count says how many pages are loaded.
+    hosts.listArchivedWorkspaces.mockImplementation(async (limit: number) => ({
+      workspaces: onePerPage(limit),
+      hasMore: true,
+    }));
+    const { result } = renderArchived();
+    await waitFor(() => expect(result.current.workspaces).toHaveLength(1));
+    act(() => result.current.setEndVisible(true));
+    await waitFor(() => expect(result.current.workspaces.length).toBeGreaterThan(1));
+    act(() => result.current.setEndVisible(false));
+
+    act(() => {
+      useSidebarCollapsedSectionsStore.setState({ archivedExpanded: false });
+    });
+
+    await waitFor(() => expect(result.current.workspaces).toHaveLength(1));
+  });
+});
+
 describe("useArchivedWorkspaces on hosts that predate the list", () => {
   beforeEach(() => {
     resetHistory();
