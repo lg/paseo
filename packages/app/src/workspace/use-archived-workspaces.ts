@@ -23,7 +23,7 @@ import { useArchivedWorkspaceCount } from "@/workspace/use-archived-workspace-co
 /** How many more archived workspaces each host returns every time the end comes into view. */
 export const ARCHIVED_WORKSPACES_PAGE_SIZE = 100;
 
-/** How long the Archived drawer takes to slide open, with a frame to spare. */
+/** How long the Archived drawer takes to slide open or closed, with a frame to spare. */
 const DRAWER_SLIDE_MS = 220;
 
 /** The whole pages it takes to list `rowCount` archived workspaces. */
@@ -82,6 +82,22 @@ export function useArchivedWorkspaces(): ArchivedWorkspacesResult {
     }, DRAWER_SLIDE_MS);
     return () => clearTimeout(timer);
   }, [revealRowCount]);
+  // A closed drawer goes back to its first page. On native the drawer's open transition stops
+  // partway when it has a couple of hundred rows to lay out, see `SidebarDrawerGroup`. Subscribed
+  // to here, not selected, so a toggle doesn't re-render the row flipper.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = useSidebarCollapsedSectionsStore.subscribe((state, previous) => {
+      if (state.archivedExpanded === previous.archivedExpanded) return;
+      clearTimeout(timer);
+      if (state.archivedExpanded) return;
+      timer = setTimeout(() => setLimit(ARCHIVED_WORKSPACES_PAGE_SIZE), DRAWER_SLIDE_MS);
+    });
+    return () => {
+      unsubscribe();
+      clearTimeout(timer);
+    };
+  }, []);
   const list = useFetchQuery({
     queryKey: archivedWorkspacesQueryKey(listServerIds, limit),
     enabled: listServerIds.length > 0,

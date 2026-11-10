@@ -225,10 +225,12 @@ function useArchivedDayReveal(expanded: boolean): {
 
   // Closing the drawer gives up on a day that never loaded, so it can't scroll the drawer later.
   // Only closing does: the sidebar mounts its list again the first time it opens, and a press on
-  // the home screen is what opened it.
+  // the home screen is what opened it. Opening starts at the top, since a closed drawer drops the
+  // rows it was scrolled to and a hidden native scroll view keeps its offset.
   const wasExpanded = useRef(expanded);
   useEffect(() => {
     if (wasExpanded.current && !expanded) clearRevealDay();
+    if (!wasExpanded.current && expanded) scrollRef.current?.scrollTo({ y: 0, animated: false });
     wasExpanded.current = expanded;
   }, [clearRevealDay, expanded]);
 
