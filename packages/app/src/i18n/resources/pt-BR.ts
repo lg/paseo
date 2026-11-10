@@ -1274,6 +1274,7 @@ export const ptBR: TranslationResources = {
       settings: "Configurações",
       closeSidebar: "Fechar barra lateral",
       moreActions: "Mais ações",
+      more: "Mais",
     },
     help: {
       trigger: "Ajuda e suporte",

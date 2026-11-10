@@ -1278,6 +1278,7 @@ export const fr: TranslationResources = {
       settings: "Paramètres",
       closeSidebar: "Fermer la barre latérale",
       moreActions: "Plus d’actions",
+      more: "Plus",
     },
     help: {
       trigger: "Aide et assistance",
