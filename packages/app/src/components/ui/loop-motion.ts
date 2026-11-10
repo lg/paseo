@@ -8,7 +8,8 @@ export interface LoopKeyframe {
 }
 
 /**
- * A looping animation both platforms can run: Reanimated on native and a Web Animation on web.
+ * A looping animation both platforms can run: React Native's Animated on native and a Web
+ * Animation on web.
  * `phase` (0 to 1) starts the loop part way through, so copies of one motion can run out of step.
  */
 export interface LoopMotion {

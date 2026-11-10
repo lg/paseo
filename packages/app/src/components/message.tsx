@@ -64,6 +64,8 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  Animated,
+  Easing,
   Pressable,
   StyleProp,
   Text,
@@ -73,14 +75,6 @@ import {
   type LayoutChangeEvent,
   type TextStyle,
 } from "react-native";
-import Animated, {
-  Easing,
-  cancelAnimation,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withTiming,
-} from "react-native-reanimated";
 import Svg, { Defs, Rect, Stop, LinearGradient as SvgLinearGradient } from "react-native-svg";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { capAssistantMessageForRender, getUtf8ByteLength } from "./assistant-message-render-limit";
@@ -1062,32 +1056,30 @@ const NativeExpandableBadgeShimmer = memo(function NativeExpandableBadgeShimmer(
   gradientId,
 }: NativeExpandableBadgeShimmerProps) {
   const isPanelActive = useRetainedPanelActive();
-  const shimmerTranslateX = useSharedValue(0);
+  // React Native's Animated on the native driver, not Reanimated, which would commit the shadow
+  // tree on every frame of a shimmer that runs for as long as the tool does. See
+  // `status-ring/clock.ts`.
+  const [shimmerTranslateX] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
-    if (!isPanelActive) {
-      cancelAnimation(shimmerTranslateX);
-      return;
-    }
-    const startPosition = -peakWidth;
-    const endPosition = rowWidth + peakWidth;
-    shimmerTranslateX.value = startPosition;
-    shimmerTranslateX.value = withRepeat(
-      withTiming(endPosition, {
+    if (!isPanelActive) return;
+    shimmerTranslateX.setValue(-peakWidth);
+    const sweep = Animated.loop(
+      Animated.timing(shimmerTranslateX, {
+        toValue: rowWidth + peakWidth,
         duration: durationSeconds * 1000,
         easing: Easing.linear,
+        useNativeDriver: true,
       }),
-      -1,
-      false,
     );
-    return () => {
-      cancelAnimation(shimmerTranslateX);
-    };
+    sweep.start();
+    return () => sweep.stop();
   }, [durationSeconds, isPanelActive, peakWidth, rowWidth, shimmerTranslateX]);
 
-  const nativeShimmerPeakStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: shimmerTranslateX.value }],
-  }));
+  const nativeShimmerPeakStyle = useMemo(
+    () => ({ transform: [{ translateX: shimmerTranslateX }] }),
+    [shimmerTranslateX],
+  );
 
   const nativeShimmerTrackStyle = useMemo(
     () => [expandableBadgeStylesheet.nativeShimmerTrack, { width: rowWidth, height: rowHeight }],
