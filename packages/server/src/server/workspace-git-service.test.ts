@@ -2411,6 +2411,25 @@ describe("WorkspaceGitServiceImpl", () => {
     service.dispose();
   });
 
+  test("a forced snapshot drops the diffs cached before it", async () => {
+    const getCheckoutDiff = vi.fn(async (cwd: string) => ({
+      diff: `diff for ${cwd}`,
+    }));
+    const service = createService({
+      getCheckoutDiff: getCheckoutDiff as unknown as ReturnType<typeof vi.fn>,
+    });
+
+    await service.getCheckoutDiff(REPO_CWD, { mode: "uncommitted" });
+    await service.getCheckoutDiff(REPO_CWD, { mode: "uncommitted" });
+    expect(getCheckoutDiff).toHaveBeenCalledTimes(1);
+
+    await service.getSnapshot(REPO_CWD, { force: true, reason: "commit-changes" });
+    await service.getCheckoutDiff(REPO_CWD, { mode: "uncommitted" });
+    expect(getCheckoutDiff).toHaveBeenCalledTimes(2);
+
+    service.dispose();
+  });
+
   test("checkoutDiffCache evicts least-recently-used entries past its size cap", async () => {
     vi.useRealTimers();
     const getCheckoutDiff = vi.fn(async (cwd: string) => ({
