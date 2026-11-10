@@ -10,9 +10,20 @@ import { SidebarArchivedWorkspaces } from "@/components/sidebar/sidebar-archived
 import type { SidebarProjectEntry } from "@/hooks/use-sidebar-workspaces-list";
 import type { HostBadgeModel } from "@/hosts/appearance";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
-import type { ArchivedWorkspace } from "@/workspace/archived-workspaces";
+import { type ArchivedWorkspace, archivedDayKey } from "@/workspace/archived-workspaces";
 
 void testI18n;
+
+// jsdom has no ResizeObserver, which is what delivers `onLayout` on web.
+const resizeObservers: { callback: (entries: { target: Element }[]) => void }[] = [];
+globalThis.ResizeObserver = class {
+  constructor(public callback: (entries: { target: Element }[]) => void) {
+    resizeObservers.push(this);
+  }
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof ResizeObserver;
 
 const { unarchiveState, deleteState, navigateToAgent, hostBadges, selection } = vi.hoisted(() => ({
   hostBadges: new Map<string, HostBadgeModel>(),
@@ -74,6 +85,7 @@ const WORKSPACE: ArchivedWorkspace = {
   iconWorkingDir: "/repo/project",
   archivedAt: new Date(),
 };
+const DAY_KEY = archivedDayKey(WORKSPACE.archivedAt);
 const ROW_TEST_ID = `sidebar-archived-row-${WORKSPACE.key}`;
 const UNARCHIVE_TEST_ID = `sidebar-archived-unarchive-${WORKSPACE.key}`;
 const DELETE_TEST_ID = `sidebar-archived-delete-${WORKSPACE.key}`;
@@ -118,6 +130,18 @@ function requireElement(testID: string): HTMLElement {
     throw new Error(`Missing element ${testID}`);
   }
   return element;
+}
+
+/** Reports the day block's layout the way the browser's ResizeObserver does. */
+async function layOutDayBlock(top: number): Promise<void> {
+  const block = requireElement(`sidebar-archived-day-${DAY_KEY}`).parentElement;
+  if (!block) throw new Error("Missing day block");
+  Object.defineProperty(block, "offsetTop", { value: top });
+  await act(async () => {
+    for (const observer of resizeObservers) observer.callback([{ target: block }]);
+    // React Native Web measures on the next tick.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 }
 
 /** The plain View around the row Pressable, which tracks hover. */
@@ -176,6 +200,64 @@ describe("SidebarArchivedWorkspaces group", () => {
     const state = useSidebarCollapsedSectionsStore.getState();
     expect(state.archivedExpanded).toBe(false);
     expect(state.archivedCloseRequested).toBe(false);
+  });
+
+  it("opens when a heat map day asks for it", () => {
+    render([WORKSPACE], [], { expanded: false });
+    act(() => {
+      useSidebarCollapsedSectionsStore.getState().revealArchivedDay({ key: DAY_KEY, rowCount: 1 });
+    });
+
+    const state = useSidebarCollapsedSectionsStore.getState();
+    expect(state.archivedExpanded).toBe(true);
+    expect(state.archivedOpenRequested).toBe(false);
+    // Still waiting for the day's block to be laid out.
+    expect(state.archivedRevealDay).toEqual({ key: DAY_KEY, rowCount: 1 });
+  });
+
+  it("scrolls to the day once the open drawer lays it out", async () => {
+    render([WORKSPACE], [], { expanded: false });
+    const scroll = vi.fn();
+    Object.assign(requireElement("sidebar-archived-rows-scroll"), { scroll });
+    act(() => {
+      useSidebarCollapsedSectionsStore.getState().revealArchivedDay({ key: DAY_KEY, rowCount: 1 });
+    });
+
+    await layOutDayBlock(420);
+
+    expect(scroll).toHaveBeenCalledWith({ top: 420, left: 0, behavior: "smooth" });
+    expect(useSidebarCollapsedSectionsStore.getState().archivedRevealDay).toBeNull();
+  });
+
+  it("leaves the scroll alone when another day is laid out", async () => {
+    render([WORKSPACE], [], { expanded: false });
+    const scroll = vi.fn();
+    Object.assign(requireElement("sidebar-archived-rows-scroll"), { scroll });
+    act(() => {
+      useSidebarCollapsedSectionsStore
+        .getState()
+        .revealArchivedDay({ key: "2020-1-1", rowCount: 1 });
+    });
+
+    await layOutDayBlock(420);
+
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
+  it("gives up on a day when the drawer closes before reaching it", () => {
+    render([WORKSPACE], [], { expanded: false });
+    act(() => {
+      useSidebarCollapsedSectionsStore
+        .getState()
+        .revealArchivedDay({ key: "2020-1-1", rowCount: 1 });
+    });
+    act(() => {
+      fireEvent.click(requireElement("sidebar-status-group-archived"));
+    });
+
+    const state = useSidebarCollapsedSectionsStore.getState();
+    expect(state.archivedExpanded).toBe(false);
+    expect(state.archivedRevealDay).toBeNull();
   });
 
   it("hides the group when nothing is archived", () => {

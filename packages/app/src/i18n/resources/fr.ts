@@ -1241,6 +1241,8 @@ export const fr: TranslationResources = {
     },
     noTasks: {
       title: "Plus rien à faire",
+      archivedCount: "Archivés : {{count}}",
+      nothingArchived: "Rien d'archivé",
     },
     filterEmpty: {
       title: "Aucun espace de travail ne correspond",

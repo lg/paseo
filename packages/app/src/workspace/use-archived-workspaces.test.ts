@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectPlacementPayload } from "@getpaseo/protocol/messages";
 import type { AgentHistoryResult } from "@/hooks/use-agent-history";
 import type { AggregatedAgent } from "@/hooks/use-aggregated-agents";
+import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import {
   ARCHIVED_WORKSPACES_PAGE_SIZE,
   useArchivedWorkspaces,
@@ -138,6 +139,55 @@ describe("useArchivedWorkspaces on hosts that list archived workspaces", () => {
       3 * ARCHIVED_WORKSPACES_PAGE_SIZE,
     );
     expect(loadMore).not.toHaveBeenCalled();
+  });
+});
+
+describe("useArchivedWorkspaces when a heat map day is pressed", () => {
+  beforeEach(() => {
+    resetHistory();
+    hosts.current = [{ serverId: "new", list: true }];
+    useSidebarCollapsedSectionsStore.setState({ archivedRevealDay: null });
+  });
+
+  it("loads the pages that reach the day", async () => {
+    hosts.listArchivedWorkspaces.mockResolvedValue({ workspaces: [], hasMore: true });
+    renderArchived();
+    await waitFor(() =>
+      expect(hosts.listArchivedWorkspaces).toHaveBeenCalledWith(ARCHIVED_WORKSPACES_PAGE_SIZE),
+    );
+
+    // Braces, since the persisted store's actions return a promise that `act` would wait on.
+    act(() => {
+      useSidebarCollapsedSectionsStore
+        .getState()
+        .revealArchivedDay({ key: "2026-10-13", rowCount: 2 * ARCHIVED_WORKSPACES_PAGE_SIZE + 1 });
+    });
+
+    await waitFor(() =>
+      expect(hosts.listArchivedWorkspaces).toHaveBeenCalledWith(3 * ARCHIVED_WORKSPACES_PAGE_SIZE),
+    );
+    expect(hosts.listArchivedWorkspaces).not.toHaveBeenCalledWith(
+      2 * ARCHIVED_WORKSPACES_PAGE_SIZE,
+    );
+  });
+
+  it("asks for nothing more when the day is within the loaded page", async () => {
+    hosts.listArchivedWorkspaces.mockResolvedValue({ workspaces: [], hasMore: true });
+    const { result } = renderArchived();
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+
+    vi.useFakeTimers();
+    act(() => {
+      useSidebarCollapsedSectionsStore
+        .getState()
+        .revealArchivedDay({ key: "2026-11-8", rowCount: ARCHIVED_WORKSPACES_PAGE_SIZE });
+    });
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    vi.useRealTimers();
+
+    expect(hosts.listArchivedWorkspaces).not.toHaveBeenCalledWith(
+      2 * ARCHIVED_WORKSPACES_PAGE_SIZE,
+    );
   });
 });
 
