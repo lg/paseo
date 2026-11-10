@@ -1272,6 +1272,8 @@ export const ptBR: TranslationResources = {
     },
     noTasks: {
       title: "Nada mais a fazer",
+      archivedCount: "Arquivados: {{count}}",
+      nothingArchived: "Nada arquivado",
     },
     filterEmpty: {
       title: "Nenhum espaço de trabalho corresponde",
