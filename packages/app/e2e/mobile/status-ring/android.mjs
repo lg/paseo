@@ -51,7 +51,7 @@ assert.equal(visible.after.first.rotation, visible.after.second.rotation);
 ad("press", 'label="HIDE FIRST"');
 await delay(200);
 const hidden = await observe("first hidden, second visible");
-assert.equal(hidden.deltas.first, 0, "A retained hidden ring must stop UI-thread rotation updates");
+assert.equal(hidden.deltas.first, 0, "A retained hidden ring must stop receiving rotation updates");
 assert(hidden.deltas.second > 0, "Visible rings must continue rotating");
 ad("press", 'label="HIDE SECOND"');
 await delay(200);
