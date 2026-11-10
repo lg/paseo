@@ -1182,6 +1182,8 @@ export const ja: TranslationResources = {
     },
     noTasks: {
       title: "やることはもうありません",
+      archivedCount: "{{count}} 件アーカイブ",
+      nothingArchived: "アーカイブなし",
     },
     filterEmpty: {
       title: "一致するワークスペースがありません",

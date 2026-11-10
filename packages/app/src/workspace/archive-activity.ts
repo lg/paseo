@@ -9,6 +9,8 @@ export interface ArchiveActivityDay {
   key: string;
   date: Date;
   count: number;
+  /** Archives from this day through today: the rows the Archived drawer lists down to its end. */
+  countSince: number;
   level: ArchiveActivityLevel;
 }
 
@@ -41,6 +43,7 @@ export function buildArchiveActivity(archivedAt: readonly Date[], today: Date): 
   const max = Math.max(0, ...counts.values());
 
   const weeks: ArchiveActivityDay[][] = [];
+  let countSince = [...counts.values()].reduce((total, count) => total + count, 0);
   for (let offset = 0; ; offset += 1) {
     const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + offset);
     if (date >= end) break;
@@ -48,7 +51,8 @@ export function buildArchiveActivity(archivedAt: readonly Date[], today: Date): 
     const key = archivedDayKey(date);
     const count = counts.get(key) ?? 0;
     const level = count === 0 ? 0 : (Math.ceil((count / max) * 4) as ArchiveActivityLevel);
-    weeks[weeks.length - 1]?.push({ key, date, count, level });
+    weeks[weeks.length - 1]?.push({ key, date, count, countSince, level });
+    countSince -= count;
   }
 
   const months: ArchiveActivity["months"] = [];

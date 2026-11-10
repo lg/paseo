@@ -10,6 +10,7 @@ import {
   useHosts,
 } from "@/runtime/host-runtime";
 import { useSessionStore } from "@/stores/session-store";
+import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import {
   type ArchivedWorkspace,
   archivedWorkspacesFromHistory,
@@ -21,6 +22,14 @@ import { useArchivedWorkspaceCount } from "@/workspace/use-archived-workspace-co
 
 /** How many more archived workspaces each host returns every time the end comes into view. */
 export const ARCHIVED_WORKSPACES_PAGE_SIZE = 100;
+
+/** How long the Archived drawer takes to slide open, with a frame to spare. */
+const DRAWER_SLIDE_MS = 220;
+
+/** The whole pages it takes to list `rowCount` archived workspaces. */
+function archivedWorkspacesLimitFor(rowCount: number): number {
+  return Math.ceil(rowCount / ARCHIVED_WORKSPACES_PAGE_SIZE) * ARCHIVED_WORKSPACES_PAGE_SIZE;
+}
 
 export interface ArchivedWorkspacesResult {
   workspaces: ArchivedWorkspace[];
@@ -62,6 +71,17 @@ export function useArchivedWorkspaces(): ArchivedWorkspacesResult {
   const listedKey = listedWorkspaceKeys.join("\n");
 
   const [limit, setLimit] = useState(ARCHIVED_WORKSPACES_PAGE_SIZE);
+  // A day pressed in the heat map can be further back than the pages loaded so far. Its pages load
+  // once the drawer has slid open, since rendering them mid-slide makes the slide drop frames.
+  const revealRowCount = useSidebarCollapsedSectionsStore(
+    (state) => state.archivedRevealDay?.rowCount ?? 0,
+  );
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setLimit((current) => Math.max(current, archivedWorkspacesLimitFor(revealRowCount)));
+    }, DRAWER_SLIDE_MS);
+    return () => clearTimeout(timer);
+  }, [revealRowCount]);
   const list = useFetchQuery({
     queryKey: archivedWorkspacesQueryKey(listServerIds, limit),
     enabled: listServerIds.length > 0,

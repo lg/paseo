@@ -2,6 +2,7 @@ import {
   type ComponentType,
   Fragment,
   type ReactNode,
+  type RefObject,
   useCallback,
   useEffect,
   useState,
@@ -104,6 +105,9 @@ export function SidebarDrawerGroup({
   exclusive = true,
   closeRequested = false,
   onCloseRequestHandled,
+  openRequested = false,
+  onOpenRequestHandled,
+  scrollRef,
   rowCount,
   name,
   children,
@@ -121,6 +125,11 @@ export function SidebarDrawerGroup({
   /** Slides the group closed, like pressing its header, then calls `onCloseRequestHandled`. */
   closeRequested?: boolean;
   onCloseRequestHandled?: () => void;
+  /** Slides the group open, like pressing its header, then calls `onOpenRequestHandled`. */
+  openRequested?: boolean;
+  onOpenRequestHandled?: () => void;
+  /** The rows' scroll view, for scrolling to one of them. */
+  scrollRef?: RefObject<ScrollView | null>;
   rowCount: number;
   /** The section, header and scroll view derive their test ids from it. */
   name: string;
@@ -136,6 +145,11 @@ export function SidebarDrawerGroup({
     onCloseRequestHandled?.();
     if (expanded) toggle();
   }, [closeRequested, expanded, onCloseRequestHandled, toggle]);
+  useEffect(() => {
+    if (!openRequested) return;
+    onOpenRequestHandled?.();
+    if (!expanded) toggle();
+  }, [expanded, onOpenRequestHandled, openRequested, toggle]);
 
   const section = (
     <View
@@ -158,6 +172,7 @@ export function SidebarDrawerGroup({
         <View style={styles.collapsedChildren}>{collapsedChildren}</View>
       ) : null}
       <ScrollView
+        ref={scrollRef}
         // Mounted while collapsed, so expanding only shows it and the slide starts at once.
         style={[styles.rows(minRows), !expanded && styles.collapsedRows]}
         contentContainerStyle={styles.rowsContent}
