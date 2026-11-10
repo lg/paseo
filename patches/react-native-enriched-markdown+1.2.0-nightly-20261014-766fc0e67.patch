@@ -3912,6 +3912,21 @@ diff --git a/node_modules/react-native-enriched-markdown/android/generated/jni/r
    }
    auto tmp_color = map.find("color");
    if (tmp_color != map.end()) {
+diff --git a/node_modules/react-native-enriched-markdown/ios/attachments/ENRMImageAttachment.m b/node_modules/react-native-enriched-markdown/ios/attachments/ENRMImageAttachment.m
+--- a/node_modules/react-native-enriched-markdown/ios/attachments/ENRMImageAttachment.m
++++ b/node_modules/react-native-enriched-markdown/ios/attachments/ENRMImageAttachment.m
+@@ -233,6 +233,11 @@
+     }
+ 
+     dispatch_async(dispatch_get_main_queue(), ^{
++      // A render for another width was requested since this one started. Applying this
++      // one would leave its box stretched into the current bounds for good, because the
++      // key check above skips every later request for the current width.
++      if (![strongSelf.lastProcessedKey isEqualToString:processedKey])
++        return;
+       strongSelf.loadedImage = processedImage;
+       if (strongSelf.isInline) {
+         strongSelf.bounds = CGRectMake(0, 0, strongSelf.cachedHeight, strongSelf.cachedHeight);
 diff --git a/node_modules/react-native-enriched-markdown/src/web/utils.ts b/node_modules/react-native-enriched-markdown/src/web/utils.ts
 --- a/node_modules/react-native-enriched-markdown/src/web/utils.ts
 +++ b/node_modules/react-native-enriched-markdown/src/web/utils.ts
