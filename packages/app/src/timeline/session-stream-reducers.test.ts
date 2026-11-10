@@ -2635,6 +2635,29 @@ describe("processTimelineResponse", () => {
     expect(result.older).toBe("unchanged");
   });
 
+  // An archived agent's update drops the pending init while its first tail is in flight.
+  it("records older history from a first tail page that arrives after its init was dropped", () => {
+    const result = processTimelineResponse({
+      ...baseTimelineInput,
+      payload: {
+        ...baseTimelineInput.payload,
+        direction: "tail",
+        window: { minSeq: 1, maxSeq: 98, nextSeq: 99 },
+        startCursor: { seq: 97 },
+        endCursor: { seq: 98 },
+        hasOlder: true,
+        entries: [
+          makeTimelineEntry(97, "latest prompt", "user_message"),
+          makeTimelineEntry(98, "latest reply"),
+        ],
+      },
+    });
+
+    expect(getUserTexts(result.tail)).toEqual(["latest prompt"]);
+    expect(result.cursor).toEqual({ epoch: "epoch-1", startSeq: 97, endSeq: 98 });
+    expect(result.older).toBe("available");
+  });
+
   it("prepends older before-cursor entries and only expands the start cursor", () => {
     const currentTail: StreamItem[] = [
       {
