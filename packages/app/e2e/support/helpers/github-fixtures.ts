@@ -176,6 +176,11 @@ export async function createTempGithubRepo(options: {
   prs?: PrSpec[];
   issues?: IssueSpec[];
 }): Promise<GhRepoFixture> {
+  // gh can still read a keychain token while logged out, so a spec that skipped its own
+  // hasGithubAuth() check must not get as far as creating a repo.
+  if (!hasGithubAuth()) {
+    throw new Error("GitHub is off in tests. Set PASEO_TEST_EXTERNAL_SERVICES=1 to use it.");
+  }
   const { category, prs = [], issues = [] } = options;
   const uniqueSuffix = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const repoName = `${TEMP_GITHUB_REPO_PREFIX}${category}-${uniqueSuffix}`;

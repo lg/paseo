@@ -10,6 +10,7 @@ import { DaemonClient } from "../test-utils/daemon-client.js";
 import { execFileSync } from "node:child_process";
 import { createDaemonTestContext } from "../test-utils/index.js";
 import { createTestAgentClient } from "../test-utils/fake-agent-client.js";
+import { externalServicesEnabled } from "../../test-utils/external-services.js";
 
 function isBinaryInstalled(binary: string): boolean {
   try {
@@ -107,6 +108,10 @@ describe("daemon E2E", () => {
 });
 
 test("Antigravity creates an agent and answers a prompt with real agy", async ({ skip }) => {
+  if (!externalServicesEnabled()) {
+    skip("sends a live prompt to Antigravity");
+    return;
+  }
   const command = await findExecutable(process.env.AGY_COMMAND ?? "agy");
   if (command === null) {
     skip("agy is not resolvable");
