@@ -2,7 +2,7 @@ import { useHosts, useHostRuntimeLastError } from "@/runtime/host-runtime";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { View, Text, ScrollView, type LayoutChangeEvent } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { ArchiveHeatMap } from "@/components/archive-heat-map";
+import { ArchiveHeatMap, archiveHeatMapDays } from "@/components/archive-heat-map";
 import { PaseoLogo } from "@/components/icons/paseo-logo";
 import { MenuHeader } from "@/components/headers/menu-header";
 import { usePanelStore } from "@/stores/panel-store";
@@ -10,11 +10,18 @@ import { useIsCompactFormFactor } from "@/constants/layout";
 import { WINDOW_CONTENT_DATASET } from "@/components/desktop/titlebar-drag-region";
 import { useArchiveActivity } from "@/workspace/use-archive-activity";
 
-/** Home: the logo over a heat map of the last three months' archives. */
+/** Home: the logo over a heat map of the last months' archives, as many as the screen has room for. */
 export function OpenProjectScreen() {
   const hosts = useHosts();
   const openDesktopAgentList = usePanelStore((s) => s.openDesktopAgentList);
-  const activity = useArchiveActivity();
+  // Unknown until the content is laid out, so a wide screen doesn't fetch three months first.
+  const [activityDays, setActivityDays] = useState<number | null>(null);
+  const handleContentLayout = useCallback(
+    (event: LayoutChangeEvent) =>
+      setActivityDays(archiveHeatMapDays(event.nativeEvent.layout.width)),
+    [],
+  );
+  const activity = useArchiveActivity(activityDays);
 
   const isCompactLayout = useIsCompactFormFactor();
 
@@ -46,7 +53,7 @@ export function OpenProjectScreen() {
         contentContainerStyle={styles.scrollContent}
         dataSet={WINDOW_CONTENT_DATASET}
       >
-        <View style={contentStyle} testID="open-project-home">
+        <View style={contentStyle} onLayout={handleContentLayout} testID="open-project-home">
           <PaseoLogo size={52} />
           {hosts.map((host) => (
             <HostError key={host.serverId} serverId={host.serverId} label={host.label} />
@@ -76,15 +83,16 @@ const styles = StyleSheet.create((theme) => ({
   scroll: {
     flex: 1,
   },
+  // The padding is here so the content's width is the room the heat map has.
   scrollContent: {
     flexGrow: 1,
+    padding: theme.spacing[6],
   },
   content: {
     flexGrow: 1,
     justifyContent: "center",
     alignItems: "center",
     gap: theme.spacing[12],
-    padding: theme.spacing[6],
   },
   hostError: {
     color: theme.colors.destructive,
