@@ -110,6 +110,7 @@ import { SidebarWorkspaceList } from "./sidebar-workspace-list";
 import { useHasVerticalBarRail } from "@/vertical-bar/rail";
 import { useHasWideVerticalBarRail } from "@/vertical-bar/has-rail";
 import { useIsSidebarUnderBar } from "@/vertical-bar/sidebar-under-bar";
+import { useKeyboardShift } from "@/keyboard/shift";
 import { resolveVerticalBarBottomInset } from "@/utils/vertical-status-bar";
 
 type SidebarTheme = ReturnType<typeof useUnistyles>["theme"];
@@ -707,6 +708,18 @@ function SidebarNavScroll({ closeGestureRef, windowContent, children }: SidebarN
   );
 }
 
+/**
+ * Holds the keyboard's room at the pinned sidebar's end, so the drawers at its bottom (Working,
+ * Scheduled and Archived) stay above a keyboard that a field beside the sidebar raised. It takes
+ * the room as the keyboard starts up and gives it back once the keyboard is gone, two layouts per
+ * keyboard, not one per frame. The phone sidebar needs none: opening it closes the keyboard.
+ */
+function SidebarKeyboardSpacer() {
+  const { layoutShift } = useKeyboardShift();
+  const style = useAnimatedStyle(() => ({ height: layoutShift.value }));
+  return <Animated.View style={style} />;
+}
+
 function DesktopSidebar({
   theme,
   workspaceGroups,
@@ -927,6 +940,7 @@ function DesktopSidebar({
             onBeforeNavigate={closeSidebar}
             buttonsInRail={hasWideRail}
           />
+          <SidebarKeyboardSpacer />
 
           {!overlay && divisionLayout === null ? (
             <SidebarResizeHandle
