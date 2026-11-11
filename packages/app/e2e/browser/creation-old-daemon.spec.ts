@@ -18,6 +18,7 @@ import {
 import { fillComposerDraft } from "../support/helpers/composer";
 import { pressSubmitBeforeTheNextRender } from "../support/helpers/creation";
 import { createAgentTabFromMenu } from "../support/helpers/workspace-tabs";
+import { externalServicesEnabled } from "../support/external-services";
 
 for (const version of ["0.2.5", "0.7.2", "0.8.0"]) {
   let daemon: Awaited<ReturnType<typeof startIsolatedHostDaemon>>;
@@ -54,6 +55,7 @@ for (const version of ["0.2.5", "0.7.2", "0.8.0"]) {
     },
   });
   test.describe(`published daemon ${version}`, () => {
+    test.skip(!externalServicesEnabled(), "installs a published daemon from npm");
     test.beforeAll(async () => {
       test.setTimeout(120_000);
       daemon = await startIsolatedHostDaemon(`srv_creation_${randomUUID()}`, {
