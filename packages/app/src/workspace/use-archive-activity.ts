@@ -16,7 +16,7 @@ import {
 const ARCHIVE_ACTIVITY_ROWS_PER_DAY = 25;
 
 /**
- * The last `days` of archived workspaces on the online hosts, per day. Null until the range is
+ * Up to the last `days` of archived workspaces on the online hosts, per day. Null until the range is
  * known and the hosts answer, and while no online host can list its archived workspaces.
  */
 export function useArchiveActivity(days: number | null): ArchiveActivity | null {
