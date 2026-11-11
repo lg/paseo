@@ -1,11 +1,12 @@
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
+import { externalServicesEnabled } from "./e2e/support/external-services";
 
 // Specs stay off GitHub unless PASEO_TEST_EXTERNAL_SERVICES=1. gh reads its logins from
 // GH_CONFIG_DIR, so a directory that does not exist makes `gh auth status` fail without a network
 // call. Workers and the daemons they start inherit it, and hasGithubAuth() skips the specs.
-if (process.env.PASEO_TEST_EXTERNAL_SERVICES !== "1") {
+if (!externalServicesEnabled()) {
   process.env.GH_CONFIG_DIR = path.join(tmpdir(), "paseo-test-no-gh-login");
   delete process.env.GH_TOKEN;
   delete process.env.GITHUB_TOKEN;

@@ -244,6 +244,12 @@ async function installPlugin(page: Page, source: string): Promise<void> {
 }
 
 async function expectPluginSourceDocsOpen(page: Page): Promise<void> {
+  // The link is what is under test. Answer it locally so the spec never loads the live site.
+  await page
+    .context()
+    .route("https://paseo.sh/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: "<title>Paseo docs</title>" }),
+    );
   const requestedPage = page
     .context()
     .waitForEvent(
