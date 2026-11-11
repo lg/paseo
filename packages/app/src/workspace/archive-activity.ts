@@ -6,6 +6,10 @@ import { archivedDayKey } from "@/workspace/archived-workspaces";
  */
 export const ARCHIVE_ACTIVITY_RANGES = [90, 182, 364] as const;
 
+/** The most days without archives the chart reaches back past its first one, about a month. */
+const EMPTY_LEAD_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /** The most week columns a range takes, which is when it starts on a Saturday. */
 export function archiveActivityColumns(days: number): number {
   return Math.ceil((days + 7) / 7);
@@ -32,13 +36,29 @@ export interface ArchiveActivity {
 /**
  * Archives per local day as GitHub's contribution chart lays them out: a column per week, rows
  * Sunday to Saturday, shaded in four steps of the busiest day.
+ *
+ * The chart reaches `days` back at most. It stops a month before the first archive when that is
+ * nearer, so room for a longer range doesn't fill with empty months, and it never reaches less
+ * than the shortest range.
  */
 export function buildArchiveActivity(
   archivedAt: readonly Date[],
   today: Date,
   days: number,
 ): ArchiveActivity {
-  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - days);
+  const lastDay = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  let oldest = lastDay;
+  for (const date of archivedAt) {
+    if (date < oldest) oldest = date;
+  }
+  const firstDay = new Date(oldest.getFullYear(), oldest.getMonth(), oldest.getDate());
+  // Rounded, since a day that changes the clocks isn't 24 hours long.
+  const firstDaysAgo = Math.round((lastDay.getTime() - firstDay.getTime()) / DAY_MS);
+  const reach = Math.min(
+    days,
+    Math.max(ARCHIVE_ACTIVITY_RANGES[0], firstDaysAgo + EMPTY_LEAD_DAYS),
+  );
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - reach);
   start.setDate(start.getDate() - start.getDay());
   const end = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
 
