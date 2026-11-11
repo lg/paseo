@@ -6,7 +6,14 @@ import {
   openGlobalNewWorkspaceComposer,
   selectNewWorkspaceProject,
 } from "../support/helpers/new-workspace";
+import {
+  FAKE_CODEX_DAEMON_CONFIG,
+  FAKE_CODEX_MODEL,
+  FAKE_CODEX_THINKING,
+} from "../support/helpers/fake-codex";
 import { seedWorkspace } from "../support/helpers/seed-client";
+
+test.use({ e2eDaemonConfig: FAKE_CODEX_DAEMON_CONFIG });
 
 const CREATE_AGENT_PREFERENCES_KEY = "@paseo:create-agent-preferences";
 
@@ -64,23 +71,27 @@ async function recordSetAgentModeRequests(page: Page): Promise<{
 
 async function seedCodexDefaultPreferences(page: Page): Promise<void> {
   await page.addInitScript(
-    ({ preferencesKey }) => {
+    ({ preferencesKey, model, thinking }) => {
       localStorage.setItem(
         preferencesKey,
         JSON.stringify({
           provider: "codex",
           providerPreferences: {
             codex: {
-              model: "gpt-5.4-mini",
+              model,
               mode: "auto",
-              thinkingByModel: { "gpt-5.4-mini": "low" },
+              thinkingByModel: { [model]: thinking },
             },
             mock: { model: "ten-second-stream" },
           },
         } satisfies FormPreferences),
       );
     },
-    { preferencesKey: CREATE_AGENT_PREFERENCES_KEY },
+    {
+      preferencesKey: CREATE_AGENT_PREFERENCES_KEY,
+      model: FAKE_CODEX_MODEL,
+      thinking: FAKE_CODEX_THINKING,
+    },
   );
 }
 
@@ -114,7 +125,7 @@ test.describe("New Workspace mode cycle safety", () => {
         workspaceId: seeded.workspaceId,
         title: "mode cycle safety e2e",
         modeId: "auto",
-        model: "gpt-5.4-mini",
+        model: FAKE_CODEX_MODEL,
       });
 
       // Mount the live agent tab: its mode control registers a mode-cycle keyboard handler.
