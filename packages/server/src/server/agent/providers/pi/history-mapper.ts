@@ -328,13 +328,15 @@ export async function* streamPiHistory(
     metrics.length ? [{ type: "turn_completed", provider, metrics }] : [];
   for (const message of messages) {
     if (signal?.aborted) return replay;
+    // Pi stamps each message in milliseconds. Without it a replayed row takes the replay's time.
+    const timestamp = message.timestamp ? new Date(message.timestamp).toISOString() : undefined;
     const events = [
       ...turnCompleted(turns.observe(message)),
       ...(await mapper.mapMessages([message])),
     ];
     for (const event of events) {
       if (signal?.aborted) return replay;
-      yield event;
+      yield timestamp && event.type === "timeline" ? { ...event, timestamp } : event;
     }
   }
   yield* turnCompleted(turns.end());
