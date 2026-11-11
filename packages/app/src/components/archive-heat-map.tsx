@@ -40,8 +40,9 @@ function fullWidth(columns: number): number {
 }
 
 /**
- * How many days back the chart reaches in `width`: the longest range that fits with its cells at
- * full size. Three months is the least, and its cells shrink to fit.
+ * How many days back the chart can reach in `width`: the longest range that fits with its cells at
+ * full size. Three months is the least, and its cells shrink to fit. The chart stops short of the
+ * range when the archives do, see `buildArchiveActivity`.
  */
 export function archiveHeatMapDays(width: number): number {
   return (
