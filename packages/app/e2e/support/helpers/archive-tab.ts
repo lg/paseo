@@ -79,22 +79,9 @@ async function seedIdleAgent(
   };
 }
 
+// Idle agents run on the mock provider. A real provider here would start its CLI and reach its
+// service for every spec that only needs a tab to exist.
 export async function createIdleAgent(
-  client: IdleAgentSeedClient,
-  input: { cwd: string; workspaceId: string; title: string },
-): Promise<ArchiveTabAgent> {
-  return seedIdleAgent(client, input, {
-    provider: "opencode",
-    model: "opencode/gpt-5-nano",
-    // OpenCode has no "bypassPermissions" mode (that's Claude's). Use build with
-    // auto_accept for unattended full access — mode validation now rejects modes
-    // the provider doesn't define.
-    modeId: "build",
-    featureValues: { auto_accept: true },
-  });
-}
-
-export async function createMockIdleAgent(
   client: IdleAgentSeedClient,
   input: { cwd: string; workspaceId: string; title: string },
 ): Promise<ArchiveTabAgent> {
@@ -104,6 +91,8 @@ export async function createMockIdleAgent(
     modeId: "load-test",
   });
 }
+
+export const createMockIdleAgent = createIdleAgent;
 
 export async function archiveAgentFromDaemon(
   client: { archiveAgent(agentId: string): Promise<{ archivedAt: string }> },
