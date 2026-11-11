@@ -163,6 +163,20 @@ async function applyMetadataFork(targetHome: string, providerIds: string[]): Pro
   );
 }
 
+// Left on Automatic, the daemon names workspaces and branches with the cheapest model of any
+// installed provider, which on a developer machine is a live Claude call. Workers outside the
+// real-provider project use the mock unless a spec configures metadata generation itself.
+function withMockMetadataGeneration(config: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    version: 1,
+    ...config,
+    agents: {
+      metadataGeneration: { providers: [{ provider: "mock", model: "ten-second-stream" }] },
+      ...(config.agents as Record<string, unknown> | undefined),
+    },
+  };
+}
+
 export async function startE2EWorker(
   workerIndex: number,
   options: E2EWorkerOptions = {},
@@ -180,10 +194,13 @@ export async function startE2EWorker(
     await applyMetadataFork(paseoHome, options.forkProviders ?? []);
     // Worker-scoped fixture config lets a spec exercise provider discovery without
     // reading the developer's provider state or sharing configuration with other specs.
-    if (options.daemonConfig) {
+    const daemonConfig = process.env.E2E_FORK_PASEO_HOME_FROM
+      ? options.daemonConfig
+      : withMockMetadataGeneration(options.daemonConfig);
+    if (daemonConfig) {
       await writeFile(
         path.join(paseoHome, "config.json"),
-        `${JSON.stringify(options.daemonConfig, null, 2)}\n`,
+        `${JSON.stringify(daemonConfig, null, 2)}\n`,
       );
     }
     if (options.injectPaseoTools) {
