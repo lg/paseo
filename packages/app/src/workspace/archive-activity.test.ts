@@ -26,18 +26,37 @@ describe("buildArchiveActivity", () => {
     expect(halfYear.weeks).toHaveLength(27);
     expect(halfYear.weeks[0]?.[0]?.countSince).toBe(1);
 
-    const year = buildArchiveActivity([at(2, 1), at(6, 1)], today, 364);
+    const year = buildArchiveActivity([new Date(2025, 10, 20), at(6, 1)], today, 364);
     // 364 days back is Sunday November 9 2025.
     expect(year.weeks[0]?.[0]?.date).toEqual(new Date(2025, 10, 9));
     expect(year.weeks).toHaveLength(53);
     expect(year.weeks[0]?.[0]?.countSince).toBe(2);
   });
 
+  it("stops a month before the first archive when it could reach further", () => {
+    const activity = buildArchiveActivity([at(6, 1), at(11, 2)], today, 364);
+
+    // June 1 is 160 days back. Thirty more is Saturday May 2, so the grid starts on Sunday April 26.
+    expect(activity.weeks[0]?.[0]?.date).toEqual(at(4, 26, 0));
+    expect(activity.weeks).toHaveLength(29);
+    expect(activity.weeks[0]?.[0]?.countSince).toBe(2);
+  });
+
+  it("keeps three months when the archives are all newer, or there are none", () => {
+    for (const archivedAt of [[at(11, 2)], []]) {
+      const activity = buildArchiveActivity(archivedAt, today, 364);
+
+      expect(activity.weeks[0]?.[0]?.date).toEqual(at(8, 9, 0));
+      expect(activity.weeks).toHaveLength(14);
+    }
+  });
+
   it("never lays out more columns than a range is said to take", () => {
     for (const days of [90, 182, 364]) {
       const columns = Array.from(
         { length: 7 },
-        (_, weekday) => buildArchiveActivity([], at(11, 8 + weekday), days).weeks.length,
+        (_, weekday) =>
+          buildArchiveActivity([new Date(2020, 0, 1)], at(11, 8 + weekday), days).weeks.length,
       );
       expect(Math.max(...columns)).toBe(archiveActivityColumns(days));
     }
