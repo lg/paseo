@@ -672,13 +672,20 @@ function createPiPaseoExtensionFile({
 	    if (entry.type === "message") {
 	      return [{ entryId: entry.id, message: entry.message }];
 	    }
+	    // Pi keeps these two as entries and builds their messages for the model, timestamp included.
+	    const timestamp = Date.parse(entry.timestamp);
 	    if (entry.type === "custom_message") {
 	      const { customType, content, details, display } = entry;
-	      return [{ entryId: entry.id, message: { role: "custom", customType, content, details, display } }];
+	      return [
+	        { entryId: entry.id, message: { role: "custom", customType, content, details, display, timestamp } },
+	      ];
 	    }
 	    if (entry.type === "compaction") {
 	      return [
-	        { entryId: entry.id, message: { role: "compactionSummary", tokensBefore: entry.tokensBefore } },
+	        {
+	          entryId: entry.id,
+	          message: { role: "compactionSummary", tokensBefore: entry.tokensBefore, timestamp },
+	        },
 	      ];
 	    }
 	    return [];

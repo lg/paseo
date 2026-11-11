@@ -45,6 +45,24 @@ describe("Pi history mapper", () => {
     );
   });
 
+  test("stamps replayed rows with the time Pi recorded for their message", async () => {
+    const events = await collectHistory([
+      { role: "user", content: "first prompt", timestamp: Date.parse("2026-11-10T20:23:20.831Z") },
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "first answer" }],
+        timestamp: Date.parse("2026-11-10T20:23:30.751Z"),
+      },
+      { role: "user", content: "untimed prompt" },
+    ]);
+
+    expect(events.map((event) => (event.type === "timeline" ? event.timestamp : null))).toEqual([
+      "2026-11-10T20:23:20.831Z",
+      "2026-11-10T20:23:30.751Z",
+      undefined,
+    ]);
+  });
+
   test("replays user, assistant, reasoning, and completed tool calls", async () => {
     await expect(
       collectHistory([
@@ -145,6 +163,7 @@ describe("Pi history mapper", () => {
       {
         type: "timeline",
         provider: "pi",
+        timestamp: new Date(123).toISOString(),
         item: {
           type: "tool_call",
           callId: "pi-bash-123",

@@ -176,6 +176,7 @@ describe("@gotgenes/pi-subagents adapter", () => {
     expect(events).toContainEqual({
       type: "timeline",
       provider: "pi",
+      timestamp: new Date(notification!.timestamp!).toISOString(),
       item: {
         type: "tool_call",
         callId: "pi-custom-1",

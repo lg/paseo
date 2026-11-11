@@ -327,9 +327,11 @@ export async function* streamPiHistory(
   const mapper = new PiHistoryMapper(provider, userEntries, hooks, extensionHost);
   for (const message of messages) {
     if (signal?.aborted) return;
+    // Pi stamps each message in milliseconds. Without it a replayed row takes the replay's time.
+    const timestamp = message.timestamp ? new Date(message.timestamp).toISOString() : undefined;
     for (const event of await mapper.mapMessages([message])) {
       if (signal?.aborted) return;
-      yield event;
+      yield timestamp && event.type === "timeline" ? { ...event, timestamp } : event;
     }
   }
   for (const event of await mapper.hydrate()) {

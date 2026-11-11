@@ -1808,7 +1808,13 @@ describe("PiRpcAgentSession", () => {
       piUserEntry({ id: "one", parentId: null, text: "first" }),
       piAssistantEntry("one-reply", "one"),
       piUserEntry({ id: "abandoned", parentId: "one-reply", text: "rewound away" }),
-      { type: "compaction", id: "compacted", parentId: "one-reply", tokensBefore: 1200 },
+      {
+        type: "compaction",
+        id: "compacted",
+        parentId: "one-reply",
+        tokensBefore: 1200,
+        timestamp: "2026-11-10T21:12:47.533Z",
+      },
       {
         type: "custom_message",
         id: "note",
@@ -1816,6 +1822,7 @@ describe("PiRpcAgentSession", () => {
         customType: "note",
         content: "context note",
         display: true,
+        timestamp: "2026-11-10T21:13:00.000Z",
       },
       piUserEntry({ id: "two", parentId: "note", text: "second" }),
     ];
@@ -1837,10 +1844,23 @@ describe("PiRpcAgentSession", () => {
     expect(JSON.parse(readUtf8File(historyPath))).toEqual([
       { entryId: "one", message: { role: "user", content: "first" } },
       { entryId: "one-reply", message: { role: "assistant", content: [] } },
-      { entryId: "compacted", message: { role: "compactionSummary", tokensBefore: 1200 } },
+      {
+        entryId: "compacted",
+        message: {
+          role: "compactionSummary",
+          tokensBefore: 1200,
+          timestamp: Date.parse("2026-11-10T21:12:47.533Z"),
+        },
+      },
       {
         entryId: "note",
-        message: { role: "custom", customType: "note", content: "context note", display: true },
+        message: {
+          role: "custom",
+          customType: "note",
+          content: "context note",
+          display: true,
+          timestamp: Date.parse("2026-11-10T21:13:00.000Z"),
+        },
       },
       { entryId: "two", message: { role: "user", content: "second" } },
     ]);
