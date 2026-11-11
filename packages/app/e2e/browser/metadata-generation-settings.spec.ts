@@ -8,6 +8,11 @@ import {
   openSettingsHost,
 } from "../support/helpers/settings";
 
+// Workers pin metadata generation to the mock. This spec covers the Automatic default.
+test.use({
+  e2eDaemonConfig: { version: 1, agents: { metadataGeneration: { providers: [] } } },
+});
+
 async function openMetadataGenerationSettings(page: Page) {
   const serverId = getServerId();
   await gotoAppShell(page);
