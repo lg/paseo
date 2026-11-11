@@ -1,6 +1,7 @@
 import { mapCustomMessageToToolCall } from "../custom-message.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
 import type { Logger } from "pino";
@@ -285,6 +286,11 @@ interface PiTempFile {
 
 interface PiCapturedEntry extends PiCapturedUserMessageEntry {
   parentId: string | null;
+}
+
+interface PiBranchHistoryEntry {
+  entryId: string;
+  message: PiAgentMessage;
 }
 
 interface PendingExtensionResult {
@@ -627,6 +633,8 @@ function createPiPaseoExtensionFile({
   writeFileSync(
     filePath,
     `
+	import { writeFileSync } from "node:fs";
+
 	function decodePayload(encoded) {
 	  return JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
 	}
@@ -658,6 +666,25 @@ function createPiPaseoExtensionFile({
 	    };
 	}
 
+	// Every message on the branch. Pi's get_messages leaves out the ones a compaction summarized.
+	function toBranchHistory(entries) {
+	  return entries.flatMap((entry) => {
+	    if (entry.type === "message") {
+	      return [{ entryId: entry.id, message: entry.message }];
+	    }
+	    if (entry.type === "custom_message") {
+	      const { customType, content, details, display } = entry;
+	      return [{ entryId: entry.id, message: { role: "custom", customType, content, details, display } }];
+	    }
+	    if (entry.type === "compaction") {
+	      return [
+	        { entryId: entry.id, message: { role: "compactionSummary", tokensBefore: entry.tokensBefore } },
+	      ];
+	    }
+	    return [];
+	  });
+	}
+
 	function emitEntryCapture(ctx, reason, requestId) {
 	  ctx.ui.notify(
 	    "${PASEO_PI_ENTRY_CAPTURE_MARKER} " +
@@ -666,8 +693,6 @@ function createPiPaseoExtensionFile({
 	        requestId,
 	        // Rewind targets: rows can still show entries that a rewind or compaction left off the branch.
 	        treeEntries: toCapturedUserEntries(ctx.sessionManager.getEntries()),
-	        // The entries getMessages() replays, so the nth one is the nth replayed user message.
-	        contextEntries: toCapturedUserEntries(ctx.sessionManager.buildContextEntries()),
 	      }),
 	    "info",
 	  );
@@ -742,6 +767,10 @@ function createPiPaseoExtensionFile({
 	    description: "Internal Paseo entry capture bridge",
 	    handler: async (args, ctx) => {
 	      const payload = decodePayload(args.trim());
+	      if (payload.historyPath) {
+	        // A file, because a whole transcript is too large for a notification.
+	        writeFileSync(payload.historyPath, JSON.stringify(toBranchHistory(ctx.sessionManager.getBranch())));
+	      }
 	      emitEntryCapture(ctx, "command", payload.requestId);
 	    },
 	  });
@@ -1203,7 +1232,6 @@ export class PiRpcAgentSession implements AgentSession {
   private readonly pendingPromptResults = new Map<string, boolean>();
   private readonly pendingSteerSubmissions: PiPendingSteerSubmission[] = [];
   currentLeafOverrideId: string | null | undefined;
-  private readonly contextUserEntries: PiCapturedEntry[] = [];
   private readonly treeUserEntriesById = new Map<string, PiCapturedEntry>();
   private readonly pendingExtensionResults = new Map<string, PendingExtensionResult>();
   private compactionPromise: Promise<void> | null = null;
@@ -1430,11 +1458,14 @@ export class PiRpcAgentSession implements AgentSession {
   }
 
   async *streamHistory(): AsyncGenerator<AgentStreamEvent> {
-    await this.requestEntryCapture("history");
+    const history = await this.readBranchHistory();
     yield* streamPiHistory(
       this.provider,
-      await this.runtimeSession.getMessages(),
-      this.contextUserEntries,
+      history.map((entry) => entry.message),
+      // The mapper gives the nth user message the nth of these ids.
+      history.flatMap(({ entryId, message }) =>
+        message.role === "user" ? [{ id: entryId, text: getUserMessageText(message.content) }] : [],
+      ),
       {},
       // At most eight 2 MiB child files per replay; later cards retain their summaries.
       createPiExtensionHost(this.logger, undefined, 16 * 1024 * 1024),
@@ -1942,10 +1973,23 @@ export class PiRpcAgentSession implements AgentSession {
     });
   }
 
-  private async requestEntryCapture(reason: string): Promise<void> {
+  private async readBranchHistory(): Promise<PiBranchHistoryEntry[]> {
+    const dir = await mkdtemp(join(tmpdir(), "paseo-pi-history-"));
+    try {
+      const historyPath = join(dir, "branch.json");
+      await this.requestEntryCapture("history", historyPath);
+      return JSON.parse(await readFile(historyPath, "utf8")) as PiBranchHistoryEntry[];
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  private async requestEntryCapture(reason: string, historyPath?: string): Promise<void> {
     const requestId = randomUUID();
     const resultPromise = this.waitForExtensionResult(requestId);
-    const payload = Buffer.from(JSON.stringify({ requestId, reason })).toString("base64url");
+    const payload = Buffer.from(JSON.stringify({ requestId, reason, historyPath })).toString(
+      "base64url",
+    );
     await this.runtimeSession.prompt(`/${PASEO_PI_CAPTURE_EXTENSION_COMMAND} ${payload}`);
     await resultPromise;
   }
@@ -1986,13 +2030,9 @@ export class PiRpcAgentSession implements AgentSession {
     }
   }
 
-  private recordCapturedUserEntries(input: {
-    treeEntries: PiCapturedEntry[];
-    contextEntries: PiCapturedEntry[];
-  }): void {
-    this.contextUserEntries.splice(0, this.contextUserEntries.length, ...input.contextEntries);
+  private recordCapturedUserEntries(treeEntries: PiCapturedEntry[]): void {
     this.treeUserEntriesById.clear();
-    for (const entry of input.treeEntries) {
+    for (const entry of treeEntries) {
       this.treeUserEntriesById.set(entry.id, entry);
     }
   }
@@ -2029,10 +2069,7 @@ export class PiRpcAgentSession implements AgentSession {
     if (!payload) {
       return false;
     }
-    this.recordCapturedUserEntries({
-      treeEntries: parseCapturedEntries(payload.treeEntries),
-      contextEntries: parseCapturedEntries(payload.contextEntries),
-    });
+    this.recordCapturedUserEntries(parseCapturedEntries(payload.treeEntries));
     if (typeof payload.requestId === "string") {
       this.resolveExtensionResult(payload.requestId, undefined);
     }

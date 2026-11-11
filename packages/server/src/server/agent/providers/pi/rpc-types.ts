@@ -63,6 +63,8 @@ export type PiAgentMessage =
       isError?: boolean;
       details?: unknown;
     }
+  // Stands where a compaction replaced the messages before it with a summary.
+  | { role: "compactionSummary"; tokensBefore?: number }
   | {
       role: "bashExecution";
       command: string;

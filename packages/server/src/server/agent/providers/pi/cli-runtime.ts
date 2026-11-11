@@ -16,7 +16,6 @@ import {
   type PiStartSessionInput,
 } from "./runtime.js";
 import type {
-  PiAgentMessage,
   PiModel,
   PiPromptAck,
   PiRpcCommand,
@@ -160,11 +159,6 @@ class PiCliRuntimeSession implements PiRuntimeSession {
 
   async getState(): Promise<PiSessionState> {
     return (await this.request({ type: "get_state" })) as PiSessionState;
-  }
-
-  async getMessages(): Promise<PiAgentMessage[]> {
-    const data = (await this.request({ type: "get_messages" })) as { messages?: PiAgentMessage[] };
-    return data.messages ?? [];
   }
 
   async getAvailableModels(timeoutMs?: number | null): Promise<PiModel[]> {

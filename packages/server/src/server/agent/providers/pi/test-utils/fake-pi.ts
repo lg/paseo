@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import type {
   PiRuntime,
   PiRuntimeLaunch,
@@ -121,8 +122,8 @@ export class FakePiSession implements PiRuntimeSession {
   readonly rawFrames: Array<object & { type: string }> = [];
   // Every user entry in the session file, including rewound and compacted ones.
   treeUserEntries: FakePiUserEntry[] = [];
-  // The user entries on the current branch that getMessages() replays.
-  contextUserEntries: FakePiUserEntry[] = [];
+  // Every message on the current branch, as the capture bridge writes it for a history replay.
+  branchHistory: Array<{ entryId: string; message: PiAgentMessage }> = [];
   abortRequested = false;
   readonly canceledExtensionUiRequests: string[] = [];
   readonly extensionUiResponses: Array<{
@@ -271,10 +272,6 @@ export class FakePiSession implements PiRuntimeSession {
       throw this.getStateError;
     }
     return this.state;
-  }
-
-  async getMessages(): Promise<PiAgentMessage[]> {
-    return this.messages;
   }
 
   async getAvailableModels(_timeoutMs?: number | null): Promise<PiModel[]> {
@@ -460,9 +457,12 @@ export class FakePiSession implements PiRuntimeSession {
     }
     const payload = JSON.parse(
       Buffer.from(message.slice(prefix.length), "base64url").toString("utf8"),
-    ) as { requestId?: unknown; reason?: unknown };
+    ) as { requestId?: unknown; reason?: unknown; historyPath?: unknown };
     if (typeof payload.requestId !== "string") {
       return;
+    }
+    if (typeof payload.historyPath === "string") {
+      writeFileSync(payload.historyPath, JSON.stringify(this.branchHistory));
     }
     this.emitEntryCapture(
       payload.requestId,
@@ -479,7 +479,6 @@ export class FakePiSession implements PiRuntimeSession {
         reason,
         requestId,
         treeEntries: this.treeUserEntries,
-        contextEntries: this.contextUserEntries,
       })}`,
     });
   }

@@ -97,6 +97,17 @@ export class PiHistoryMapper {
         case "bashExecution":
           events.push(this.mapBashExecutionMessage(message));
           break;
+        case "compactionSummary":
+          events.push({
+            type: "timeline",
+            provider: this.provider,
+            item: {
+              type: "compaction",
+              status: "completed",
+              ...(message.tokensBefore === undefined ? {} : { preTokens: message.tokensBefore }),
+            },
+          });
+          break;
       }
     }
 

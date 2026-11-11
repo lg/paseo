@@ -129,6 +129,8 @@ interface PiSessionEntry {
   message: { role: string; content: unknown };
 }
 
+type PaseoExtensionCommand = (args: string, context: unknown) => unknown;
+
 function piUserEntry(input: { id: string; parentId: string | null; text: string }): PiSessionEntry {
   return {
     type: "message",
@@ -142,16 +144,6 @@ function piAssistantEntry(id: string, parentId: string): PiSessionEntry {
   return { type: "message", id, parentId, message: { role: "assistant", content: [] } };
 }
 
-// Pi's context path: the entries from the root to the leaf.
-function piBranchTo(entries: PiSessionEntry[], leafId: string): PiSessionEntry[] {
-  const byId = new Map(entries.map((entry) => [entry.id, entry]));
-  const branch: PiSessionEntry[] = [];
-  for (let entry = byId.get(leafId); entry; entry = byId.get(entry.parentId ?? "")) {
-    branch.unshift(entry);
-  }
-  return branch;
-}
-
 function parseEntryCapture(notification: string): unknown {
   const prefix = "PASEO_ENTRY_CAPTURE ";
   expect(notification.startsWith(prefix)).toBe(true);
@@ -161,20 +153,21 @@ function parseEntryCapture(notification: string): unknown {
 async function loadPaseoExtensionListeners(
   extensionPath: string,
   registerMcpServer: (name: string, config: unknown) => void = () => undefined,
+  commands = new Map<string, PaseoExtensionCommand>(),
 ): Promise<Map<string, PaseoExtensionListener>> {
   const listeners = new Map<string, PaseoExtensionListener>();
   const extension = (await import(pathToFileURL(extensionPath).href)) as {
     default: (piApi: {
       on: (event: string, listener: PaseoExtensionListener) => void;
       events: { on: () => void };
-      registerCommand: () => void;
+      registerCommand: (name: string, command: { handler: PaseoExtensionCommand }) => void;
       registerMcpServer: (name: string, config: unknown) => void;
     }) => void;
   };
   extension.default({
     on: (event, listener) => listeners.set(event, listener),
     events: { on: () => undefined },
-    registerCommand: () => undefined,
+    registerCommand: (name, command) => commands.set(name, command.handler),
     registerMcpServer,
   });
   return listeners;
@@ -1015,7 +1008,6 @@ describe("PiRpcAgentSession", () => {
     const events = new SessionEvents(session);
     const fakeSession = pi.latestSession();
     fakeSession.treeUserEntries = [{ id: "entry-old", parentId: null, text: "old prompt" }];
-    fakeSession.contextUserEntries = fakeSession.treeUserEntries;
 
     await session.startTurn("new prompt", { clientMessageId: "client-new" });
     fakeSession.finishSubmittedUserMessage({
@@ -1764,7 +1756,7 @@ describe("PiRpcAgentSession", () => {
     await session.close();
   });
 
-  test("captures the session's user entries apart from the ones on the current branch", async () => {
+  test("captures every user entry in the session, rewound ones included", async () => {
     const pi = new FakePi();
     const session = await createClient(pi).createSession(createConfig());
     onTestFinished(() => session.close());
@@ -1780,10 +1772,7 @@ describe("PiRpcAgentSession", () => {
     ];
     const notifications: string[] = [];
     const context = {
-      sessionManager: {
-        getEntries: () => entries,
-        buildContextEntries: () => piBranchTo(entries, "two-reply"),
-      },
+      sessionManager: { getEntries: () => entries },
       ui: { notify: (message: string) => notifications.push(message) },
     };
 
@@ -1797,11 +1786,63 @@ describe("PiRpcAgentSession", () => {
           { id: "abandoned", parentId: "one-reply", text: "rewound away" },
           { id: "two", parentId: "one-reply", text: "second" },
         ],
-        contextEntries: [
-          { id: "one", parentId: null, text: "first" },
-          { id: "two", parentId: "one-reply", text: "second" },
-        ],
       },
+    ]);
+  });
+
+  test("writes the whole branch for a history replay, compacted messages included", async () => {
+    const pi = new FakePi();
+    const session = await createClient(pi).createSession(createConfig());
+    onTestFinished(() => session.close());
+    const commands = new Map<string, PaseoExtensionCommand>();
+    await loadPaseoExtensionListeners(
+      pi.recordedLaunches[0]!.extensionPaths[0]!,
+      undefined,
+      commands,
+    );
+    const historyDir = mkdtempSync(path.join(tmpdir(), "paseo-pi-history-test-"));
+    onTestFinished(() => rmSync(historyDir, { recursive: true, force: true }));
+    const historyPath = path.join(historyDir, "branch.json");
+    // "abandoned" was rewound. The compaction summarized "one" and its reply.
+    const entries = [
+      piUserEntry({ id: "one", parentId: null, text: "first" }),
+      piAssistantEntry("one-reply", "one"),
+      piUserEntry({ id: "abandoned", parentId: "one-reply", text: "rewound away" }),
+      { type: "compaction", id: "compacted", parentId: "one-reply", tokensBefore: 1200 },
+      {
+        type: "custom_message",
+        id: "note",
+        parentId: "compacted",
+        customType: "note",
+        content: "context note",
+        display: true,
+      },
+      piUserEntry({ id: "two", parentId: "note", text: "second" }),
+    ];
+    const byId = new Map(entries.map((entry) => [entry.id, entry]));
+    const branch: typeof entries = [];
+    for (let entry = byId.get("two"); entry; entry = byId.get(entry.parentId ?? "")) {
+      branch.unshift(entry);
+    }
+    const context = {
+      sessionManager: { getEntries: () => entries, getBranch: () => branch },
+      ui: { notify: () => undefined },
+    };
+
+    await commands.get("paseo_capture_entries")?.(
+      Buffer.from(JSON.stringify({ requestId: "request-1", historyPath })).toString("base64url"),
+      context,
+    );
+
+    expect(JSON.parse(readUtf8File(historyPath))).toEqual([
+      { entryId: "one", message: { role: "user", content: "first" } },
+      { entryId: "one-reply", message: { role: "assistant", content: [] } },
+      { entryId: "compacted", message: { role: "compactionSummary", tokensBefore: 1200 } },
+      {
+        entryId: "note",
+        message: { role: "custom", customType: "note", content: "context note", display: true },
+      },
+      { entryId: "two", message: { role: "user", content: "second" } },
     ]);
   });
 
@@ -3274,7 +3315,6 @@ describe("PiRpcAgentClient", () => {
       { id: "entry-1", parentId: null, text: "first prompt" },
       { id: "entry-3", parentId: "entry-2", text: "second prompt" },
     ];
-    pi.latestSession().contextUserEntries = pi.latestSession().treeUserEntries;
 
     await session.startTurn("first prompt");
     pi.latestSession().finishTurn({ role: "assistant", content: [] });
@@ -3293,18 +3333,40 @@ describe("PiRpcAgentClient", () => {
   test("rewinds a row whose Pi entry compaction summarized away", async () => {
     const { pi, session } = await createSession();
     const fakeSession = pi.latestSession();
-    // Compaction summarized entry-1, so the replayed branch starts at entry-3.
     fakeSession.treeUserEntries = [
       { id: "entry-1", parentId: null, text: "first prompt" },
-      { id: "entry-3", parentId: "entry-2", text: "second prompt" },
-    ];
-    fakeSession.contextUserEntries = [
       { id: "entry-3", parentId: "entry-2", text: "second prompt" },
     ];
 
     await session.revertConversation?.({ messageId: "entry-1" });
 
     expect(fakeSession.treeNavigationRequests).toEqual(["entry-1"]);
+  });
+
+  test("replays the messages a compaction summarized away", async () => {
+    const { pi, session } = await createSession();
+    pi.latestSession().branchHistory = [
+      { entryId: "entry-1", message: { role: "user", content: "first prompt" } },
+      {
+        entryId: "entry-2",
+        message: {
+          role: "assistant",
+          responseId: "response-1",
+          content: [{ type: "text", text: "first answer" }],
+        },
+      },
+      { entryId: "entry-3", message: { role: "compactionSummary", tokensBefore: 1200 } },
+      { entryId: "entry-4", message: { role: "user", content: "second prompt" } },
+    ];
+
+    const history = await Array.fromAsync(session.streamHistory());
+
+    expect(history.map((event) => (event.type === "timeline" ? event.item : event))).toEqual([
+      { type: "user_message", text: "first prompt", messageId: "entry-1" },
+      { type: "assistant_message", text: "first answer", messageId: "response-1" },
+      { type: "compaction", status: "completed", preTokens: 1200 },
+      { type: "user_message", text: "second prompt", messageId: "entry-4" },
+    ]);
   });
 
   test("injects MCP servers without replacing the Pi global MCP config", async () => {
