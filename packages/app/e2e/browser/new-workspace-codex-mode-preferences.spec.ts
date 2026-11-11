@@ -12,9 +12,12 @@ import {
   submitNewWorkspacePrompt,
 } from "../support/helpers/new-workspace";
 import { expectNoTruncation } from "../support/helpers/no-truncation";
+import { FAKE_CODEX_DAEMON_CONFIG } from "../support/helpers/fake-codex";
 import { escapeRegex } from "../support/helpers/regex";
 import { seedWorkspace } from "../support/helpers/seed-client";
 import { waitForSidebarHydration } from "../support/helpers/workspace-ui";
+
+test.use({ e2eDaemonConfig: FAKE_CODEX_DAEMON_CONFIG });
 
 const CREATE_AGENT_PREFERENCES_KEY = "@paseo:create-agent-preferences";
 
