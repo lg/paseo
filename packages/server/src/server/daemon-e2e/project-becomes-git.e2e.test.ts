@@ -41,8 +41,12 @@ afterEach(async () => {
   cleanupClients.clear();
   await Promise.all(Array.from(cleanupDaemons, (daemon) => daemon.close().catch(() => undefined)));
   cleanupDaemons.clear();
+  // A git process the daemon started can still be writing under .git when the daemon has closed,
+  // which fails the removal with ENOTEMPTY. Retrying waits it out.
   await Promise.all(
-    Array.from(cleanupPaths, (target) => rm(target, { recursive: true, force: true })),
+    Array.from(cleanupPaths, (target) =>
+      rm(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
+    ),
   );
   cleanupPaths.clear();
 });
