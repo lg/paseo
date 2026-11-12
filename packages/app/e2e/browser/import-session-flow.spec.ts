@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { copyFile, mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -25,6 +25,11 @@ const SCREENSHOT_DIRECTORY = path.join(
   ".paseo/plans/import-session-ux",
 );
 const claudeConfigDirectory = mkdtempSync(path.join(tmpdir(), "paseo-import-flow-claude-"));
+const claudeStub = path.join(
+  mkdtempSync(path.join(tmpdir(), "paseo-import-flow-stub-")),
+  "claude-stub",
+);
+writeFileSync(claudeStub, `#!${process.execPath}\nprocess.exit(1);\n`, { mode: 0o700 });
 const brokenProvider = "broken-acp";
 
 const disabledProviders = {
@@ -43,6 +48,9 @@ test.use({
     agents: {
       providers: {
         ...disabledProviders,
+        // Test daemons start with real providers off. The import list under test is Claude's,
+        // read from session files, so a stub command keeps the provider on without the real CLI.
+        claude: { enabled: true, command: { mode: "replace", argv: [claudeStub] } },
         [brokenProvider]: {
           extends: "acp",
           label: "Broken ACP",
