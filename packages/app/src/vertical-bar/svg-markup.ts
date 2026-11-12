@@ -44,8 +44,10 @@ export function elementToSvgMarkup(element: ReactNode): string | null {
     byProps = new Map();
     elementMarkupCache.set(type, byProps);
   }
-  const propsKey = JSON.stringify(element.props, (_key, value) =>
-    typeof value === "function" ? undefined : value,
+  // A child element's private fields are left out: in development `_owner` is a fiber, which is
+  // circular and made this throw for any icon wrapped in a View.
+  const propsKey = JSON.stringify(element.props, (key, value) =>
+    typeof value === "function" || key.startsWith("_") ? undefined : value,
   );
   const cached = byProps.get(propsKey);
   if (cached !== undefined) return cached;
