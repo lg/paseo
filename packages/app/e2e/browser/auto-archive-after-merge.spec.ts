@@ -5,6 +5,7 @@ import { openArchivedWorkspaceRow } from "../support/helpers/workspace-recovery"
 import {
   cloneGithubRepoDefaultBranchOnly,
   createTempGithubRepo,
+  mergeGithubPullRequest,
 } from "../support/helpers/github-fixtures";
 import {
   archiveWorkspaceFromDaemon,
@@ -57,7 +58,7 @@ async function createMergedPullRequestScenario(): Promise<MergedPullRequestScena
   try {
     const repo = await createTempGithubRepo({
       category: "auto-archive-latch",
-      prs: [{ title: "Auto-archive latch", state: "merged" }],
+      prs: [{ title: "Auto-archive latch", state: "open" }],
     });
     cleanups.push(() => repo.cleanup());
     const checkout = await cloneGithubRepoDefaultBranchOnly(repo);
@@ -76,7 +77,7 @@ async function createMergedPullRequestScenario(): Promise<MergedPullRequestScena
 
     const pullRequest = repo.prs[0];
     if (!pullRequest) {
-      throw new Error("Expected the merged pull request fixture");
+      throw new Error("Expected the pull request fixture");
     }
     const created = await workspaceClient.createPaseoWorktree({
       cwd: checkout.path,
@@ -89,7 +90,7 @@ async function createMergedPullRequestScenario(): Promise<MergedPullRequestScena
       worktreeSlug: `auto-archive-latch-${Date.now()}`,
     });
     if (!created.workspace || created.error) {
-      throw new Error(created.error ?? "Failed to create merged pull request workspace");
+      throw new Error(created.error ?? "Failed to create pull request workspace");
     }
 
     const workspace = created.workspace;
@@ -114,7 +115,10 @@ async function createMergedPullRequestScenario(): Promise<MergedPullRequestScena
       agentTitle,
       workspaceId: workspace.id,
       autoArchive: async () => {
+        // The daemon archives only a pull request it saw open and then merged.
         await workspaceClient.patchDaemonConfig({ autoArchiveAfterMerge: true });
+        await workspaceClient.checkoutRefresh(workspace.workspaceDirectory);
+        mergeGithubPullRequest(repo, pullRequest.number);
         await workspaceClient.checkoutRefresh(workspace.workspaceDirectory);
         await expect
           .poll(() => agentClient.fetchAgent({ agentId: agent.id }), { timeout: 30_000 })
@@ -166,7 +170,7 @@ async function openArchivedWorkspace(page: Page, workspaceId: string): Promise<v
   await gotoAppShell(page);
   await waitForSidebarHydration(page);
   await openArchivedWorkspaceRow(page, getServerId(), workspaceId);
-  await expect(page.getByText("Workspace archived", { exact: true })).toBeVisible({
+  await expect(page.getByTestId("workspace-recovery-action")).toBeVisible({
     timeout: 30_000,
   });
 }
