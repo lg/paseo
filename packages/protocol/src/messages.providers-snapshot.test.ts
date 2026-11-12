@@ -96,6 +96,8 @@ describe("provider snapshot message schemas", () => {
 });
 
 test("accepts a bodyless announcement with separate discovery freshness", async () => {
+  // The generated validator is large. Loading it takes longer than the default five seconds
+  // on a machine that is running the other test files at the same time.
   const { validateWSOutboundMessage } = await import("./validation/ws-outbound.js");
   const message = {
     type: "providers_snapshot_update",
@@ -110,4 +112,4 @@ test("accepts a bodyless announcement with separate discovery freshness", async 
   expect(ProvidersSnapshotUpdateMessageSchema.parse(message)).toEqual(message);
   const result = validateWSOutboundMessage({ type: "session", message });
   expect(result.success).toBe(true);
-});
+}, 30_000);

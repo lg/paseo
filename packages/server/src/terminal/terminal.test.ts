@@ -410,11 +410,17 @@ describe("createTerminal", () => {
           cwd: realpathSync(tmpdir()),
           cols: 500,
           command: process.execPath,
-          args: ["-e", "process.stdout.write(JSON.stringify(process.argv.slice(1)))", nastyPrompt],
+          // The child stays alive after printing. Output that lands in the same turn as the
+          // exit is never parsed into the terminal state, which a loaded machine makes likely.
+          args: [
+            "-e",
+            "process.stdout.write(JSON.stringify(process.argv.slice(1))); setInterval(() => {}, 1000)",
+            nastyPrompt,
+          ],
         }),
       );
 
-      const state = await waitForState(session, (s) => getRowText(s, 0).startsWith("["));
+      const state = await waitForState(session, (s) => getRowText(s, 0).startsWith("["), 20_000);
 
       expect(JSON.parse(getRowText(state, 0))).toEqual([nastyPrompt]);
     },

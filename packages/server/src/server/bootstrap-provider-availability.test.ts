@@ -125,5 +125,6 @@ describe("bootstrap provider availability", () => {
       await daemon.stop().catch(() => undefined);
       await daemon.agentManager.flush().catch(() => undefined);
     }
-  });
+    // The cold import of the daemon takes 19 to 26 s when the whole suite loads a 5950X.
+  }, 120_000);
 });
