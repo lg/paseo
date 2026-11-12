@@ -95,7 +95,9 @@ test("customizes a host badge and preserves its appearance after reload", async 
   };
   const hostName = "Developer MacBook Pro.local";
 
-  await test.step("rename the host and use its available sidebar width", async () => {
+  // The fork puts the host first on the line and stops a name at 120px while the branch follows
+  // it (0f2c01575), so this long name is cut off at the cap, not shown in full.
+  await test.step("rename the host and keep its long name within the 120px cap", async () => {
     await expectHostBadgeName(page, { ...badge, hostName: SECONDARY_HOST_LABEL });
     await openHostAppearanceSettings(page, badge.serverId);
     await renameHostFromSettings(page, hostName);
@@ -108,12 +110,13 @@ test("customizes a host badge and preserves its appearance after reload", async 
     expect(badgeBox).not.toBeNull();
     expect(rowBox).not.toBeNull();
     expect(badgeBox!.width).toBeGreaterThan(96);
+    expect(badgeBox!.width).toBeLessThanOrEqual(120);
     expect(badgeBox!.x + badgeBox!.width).toBeLessThanOrEqual(rowBox!.x + rowBox!.width);
     const widths = await hostBadge.getByText(hostName, { exact: true }).evaluate((label) => ({
       client: label.clientWidth,
       content: label.scrollWidth,
     }));
-    expect(widths.content).toBeLessThanOrEqual(widths.client);
+    expect(widths.content).toBeGreaterThan(widths.client);
   });
 
   await test.step("preview a color and icon and apply them to the sidebar badge and host popover", async () => {

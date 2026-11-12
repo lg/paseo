@@ -627,15 +627,16 @@ test.describe("Settings — compact master-detail", () => {
 
 async function measureDockedNavigation(page: import("@playwright/test").Page, width: number) {
   await page.setViewportSize({ width, height: 951 });
-  const history = page.getByRole("button", { name: /^History/ }).filter({ visible: true });
+  // The fork has no History row (c87ff3f2c). The Scheduled group header is its docked sidebar row.
+  const scheduled = page.getByTestId("sidebar-status-group-scheduled").filter({ visible: true });
   const settings = page
     .getByRole("button", { name: "Settings", exact: true })
     .filter({ visible: true });
-  await expect(history).toBeVisible();
+  await expect(scheduled).toBeVisible();
   await expect(settings).toBeVisible();
   return {
     width,
-    history: await history.evaluate((el) => el.getBoundingClientRect().height),
+    scheduled: await scheduled.evaluate((el) => el.getBoundingClientRect().height),
     settings: await settings.evaluate((el) => el.getBoundingClientRect().height),
   };
 }
@@ -658,8 +659,8 @@ async function expectConsistentDockedNavigation(page: import("@playwright/test")
   for (const width of [600, 669, 719, 720]) {
     const narrow = await measureDockedNavigation(page, width);
     expect
-      .soft(narrow.history, `History keeps its wide-layout density at ${width}`)
-      .toBeCloseTo(wide.history, 0);
+      .soft(narrow.scheduled, `Scheduled keeps its wide-layout density at ${width}`)
+      .toBeCloseTo(wide.scheduled, 0);
     expect
       .soft(narrow.settings, `Settings keeps its wide-layout density at ${width}`)
       .toBeCloseTo(wide.settings, 0);
