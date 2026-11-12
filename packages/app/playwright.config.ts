@@ -3,9 +3,11 @@ import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 import { externalServicesEnabled } from "./e2e/support/external-services";
 
-// Specs stay off GitHub unless PASEO_TEST_EXTERNAL_SERVICES=1. gh reads its logins from
-// GH_CONFIG_DIR, so a directory that does not exist makes `gh auth status` fail without a network
-// call. Workers and the daemons they start inherit it, and hasGithubAuth() skips the specs.
+// Specs stay off GitHub unless PASEO_TEST_EXTERNAL_SERVICES=1. Each worker puts a GitHub emulator
+// ahead of the real gh (installGithubEmulator in e2e/support/helpers/github-fixtures.ts). As a
+// second guard, the real gh is logged out: it reads its logins from GH_CONFIG_DIR, and a directory
+// that does not exist makes `gh auth status` fail without a network call. Workers and the daemons
+// they start inherit it. The emulator never reads it.
 if (!externalServicesEnabled()) {
   process.env.GH_CONFIG_DIR = path.join(tmpdir(), "paseo-test-no-gh-login");
   delete process.env.GH_TOKEN;
@@ -53,7 +55,12 @@ export default defineConfig({
     {
       name: "browser",
       testIgnore: ["**/*.real.spec.ts"],
-      use: { ...devices["Desktop Chrome"] },
+      use: {
+        ...devices["Desktop Chrome"],
+        // Headless Chromium has no WebGL on macOS without this, so the terminal would fall back
+        // to another renderer there. Linux already renders with SwiftShader.
+        launchOptions: { args: ["--enable-unsafe-swiftshader"] },
+      },
     },
     {
       name: "real-provider",
