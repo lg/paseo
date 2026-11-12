@@ -6,6 +6,7 @@ import {
   type ChildProcess,
   type SpawnOptions,
 } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -137,6 +138,29 @@ function withMutableRelay(
   };
 }
 
+const REAL_PROVIDERS = ["claude", "codex", "copilot", "opencode", "pi", "omp"];
+
+// Test daemons outside the real-provider project run without the provider CLIs installed on the
+// machine. An enabled provider is probed for its models, which starts its CLI and reaches its
+// service, and on Automatic the daemon names workspaces and branches with the cheapest model it
+// finds. So real providers start disabled and metadata comes from the mock. A spec that needs a
+// provider enables it in its own config, pointed at a fake.
+export function withOfflineDefaults(config: Record<string, unknown> = {}): Record<string, unknown> {
+  const agents = (config.agents ?? {}) as Record<string, unknown>;
+  return {
+    version: 1,
+    ...config,
+    agents: {
+      metadataGeneration: { providers: [{ provider: "mock", model: "ten-second-stream" }] },
+      ...agents,
+      providers: {
+        ...Object.fromEntries(REAL_PROVIDERS.map((provider) => [provider, { enabled: false }])),
+        ...(agents.providers as Record<string, unknown> | undefined),
+      },
+    },
+  };
+}
+
 export async function startIsolatedHostDaemon(
   serverId: string,
   options: IsolatedHostDaemonOptions = {},
@@ -182,9 +206,16 @@ export async function startIsolatedHostDaemon(
       throw error;
     }
   }
-  const config = options.mutableRelay
+  const requestedConfig = options.mutableRelay
     ? withMutableRelay(options.config ?? {}, options.mutableRelay)
     : options.config;
+  // A published daemon predates these settings, the real-provider project wants the real CLIs,
+  // and a caller that prepared its own config.json keeps it.
+  const keepsOwnProviders =
+    Boolean(options.publishedVersion) ||
+    Boolean(process.env.E2E_FORK_PASEO_HOME_FROM) ||
+    (!requestedConfig && existsSync(path.join(paseoHome, "config.json")));
+  const config = keepsOwnProviders ? requestedConfig : withOfflineDefaults(requestedConfig);
   if (config) {
     await writeFile(
       path.join(paseoHome, "config.json"),
