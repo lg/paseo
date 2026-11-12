@@ -24,7 +24,7 @@ import { $ } from "zx";
 import { mkdtemp, rm, mkdir } from "fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { runPaseoCli, startTestDaemon } from "./helpers/test-daemon.ts";
+import { createTempDirs, runPaseoCli, startTestDaemon } from "./helpers/test-daemon.ts";
 import { tmpdir } from "os";
 import { join } from "path";
 
@@ -174,12 +174,15 @@ try {
 
 // Exercise repository selection through the real CLI and daemon. An empty
 // request used to fail before Git could inspect even a valid repository.
-const daemon = await startTestDaemon();
+// The daemon runs in the test repository. With --host the daemon resolves "--cwd ." itself, and
+// from the developer's checkout that would list the checkout's own Paseo worktrees.
+const dirs = await createTempDirs();
+const repo = join(dirs.workDir, "repository");
 const git = promisify(execFile);
+await mkdir(repo);
+await git("git", ["init", repo]);
+const daemon = await startTestDaemon({ ...dirs, cwd: repo });
 try {
-  const repo = join(daemon.workDir, "repository");
-  await mkdir(repo);
-  await git("git", ["init", repo]);
   await git("git", [
     "-C",
     repo,
