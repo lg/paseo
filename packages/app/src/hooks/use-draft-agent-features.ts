@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { AgentProvider, AgentSessionConfig } from "@getpaseo/protocol/agent-types";
@@ -10,6 +10,8 @@ import {
   pruneFeatureValues,
   resolveFeatureValues,
 } from "./feature-preferences";
+
+const EMPTY_VALUES: Record<string, unknown> = {};
 
 type DraftFeatureConfig = Pick<
   AgentSessionConfig,
@@ -29,15 +31,32 @@ export function useDraftAgentFeatures(input: {
   const { t } = useTranslation();
   const { serverId, provider, cwd, modeId, modelId, thinkingOptionId, initialFeatureValues } =
     input;
-  const [localFeatureValues, setLocalFeatureValues] = useState<Record<string, unknown>>(
-    () => initialFeatureValues ?? {},
-  );
+  // Values picked on this draft belong to the provider they were picked for. A profile that
+  // switches provider sets both at once, so its values must outlive the switch, while values
+  // picked for the previous provider must not carry over.
+  const [localFeatures, setLocalFeatures] = useState<{
+    provider: AgentProvider | null;
+    values: Record<string, unknown>;
+  }>(() => ({ provider: input.provider ?? null, values: initialFeatureValues ?? {} }));
   const client = useHostRuntimeClient(serverId ?? "");
   const isConnected = useHostRuntimeIsConnected(serverId ?? "");
   const { preferences, updatePreferences } = useProjectFormPreferences(input.projectScope ?? null);
   const normalizedCwd = cwd?.trim() || "";
   const normalizedProvider = provider ?? null;
-  const previousProviderRef = useRef<AgentProvider | null>(normalizedProvider);
+  const localFeatureValues = useMemo(
+    () =>
+      localFeatures.provider === null || localFeatures.provider === normalizedProvider
+        ? localFeatures.values
+        : EMPTY_VALUES,
+    [localFeatures, normalizedProvider],
+  );
+  // Values set before the draft had a provider belong to the first one it gets.
+  useEffect(() => {
+    if (normalizedProvider === null) return;
+    setLocalFeatures((current) =>
+      current.provider === null ? { ...current, provider: normalizedProvider } : current,
+    );
+  }, [normalizedProvider]);
   const persistedFeatureValues = useMemo(
     () => (provider ? (preferences.providerPreferences?.[provider]?.featureValues ?? {}) : {}),
     [preferences.providerPreferences, provider],
@@ -97,35 +116,28 @@ export function useDraftAgentFeatures(input: {
   }, [availableFeatures, featureValues]);
 
   useEffect(() => {
-    const previousProvider = previousProviderRef.current;
-    previousProviderRef.current = normalizedProvider;
-    if (previousProvider === null) {
-      return;
-    }
-    if (previousProvider !== normalizedProvider) {
-      setLocalFeatureValues({});
-    }
-  }, [normalizedProvider]);
-
-  useEffect(() => {
     if (availableFeaturesRaw === undefined) {
       return;
     }
     const next = pruneFeatureValues(localFeatureValues, availableFeatures);
     if (next !== localFeatureValues) {
-      setLocalFeatureValues(next);
+      setLocalFeatures({ provider: normalizedProvider, values: next });
     }
-  }, [availableFeatures, availableFeaturesRaw, localFeatureValues]);
+  }, [availableFeatures, availableFeaturesRaw, localFeatureValues, normalizedProvider]);
 
   const effectiveFeatureValues = Object.keys(featureValues).length > 0 ? featureValues : undefined;
   const storeFeatureValue = useCallback(
     (featureId: string, value: unknown) => {
-      setLocalFeatureValues((current) => {
-        if (Object.is(current[featureId], value)) {
+      setLocalFeatures((current) => {
+        const values =
+          current.provider === null || current.provider === normalizedProvider
+            ? current.values
+            : EMPTY_VALUES;
+        if (Object.is(values[featureId], value)) {
           return current;
         }
 
-        return { ...current, [featureId]: value };
+        return { provider: normalizedProvider, values: { ...values, [featureId]: value } };
       });
       if (!provider) {
         return;
@@ -144,7 +156,7 @@ export function useDraftAgentFeatures(input: {
         console.warn("[useDraftAgentFeatures] persist feature preference failed", error);
       });
     },
-    [provider, updatePreferences],
+    [normalizedProvider, provider, updatePreferences],
   );
 
   // A caller that passes onError shows a rejected value itself, so only it gets the daemon check.
@@ -170,9 +182,12 @@ export function useDraftAgentFeatures(input: {
     [client, draftConfig, storeFeatureValue],
   );
 
-  const applyProfileFeatureValues = useCallback((values: Record<string, unknown>) => {
-    setLocalFeatureValues(values);
-  }, []);
+  const applyProfileFeatureValues = useCallback(
+    (profileProvider: AgentProvider, values: Record<string, unknown>) => {
+      setLocalFeatures({ provider: profileProvider, values });
+    },
+    [],
+  );
 
   return {
     features,
