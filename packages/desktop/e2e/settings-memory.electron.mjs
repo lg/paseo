@@ -28,7 +28,6 @@ const SETTINGS_DESTINATIONS = [
   "Metadata",
   "Workspaces",
   "Providers",
-  "Usage",
   "Terminals",
   "Plugins",
 ];
