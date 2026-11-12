@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import type { TerminalProfile } from "@getpaseo/protocol/messages";
 import { DEFAULT_TERMINAL_PROFILES } from "@getpaseo/protocol/terminal-profiles";
-import { connectNewWorkspaceDaemonClient } from "./new-workspace";
+import { chooseLocalIsolationIfUnchosen, connectNewWorkspaceDaemonClient } from "./new-workspace";
 import { waitForTerminalContent } from "./terminal-perf";
 
 export type { TerminalProfile };
@@ -119,6 +119,7 @@ export async function fillTerminalPrompt(page: Page, text: string): Promise<void
 export async function submitTerminalLaunch(page: Page): Promise<void> {
   const submit = terminalLaunchSubmit(page);
   await expect(submit).toBeEnabled({ timeout: 30_000 });
+  await chooseLocalIsolationIfUnchosen(page);
   await submit.click();
 }
 

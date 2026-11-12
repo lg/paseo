@@ -4,12 +4,14 @@ import type { FormPreferences } from "@/create-agent-preferences/preferences";
 import {
   applyProfileFromPicker,
   drillIntoProvider,
+  expectProviderModelsLoaded,
   openModelPicker,
   seedAgentProfiles,
   seedModelProvider,
 } from "../support/helpers/agent-profiles";
 import { gotoAppShell } from "../support/helpers/app";
 import { captureWorkspaceAgentRequest } from "../support/helpers/creation";
+import { FAKE_CODEX_MODEL } from "../support/helpers/fake-codex";
 import {
   openGlobalNewWorkspaceComposer,
   selectNewWorkspaceProject,
@@ -137,23 +139,27 @@ test.describe("Agent profiles repair modeless provider preferences", () => {
   test("cross-provider profile features survive immediate workspace creation", async ({ page }) => {
     const workspace = await seedWorkspace({ repoPrefix: "profile-feature-transition-" });
     const featureProviderId = "profile-feature-e2e";
-    const featureModelId = "claude-opus-5";
+    // This fork reads Claude's features from what Claude Code reports, so a Claude provider with
+    // a stand-in command has none. The scripted Codex app-server reports a speed tier instead.
+    const featureValues = { service_tier: "priority" };
     const profiles = await seedAgentProfiles([
       {
         id: "agent_profile_feature_transition",
         name: "Fast profile",
         provider: featureProviderId,
-        model: featureModelId,
-        modeId: "bypassPermissions",
-        featureValues: { fast_mode: true },
+        model: FAKE_CODEX_MODEL,
+        modeId: "full-access",
+        featureValues,
       },
     ]);
     const provider = await seedModelProvider({
       id: featureProviderId,
       label: "Profile feature test",
+      extends: "codex",
+      command: [process.execPath, path.resolve("e2e/fixtures/catalog-codex.mjs")],
       models: [
         {
-          id: featureModelId,
+          id: FAKE_CODEX_MODEL,
           label: "Profile feature model",
           description: "Cross-provider feature regression model",
         },
@@ -171,17 +177,22 @@ test.describe("Agent profiles repair modeless provider preferences", () => {
       });
 
       await openModelPicker(page);
+      await expectProviderModelsLoaded(page, featureProviderId);
       await applyProfileFromPicker(page, "Fast profile");
       await expect
         .poll(() => readProviderFeaturePreferences(page, featureProviderId), { timeout: 10_000 })
-        .toEqual({ fast_mode: true });
+        .toEqual(featureValues);
+      // Codex lists its features from a started session, so they arrive after the profile applies.
+      await expect(page.getByRole("button", { name: "Speed: Fast", exact: true })).toBeVisible({
+        timeout: 30_000,
+      });
       await submitNewWorkspacePrompt(page, "Create an agent with profile features.");
 
       const createAgentRequest = await createAgentRecorder.waitForRequest();
       expect(createAgentRequest).toMatchObject({
         config: {
           provider: featureProviderId,
-          featureValues: { fast_mode: true },
+          featureValues,
         },
       });
     } finally {

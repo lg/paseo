@@ -9,6 +9,7 @@ import { expect, test } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import { getE2EDaemonPort } from "../support/helpers/daemon-port";
 import {
+  chooseLocalIsolationIfUnchosen,
   delayBrowserWorkspaceCreatedResponse,
   expectNewWorkspaceDraft,
   expectNewWorkspaceProjectSelected,
@@ -111,6 +112,7 @@ test.describe("New workspace composer draft", () => {
       const createButton = page.getByTestId("workspace-create-submit");
       await expect(composer).toBeEditable({ timeout: 30_000 });
       await expect(createButton).toBeEnabled({ timeout: 30_000 });
+      await chooseLocalIsolationIfUnchosen(page);
 
       await composer.evaluate((element, draft) => {
         if (!(element instanceof HTMLTextAreaElement)) {
@@ -154,6 +156,7 @@ test("fullscreen creation returns inline and keeps submission locked when reopen
     await gotoAppShell(page);
     await waitForSidebarHydration(page);
     await openNewWorkspaceComposer(page, project);
+    await chooseLocalIsolationIfUnchosen(page);
     await resizeComposerViewport(page, "portrait");
     await fillNewWorkspaceDraft(page, DRAFT);
     await enterComposerFullscreen(page);
