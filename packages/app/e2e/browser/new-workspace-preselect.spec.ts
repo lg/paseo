@@ -5,6 +5,7 @@ import {
   expectNewWorkspaceProjectSelected,
   openGlobalNewWorkspaceComposer,
 } from "../support/helpers/new-workspace";
+import { waitForWorkspaceInReplicaCache } from "../support/helpers/replica-cache-storage";
 import { seedWorkspace, type SeededWorkspace } from "../support/helpers/seed-client";
 import { getServerId } from "../support/helpers/server-id";
 import { seedSavedSettingsHosts } from "../support/helpers/settings";
@@ -85,6 +86,19 @@ async function openColdRestoredWorkspaceWithOfflineHostFirst(
       workspaceId: workspace.workspaceId,
     },
   );
+
+  // This fork decides whether to reopen the last workspace from the local cache of the host's
+  // workspace list, and opens project selection when the cache lacks it. A real earlier session
+  // leaves the workspace there, so visit it and wait for the cache write.
+  await page.goto(buildHostWorkspaceRoute(connectedServerId, workspace.workspaceId));
+  await waitForSidebarHydration(page);
+  await waitForWorkspaceInReplicaCache(page, workspace.workspaceId);
+  // The visit used up the one navigation that keeps the seeded hosts, so ask for another.
+  await page.evaluate(() => {
+    const nonce = localStorage.getItem("@paseo:e2e-seed-nonce");
+    if (!nonce) throw new Error("Expected the e2e seed nonce before the cold start.");
+    localStorage.setItem("@paseo:e2e-disable-default-seed-once", nonce);
+  });
 
   await page.goto("/");
   await expect(page).toHaveURL(buildHostWorkspaceRoute(connectedServerId, workspace.workspaceId), {
