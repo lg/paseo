@@ -19,8 +19,10 @@ export async function controlFileUploadCompletion(page: Page) {
   };
 }
 
+// Only the visible one: a retained tab keeps its composer mounted, and for a while after it is
+// hidden that composer can still be the first match.
 function composerInput(page: Page) {
-  return page.getByRole("textbox", { name: "Message agent..." }).first();
+  return page.getByRole("textbox", { name: "Message agent..." }).filter({ visible: true }).first();
 }
 
 export function composerLocator(page: Page) {

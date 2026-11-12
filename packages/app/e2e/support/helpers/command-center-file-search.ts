@@ -13,6 +13,8 @@ interface SurfaceRect {
 interface LayoutObservation {
   active: boolean;
   layoutShift: number;
+  /** What moved in each layout shift, so a failure names the element. */
+  shifted: string[];
   samples: Record<string, SurfaceRect[]>;
 }
 
@@ -93,7 +95,12 @@ export async function failDirectorySuggestionRequests(page: Page): Promise<void>
 export async function startCommandCenterLayoutObservation(page: Page): Promise<void> {
   await page.evaluate((selectors) => {
     const oracleWindow = window as LayoutOracleWindow;
-    const observation: LayoutObservation = { active: true, layoutShift: 0, samples: {} };
+    const observation: LayoutObservation = {
+      active: true,
+      layoutShift: 0,
+      shifted: [],
+      samples: {},
+    };
     oracleWindow.__commandCenterLayoutObservation = observation;
 
     const observedElements = new WeakSet<Element>();
@@ -143,7 +150,23 @@ export async function startCommandCenterLayoutObservation(page: Page): Promise<v
       try {
         const performanceObserver = new PerformanceObserver((list) => {
           for (const entry of list.getEntries()) {
-            observation.layoutShift += (entry as PerformanceEntry & { value?: number }).value ?? 0;
+            const shift = entry as PerformanceEntry & {
+              value?: number;
+              sources?: { node?: Node | null }[];
+            };
+            const elements = (shift.sources ?? []).map((source) =>
+              source.node instanceof Element ? source.node : null,
+            );
+            // The page behind the command center can still be settling (sidebar drawers, the
+            // workspace's first tab). Only a shift that moves something in the panel counts.
+            if (!elements.some((element) => element?.closest(selectors.panel))) continue;
+            observation.layoutShift += shift.value ?? 0;
+            for (const element of elements) {
+              const named = element?.closest("[data-testid]");
+              observation.shifted.push(
+                `${shift.value} ${named?.getAttribute("data-testid") ?? element?.tagName ?? "?"}: ${element?.textContent?.slice(0, 40) ?? ""}`,
+              );
+            }
           }
         });
         performanceObserver.observe({ type: "layout-shift", buffered: false });
@@ -174,7 +197,10 @@ export async function expectStableCommandCenterLayout(page: Page): Promise<void>
       ).toBeLessThanOrEqual(1);
     }
   }
-  expect(observation.layoutShift, JSON.stringify(observation)).toBeLessThanOrEqual(0.001);
+  expect(
+    observation.layoutShift,
+    `shifted: ${JSON.stringify(observation.shifted)}`,
+  ).toBeLessThanOrEqual(0.001);
 }
 
 export async function expectOneLineTruncatedFileResult(

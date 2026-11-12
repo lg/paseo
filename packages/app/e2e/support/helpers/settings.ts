@@ -123,7 +123,12 @@ export async function scrollSettingsSidebarToEnd(page: Page): Promise<number> {
 
 export async function expectSettingsSidebarScrollOffset(page: Page, offset: number): Promise<void> {
   const scrollBody = page.locator('[data-testid="settings-sidebar-scroll-body"]:visible');
-  await expect.poll(() => scrollBody.evaluate((node) => node.scrollTop)).toBe(offset);
+  // Within a pixel: a relayout while the list sits at its end can round the offset the other way.
+  await expect
+    .poll(() =>
+      scrollBody.evaluate((node, expected) => Math.abs(node.scrollTop - expected), offset),
+    )
+    .toBeLessThanOrEqual(1);
 }
 
 export async function scrollSettingsDetailDown(page: Page): Promise<number> {

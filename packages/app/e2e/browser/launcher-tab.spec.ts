@@ -125,12 +125,14 @@ test.describe("Tab creation", () => {
   }) => {
     await gotoWorkspace(page, workspace.workspaceId);
     await assertNewTabMenuTriggerVisible(page);
-    await pressNewTabShortcut(page);
     const newTabs = page
       .locator('[data-testid^="workspace-tab-tab_"]')
       .filter({ hasText: "New tab" });
-    await expect(newTabs.first()).toBeVisible();
-    const countBefore = await newTabs.count();
+    // Counted before the press: a New tab that is already open would satisfy a wait for
+    // "a New tab is visible" before the shortcut's own tab has rendered.
+    const countBefore = (await newTabs.count()) + 1;
+    await pressNewTabShortcut(page);
+    await expect(newTabs).toHaveCount(countBefore);
     const draftCount = await countTabsOfKind(page, "draft");
 
     await test.step("opening the plus menu leaves the current tabs intact", async () => {
