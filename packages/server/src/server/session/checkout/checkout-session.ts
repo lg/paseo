@@ -555,6 +555,16 @@ export class CheckoutSession {
   }
 
   /**
+   * Pushes the status of a restored workspace even when it equals the last push. The observer
+   * stops while a workspace is archived, so a client that asked for the status in that time
+   * holds "not a git repository", and the restored checkout can match what was pushed before.
+   */
+  async emitRestoredStatus(cwd: string): Promise<void> {
+    this.statusUpdateFingerprints.delete(cwd);
+    this.emitStatusUpdate(cwd, await this.workspaceGitService.getSnapshot(cwd));
+  }
+
+  /**
    * Notify the live diff subscriptions that the working tree at `cwd` changed.
    * Called by the command handlers below after they mutate the repository.
    */
