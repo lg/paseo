@@ -4,34 +4,42 @@ import { gateSecondToolCall } from "../support/helpers/tool-call-gate";
 import { expectComposerVisible } from "../support/helpers/composer";
 import { openAgentRoute, seedMockAgentWorkspace } from "../support/helpers/mock-agent";
 
-interface ShimmerEvidence {
-  animationDuration: string;
-  endPx: number;
+interface PulseEvidence {
+  durationMs: number;
   label: string;
   renderedWidth: number;
-  startPx: number;
 }
 
-async function readShimmerEvidence(locator: Locator): Promise<ShimmerEvidence> {
+// This fork highlights a running tool call by pulsing the opacity of a copy of its label row,
+// as a Web Animation. Upstream sweeps a gradient it has to measure the label for.
+async function readRunningPulses(locator: Locator): Promise<PulseEvidence[]> {
   return locator.evaluate((root) => {
-    const shimmer = Array.from(root.querySelectorAll<HTMLElement>("*")).find((element) =>
-      getComputedStyle(element).animationName.includes("paseo-toolcall-shimmer"),
-    );
-    if (!shimmer) {
-      throw new Error("Expected a running shimmer inside the badge");
+    const pulses: PulseEvidence[] = [];
+    for (const element of root.querySelectorAll<HTMLElement>("*")) {
+      for (const animation of element.getAnimations()) {
+        const effect = animation.effect;
+        if (animation.playState !== "running" || !(effect instanceof KeyframeEffect)) continue;
+        if (!effect.getKeyframes().every((frame) => "opacity" in frame)) continue;
+        pulses.push({
+          durationMs: Number(effect.getTiming().duration),
+          label: element.textContent ?? "",
+          renderedWidth: element.getBoundingClientRect().width,
+        });
+      }
     }
-    const style = getComputedStyle(shimmer);
-    return {
-      animationDuration: style.animationDuration,
-      endPx: Number.parseFloat(style.getPropertyValue("--paseo-shimmer-end")),
-      label: shimmer.textContent ?? "",
-      renderedWidth: shimmer.getBoundingClientRect().width,
-      startPx: Number.parseFloat(style.getPropertyValue("--paseo-shimmer-start")),
-    };
+    return pulses;
   });
 }
 
-test("measures an overview heading that becomes loading after its idle mount", async ({
+async function readPulseEvidence(locator: Locator): Promise<PulseEvidence> {
+  const [pulse] = await readRunningPulses(locator);
+  if (!pulse) {
+    throw new Error("Expected a running pulse inside the badge");
+  }
+  return pulse;
+}
+
+test("pulses an overview heading that becomes loading after its idle mount", async ({
   page,
 }, testInfo) => {
   test.setTimeout(120_000);
@@ -63,11 +71,11 @@ test("measures an overview heading that becomes loading after its idle mount", a
     if (!idleGroupHandle) {
       throw new Error("Expected the idle tool-call group to be mounted");
     }
-    await expect(group.locator('[style*="paseo-toolcall-shimmer"]')).toHaveCount(0);
+    await expect.poll(() => readRunningPulses(group)).toEqual([]);
 
     await gate.waitForSecondRunning();
     gate.releaseSecondRunning();
-    await expect(group.locator('[style*="paseo-toolcall-shimmer"]')).not.toHaveCount(0);
+    await expect.poll(() => readRunningPulses(group)).not.toEqual([]);
     const sameGroupNode = await group.evaluate(
       (node, previous) => node === previous,
       idleGroupHandle,
@@ -76,8 +84,8 @@ test("measures an overview heading that becomes loading after its idle mount", a
     await group.click();
     const runningChild = page.getByTestId("tool-call-badge").last();
     await expect(runningChild).toBeVisible();
-    const header = await readShimmerEvidence(group);
-    const child = await readShimmerEvidence(runningChild);
+    const header = await readPulseEvidence(group);
+    const child = await readPulseEvidence(runningChild);
     const evidence = { sameGroupNode, header, child };
     await testInfo.attach("tool-call-shimmer-evidence", {
       body: JSON.stringify(evidence, null, 2),
@@ -85,10 +93,13 @@ test("measures an overview heading that becomes loading after its idle mount", a
     });
 
     expect(sameGroupNode).toBe(true);
-    expect(child.endPx).toBeGreaterThan(0);
+    expect(child.durationMs).toBeGreaterThan(0);
+    expect(child.renderedWidth).toBeGreaterThan(0);
+    expect(header.durationMs).toBeGreaterThan(0);
+    expect(header.label).not.toBe("");
     expect(
-      header.endPx,
-      `The retained header rendered ${header.renderedWidth}px wide but its shimmer still ends at ${header.endPx}px`,
+      header.renderedWidth,
+      `The retained header's pulse over "${header.label}" has no width`,
     ).toBeGreaterThan(0);
   } finally {
     await agent.cleanup();

@@ -168,7 +168,10 @@ test.describe("New workspace: launching a terminal", () => {
       await selectProfile(PROMPT_PROFILE);
       await expect(terminalPromptInput(page)).toHaveValue("Short draft");
       await expect(fullscreen).toHaveCount(0);
-      await terminalPromptInput(page).press("End");
+      // The restored prompt has its caret at the start. End leaves it there on macOS.
+      await terminalPromptInput(page).press(
+        process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End",
+      );
       await terminalPromptInput(page).press("Shift+Enter");
       await terminalPromptInput(page).pressSequentially("Second");
       await terminalPromptInput(page).press("Shift+Enter");
