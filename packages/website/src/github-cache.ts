@@ -3,6 +3,12 @@ export const GITHUB_CACHE_TTL_MS = 5 * 60 * 1000;
 export interface WebsiteCacheContext {
   cache: KVNamespace | null;
   waitUntil: (promise: Promise<unknown>) => void;
+  /** Where GitHub's REST API is read from. The e2e run points it at a local fixture server. */
+  githubApiUrl?: string;
+}
+
+export function githubApiUrl(context: WebsiteCacheContext, path: string): string {
+  return `${context.githubApiUrl ?? "https://api.github.com"}${path}`;
 }
 
 interface CachedValue<T> {
