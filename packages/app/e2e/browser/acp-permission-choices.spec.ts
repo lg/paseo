@@ -1,6 +1,7 @@
 import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { externalServicesEnabled } from "../support/external-services";
 import { expect, test, type Page } from "../support/fixtures";
 import { submitMessage } from "../support/helpers/composer";
 import { choosePermissionAction, expectPermissionActions } from "../support/helpers/permissions";
@@ -39,14 +40,38 @@ async function capturePermissionChoices(page: Page, outputPath: string) {
   await expect(page.getByRole("button", { name: "Beta" })).toBeVisible();
 }
 
-test.use({ e2eForkProviders: ["kimi"] });
+// By default "kimi" is a local ACP peer that asks the question itself. With outside services on,
+// it is the real Kimi from the Paseo home named by E2E_FORK_PASEO_HOME_FROM.
+const real = externalServicesEnabled();
+test.use(
+  real
+    ? { e2eForkProviders: ["kimi"] }
+    : {
+        e2eDaemonConfig: {
+          version: 1,
+          agents: {
+            providers: {
+              kimi: {
+                extends: "acp",
+                label: "Kimi",
+                command: [process.execPath, path.resolve("e2e/fixtures/acp-question-agent.mjs")],
+              },
+            },
+          },
+        },
+      },
+);
 
-test.describe("real ACP permission choices", () => {
+test.describe("ACP permission choices", () => {
   test.setTimeout(600_000);
 
-  test("Kimi renders its question choices and resumes with the selected option", async ({
+  test("an ACP agent's question choices render and the selection resumes the turn", async ({
     page,
   }, testInfo) => {
+    test.skip(
+      real && !process.env.E2E_FORK_PASEO_HOME_FROM,
+      "The real Kimi needs E2E_FORK_PASEO_HOME_FROM",
+    );
     const provider = "kimi" satisfies RewindFlowProvider;
     const cwd = realpathSync(mkdtempSync(path.join(tmpdir(), "paseo-acp-question-kimi-")));
     let handle: AgentHandle | undefined;
