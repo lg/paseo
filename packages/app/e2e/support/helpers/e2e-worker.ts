@@ -3,8 +3,10 @@ import { existsSync } from "node:fs";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { externalServicesEnabled } from "../external-services";
+import { installGithubEmulator } from "./github-fixtures";
 import { forkPaseoHomeMetadata, resolvePaseoHomePath } from "./paseo-home-fork";
-import { startIsolatedHostDaemon } from "./isolated-host-daemon";
+import { startIsolatedHostDaemon, withOfflineDefaults } from "./isolated-host-daemon";
 
 export interface E2EWorker {
   close(): Promise<void>;
@@ -23,23 +25,29 @@ function resolveOptionalHome(value: string | undefined): string | null {
   return resolvePaseoHomePath(trimmed === "current" ? "~/.paseo" : trimmed);
 }
 
-async function createFakeEditorBin(): Promise<string> {
-  const binDir = await mkdtemp(path.join(tmpdir(), "paseo-e2e-editor-bin-"));
-  let realGhPath = "";
+function findRealGh(): string {
   try {
     const locator = process.platform === "win32" ? "where.exe" : "which";
     const candidates = execFileSync(locator, ["gh"], { encoding: "utf8" })
       .split(/\r?\n/u)
       .map((candidate) => candidate.trim())
       .filter(Boolean);
-    realGhPath =
+    return (
       candidates.find(
         (candidate) =>
           process.platform !== "win32" || !/\.(?:cmd|bat)$/iu.test(path.extname(candidate)),
-      ) ?? "";
+      ) ?? ""
+    );
   } catch {
     // The local GitHub fixture remains usable without a system gh binary.
+    return "";
   }
+}
+
+// The daemon's `gh` answers the local fixture remote itself and hands every other call to
+// `nextGhPath`: the GitHub emulator, or the real gh when the run opted in to outside services.
+async function createFakeEditorBin(nextGhPath: string): Promise<string> {
+  const binDir = await mkdtemp(path.join(tmpdir(), "paseo-e2e-editor-bin-"));
   const fakeEditorSource = `#!/usr/bin/env node
 const fs = require("fs");
 const path = require("path");
@@ -120,9 +128,9 @@ if (origin === fixtureRemote) {
   process.exit(1);
 }
 
-const realGhPath = ${JSON.stringify(realGhPath)};
-if (!realGhPath) process.exit(127);
-const result = spawnSync(realGhPath, args, { stdio: "inherit" });
+const nextGhPath = ${JSON.stringify(nextGhPath)};
+if (!nextGhPath) process.exit(127);
+const result = spawnSync(nextGhPath, args, { stdio: "inherit" });
 process.exit(result.status ?? 1);
 `;
   await writeFile(fakeGhPath, fakeGhSource);
@@ -163,20 +171,6 @@ async function applyMetadataFork(targetHome: string, providerIds: string[]): Pro
   );
 }
 
-// Left on Automatic, the daemon names workspaces and branches with the cheapest model of any
-// installed provider, which on a developer machine is a live Claude call. Workers outside the
-// real-provider project use the mock unless a spec configures metadata generation itself.
-function withMockMetadataGeneration(config: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    version: 1,
-    ...config,
-    agents: {
-      metadataGeneration: { providers: [{ provider: "mock", model: "ten-second-stream" }] },
-      ...(config.agents as Record<string, unknown> | undefined),
-    },
-  };
-}
-
 export async function startE2EWorker(
   workerIndex: number,
   options: E2EWorkerOptions = {},
@@ -186,7 +180,11 @@ export async function startE2EWorker(
     ? path.join(requestedRoot, `worker-${workerIndex}`)
     : await mkdtemp(path.join(tmpdir(), `paseo-e2e-worker-${workerIndex}-`));
   const preserveHome = Boolean(requestedRoot) || process.env.E2E_KEEP_PASEO_HOME === "1";
-  const fakeEditorBin = await createFakeEditorBin();
+  // Under the home, so a kept home keeps the emulator's repos and calls.log beside daemon.log.
+  const githubEmulatorGh = externalServicesEnabled()
+    ? null
+    : installGithubEmulator(path.join(paseoHome, "fake-github"));
+  const fakeEditorBin = await createFakeEditorBin(githubEmulatorGh ?? findRealGh());
   const editorRecordPath = path.join(paseoHome, "editor-open-records.jsonl");
   const serverId = `srv_e2e_worker_${workerIndex}`;
 
@@ -196,7 +194,7 @@ export async function startE2EWorker(
     // reading the developer's provider state or sharing configuration with other specs.
     const daemonConfig = process.env.E2E_FORK_PASEO_HOME_FROM
       ? options.daemonConfig
-      : withMockMetadataGeneration(options.daemonConfig);
+      : withOfflineDefaults(options.daemonConfig);
     if (daemonConfig) {
       await writeFile(
         path.join(paseoHome, "config.json"),

@@ -1,8 +1,47 @@
 import { execFileSync, execSync } from "node:child_process";
+import { chmodSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { externalServicesEnabled } from "../external-services";
 
+const GITHUB_EMULATOR_SCRIPT = path.resolve(
+  __dirname,
+  "../../../../server/src/server/test-utils/fake-github/gh.mjs",
+);
+
+// Replaces GitHub for this Playwright worker with the server tests' emulator (see gh.mjs): its
+// `gh` goes first on PATH and git resolves github.com URLs to bare repos under `directory`. The
+// variables are set on process.env, so the fixtures below and every daemon the worker starts
+// share one GitHub. Returns the path of the emulator's `gh`.
+export function installGithubEmulator(directory: string): string {
+  mkdirSync(path.join(directory, "bin"), { recursive: true });
+  mkdirSync(path.join(directory, "repos"), { recursive: true });
+  const root = realpathSync(directory);
+  const reposDir = path.join(root, "repos");
+  const launcher = path.join(root, "bin", "gh");
+  writeFileSync(
+    launcher,
+    `#!/bin/sh\nPASEO_FAKE_GITHUB_DIR='${root}' exec '${process.execPath}' '${GITHUB_EMULATOR_SCRIPT}' "$@"\n`,
+  );
+  chmodSync(launcher, 0o755);
+  process.env.PASEO_FAKE_GITHUB_DIR = root;
+  process.env.PATH = `${path.dirname(launcher)}${path.delimiter}${process.env.PATH ?? ""}`;
+
+  // The second prefix is the token URL the fixtures push and clone through.
+  const prefixes = ["https://github.com/", "https://x-access-token:fake-token@github.com/"];
+  const first = Number(process.env.GIT_CONFIG_COUNT ?? "0");
+  prefixes.forEach((prefix, offset) => {
+    process.env[`GIT_CONFIG_KEY_${first + offset}`] = `url.${reposDir}/.insteadOf`;
+    process.env[`GIT_CONFIG_VALUE_${first + offset}`] = prefix;
+  });
+  process.env.GIT_CONFIG_COUNT = String(first + prefixes.length);
+  return launcher;
+}
+
+// True when specs can use GitHub: always with the emulator, which the worker fixture installs
+// after spec files load, and with PASEO_TEST_EXTERNAL_SERVICES=1 when the real gh is logged in.
 export function hasGithubAuth(): boolean {
+  if (!externalServicesEnabled()) return true;
   try {
     execSync("gh auth status", { stdio: "ignore" });
     return true;
@@ -66,6 +105,10 @@ export interface LocalGhPrFixture {
 }
 
 function gh(args: string[], opts?: { cwd?: string }): string {
+  // A real gh can read a keychain token while logged out, so it must never run by accident.
+  if (!externalServicesEnabled() && !process.env.PASEO_FAKE_GITHUB_DIR) {
+    throw new Error("The GitHub emulator is not installed in this process.");
+  }
   return execFileSync("gh", args, {
     cwd: opts?.cwd,
     encoding: "utf8",
@@ -176,11 +219,6 @@ export async function createTempGithubRepo(options: {
   prs?: PrSpec[];
   issues?: IssueSpec[];
 }): Promise<GhRepoFixture> {
-  // gh can still read a keychain token while logged out, so a spec that skipped its own
-  // hasGithubAuth() check must not get as far as creating a repo.
-  if (!hasGithubAuth()) {
-    throw new Error("GitHub is off in tests. Set PASEO_TEST_EXTERNAL_SERVICES=1 to use it.");
-  }
   const { category, prs = [], issues = [] } = options;
   const uniqueSuffix = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const repoName = `${TEMP_GITHUB_REPO_PREFIX}${category}-${uniqueSuffix}`;
@@ -267,6 +305,13 @@ export async function createTempGithubRepo(options: {
       ]);
     },
   };
+}
+
+export function mergeGithubPullRequest(
+  repo: Pick<GhRepoFixture, "fullName">,
+  number: number,
+): void {
+  gh(["pr", "merge", String(number), "--repo", repo.fullName, "--merge"]);
 }
 
 export async function cloneGithubRepoDefaultBranchOnly(
