@@ -62,6 +62,8 @@ export interface SeedDaemonClient {
     label: { name: string; color: "red" };
     assigned: boolean;
   }): Promise<unknown>;
+  listWorkspaceLabels(): Promise<{ labels: { name: string }[] }>;
+  deleteWorkspaceLabel(input: { name: string }): Promise<unknown>;
   listProjects(): Promise<{ projects: SeedProjectDescriptor[] }>;
   createWorkspace(input: {
     source:
