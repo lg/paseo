@@ -20,7 +20,6 @@ const SETTINGS_DESTINATIONS = [
   "Projects",
   "Workspaces",
   "Voice",
-  "Usage",
   "Terminals",
   "Plugins",
   "Devices",
