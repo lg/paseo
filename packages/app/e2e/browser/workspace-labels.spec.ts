@@ -1,7 +1,7 @@
 import { expect, test } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import { getServerId } from "../support/helpers/server-id";
-import { seedWorkspace } from "../support/helpers/seed-client";
+import { connectSeedClient, seedWorkspace } from "../support/helpers/seed-client";
 import { waitForSidebarHydration } from "../support/helpers/workspace-ui";
 import { daemonWsRoutePattern } from "../support/helpers/daemon-port";
 
@@ -127,6 +127,18 @@ function labelFilterToggle(page: import("@playwright/test").Page, option: string
 
 test.describe("Workspace labels", () => {
   test.describe.configure({ timeout: 180_000 });
+
+  // Labels belong to the daemon, which every spec on this worker shares. These tests create
+  // "Urgent" and expect it not to exist yet, and another spec leaves one behind.
+  test.beforeEach(async () => {
+    const client = await connectSeedClient();
+    try {
+      const { labels } = await client.listWorkspaceLabels();
+      for (const label of labels) await client.deleteWorkspaceLabel({ name: label.name });
+    } finally {
+      await client.close();
+    }
+  });
 
   test("a label filter that matches nothing can be cleared from the sidebar", async ({ page }) => {
     const seeded = await seedWorkspace({ repoPrefix: "workspace-labels-no-matches-" });

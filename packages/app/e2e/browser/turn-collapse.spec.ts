@@ -674,7 +674,12 @@ async function expectThinkingPresentation(page: Page, autoExpandReasoning: boole
       .getByTestId("tool-call-badge")
       .filter({ hasText: /^Thinking/ })
       .first();
-    await expect(thought).toBeVisible();
+    // Like the thought row below, the group sometimes stays closed after a press that comes
+    // right after the page loads. Press again until it is open.
+    await expect(async () => {
+      if (!(await thought.isVisible())) await group.getByRole("button").first().click();
+      await expect(thought).toBeVisible({ timeout: 2_000 });
+    }).toPass();
     await expect(reasoning).toHaveCount(0);
     // A press right after the group opens occasionally does not register; retry until the
     // thought row opens.

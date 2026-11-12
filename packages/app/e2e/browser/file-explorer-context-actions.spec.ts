@@ -279,6 +279,11 @@ test("creates, renames, copies, and deletes entries through the file explorer", 
   await nameInput.press("Escape");
   await expect(entry("created.txt")).toBeVisible();
 
+  // The same message was shown when creating the file above. On a fast machine that toast is
+  // still up, so let it go before expecting the message again.
+  await expect(page.getByText('"README.md" already exists', { exact: true })).toHaveCount(0, {
+    timeout: 15_000,
+  });
   await entry("created.txt").click({ button: "right" });
   await page.getByText("Rename", { exact: true }).click();
   await nameInput.fill("README.md");
