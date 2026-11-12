@@ -224,5 +224,6 @@ assert.deepEqual(build("mcp__paseo__send_agent_prompt", { prompt: "Hello", agent
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }
-  }, 30_000);
+    // Packs the package and compiles a consumer: 18 to 20 s on an idle 5950X.
+  }, 120_000);
 });

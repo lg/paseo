@@ -411,7 +411,7 @@ describe("supervisor durable logging", () => {
 
       expect(result.code).toBe(1);
       expect(result.signal).toBeNull();
-      expect(result.log).toContain('"msg":"Worker exited"');
+      expect(result.log, `stderr: ${result.stderr}`).toContain('"msg":"Worker exited"');
       expect(result.log).toContain('"signal":"SIGKILL"');
       expect(result.log).toContain("Supervisor exiting");
     },
