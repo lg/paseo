@@ -26,6 +26,7 @@ import {
   openGithubWorkspace,
 } from "../support/helpers/composer";
 import {
+  chooseLocalIsolationIfUnchosen,
   delayBrowserAgentCreatedStatus,
   openNewWorkspaceComposer,
 } from "../support/helpers/new-workspace";
@@ -293,6 +294,7 @@ test.describe("Composer attachments", () => {
         .getByTestId("message-input-root")
         .getByRole("button", { name: "Create" });
       await expect(createButton).toBeVisible({ timeout: 30_000 });
+      await chooseLocalIsolationIfUnchosen(page);
       await createButton.click();
 
       await agentCreatedDelay.waitForCreateRequest();

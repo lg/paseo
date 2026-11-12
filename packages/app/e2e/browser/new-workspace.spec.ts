@@ -6,6 +6,7 @@ import { buildHostWorkspaceRoute } from "@/utils/host-routes";
 import { expect, test } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import {
+  chooseLocalIsolationIfUnchosen,
   archiveWorkspaceFromDaemon,
   archiveLocalWorkspaceFromDaemon,
   assertNewWorkspaceSidebarAndHeader,
@@ -25,7 +26,6 @@ import {
   openNewWorkspaceComposer,
   openProjectViaDaemon,
   openStartingRefPicker,
-  pasteGithubPrUrl,
   captureStartingRefPicker,
   expectStartingRefRows,
   startingRefRow,
@@ -102,34 +102,43 @@ async function startTrackingSidebarStatusGroups(page: import("@playwright/test")
     const capture = () => {
       const events = win.__workspaceStatusGroupEvents;
       if (!events) return;
-      const groups = document.querySelectorAll<HTMLElement>(
-        '[data-testid^="sidebar-status-group-"]',
+      // The fork's Working group is a drawer whose header sits apart from its rows, so a row's
+      // bucket comes from the rows container around it. A collapsed drawer keeps the selected
+      // row in a second container.
+      const containerPrefixes = [
+        "sidebar-status-group-collapsed-rows-",
+        "sidebar-status-group-rows-",
+      ];
+      const rows = document.querySelectorAll<HTMLElement>(
+        '[data-testid^="sidebar-workspace-row-"]',
       );
-      for (const group of groups) {
-        const groupTestId = group.getAttribute("data-testid") ?? "";
-        const bucket = groupTestId.replace("sidebar-status-group-", "");
-        const label = group.textContent ?? "";
-        const block = group.parentElement?.parentElement;
-        if (!block) continue;
-        const rows = block.querySelectorAll<HTMLElement>('[data-testid^="sidebar-workspace-row-"]');
-        for (const row of rows) {
-          const rowTestId = row.getAttribute("data-testid");
-          if (!rowTestId) continue;
-          // A busy row carries a status badge on its project icon, named for its status.
-          const statusBadgeLabel =
-            row
-              .querySelector<HTMLElement>('[data-testid="project-status-badge"]')
-              ?.getAttribute("aria-label") ?? null;
-          const last = events.at(-1);
-          if (
-            last?.rowTestId === rowTestId &&
-            last.bucket === bucket &&
-            last.statusBadgeLabel === statusBadgeLabel
-          ) {
-            continue;
-          }
-          events.push({ rowTestId, bucket, statusBadgeLabel, label, at: performance.now() });
+      for (const row of rows) {
+        const rowTestId = row.getAttribute("data-testid");
+        if (!rowTestId) continue;
+        const containerTestId =
+          row
+            .closest<HTMLElement>(
+              containerPrefixes.map((prefix) => `[data-testid^="${prefix}"]`).join(","),
+            )
+            ?.getAttribute("data-testid") ?? null;
+        const prefix = containerPrefixes.find((candidate) =>
+          containerTestId?.startsWith(candidate),
+        );
+        if (!containerTestId || !prefix) continue;
+        const bucket = containerTestId.slice(prefix.length);
+        const label =
+          document.querySelector(`[data-testid="sidebar-status-group-${bucket}"]`)?.textContent ??
+          "";
+        // A busy row carries a status badge on its project icon, named for its status.
+        const statusBadgeLabel =
+          row
+            .querySelector<HTMLElement>('[data-testid="project-status-badge"]')
+            ?.getAttribute("aria-label") ?? null;
+        const last = events.findLast((event) => event.rowTestId === rowTestId);
+        if (last?.bucket === bucket && last.statusBadgeLabel === statusBadgeLabel) {
+          continue;
         }
+        events.push({ rowTestId, bucket, statusBadgeLabel, label, at: performance.now() });
       }
     };
 
@@ -203,11 +212,24 @@ async function expectWorkspaceStatusGroupEvents(input: {
   }
 }
 
+// The shared pasteGithubPrUrl presses Control+V, which pastes nothing on macOS.
+async function pasteGithubPrUrl(
+  page: import("@playwright/test").Page,
+  context: import("@playwright/test").BrowserContext,
+  url: string,
+) {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.evaluate((value) => navigator.clipboard.writeText(value), url);
+  await page.getByRole("textbox", { name: "Message agent..." }).focus();
+  await page.keyboard.press("ControlOrMeta+V");
+}
+
 async function submitNewWorkspaceWithoutPrompt(page: import("@playwright/test").Page) {
   const createButton = page
     .getByTestId("message-input-root")
     .getByRole("button", { name: "Create" });
   await expect(createButton).toBeVisible({ timeout: 30_000 });
+  await chooseLocalIsolationIfUnchosen(page);
   await createButton.click();
 }
 
@@ -541,6 +563,7 @@ test.describe("New workspace flow", () => {
         .getByTestId("message-input-root")
         .getByRole("button", { name: "Create" });
       await expect(createButton).toBeVisible({ timeout: 30_000 });
+      await chooseLocalIsolationIfUnchosen(page);
       await createButton.click();
 
       await agentCreatedDelay.waitForCreateRequest();
