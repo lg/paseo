@@ -30,6 +30,7 @@ import {
   runPaseoCli,
   startTestDaemon,
 } from "./helpers/test-daemon.ts";
+import { externalServicesEnabled } from "./helpers/external-services.ts";
 
 console.log("=== Provider Commands ===\n");
 
@@ -155,6 +156,9 @@ const EXPECTED_CLAUDE_CATALOG_MODELS = [
     ]),
   ).values(),
 ];
+
+// The scripted Codex app-server the app's Playwright specs use.
+const FAKE_CODEX = join(import.meta.dirname, "../../app/e2e/fixtures/catalog-codex.mjs");
 
 let claudeModelIdsFromJson: string[] = [];
 let claudeModelsFromJson: ProviderModel[] = [];
@@ -349,51 +353,98 @@ try {
     console.log("✓ provider ls --quiet outputs provider names only\n");
   }
 
-  // Test 6: provider models claude lists canonical model aliases
-  {
-    console.log("Test 6: provider models claude lists canonical model aliases");
-    const data = await runProviderModelsJson("claude");
-    assertClaudeModels(data);
-    console.log("✓ provider models claude lists canonical model aliases\n");
-  }
+  // Tests 6 to 8 read the catalogs of the installed Claude, Codex and OpenCode CLIs.
+  if (externalServicesEnabled) {
+    // Test 6: provider models claude lists canonical model aliases
+    {
+      console.log("Test 6: provider models claude lists canonical model aliases");
+      const data = await runProviderModelsJson("claude");
+      assertClaudeModels(data);
+      console.log("✓ provider models claude lists canonical model aliases\n");
+    }
 
-  // Test 7: provider models codex includes concrete codex model IDs
-  {
-    console.log("Test 7: provider models codex includes concrete codex model IDs");
-    const data = await runProviderModelsJson("codex");
-    assert(data.length >= 1, "codex model list should not be empty");
-    const ids = data.map((m) => m.id);
-    assert.strictEqual(new Set(ids).size, ids.length, "codex model IDs should be unique");
-    assert(
-      ids.every((id) => id.startsWith("gpt-")),
-      "all codex model IDs should be from the gpt family",
-    );
-    assert(
-      data.every((m) => m.model && m.id && m.description),
-      "every codex model should have model, id, and description fields",
-    );
-    console.log("✓ provider models codex includes concrete codex model IDs\n");
-  }
+    // Test 7: provider models codex includes concrete codex model IDs
+    {
+      console.log("Test 7: provider models codex includes concrete codex model IDs");
+      const data = await runProviderModelsJson("codex");
+      assert(data.length >= 1, "codex model list should not be empty");
+      const ids = data.map((m) => m.id);
+      assert.strictEqual(new Set(ids).size, ids.length, "codex model IDs should be unique");
+      assert(
+        ids.every((id) => id.startsWith("gpt-")),
+        "all codex model IDs should be from the gpt family",
+      );
+      assert(
+        data.every((m) => m.model && m.id && m.description),
+        "every codex model should have model, id, and description fields",
+      );
+      console.log("✓ provider models codex includes concrete codex model IDs\n");
+    }
 
-  // Test 8: provider models opencode returns namespaced model IDs
-  {
-    console.log("Test 8: provider models opencode returns namespaced model IDs");
-    const data = await runProviderModelsJson("opencode");
-    assert(data.length >= 1, "opencode model list should not be empty");
-    const ids = data.map((m) => m.id);
-    assert(
-      data.every((m) => m.id.includes("/")),
-      "opencode model IDs should be provider-namespaced",
+    // Test 8: provider models opencode returns namespaced model IDs
+    {
+      console.log("Test 8: provider models opencode returns namespaced model IDs");
+      const data = await runProviderModelsJson("opencode");
+      assert(data.length >= 1, "opencode model list should not be empty");
+      const ids = data.map((m) => m.id);
+      assert(
+        data.every((m) => m.id.includes("/")),
+        "opencode model IDs should be provider-namespaced",
+      );
+      assert(
+        ids.some((id) => id.startsWith("opencode/")),
+        "opencode output should include at least one first-party opencode model",
+      );
+      assert(
+        data.every((m) => m.model && m.id && m.description !== undefined),
+        "every opencode model should have model, id, and description fields",
+      );
+      console.log("✓ provider models opencode returns namespaced model IDs\n");
+    }
+  } else {
+    console.log("Skipping tests 6 to 8: they need the real provider CLIs\n");
+
+    // Without them, a scripted Codex app-server still exercises the catalog path end to end.
+    console.log("Test 6a: provider models prints the daemon's catalog as JSON and as IDs");
+    const { paseoHome, workDir } = await createTempDirs();
+    await writeFile(
+      join(paseoHome, "config.json"),
+      `${JSON.stringify({
+        version: 1,
+        agents: {
+          providers: { codex: { enabled: true, command: [process.execPath, FAKE_CODEX] } },
+        },
+      })}\n`,
     );
-    assert(
-      ids.some((id) => id.startsWith("opencode/")),
-      "opencode output should include at least one first-party opencode model",
-    );
-    assert(
-      data.every((m) => m.model && m.id && m.description !== undefined),
-      "every opencode model should have model, id, and description fields",
-    );
-    console.log("✓ provider models opencode returns namespaced model IDs\n");
+    const fakeCtx = await startTestDaemon({ paseoHome, workDir, timeout: 120000 });
+    try {
+      const jsonResult = await runPaseoCli(fakeCtx, ["provider", "models", "codex", "--json"]);
+      assert.strictEqual(
+        jsonResult.exitCode,
+        0,
+        `provider models --json should exit 0\n${jsonResult.stderr}`,
+      );
+      const models = JSON.parse(jsonResult.stdout.trim()) as ProviderModel[];
+      assert.deepStrictEqual(
+        models.map((model) => model.id),
+        ["gpt-6.1-sol", "gpt-6-sol"],
+        "--json should list the catalog's models in order",
+      );
+      assert(
+        models.every((model) => model.model && model.id),
+        "each model should have a name and an id",
+      );
+      const quietResult = await runPaseoCli(fakeCtx, ["provider", "models", "codex", "--quiet"]);
+      assert.strictEqual(quietResult.exitCode, 0, "provider models --quiet should exit 0");
+      assert.deepStrictEqual(
+        quietResult.stdout.trim().split("\n").filter(Boolean),
+        models.map((model) => model.id),
+        "--quiet should print the same ordered model IDs returned by --json",
+      );
+    } finally {
+      await fakeCtx.stop();
+    }
+    console.log("✓ provider models prints the daemon's catalog as JSON and as IDs\n");
   }
 
   // Test 9: provider models unknown fails with error
@@ -409,74 +460,82 @@ try {
     console.log("✓ provider models unknown fails with error\n");
   }
 
-  // Test 10: provider models --json outputs valid JSON
-  {
-    console.log("Test 10: provider models --json outputs valid JSON");
-    const data = await runProviderModelsJson("claude");
-    assert(Array.isArray(data), "output should be an array");
-    assert(
-      data.every((m) => m.model && m.id),
-      "each model should have name and id",
-    );
-    assertClaudeModels(data);
-    claudeModelIdsFromJson = data.map((m) => m.id);
-    claudeModelsFromJson = data;
-    console.log("✓ provider models --json outputs valid JSON\n");
-  }
+  // Tests 10 to 13 read the installed Claude CLI's catalog and diagnostic.
+  if (externalServicesEnabled) {
+    // Test 10: provider models --json outputs valid JSON
+    {
+      console.log("Test 10: provider models --json outputs valid JSON");
+      const data = await runProviderModelsJson("claude");
+      assert(Array.isArray(data), "output should be an array");
+      assert(
+        data.every((m) => m.model && m.id),
+        "each model should have name and id",
+      );
+      assertClaudeModels(data);
+      claudeModelIdsFromJson = data.map((m) => m.id);
+      claudeModelsFromJson = data;
+      console.log("✓ provider models --json outputs valid JSON\n");
+    }
 
-  // Test 11: provider models --quiet outputs model IDs only
-  {
-    console.log("Test 11: provider models --quiet outputs model IDs only");
-    assert(
-      claudeModelIdsFromJson.length > 0,
-      "claude model IDs should be captured from --json output",
-    );
-    const result = await ctx.paseo(["provider", "models", "claude", "--quiet"]);
-    assert.strictEqual(result.exitCode, 0, "should exit 0");
-    const lines = result.stdout.trim().split("\n").filter(Boolean);
-    assert.deepStrictEqual(
-      lines,
-      claudeModelIdsFromJson,
-      "--quiet should print the same ordered model IDs returned by --json",
-    );
-    assert(
-      claudeModelsFromJson.some((m) => m.id === "claude-haiku-5-5"),
-      "captured --json output should include the current Claude quick-answer model id",
-    );
-    console.log("✓ provider models --quiet outputs model IDs only\n");
-  }
+    // Test 11: provider models --quiet outputs model IDs only
+    {
+      console.log("Test 11: provider models --quiet outputs model IDs only");
+      assert(
+        claudeModelIdsFromJson.length > 0,
+        "claude model IDs should be captured from --json output",
+      );
+      const result = await ctx.paseo(["provider", "models", "claude", "--quiet"]);
+      assert.strictEqual(result.exitCode, 0, "should exit 0");
+      const lines = result.stdout.trim().split("\n").filter(Boolean);
+      assert.deepStrictEqual(
+        lines,
+        claudeModelIdsFromJson,
+        "--quiet should print the same ordered model IDs returned by --json",
+      );
+      assert(
+        claudeModelsFromJson.some((m) => m.id === "claude-haiku-5-5"),
+        "captured --json output should include the current Claude quick-answer model id",
+      );
+      console.log("✓ provider models --quiet outputs model IDs only\n");
+    }
 
-  // Test 12: provider diagnostic shows the daemon's provider diagnostic
-  {
-    console.log("Test 12: provider diagnostic shows the daemon's provider diagnostic");
-    const result = await ctx.paseo([
-      "provider",
-      "diagnostic",
-      " Claude ",
-      "--host",
-      `127.0.0.1:${ctx.port}`,
-    ]);
-    assert.strictEqual(result.exitCode, 0, "provider diagnostic should exit 0");
-    assert(result.stdout.includes("Claude Code"), "diagnostic should identify the provider");
-    assert(result.stdout.includes("Daemon PATH:"), "diagnostic should include the daemon PATH");
-    assert(result.stdout.includes("Resolved path:"), "diagnostic should include binary resolution");
-    assert(result.stdout.includes("Version:"), "diagnostic should include the provider version");
-    assert(result.stdout.includes("Status:"), "diagnostic should include provider status");
-    console.log("✓ provider diagnostic shows the daemon's provider diagnostic\n");
-  }
+    // Test 12: provider diagnostic shows the daemon's provider diagnostic
+    {
+      console.log("Test 12: provider diagnostic shows the daemon's provider diagnostic");
+      const result = await ctx.paseo([
+        "provider",
+        "diagnostic",
+        " Claude ",
+        "--host",
+        `127.0.0.1:${ctx.port}`,
+      ]);
+      assert.strictEqual(result.exitCode, 0, "provider diagnostic should exit 0");
+      assert(result.stdout.includes("Claude Code"), "diagnostic should identify the provider");
+      assert(result.stdout.includes("Daemon PATH:"), "diagnostic should include the daemon PATH");
+      assert(
+        result.stdout.includes("Resolved path:"),
+        "diagnostic should include binary resolution",
+      );
+      assert(result.stdout.includes("Version:"), "diagnostic should include the provider version");
+      assert(result.stdout.includes("Status:"), "diagnostic should include provider status");
+      console.log("✓ provider diagnostic shows the daemon's provider diagnostic\n");
+    }
 
-  // Test 13: provider diagnostic --json returns structured output
-  {
-    console.log("Test 13: provider diagnostic --json returns structured output");
-    const result = await ctx.paseo(["provider", "diagnostic", "claude", "--json"]);
-    assert.strictEqual(result.exitCode, 0, "provider diagnostic --json should exit 0");
-    const data = JSON.parse(result.stdout.trim()) as ProviderDiagnostic;
-    assert.strictEqual(data.provider, "claude", "JSON should identify the provider");
-    assert(data.diagnostic.includes("Daemon PATH:"), "JSON should include the daemon PATH");
-    assert(data.diagnostic.includes("Resolved path:"), "JSON should include binary resolution");
-    assert(data.diagnostic.includes("Version:"), "JSON should include the provider version");
-    assert(data.diagnostic.includes("Status:"), "JSON should include provider status");
-    console.log("✓ provider diagnostic --json returns structured output\n");
+    // Test 13: provider diagnostic --json returns structured output
+    {
+      console.log("Test 13: provider diagnostic --json returns structured output");
+      const result = await ctx.paseo(["provider", "diagnostic", "claude", "--json"]);
+      assert.strictEqual(result.exitCode, 0, "provider diagnostic --json should exit 0");
+      const data = JSON.parse(result.stdout.trim()) as ProviderDiagnostic;
+      assert.strictEqual(data.provider, "claude", "JSON should identify the provider");
+      assert(data.diagnostic.includes("Daemon PATH:"), "JSON should include the daemon PATH");
+      assert(data.diagnostic.includes("Resolved path:"), "JSON should include binary resolution");
+      assert(data.diagnostic.includes("Version:"), "JSON should include the provider version");
+      assert(data.diagnostic.includes("Status:"), "JSON should include provider status");
+      console.log("✓ provider diagnostic --json returns structured output\n");
+    }
+  } else {
+    console.log("Skipping tests 10 to 13: they need the real Claude CLI\n");
   }
 } finally {
   await ctx.stop();
