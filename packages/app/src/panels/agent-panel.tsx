@@ -226,8 +226,25 @@ function buildChatAgentFromState(
   };
 }
 
-function AgentLoadErrorView({ message, onRetry }: { message: string; onRetry: () => void }) {
+interface AgentLoadErrorTarget {
+  serverId: string;
+  workspaceId: string;
+  agentId?: string;
+}
+
+function AgentLoadErrorView({
+  message,
+  onRetry,
+  serverId,
+  workspaceId,
+  agentId,
+}: AgentLoadErrorTarget & { message: string; onRetry: () => void }) {
   const { t } = useTranslation();
+  // An agent closed by its workspace's archive can fail to load because its worktree is gone.
+  // Restoring the workspace is what fixes that, so the error keeps the workspace's recovery action.
+  const hasHydratedWorkspaces = useHasHydratedWorkspaces(serverId);
+  const workspaceExists = useWorkspaceExists(serverId, workspaceId || null);
+  const isWorkspaceArchived = Boolean(workspaceId) && hasHydratedWorkspaces && !workspaceExists;
   return (
     <View style={styles.container} testID="agent-load-error">
       <View style={styles.errorContainer}>
@@ -239,6 +256,9 @@ function AgentLoadErrorView({ message, onRetry }: { message: string; onRetry: ()
           </Button>
         </View>
       </View>
+      {isWorkspaceArchived && agentId ? (
+        <ArchivedWorkspaceCallout serverId={serverId} workspaceId={workspaceId} agentId={agentId} />
+      ) : null}
     </View>
   );
 }
@@ -271,8 +291,9 @@ function renderChatAgentNonReadyView(args: {
   effectiveAgent: AgentScreenAgent | null;
   t: TFunction;
   onRetryLoad: () => void;
+  errorTarget: AgentLoadErrorTarget;
 }): React.ReactElement | null {
-  const { viewState, effectiveAgent, t, onRetryLoad } = args;
+  const { viewState, effectiveAgent, t, onRetryLoad, errorTarget } = args;
   if (viewState.tag === "not_found") {
     return (
       <View style={styles.container} testID="agent-not-found">
@@ -283,7 +304,9 @@ function renderChatAgentNonReadyView(args: {
     );
   }
   if (viewState.tag === "error") {
-    return <AgentLoadErrorView message={viewState.message} onRetry={onRetryLoad} />;
+    return (
+      <AgentLoadErrorView message={viewState.message} onRetry={onRetryLoad} {...errorTarget} />
+    );
   }
   if (viewState.tag === "boot" || !effectiveAgent) {
     return (
@@ -623,7 +646,15 @@ function AgentPanelBody({
   }
 
   if (lookupState.tag === "error") {
-    return <AgentLoadErrorView message={lookupState.message} onRetry={retryAgentLookup} />;
+    return (
+      <AgentLoadErrorView
+        message={lookupState.message}
+        onRetry={retryAgentLookup}
+        serverId={serverId}
+        workspaceId={workspaceId}
+        agentId={agentId}
+      />
+    );
   }
 
   const agent: AgentScreenAgent | null =
@@ -1011,6 +1042,7 @@ function ChatAgentContent({
     effectiveAgent,
     t,
     onRetryLoad: retryAgentLoad,
+    errorTarget: { serverId, workspaceId, agentId },
   });
   if (nonReadyView) return nonReadyView;
   const showHistorySyncOverlay =
