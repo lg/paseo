@@ -201,4 +201,5 @@ it("preserves both headers while ordinary output grows the shared glyph atlas", 
       label: `sibling frame ${batch}`,
     });
   }
-}, 60_000);
+  // 272 frames read back from WebGL. Software rendering takes 21 s for them on an idle 5950X.
+}, 120_000);

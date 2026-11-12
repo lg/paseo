@@ -413,7 +413,7 @@ describe("createTerminal", () => {
         }),
       );
 
-      const state = await waitForState(session, (s) => getRowText(s, 0).startsWith("["));
+      const state = await waitForState(session, (s) => getRowText(s, 0).startsWith("["), 20_000);
 
       expect(JSON.parse(getRowText(state, 0))).toEqual([nastyPrompt]);
     },

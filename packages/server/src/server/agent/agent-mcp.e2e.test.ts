@@ -231,6 +231,12 @@ interface LaunchRecorder {
   recordedLaunches: AgentSessionConfig[];
 }
 
+// The created agent's launch is not always the last one recorded: naming the workspace starts a
+// session of its own, and which comes first depends on timing.
+function paseoServersOf(recorder: LaunchRecorder): unknown[] {
+  return recorder.recordedLaunches.map((launch) => launch.mcpServers?.paseo);
+}
+
 class RecordingAgentClient implements AgentClient {
   readonly provider: AgentClient["provider"];
   readonly capabilities: AgentClient["capabilities"];
@@ -522,12 +528,12 @@ describe("agent MCP end-to-end (offline)", () => {
       agentId = typeof payload?.agentId === "string" ? payload.agentId : null;
       expect(agentId).toBeTruthy();
 
-      expect(recorder.recordedLaunches.at(-1)?.mcpServers).toMatchObject({
-        paseo: {
+      expect(paseoServersOf(recorder)).toContainEqual(
+        expect.objectContaining({
           type: "http",
           url: `http://127.0.0.1:${port}/mcp/agents?callerAgentId=${agentId!}`,
-        },
-      });
+        }),
+      );
       const injectedAgent = daemon.agentManager.getAgent(agentId!);
       expect(injectedAgent?.config.mcpServers?.paseo).toBeUndefined();
 
@@ -609,12 +615,12 @@ describe("agent MCP end-to-end (offline)", () => {
       agentId = typeof payload?.agentId === "string" ? payload.agentId : null;
       expect(agentId).toBeTruthy();
 
-      expect(recorder.recordedLaunches.at(-1)?.mcpServers).toMatchObject({
-        paseo: {
+      expect(paseoServersOf(recorder)).toContainEqual(
+        expect.objectContaining({
           type: "http",
           url: `http://127.0.0.1:${port}/mcp/agents?callerAgentId=${agentId!}`,
-        },
-      });
+        }),
+      );
       const injectedAgent = daemon.agentManager.getAgent(agentId!);
       expect(injectedAgent?.config.mcpServers?.paseo).toBeUndefined();
     } finally {

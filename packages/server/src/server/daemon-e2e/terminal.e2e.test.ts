@@ -1,6 +1,6 @@
 import { Terminal as HeadlessTerminal } from "@xterm/headless";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { mkdtempSync, rmSync } from "fs";
+import { existsSync, mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 import { WebSocket } from "ws";
@@ -1230,12 +1230,17 @@ test("fast output to a slow websocket client falls back to a snapshot", async ()
   expect(rawSocket).toBeDefined();
 
   rawSocket!.pause();
+  // The daemon falls back once 4 MiB waits in its own buffer (MAX_CLIENT_BUFFERED_BYTES), and
+  // Linux first takes about 4 MiB into the socket's kernel buffers (tcp_wmem). 8 MiB was a coin
+  // flip there.
   ctx.client.sendTerminalInput(terminalId, {
     type: "input",
-    data: `node -e 'process.stdout.write("A".repeat(${8 * 1024 * 1024}))'\r`,
+    data: `node -e 'process.stdout.write("A".repeat(${24 * 1024 * 1024}))'; touch burst-done\r`,
   });
 
-  await new Promise((resolve) => setTimeout(resolve, 750));
+  // The client stays paused until the whole burst is out. Node can take seconds to start on a
+  // loaded machine, and a burst that begins after the resume never falls behind.
+  await expect.poll(() => existsSync(path.join(cwd, "burst-done")), { timeout: 20_000 }).toBe(true);
   const catchUpFramePromise = waitForRawBinaryFrame(
     ws,
     (frame) => frame.opcode === TerminalStreamOpcode.Restore,
@@ -2003,7 +2008,6 @@ test.each([false, true])(
 test.each([false, true])(
   "a paused terminal consumer catches up through ANSI replay instead of retaining every output frame (chunked=%s)",
   async (chunked) => {
-    const { existsSync } = await import("node:fs");
     const cwd = tmpCwd();
     tempDirs.push(cwd);
     const marker = path.join(cwd, "output-complete");
