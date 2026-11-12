@@ -282,7 +282,7 @@ many strings each backend would have to shape, which is the cost that survives t
 or Skia:
 
 ```bash
-cd packages/app && npx vitest bench --project unit src/git/diff-document/model.bench.ts
+cd packages/app && bunx vitest bench --project unit src/git/diff-document/model.bench.ts
 ```
 
 The browser benchmark opens the same corpus as a working diff, toggles line wrap from the toolbar,
@@ -290,7 +290,7 @@ and reports pointer-down to painted latency, the longest main-thread task, and t
 React commit time for cold and warm toggles, then scroll frame times in both modes:
 
 ```bash
-cd packages/app && PASEO_DIFF_PERF_E2E=1 npx playwright test --project=browser \
+cd packages/app && PASEO_DIFF_PERF_E2E=1 bunx playwright test --project=browser \
   e2e/browser/diff-performance.spec.ts -g "toggling line wrap"
 ```
 
@@ -345,7 +345,7 @@ Linux-only; macOS and Windows keep waiting for `ready-to-show`.
 Run the startup regression on Linux with an isolated display:
 
 ```bash
-xvfb-run -a npm run test:e2e:window-startup --workspace=@getpaseo/desktop
+xvfb-run -a bun run --cwd packages/desktop test:e2e:window-startup
 ```
 
 ### Daemon logs
