@@ -56,6 +56,9 @@ test("Command Center preserves manual scrolling through live updates and resumes
       newestWorkspaceId = created.workspace.id;
     }
 
+    // The fork's default list (five actions, five workspaces) fits a 720px window, so nothing
+    // scrolls there. The scroll checks need a list that overflows.
+    await page.setViewportSize({ width: 1280, height: 600 });
     await gotoAppShell(page);
     await observeCommandCenterScroll(page);
     const panel = await openCommandCenterWithKeyboard(page);

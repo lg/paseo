@@ -84,8 +84,8 @@ export async function expectPrimaryCommandCenterActions(panel: Locator): Promise
   const expectedActions = [
     { title: "New workspace", shortcut: "⌘N" },
     { title: "Import session" },
-    { title: "History" },
-    { title: "Schedules" },
+    // The fork has no History or Schedules screens. New schedule takes their place here.
+    { title: "New schedule" },
     { title: "Settings", shortcut: "⌘," },
     { title: "Keyboard shortcuts", shortcut: "?" },
   ] as const;
