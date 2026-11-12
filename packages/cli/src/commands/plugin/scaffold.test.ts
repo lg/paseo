@@ -55,21 +55,19 @@ describe("plugin scaffold", () => {
     expect(await readdir(directory)).toContain("paseo-plugin.json");
   });
 
-  it("includes the author overview and its translations in the packed npm artifact", async () => {
+  it("includes the author overview and its translations in the packed artifact", async () => {
     const parent = await mkdtemp(path.join(tmpdir(), "paseo-plugin-scaffold-"));
     directories.push(parent);
     const directory = path.join(parent, "packed-plugin");
     await scaffoldPluginDirectory(directory);
     await writeFile(path.join(directory, "OVERVIEW.zh-CN.md"), "插件概览\n");
 
-    const { stdout } = await execAsync("npm pack --dry-run --ignore-scripts --json", {
+    // The dry run lists each file as "packed <size> <path>".
+    const { stdout } = await execAsync("bun pm pack --dry-run --ignore-scripts", {
       cwd: directory,
     });
-    // npm 12 keys `pack --json` results by package name; older npm returns an array.
-    const [artifact] = Object.values(
-      JSON.parse(stdout) as Record<string, { files: { path: string }[] }>,
-    );
-    expect(artifact.files.map((file) => file.path)).toEqual(
+    const packed = stdout.split("\n").flatMap((line) => line.match(/^packed \S+ (.+)$/)?.[1] ?? []);
+    expect(packed).toEqual(
       expect.arrayContaining(["OVERVIEW.md", "OVERVIEW.zh-CN.md", "paseo-plugin.json"]),
     );
   });
