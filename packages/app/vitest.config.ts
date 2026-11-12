@@ -169,7 +169,9 @@ export default defineConfig({
      * keeps `process.send` intact so the app tests can boot before hitting the intentional failures.
      */
     pool: "forks",
-    maxWorkers: 2,
+    // Projects inherit this, and a project's value beats `--maxWorkers` on the command line, so
+    // the environment is the only way to raise it for a machine with more cores.
+    maxWorkers: Number(process.env.APP_TEST_WORKERS ?? 2),
     server: {
       deps: {
         fallbackCJS: true,
