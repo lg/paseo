@@ -239,6 +239,46 @@ test("existing branch changes remain visible after archive and restore", async (
   expect(after.files.map((file) => file.path)).toEqual(["feature.txt"]);
 }, 180000);
 
+test("restore pushes the checkout status to a client that read it while archived", async () => {
+  const daemon = await createTestPaseoDaemon();
+  const { repoDir, tempRoot } = createGitRepoWithBranch();
+  const client = new DaemonClient({
+    url: `ws://127.0.0.1:${daemon.port}/ws`,
+    appVersion: "0.11.2",
+  });
+  onTestFinished(async () => {
+    await client.close().catch(() => undefined);
+    await daemon.close();
+    await rm(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  await client.connect();
+  const pushedIsGit: boolean[] = [];
+  let cwd = "";
+  client.on("checkout_status_update", (message) => {
+    if (message.payload.cwd === cwd) pushedIsGit.push(message.payload.isGit);
+  });
+  await client.observeEvents(["checkout_status_update"]).ready;
+  const created = await client.createWorkspace({
+    source: {
+      kind: "worktree",
+      cwd: repoDir,
+      action: "checkout",
+      refName: "feature/existing-branch",
+    },
+  });
+  expect(created.error).toBeNull();
+  const workspace = created.workspace!;
+  cwd = workspace.workspaceDirectory;
+  // The observer's first push. The restored checkout equals it, so a deduped push stays silent.
+  await expect.poll(() => pushedIsGit, { timeout: 30_000 }).toEqual([true]);
+  expect((await client.archiveWorkspace(workspace.id)).error).toBeNull();
+  expect((await client.getCheckoutStatus(cwd)).isGit).toBe(false);
+
+  await client.restoreWorkspace(workspace.id);
+
+  await expect.poll(() => pushedIsGit, { timeout: 30_000 }).toEqual([true, true]);
+}, 180000);
+
 test("workspace.create keeps a branch-off name separate from its worktree slug", async () => {
   const daemon = await createTestPaseoDaemon();
   const { repoDir, tempRoot } = createGitRepoWithBranch();
