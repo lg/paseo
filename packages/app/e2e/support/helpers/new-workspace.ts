@@ -251,7 +251,7 @@ export async function expectNewWorkspaceControlsEnabled(page: Page): Promise<voi
 
 export async function openNewWorkspaceProjectPickerWithShortcut(
   page: Page,
-  shortcut = "Control+P",
+  shortcut = "ControlOrMeta+P",
 ): Promise<void> {
   await page.keyboard.press(shortcut);
 
@@ -324,6 +324,7 @@ export async function submitNewWorkspacePrompt(
     .getByTestId("message-input-root")
     .getByRole("button", { name: "Create" });
   await expect(createButton).toBeVisible({ timeout: 30_000 });
+  await chooseLocalIsolationIfUnchosen(page);
   await createButton.click();
 }
 
@@ -388,11 +389,21 @@ export async function selectWorkspaceIsolation(
   await option.click();
 }
 
+// This fork gives a new workspace no default isolation, so Create is blocked until one is chosen.
+// Upstream defaults to Local, which is what a spec that submits without choosing expects.
+export async function chooseLocalIsolationIfUnchosen(page: Page): Promise<void> {
+  const trigger = page.getByTestId("workspace-create-isolation-trigger");
+  if (!(await trigger.isVisible())) return;
+  if (!(await trigger.textContent())?.includes("Choose isolation")) return;
+  await selectWorkspaceIsolation(page, "local");
+}
+
 export async function submitNewWorkspaceEmpty(page: Page): Promise<void> {
   const createButton = page
     .getByTestId("message-input-root")
     .getByRole("button", { name: "Create" });
   await expect(createButton).toBeVisible({ timeout: 30_000 });
+  await chooseLocalIsolationIfUnchosen(page);
   await createButton.click();
 }
 

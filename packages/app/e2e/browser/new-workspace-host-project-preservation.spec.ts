@@ -14,6 +14,7 @@ import {
 import { connectSeedClient, type SeedDaemonClient } from "../support/helpers/seed-client";
 import { getServerId } from "../support/helpers/server-id";
 import { addConnectedHostsAndReload } from "../support/helpers/hosts";
+import { movePointerAwayFromWorkspaceHoverCard } from "../support/helpers/sidebar";
 import { switchWorkspaceViaSidebar } from "../support/helpers/workspace-ui";
 import { createTempGitRepo } from "../support/helpers/workspace";
 
@@ -85,6 +86,8 @@ async function openNewWorkspaceFromContextProject(
     workspaceId: scenario.contextWorkspaceId,
   });
   await openGlobalNewWorkspaceComposer(page);
+  // The fork's status list puts this row level with the form, so its hover card covers the pickers.
+  await movePointerAwayFromWorkspaceHoverCard(page);
   await expectNewWorkspaceProjectSelected(page, "Context project");
 }
 
@@ -214,6 +217,7 @@ test.describe("New workspace host project preservation", () => {
       workspaceId: crossHostProject.primarySharedWorkspaceId,
     });
     await openGlobalNewWorkspaceComposer(page);
+    await movePointerAwayFromWorkspaceHoverCard(page);
     await expectNewWorkspaceProjectSelected(page, SHARED_PROJECT_NAME);
 
     await selectNewWorkspaceHost(page, SECONDARY_HOST_LABEL);
