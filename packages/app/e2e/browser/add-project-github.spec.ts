@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { externalServicesEnabled } from "../support/external-services";
 import { expect, test } from "../support/fixtures";
 import {
   addProjectFlow,
@@ -40,8 +41,11 @@ test.describe("Add Project GitHub flow", () => {
       await openAddProjectFlow(page);
       await chooseAddProjectTab(page, "clone");
 
-      await addProjectFlowInput(page).fill("getpaseo/paseo");
-      await expect(addProjectFlow(page).getByText("getpaseo/paseo", { exact: true })).toBeVisible({
+      // The emulator holds only this test's repository. A real run searches for a public one,
+      // because GitHub's search index lags behind new repositories.
+      const searchable = externalServicesEnabled() ? "getpaseo/paseo" : repository.fullName;
+      await addProjectFlowInput(page).fill(searchable);
+      await expect(addProjectFlow(page).getByText(searchable, { exact: true })).toBeVisible({
         timeout: 30_000,
       });
       await addProjectFlowInput(page).fill(repository.fullName);
