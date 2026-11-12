@@ -7,6 +7,7 @@ import { createOpencodeClient } from "@opencode-ai/sdk/v2/client";
 import { expect, test } from "vitest";
 
 import { execCommand } from "../../../utils/spawn.js";
+import { externalServicesEnabled } from "../../../test-utils/external-services.js";
 import { createTestLogger } from "../../../test-utils/test-logger.js";
 import {
   getRealProviderConfig,
@@ -397,7 +398,9 @@ test("v2 native tool bridge preserves caller identity", async () => {
   }
 }, 120_000);
 
-test.each([
+// Installs each OpenCode release from the npm registry, so it runs only when outside services
+// are on. The integration script names it, which is how it got into default runs.
+test.skipIf(!externalServicesEnabled()).each([
   { major: 1, package: "opencode-ai@1.14.46", windowsPackage: "opencode-windows" },
   { major: 2, package: "@opencode/cli@2.0.10", windowsPackage: "@opencode/cli-windows" },
 ])(
