@@ -1,12 +1,15 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
+import { emulateLinuxKeyboardPlatform } from "../support/helpers/keyboard-platform";
 
 // Where Settings → Keyboard shortcuts persists a rebound shortcut.
 const OVERRIDE_STORAGE_KEY = "@paseo:keyboard-shortcut-overrides";
 const COMMAND_CENTER_BINDING = "command-center-toggle-ctrl-k-non-mac";
 
 async function rebindCommandCenter(page: Page, combo: string): Promise<void> {
+  // The override below is for the non-Mac binding, which a macOS host would not use.
+  await emulateLinuxKeyboardPlatform(page);
   await page.addInitScript(
     ([key, bindingId, value]) => {
       window.localStorage.setItem(key, JSON.stringify({ [bindingId]: value }));
