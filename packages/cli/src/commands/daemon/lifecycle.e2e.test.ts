@@ -7,11 +7,15 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { hashDaemonPassword } from "@getpaseo/server/auth";
 import { startDaemonInstance, readDaemonInstance } from "@getpaseo/server/daemon-control";
-import { expect, test } from "vitest";
+import { test as serialTest, type ExpectStatic } from "vitest";
 import { connectToDaemon } from "../../utils/client.js";
 
 const repo = fileURLToPath(new URL("../../../../..", import.meta.url));
 const cli = path.join(repo, "packages/cli/dist/index.js");
+
+// Every test owns its homes and ports, so they run side by side. A concurrent test has to use the
+// `expect` from its own context: the global one cannot tell which test a poll belongs to.
+const test = serialTest.concurrent;
 
 // Reserved ports come from below every OS's ephemeral range (Linux starts at
 // 32768, macOS and Windows at 49152). A port from port 0 is ephemeral, and the
@@ -39,7 +43,7 @@ function isFree(value: number) {
 // process to take a reserved one. Use it when the test needs no fixed port.
 const ownPort = "127.0.0.1:0";
 
-async function fixture() {
+async function fixture(expect: ExpectStatic) {
   const root = await mkdtemp(path.join(tmpdir(), "paseo lifecycle "));
   const env = {
     ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("PASEO_"))),
@@ -129,8 +133,10 @@ async function fixture() {
   return { root, homes, env, run, ok, liveStatus, configure, close };
 }
 
-test("managed two-home restart retains its supervisor and never routes ordinary commands or stop to the other home", async () => {
-  const f = await fixture();
+test("managed two-home restart retains its supervisor and never routes ordinary commands or stop to the other home", async ({
+  expect,
+}) => {
+  const f = await fixture(expect);
   const [a, b] = f.homes as [string, string];
   const portA = await port(),
     portB = await port(),
@@ -189,8 +195,10 @@ test("managed two-home restart retains its supervisor and never routes ordinary 
   }
 }, 120_000);
 
-test("removed flags and ambiguous targets fail before side effects; observation does not create a home", async () => {
-  const f = await fixture();
+test("removed flags and ambiguous targets fail before side effects; observation does not create a home", async ({
+  expect,
+}) => {
+  const f = await fixture(expect);
   const home = f.homes[0]!;
   try {
     await f.ok(["status", "--home", home]);
@@ -214,8 +222,10 @@ test("removed flags and ambiguous targets fail before side effects; observation 
   }
 }, 30_000);
 
-test("local status uses the credential and reports the server id of a password-protected daemon", async () => {
-  const f = await fixture();
+test("local status uses the credential and reports the server id of a password-protected daemon", async ({
+  expect,
+}) => {
+  const f = await fixture(expect);
   const home = f.homes[0]!;
   try {
     await f.configure(home, ownPort);
@@ -234,8 +244,10 @@ test("local status uses the credential and reports the server id of a password-p
   }
 }, 60_000);
 
-test("an occupied initial or replacement address fails without false readiness or killing its owner", async () => {
-  const f = await fixture();
+test("an occupied initial or replacement address fails without false readiness or killing its owner", async ({
+  expect,
+}) => {
+  const f = await fixture(expect);
   const [a, b] = f.homes as [string, string];
   const portA = await port(),
     portB = await port();
@@ -260,8 +272,10 @@ test("an occupied initial or replacement address fails without false readiness o
   }
 }, 120_000);
 
-test("a slow worker outlives the caller's readiness deadline and remains stoppable", async () => {
-  const f = await fixture();
+test("a slow worker outlives the caller's readiness deadline and remains stoppable", async ({
+  expect,
+}) => {
+  const f = await fixture(expect);
   const home = f.homes[0]!;
   try {
     await f.configure(home, `127.0.0.1:${await port()}`);
@@ -294,8 +308,10 @@ test("a slow worker outlives the caller's readiness deadline and remains stoppab
   }
 }, 60_000);
 
-test("worker restart preserves an already-running legacy supervisor's launch flags", async () => {
-  const f = await fixture();
+test("worker restart preserves an already-running legacy supervisor's launch flags", async ({
+  expect,
+}) => {
+  const f = await fixture(expect);
   const home = f.homes[0]!;
   const filePort = await port(),
     launchPort = await port();
@@ -329,8 +345,8 @@ test("worker restart preserves an already-running legacy supervisor's launch fla
 
 test.skipIf(process.platform === "win32")(
   "POSIX stop ignores a wrong endpoint even with copied identities; supported live identity overrides still restart",
-  async () => {
-    const f = await fixture();
+  async ({ expect }) => {
+    const f = await fixture(expect);
     const [a, b] = f.homes as [string, string];
     try {
       await f.configure(a, `127.0.0.1:${await port()}`);
@@ -356,10 +372,10 @@ test.skipIf(process.platform === "win32")(
   60_000,
 );
 
-test.skipIf(process.platform === "win32").each([["start"], ["daemon", "run"]])(
+test.skipIf(process.platform === "win32").for([["start"], ["daemon", "run"]])(
   "explicit cancellation before readiness cleans up only this launch: %j",
-  async (...launchArgs) => {
-    const f = await fixture();
+  async (launchArgs, { expect }) => {
+    const f = await fixture(expect);
     const home = f.homes[0]!;
     let child: ReturnType<typeof spawn> | undefined;
     try {
@@ -401,8 +417,8 @@ test.skipIf(process.platform === "win32").each([["start"], ["daemon", "run"]])(
 
 test.runIf(process.platform === "win32")(
   "Windows unbound stop requires explicit force",
-  async () => {
-    const f = await fixture();
+  async ({ expect }) => {
+    const f = await fixture(expect);
     const home = f.homes[0]!;
     try {
       await f.configure(home, `127.0.0.1:${await port()}`);
@@ -428,8 +444,10 @@ test.runIf(process.platform === "win32")(
   60_000,
 );
 
-test("empty explicit selectors never select the ambient daemon or create local state", async () => {
-  const f = await fixture();
+test("empty explicit selectors never select the ambient daemon or create local state", async ({
+  expect,
+}) => {
+  const f = await fixture(expect);
   const home = f.homes[0]!;
   try {
     await f.configure(home, ownPort);
@@ -455,8 +473,8 @@ test("empty explicit selectors never select the ambient daemon or create local s
 
 test.skipIf(process.platform === "win32")(
   "restart confirms the replacement worker when a provider probe is slow",
-  async () => {
-    const f = await fixture();
+  async ({ expect }) => {
+    const f = await fixture(expect);
     const home = f.homes[0]!;
     try {
       await f.configure(home, `127.0.0.1:${await port()}`);
@@ -484,8 +502,8 @@ test.skipIf(process.platform === "win32")(
   60_000,
 );
 
-test("IPv6 publication supports home-selected query and worker restart", async () => {
-  const f = await fixture();
+test("IPv6 publication supports home-selected query and worker restart", async ({ expect }) => {
+  const f = await fixture(expect);
   const home = f.homes[0]!;
   const endpoint = `[::1]:${await port()}`;
   try {
@@ -501,8 +519,8 @@ test("IPv6 publication supports home-selected query and worker restart", async (
   }
 }, 60_000);
 
-test("raw log following subscribes to a stored agent that exists only in B", async () => {
-  const f = await fixture();
+test("raw log following subscribes to a stored agent that exists only in B", async ({ expect }) => {
+  const f = await fixture(expect);
   const [a, b] = f.homes as [string, string];
   let follower: ReturnType<typeof spawn> | undefined;
   try {
@@ -557,8 +575,8 @@ test("raw log following subscribes to a stored agent that exists only in B", asy
   }
 }, 60_000);
 
-test("a connection pinned to an earlier supervisor refuses its replacement", async () => {
-  const f = await fixture();
+test("a connection pinned to an earlier supervisor refuses its replacement", async ({ expect }) => {
+  const f = await fixture(expect);
   const home = f.homes[0]!;
   try {
     await f.configure(home, `127.0.0.1:${await port()}`);
@@ -576,8 +594,10 @@ test("a connection pinned to an earlier supervisor refuses its replacement", asy
   }
 }, 60_000);
 
-test("foreground deployment retains environment until its owner ends the launch; endpoint stop reports acknowledgment", async () => {
-  const f = await fixture();
+test("foreground deployment retains environment until its owner ends the launch; endpoint stop reports acknowledgment", async ({
+  expect,
+}) => {
+  const f = await fixture(expect);
   const home = f.homes[0]!;
   const fileEndpoint = `127.0.0.1:${await port()}`,
     deploymentEndpoint = `127.0.0.1:${await port()}`,
@@ -626,8 +646,10 @@ test("foreground deployment retains environment until its owner ends the launch;
   }
 }, 90_000);
 
-test("malformed configuration cannot turn a readiness timeout into launch cancellation", async () => {
-  const f = await fixture();
+test("malformed configuration cannot turn a readiness timeout into launch cancellation", async ({
+  expect,
+}) => {
+  const f = await fixture(expect);
   const home = f.homes[0]!;
   let starter: ReturnType<typeof spawn> | undefined;
   try {
@@ -667,8 +689,10 @@ test("malformed configuration cannot turn a readiness timeout into launch cancel
   }
 }, 60_000);
 
-test("a background start that fails before the supervisor logs names the cause in a log that exists", async () => {
-  const f = await fixture();
+test("a background start that fails before the supervisor logs names the cause in a log that exists", async ({
+  expect,
+}) => {
+  const f = await fixture(expect);
   const home = f.homes[0]!;
   const configPath = path.join(home, "config.json");
   try {
@@ -686,8 +710,10 @@ test("a background start that fails before the supervisor logs names the cause i
   }
 }, 60_000);
 
-test("onboarding preserves an existing MCP choice unless explicitly supplied", async () => {
-  const f = await fixture();
+test("onboarding preserves an existing MCP choice unless explicitly supplied", async ({
+  expect,
+}) => {
+  const f = await fixture(expect);
   const home = f.homes[0]!;
   try {
     await f.configure(home, `127.0.0.1:${await port()}`);
