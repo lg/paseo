@@ -32,8 +32,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createServer } from "node:net";
 
 if (process.platform === "win32") {
@@ -109,7 +110,9 @@ function createInstallation(name: string, version: string): Installation {
   mkdirSync(cliDir, { recursive: true });
   cpSync(join(repoRoot, "packages/cli/package.json"), join(cliDir, "package.json"));
   cpSync(join(repoRoot, "packages/cli/dist"), join(cliDir, "dist"), { recursive: true });
-  cpSync(join(repoRoot, "packages/server/node_modules/node-pty"), join(modules, "node-pty"), {
+  // Resolved the way the server resolves it: npm nests node-pty under the server, bun hoists it.
+  const serverRequire = createRequire(join(repoRoot, "packages/server/package.json"));
+  cpSync(dirname(serverRequire.resolve("node-pty/package.json")), join(modules, "node-pty"), {
     recursive: true,
   });
 
