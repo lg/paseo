@@ -187,7 +187,8 @@ const MIN_TARGET_SIZE = 44;
 
 async function expectFingerSizedFooterTargets(page: Page): Promise<void> {
   const buttons = page.getByTestId("sidebar-footer-bottom-line").getByRole("button");
-  await expect(buttons).toHaveCount(5);
+  // Add project, Hosts, Help and Settings. The fork removed the Usage button (3e71bfa50).
+  await expect(buttons).toHaveCount(4);
   for (const button of await buttons.all()) {
     const bounds = await button.boundingBox();
     // Layout can report a 44pt box as 43.99999, so compare at a hundredth of a point.

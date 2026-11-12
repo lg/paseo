@@ -258,18 +258,23 @@ test.describe("Settings host page", () => {
   });
 });
 
-test("restart recovery defaults off and persists opt-in and custom prompt", async ({ page }) => {
+// The fork turns restart recovery on by default (be3203a2f), so the opt-out is what persists.
+test("restart recovery defaults on and persists opt-out and custom prompt", async ({ page }) => {
   const serverId = getServerId();
   await gotoAppShell(page);
   await openSettings(page);
   await openSettingsHost(page, serverId);
   await openHostSection(page, serverId, "agents");
-  await expectRestartRecoveryEnabled(page, false);
-  await setRestartRecoveryEnabled(page, true);
-  await page.reload();
   await expectRestartRecoveryEnabled(page, true);
   await expectRestartRecoveryPrompt(page, DEFAULT_RESUME_PROMPT);
+  await setRestartRecoveryEnabled(page, false);
+  await page.reload();
+  await expectRestartRecoveryEnabled(page, false);
+  await setRestartRecoveryEnabled(page, true);
   await editRestartRecoveryPrompt(page, "Continue the interrupted work.");
+  await page.reload();
+  await expectRestartRecoveryEnabled(page, true);
+  await expectRestartRecoveryPrompt(page, "Continue the interrupted work.");
   await setRestartRecoveryEnabled(page, false);
   await page.reload();
   await expectRestartRecoveryEnabled(page, false);

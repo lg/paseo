@@ -37,6 +37,12 @@ async function openCommandCenter(page: Page): Promise<void> {
   await page.getByTestId("sidebar-search").click();
 }
 
+// The fork's sidebar rows show a workspace's title and branch, not its project name, so a
+// workspace is found by its row.
+function sidebarWorkspaceRow(page: Page, workspace: SeededWorkspace) {
+  return page.getByTestId(`sidebar-workspace-row-${getServerId()}:${workspace.workspaceId}`);
+}
+
 export class DirectoryBootstrapScenario {
   private readonly workspaces: SeededWorkspace[] = [];
   private disconnectedWorkspace: SeededWorkspace | null = null;
@@ -75,7 +81,7 @@ export class DirectoryBootstrapScenario {
     const workspace = await this.seedWorkspace("directory-bootstrap-background-");
     const agent = await createRunningMockAgent(workspace, "Background directory agent");
 
-    const workspaceLink = this.page.getByText(workspace.projectDisplayName, { exact: true });
+    const workspaceLink = sidebarWorkspaceRow(this.page, workspace);
     await expect(workspaceLink).toHaveCount(1);
     await expect(workspaceLink).toBeVisible();
     await openCommandCenter(this.page);
@@ -95,9 +101,7 @@ export class DirectoryBootstrapScenario {
       this.disconnectedWorkspace,
       "Reconnected directory agent",
     );
-    await expect(
-      this.page.getByText(this.disconnectedWorkspace.projectDisplayName, { exact: true }),
-    ).toHaveCount(0);
+    await expect(sidebarWorkspaceRow(this.page, this.disconnectedWorkspace)).toHaveCount(0);
     await expect(this.page.getByText(this.disconnectedAgent.title, { exact: true })).toHaveCount(0);
 
     this.gate.restore();
@@ -108,7 +112,7 @@ export class DirectoryBootstrapScenario {
   async expectVisibleReconciliationAndNavigateAgent(): Promise<void> {
     const workspace = this.requireDisconnectedWorkspace();
     const agent = this.requireDisconnectedAgent();
-    const workspaceLink = this.page.getByText(workspace.projectDisplayName, { exact: true });
+    const workspaceLink = sidebarWorkspaceRow(this.page, workspace);
     await expect(workspaceLink).toHaveCount(1);
     await expect(workspaceLink).toBeVisible();
     await openCommandCenter(this.page);
