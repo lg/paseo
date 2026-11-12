@@ -23,4 +23,7 @@ if (!externalServicesEnabled()) {
   process.env.GH_CONFIG_DIR = path.join(tmpdir(), "paseo-test-no-gh-login");
   delete process.env.GH_TOKEN;
   delete process.env.GITHUB_TOKEN;
+  // The speech e2e tests use OpenAI for speech when they find a key. Without one they use the
+  // local models, or skip.
+  delete process.env.OPENAI_API_KEY;
 }
