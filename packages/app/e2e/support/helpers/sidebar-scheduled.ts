@@ -69,9 +69,14 @@ export async function showScheduledHoverCard(
   scheduleId: string,
 ): Promise<Locator> {
   const row = await expandScheduledToRow(page, serverId, scheduleId);
-  await row.hover();
   const card = scheduledHoverCard(page, serverId, scheduleId);
-  await expect(card).toBeVisible({ timeout: 10_000 });
+  // A row that shifts under the pointer while the sidebar settles ends the hover, and the card
+  // then stays hidden. Leave and hover again until it shows.
+  await expect(async () => {
+    await page.mouse.move(0, 0);
+    await row.hover();
+    await expect(card).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 20_000 });
   return card;
 }
 
