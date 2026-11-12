@@ -1,4 +1,5 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { submitMessage } from "./composer";
 import { seedWorkspace, type SeedDaemonClient } from "./seed-client";
 import { getServerId } from "./server-id";
 import { buildHostAgentDetailRoute } from "../../../src/utils/host-routes";
@@ -96,4 +97,54 @@ export async function openAgentRoute(
     (url) => url.pathname.includes("/workspace/") && !url.searchParams.has("open"),
     { timeout: 60_000, waitUntil: "commit" },
   );
+}
+
+/** Sends a prompt through the composer and waits for the mock agent to finish the turn. */
+export async function completeMockTurn(
+  page: Page,
+  agent: Pick<MockAgentWorkspace, "agentId" | "client">,
+  prompt: string,
+): Promise<void> {
+  await submitMessage(page, prompt);
+  await expect(page.getByTestId("user-message").filter({ hasText: prompt })).toBeVisible();
+  const finish = await agent.client.waitForFinish(agent.agentId, 30_000);
+  expect(finish.status).toBe("idle");
+}
+
+/**
+ * Reloads the page with the app's local agent cache emptied, so what the chat shows next
+ * came from the daemon and not from IndexedDB.
+ */
+export async function reloadWithoutAgentCache(page: Page, url = page.url()): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  // Unmount first so an open connection cannot repopulate the cache while it is cleared.
+  await page.goto("about:blank");
+  await cdp.send("Storage.clearDataForOrigin", {
+    origin: new URL(url).origin,
+    storageTypes: "indexeddb,cache_storage",
+  });
+  await page.goto(url);
+  await cdp.detach();
+}
+
+/** Archives the agent out of band, then opens it in a page that holds no cache of it. */
+export async function archiveAgentAndOpenCold(
+  page: Page,
+  agent: Pick<MockAgentWorkspace, "agentId" | "client">,
+): Promise<void> {
+  await agent.client.archiveAgent(agent.agentId);
+  await expect
+    .poll(
+      async () =>
+        (await agent.client.fetchAgent({ agentId: agent.agentId }))?.agent.archivedAt ?? null,
+      { timeout: 30_000 },
+    )
+    .not.toBeNull();
+  await reloadWithoutAgentCache(
+    page,
+    new URL(buildHostAgentDetailRoute(getServerId(), agent.agentId), page.url()).toString(),
+  );
+  await expect(page.getByText("This agent is archived", { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
 }
