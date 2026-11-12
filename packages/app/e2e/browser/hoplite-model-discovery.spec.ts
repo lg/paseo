@@ -1,5 +1,8 @@
+import { mkdirSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
+import { externalServicesEnabled } from "../support/external-services";
 import { expect, test, type Page } from "../support/fixtures";
 import { gotoAppShell, openSettings } from "../support/helpers/app";
 import {
@@ -13,12 +16,31 @@ import { clickNewChat, gotoWorkspace } from "../support/helpers/launcher";
 import { getServerId } from "../support/helpers/server-id";
 import { openSettingsHost, openSettingsHostSection } from "../support/helpers/settings";
 
-// Use an existing repository linked to the signed-in user's Hoplite project.
-const cwd = process.env.E2E_HOPLITE_CWD ?? path.resolve(__dirname, "../../../..");
+// By default Hoplite is a local ACP peer that knows one linked folder. With outside services on,
+// it is the real CLI and the folder is a repository linked to the signed-in user's project.
+const real = externalServicesEnabled();
+const fixtureCwd = path.join(realpathSync(tmpdir()), "paseo-e2e-hoplite-linked");
+const cwd = real
+  ? (process.env.E2E_HOPLITE_CWD ?? path.resolve(__dirname, "../../../.."))
+  : fixtureCwd;
+const fixtureProvider = {
+  enabled: true,
+  command: [
+    process.execPath,
+    path.resolve(__dirname, "../../../server/src/server/daemon-e2e/hoplite-fixture.cjs"),
+  ],
+  env: {
+    HOPLITE_TEST_RECORD: path.join(realpathSync(tmpdir()), "paseo-e2e-hoplite-launches.txt"),
+    HOPLITE_TEST_CWD: fixtureCwd,
+  },
+};
 
 test.use({
   viewport: { width: 1440, height: 1000 },
-  e2eDaemonConfig: { version: 1, agents: { providers: { hoplite: { enabled: true } } } },
+  e2eDaemonConfig: {
+    version: 1,
+    agents: { providers: { hoplite: real ? { enabled: true } : fixtureProvider } },
+  },
 });
 
 async function openHopliteSettings(page: Page): Promise<void> {
@@ -59,11 +81,12 @@ async function openWorkspaceModels(page: Page, workspaceId: string): Promise<voi
   await drillIntoProvider(page, "hoplite");
 }
 
-test("real Hoplite has an empty global catalog and discovers models in its linked workspace", async ({
+test("Hoplite has an empty global catalog and discovers models in its linked workspace", async ({
   page,
   e2eWorkerClient,
 }, testInfo) => {
   test.setTimeout(180_000);
+  if (!real) mkdirSync(fixtureCwd, { recursive: true });
   const client = await connectDaemonClient<DaemonClient>({ clientIdPrefix: "hoplite-discovery" });
   const created = await e2eWorkerClient.createWorkspace({
     source: { kind: "directory", path: cwd },
@@ -80,7 +103,7 @@ test("real Hoplite has an empty global catalog and discovers models in its linke
       await page.screenshot({ path: testInfo.outputPath("hoplite-global-empty.png") });
     });
 
-    await test.step("the linked workspace discovers real models", async () => {
+    await test.step("the linked workspace discovers models", async () => {
       const models = await client.listProviderModels("hoplite", { cwd });
       expect(models.error).toBeNull();
       expect(models.models!.length).toBeGreaterThan(0);
