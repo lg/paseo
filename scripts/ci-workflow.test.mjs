@@ -548,7 +548,7 @@ test("Windows units and integration run independently with complete routed cover
   const scripts = JSON.parse(
     readFileSync(new URL("packages/server/package.json", repoRoot), "utf8"),
   ).scripts;
-  assert.equal(scripts.test, "npm run test:unit && npm run test:integration");
+  assert.equal(scripts.test, "bun run test:unit && bun run test:integration");
   assert.equal(scripts["test:unit"], 'vitest run --fileParallelism --exclude "**/*.e2e.test.ts"');
   const invocations = scripts["test:integration"].split(" && ");
   // Each vitest start costs about half a minute on Windows, so the
