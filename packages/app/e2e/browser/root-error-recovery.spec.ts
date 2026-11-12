@@ -1,5 +1,6 @@
 import { createServer, type Server } from "node:http";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { DEV_BUILD } from "../support/dev-build";
 
 let server: Server;
 let appUrl: string;
@@ -77,26 +78,32 @@ async function captureRecoveryScreen(page: Page, testInfo: TestInfo, name: strin
   await testInfo.attach(name, { path, contentType: "image/png" });
 }
 
-test("Reload escapes a startup redirect and supports another recovery", async ({
-  page,
-}, testInfo) => {
-  await openBrokenStartup(page);
-  const saved = await readSavedWorkspaceState(page);
-  await captureRecoveryScreen(page, testInfo, "error-screen");
-  await reloadToPicker(page);
-  expect(await readSavedWorkspaceState(page)).toEqual(saved);
-  await captureRecoveryScreen(page, testInfo, "recovered-picker");
-  await openHealthyWorkspace(page);
-  await breakCurrentWorkspace(page);
-  await reloadToPicker(page);
-});
+test(
+  "Reload escapes a startup redirect and supports another recovery",
+  DEV_BUILD,
+  async ({ page }, testInfo) => {
+    await openBrokenStartup(page);
+    const saved = await readSavedWorkspaceState(page);
+    await captureRecoveryScreen(page, testInfo, "error-screen");
+    await reloadToPicker(page);
+    expect(await readSavedWorkspaceState(page)).toEqual(saved);
+    await captureRecoveryScreen(page, testInfo, "recovered-picker");
+    await openHealthyWorkspace(page);
+    await breakCurrentWorkspace(page);
+    await reloadToPicker(page);
+  },
+);
 
 test.describe("compact error recovery", () => {
   test.use({ viewport: { width: 390, height: 844 } });
-  test("Reload remains reachable and returns to the picker", async ({ page }, testInfo) => {
-    await openBrokenStartup(page);
-    await captureRecoveryScreen(page, testInfo, "compact-error-screen");
-    await reloadToPicker(page);
-    await captureRecoveryScreen(page, testInfo, "compact-recovered-picker");
-  });
+  test(
+    "Reload remains reachable and returns to the picker",
+    DEV_BUILD,
+    async ({ page }, testInfo) => {
+      await openBrokenStartup(page);
+      await captureRecoveryScreen(page, testInfo, "compact-error-screen");
+      await reloadToPicker(page);
+      await captureRecoveryScreen(page, testInfo, "compact-recovered-picker");
+    },
+  );
 });

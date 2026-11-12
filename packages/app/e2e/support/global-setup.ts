@@ -3,6 +3,8 @@ export { warmMetro } from "./metro-warmup.mjs";
 import { spawn, type ChildProcess } from "node:child_process";
 import { killProcessTree } from "./helpers/spawn-node";
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import http from "node:http";
 import path from "node:path";
 import net from "node:net";
 import dotenv from "dotenv";
@@ -152,6 +154,47 @@ function startMetro(port: number, buffer: ReturnType<typeof createLineBuffer>): 
   return child;
 }
 
+const STATIC_CONTENT_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+  ".wasm": "application/wasm",
+};
+
+// Serves an exported web build (`expo export --platform web`) in place of Metro. The export is a
+// single-page app, so any path that is not a file answers with index.html.
+async function startStaticApp(directory: string, port: number): Promise<http.Server> {
+  const root = path.resolve(directory);
+  const index = await readFile(path.join(root, "index.html"));
+  const server = http.createServer((request, response) => {
+    const pathname = decodeURIComponent(new URL(request.url ?? "/", "http://localhost").pathname);
+    const file = path.join(root, pathname);
+    const send = (body: Buffer, type: string) => {
+      response.writeHead(200, { "content-type": type, "cache-control": "no-store" });
+      response.end(body);
+    };
+    if (!file.startsWith(root + path.sep) || path.extname(file) === "") {
+      send(index, STATIC_CONTENT_TYPES[".html"]);
+      return;
+    }
+    readFile(file).then(
+      (body) => send(body, STATIC_CONTENT_TYPES[path.extname(file)] ?? "application/octet-stream"),
+      () => {
+        response.writeHead(404);
+        response.end();
+      },
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(port, resolve));
+  return server;
+}
+
 async function loadHarnessEnvironment(repoRoot: string): Promise<void> {
   const envTestPath = path.join(repoRoot, ".env.test");
   if (existsSync(envTestPath)) dotenv.config({ path: envTestPath });
@@ -168,6 +211,18 @@ export default async function globalSetup() {
   await loadHarnessEnvironment(repoRoot);
 
   const metroPort = await getAvailableE2EPort();
+  // E2E_STATIC_DIR names an exported web build to serve in place of the Metro dev server. Specs
+  // and test daemons find the app through E2E_METRO_PORT either way.
+  const staticDirectory = process.env.E2E_STATIC_DIR;
+  if (staticDirectory) {
+    const server = await startStaticApp(staticDirectory, metroPort);
+    process.env.E2E_METRO_PORT = String(metroPort);
+    console.log(`[e2e] Serving ${staticDirectory} on port ${metroPort}`);
+    return async () => {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    };
+  }
   const metroOutput = createLineBuffer();
   let metroProcess: ChildProcess | null = null;
 
