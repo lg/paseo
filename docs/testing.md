@@ -101,7 +101,25 @@ function createTestEmailSender() {
 
 ## End-to-end means end-to-end
 
-When a test is labeled end-to-end, it calls the real service. No environment variable gates, no conditional skipping, no mocking the external dependency.
+When a test is labeled end-to-end, it runs the real daemon, the real app and the real code path. No conditional skipping, no mocking of Paseo's own layers.
+
+### Outside services stay out of default runs
+
+A default test run never reaches a live service outside the machine: no GitHub, no model API, no hosted relay, no package download. The run that opts in sets `PASEO_TEST_EXTERNAL_SERVICES=1`, and nothing else does.
+
+- **GitHub** is a local emulator. `installFakeGitHub()` (`packages/server/src/server/test-utils/fake-github.ts`) puts a fake `gh` first on `PATH` and maps github.com git URLs to bare repos in a temp directory, so the test and the daemon run their real GitHub code against it. Playwright workers install the same emulator (`installGithubEmulator` in `packages/app/e2e/support/helpers/github-fixtures.ts`). It fails on any command it does not know. Add the command when a test first needs it.
+- **Providers** are fakes. Server tests get `createTestAgentClients()` by default. Playwright test daemons start with every real provider disabled and metadata generation on the mock (`withOfflineDefaults` in `packages/app/e2e/support/helpers/isolated-host-daemon.ts`). A spec that needs a provider enables it in its own `e2eDaemonConfig` with a fake command, as `e2e/support/helpers/fake-codex.ts` does. Reach for the fake that already speaks the provider's protocol before writing one:
+
+  | To drive                      | Use                                                                                                                                  |
+  | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+  | Any agent flow in the browser | the `mock` provider. `mock-load-test-agent.ts` lists its models and scripted prompts                                                 |
+  | The real `ClaudeAgentClient`  | `createScriptedClaude()` in `packages/server/src/server/test-utils/scripted-claude-query.ts`, passed as `queryFactory`               |
+  | The Codex app-server          | `packages/app/e2e/fixtures/catalog-codex.mjs`                                                                                        |
+  | An ACP agent                  | a line-based script: `packages/app/e2e/fixtures/acp-question-agent.mjs`, `packages/server/src/server/daemon-e2e/hoplite-fixture.cjs` |
+  | Pi                            | `packages/app/e2e/fixtures/fake-pi-rpc.mjs`                                                                                          |
+
+- **Relay** tests use the local relay worker with no upstream.
+- A test that exists to check a real provider or service is a `*.real.e2e.test.ts` or `*.real.spec.ts` file. A test that can run either way reads `externalServicesEnabled()`, uses the fake by default and the real service only when the run opted in.
 
 ### Packaged desktop smoke
 
@@ -176,7 +194,7 @@ Codex MultiAgentV2 real tests use local Codex authentication rather than the Ope
 
 ### Test setup
 
-- Server: `packages/server/src/test-utils/vitest-setup.ts` loads `.env.test`, sets `PASEO_SUPERVISED=0`, and disables Git/SSH prompts. Add new global env shims here, not in individual tests.
+- Server: `packages/server/src/test-utils/vitest-setup.ts` loads `.env.test`, sets `PASEO_SUPERVISED=0`, disables Git/SSH prompts, and logs the real `gh` out unless the run opts in to outside services. Add new global env shims here, not in individual tests.
 - App: `packages/app/vitest.setup.ts` provides `expo`/`__DEV__` shims and stubs a few native-only modules (`react-native-unistyles`, `react-native-svg`, `expo-linking`, `@xterm/addon-ligatures`). Stubbing here is for modules that have no meaningful Node behavior — not a license to mock app code.
 
 ## Running tests locally
