@@ -46,6 +46,7 @@ import {
 import { buildRelayWebSocketUrl } from "@getpaseo/protocol/daemon-endpoints";
 import { ConnectionOfferSchema } from "@getpaseo/protocol/connection-offer";
 import { WSOutboundMessageSchema } from "@getpaseo/protocol/messages";
+import { externalServicesEnabled } from "../../test-utils/external-services.js";
 
 const nodeMajor = Number((process.versions.node ?? "0").split(".")[0] ?? "0");
 const shouldRunRelayE2e = process.env.FORCE_RELAY_E2E === "1" || nodeMajor < 25;
@@ -346,7 +347,9 @@ async function waitForCapturedLog(
       "--live-reload=false",
       "--show-interactive-dev-session=false",
     ];
-    if (options.useLocalRelay) {
+    // wrangler.toml points the worker at the hosted relay it is being cut over to. Tests keep
+    // every connection in the local worker unless the run opts in to outside services.
+    if (options.useLocalRelay || !externalServicesEnabled()) {
       relayArgs.push("--var", "PASEO_RELAY_UPSTREAM:");
     }
     relayProcess = spawn(

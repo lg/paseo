@@ -1134,29 +1134,44 @@ test("handles session actions", async () => {
   expect(Array.isArray(agents.entries)).toBe(true);
 
   const cwd = tmpCwd();
-  const created = await ctx.client.createAgent({
+  await ctx.client.createAgent({
     config: {
       ...getFullAccessConfig("codex"),
       cwd,
     },
   });
 
-  await expect(ctx.client.setVoiceMode(true, created.id)).resolves.toMatchObject({
-    enabled: true,
-    agentId: created.id,
-    accepted: true,
-    error: null,
-  });
-  await expect(ctx.client.setVoiceMode(false)).resolves.toMatchObject({
-    enabled: false,
-    agentId: null,
-    accepted: true,
-    error: null,
-  });
-
   await ctx.client.deleteAgent(randomUUID());
   rmSync(cwd, { recursive: true, force: true });
 }, 30000);
+
+// Voice mode needs a turn-detection service, which only exists where speech is set up.
+speechTest(
+  "turns voice mode on for an agent and off again",
+  async () => {
+    const cwd = tmpCwd();
+    try {
+      const created = await ctx.client.createAgent({
+        config: { ...getFullAccessConfig("codex"), cwd },
+      });
+      await expect(ctx.client.setVoiceMode(true, created.id)).resolves.toMatchObject({
+        enabled: true,
+        agentId: created.id,
+        accepted: true,
+        error: null,
+      });
+      await expect(ctx.client.setVoiceMode(false)).resolves.toMatchObject({
+        enabled: false,
+        agentId: null,
+        accepted: true,
+        error: null,
+      });
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  },
+  30000,
+);
 
 test("archives agents and excludes them from default listings", async () => {
   const cwd = tmpCwd();
