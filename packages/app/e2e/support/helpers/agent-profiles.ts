@@ -110,7 +110,7 @@ export async function seedModelProvider(input: {
   id: string;
   label: string;
   models: SeededProviderModel[];
-  extends?: "claude" | "pi";
+  extends?: "claude" | "pi" | "codex";
   command?: string[];
 }): Promise<HostSeed> {
   const client = await connectAgentProfilesClient();
@@ -697,6 +697,14 @@ export async function applyProfileFromPicker(page: Page, name: string): Promise<
   }
   await row.click();
   await expect(pickerViewport(page)).toHaveCount(0, { timeout: 30_000 });
+}
+
+/** A profile row does nothing while its provider is still loading its models. */
+export async function expectProviderModelsLoaded(page: Page, providerId: string): Promise<void> {
+  await expect(pickerViewport(page).getByTestId(`model-provider-${providerId}`)).toContainText(
+    /\d+ models?/,
+    { timeout: 30_000 },
+  );
 }
 
 export async function drillIntoProvider(page: Page, providerId: string): Promise<void> {
