@@ -91,6 +91,11 @@ test("Explorer drag previews without rerendering panes or changing the shared st
       ),
     ),
   ).toBe(true);
+  // The first time the panes reach a width, the shared stylesheet can gain rules once, for style
+  // variants that had not been used yet. Cover the measured range first, there and back. The
+  // measured drags then check that dragging does not rewrite the stylesheet again.
+  await previewExplorerResize(page, -100);
+  await previewExplorerResize(page, 100);
   const grown = await previewExplorerResize(page, -100);
   const shrunk = await previewExplorerResize(page, 50);
   expect(grown.stylesheetChanges).toEqual({ added: 0, removed: 0, edited: 0, rebuilt: 0 });
