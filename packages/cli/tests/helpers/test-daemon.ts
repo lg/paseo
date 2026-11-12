@@ -231,6 +231,8 @@ export async function startTestDaemon(options?: {
   port?: number;
   paseoHome?: string;
   workDir?: string;
+  /** Where the daemon process runs. Defaults to the test runner's directory, the checkout. */
+  cwd?: string;
   timeout?: number;
   env?: NodeJS.ProcessEnv;
 }): Promise<TestDaemonContext> {
@@ -261,6 +263,7 @@ export async function startTestDaemon(options?: {
       HOME: paseoHome,
       USERPROFILE: paseoHome,
     },
+    cwd: options?.cwd,
     stdio: ["ignore", "pipe", "pipe"],
     detached: process.platform !== "win32",
   });
