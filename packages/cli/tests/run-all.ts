@@ -52,6 +52,8 @@ if (shardIndexRaw < 1 || shardIndexRaw > shardTotal) {
 const shardIndex = shardIndexRaw - 1;
 
 let jsonOutputPath: string | null = null;
+// Test file names given on the command line. With any, only those run.
+const onlyFiles: string[] = [];
 for (let i = 0; i < args.length; i++) {
   const arg = args[i];
   if (arg === "--json-output") {
@@ -62,6 +64,9 @@ for (let i = 0; i < args.length; i++) {
     jsonOutputPath = value;
     i++;
     continue;
+  }
+  if (!arg.startsWith("--")) {
+    onlyFiles.push(arg);
   }
 }
 
@@ -127,7 +132,14 @@ console.log("=".repeat(50));
 
 // Discover all test files
 const files = await readdir(__dirname);
-const allTestFiles = files.filter((f) => f.match(/^\d{2}-.*\.test\.ts$/)).sort();
+const unknownFiles = onlyFiles.filter((f) => !files.includes(f));
+if (unknownFiles.length > 0) {
+  throw new Error(`No such test file: ${unknownFiles.join(", ")}`);
+}
+const allTestFiles = files
+  .filter((f) => f.match(/^\d{2}-.*\.test\.ts$/))
+  .filter((f) => onlyFiles.length === 0 || onlyFiles.includes(f))
+  .sort();
 
 // Naive `index % shardTotal` round-robin clusters slow tests by accident
 // because their numeric prefixes (05, 06, 11, 13, 14) align with the stride.
