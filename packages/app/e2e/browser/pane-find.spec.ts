@@ -448,7 +448,12 @@ test.describe("macOS", () => {
     withWorkspace,
   }, testInfo) => {
     const workspace = await withWorkspace({ prefix: "pane-find-mac-" });
-    await writeFile(path.join(workspace.repoPath, "source.txt"), "needle first\nneedle second\n");
+    // On a macOS host Control+f really moves the caret forward. The first line keeps it ahead
+    // of both matches either way.
+    await writeFile(
+      path.join(workspace.repoPath, "source.txt"),
+      "intro\nneedle first\nneedle second\n",
+    );
     await workspace.navigateTo();
     await openSource(page, "source.txt");
 
