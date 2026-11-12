@@ -109,7 +109,7 @@ checks on each host, skipping the chat baseline and the growth, dismissal, and
 stream scenarios:
 
 ```bash
-PASEO_COMPOSER_KEYBOARD_SCENARIO=overlays npm run test:e2e:composer-keyboard:android
+PASEO_COMPOSER_KEYBOARD_SCENARIO=overlays bun run test:e2e:composer-keyboard:android
 ```
 
 `node packages/app/e2e/mobile/composer-keyboard/ios.mjs` runs the same
