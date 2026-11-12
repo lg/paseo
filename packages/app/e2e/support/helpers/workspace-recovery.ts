@@ -1,12 +1,14 @@
 import { expect, type Page } from "@playwright/test";
 import { openChangesPanel } from "./branch-switcher";
 
+// This fork shows an archived workspace's agent with the recovery action in place of the composer,
+// and the plain "Workspace archived" screen only when no agent is opened. The action is in both.
 export async function restoreArchivedWorkspace(page: Page): Promise<void> {
-  await expect(page.getByText("Workspace archived", { exact: true })).toBeVisible({
+  await expect(page.getByTestId("workspace-recovery-action")).toBeVisible({
     timeout: 30_000,
   });
   await page.getByRole("button", { name: "Restore", exact: true }).click();
-  await expect(page.getByText("Workspace archived", { exact: true })).toHaveCount(0, {
+  await expect(page.getByTestId("workspace-recovery-action")).toHaveCount(0, {
     timeout: 30_000,
   });
 }
