@@ -175,7 +175,33 @@ const MODELS: AgentModelDefinition[] = [
       intervalMs: 20,
     },
   },
+  {
+    provider: MOCK_LOAD_TEST_PROVIDER_ID,
+    id: "e2e-resumable-stream",
+    label: "E2E resumable stream",
+    description:
+      "Short deterministic stream whose history survives resume, as a real provider's transcript does.",
+    isSelectable: false,
+    metadata: {
+      durationMs: 2_000,
+      intervalMs: 20,
+      keepsHistory: true,
+    },
+  },
 ];
+
+// A real provider keeps a transcript that a resumed session reads back. Models that
+// set keepsHistory get the same, for as long as the daemon process lives.
+const RETAINED_HISTORIES = new Map<string, AgentStreamEvent[]>();
+
+function retainedHistory(sessionId: string): AgentStreamEvent[] {
+  let history = RETAINED_HISTORIES.get(sessionId);
+  if (!history) {
+    history = [];
+    RETAINED_HISTORIES.set(sessionId, history);
+  }
+  return history;
+}
 
 /**
  * Bursty emission: instead of one token per interval, emit a run of tokens
@@ -262,6 +288,96 @@ function shouldEmitPlanApprovalPrompt(prompt: AgentPromptInput): boolean {
   return /emit\s+(?:a\s+)?synthetic\s+plan\s+approval/i.test(promptToText(prompt));
 }
 
+// Real providers keep a proposed plan in the transcript as a tool call that records
+// whether it was approved. The plain plan approval above leaves no such record.
+function shouldEmitRecordedPlanApprovalPrompt(prompt: AgentPromptInput): boolean {
+  return /emit\s+(?:a\s+)?synthetic\s+recorded\s+plan\s+approval/i.test(promptToText(prompt));
+}
+
+function shouldEmitPaseoToolCalls(prompt: AgentPromptInput): boolean {
+  return /emit\s+synthetic\s+paseo\s+tool\s+calls/i.test(promptToText(prompt));
+}
+
+// Calls to Paseo's own MCP tools, as Codex reports them: a namespaced name, the call's
+// arguments, and the MCP result. Nothing runs. The app owns how these read once expanded.
+const PASEO_TOOL_CALLS: ReadonlyArray<{ tool: string; input: object; result: object }> = [
+  {
+    tool: "create_workspace",
+    input: {
+      isolation: "local",
+      path: "/tmp/paseo-mock-load/presentation-workspace",
+      title: "Presentation QA workspace",
+    },
+    result: { workspaceId: "wks_mock_presentation", projectId: "prj_mock_presentation" },
+  },
+  {
+    tool: "create_agent",
+    input: {
+      workspaceId: "wks_mock_presentation",
+      provider: "mock/e2e-fast-stream",
+      title: "Greeting child",
+      initialPrompt: "Say hello back.",
+    },
+    result: { agentId: "agt_mock_greeting", status: "running" },
+  },
+  {
+    tool: "create_schedule",
+    input: {
+      name: "Greeting schedule",
+      prompt: "Say hello back.",
+      cron: "0 0 1 1 *",
+      timezone: "Europe/Berlin",
+      provider: "mock/e2e-fast-stream",
+      maxRuns: 1,
+      expiresIn: "1h",
+    },
+    result: { id: "sch_mock_greeting", status: "active", nextRunAt: "2027-01-01T00:00:00.000Z" },
+  },
+  {
+    tool: "create_heartbeat",
+    input: {
+      name: "Greeting heartbeat",
+      prompt: "Say hello back.",
+      cron: "0 0 1 1 *",
+      timezone: "Europe/Berlin",
+      maxRuns: 1,
+      expiresIn: "1h",
+    },
+    result: { id: "hb_mock_greeting", status: "active", nextRunAt: "2027-01-01T00:00:00.000Z" },
+  },
+  {
+    tool: "send_agent_prompt",
+    input: { agentId: "agt_mock_greeting", prompt: "Say hello back." },
+    result: { status: "idle", lastMessage: "Hello!" },
+  },
+  {
+    tool: "archive_workspace",
+    input: { workspaceId: "wks_mock_presentation" },
+    result: {
+      workspaceId: "wks_mock_presentation",
+      archivedAgentIds: ["agt_mock_greeting"],
+      removedDirectory: false,
+    },
+  },
+];
+
+function shouldEmitProviderSubagents(prompt: AgentPromptInput): boolean {
+  return /emit\s+synthetic\s+provider\s+subagents/i.test(promptToText(prompt));
+}
+
+function shouldEmitTaskProgress(prompt: AgentPromptInput): boolean {
+  return /emit\s+synthetic\s+task\s+progress/i.test(promptToText(prompt));
+}
+
+const TASK_PROGRESS_TASKS = ["Mock inventory alpha", "Mock inventory beta"];
+// One snapshot per provider task update: both pending, then each in progress and completed.
+const TASK_PROGRESS_STEPS: ReadonlyArray<ReadonlyArray<"pending" | "in_progress" | "completed">> = [
+  ["pending", "pending"],
+  ["in_progress", "pending"],
+  ["completed", "in_progress"],
+  ["completed", "completed"],
+];
+
 function shouldEmitTurnFailure(prompt: AgentPromptInput): boolean {
   return /emit\s+(?:a\s+)?synthetic\s+turn\s+failure/i.test(promptToText(prompt));
 }
@@ -271,6 +387,10 @@ function parseSteeringReplayShape(prompt: AgentPromptInput): SteeringReplayShape
     promptToText(prompt),
   );
   return match?.[1] === "claude" || match?.[1] === "codex" ? match[1] : null;
+}
+
+function parseSyntheticReply(prompt: AgentPromptInput): string | null {
+  return /emit\s+(?:a\s+)?synthetic\s+reply\s+(\w+)/i.exec(promptToText(prompt))?.[1] ?? null;
 }
 
 function parseSettledAssistantImageMarkdown(prompt: AgentPromptInput): string | null {
@@ -379,6 +499,7 @@ function resolveModelProfile(modelId: string | null | undefined): {
   durationMs: number;
   intervalMs: number;
   burst: BurstProfile | null;
+  keepsHistory: boolean;
 } {
   const model = MODELS.find((entry) => entry.id === modelId) ?? MODELS[0];
   const metadata = model.metadata ?? {};
@@ -400,6 +521,7 @@ function resolveModelProfile(modelId: string | null | undefined): {
             gapMs: typeof metadata.burstGapMs === "number" ? metadata.burstGapMs : 90,
           }
         : null,
+    keepsHistory: metadata.keepsHistory === true,
   };
 }
 
@@ -791,10 +913,12 @@ export class MockLoadTestAgentSession implements AgentSession {
   readonly id: string;
 
   private readonly listeners = new Set<(event: AgentStreamEvent) => void>();
-  private readonly history: AgentStreamEvent[] = [];
+  private readonly history: AgentStreamEvent[];
   private readonly logger?: Logger;
   private activeTurn: ActiveTurn | null = null;
   private pendingPermissions = new Map<string, AgentPermissionRequest>();
+  /** Plan text by request id, for pending plans that record their outcome in the transcript. */
+  private readonly recordedPlans = new Map<string, string>();
   private modeId: string | null;
   private modelId: string | null;
   private readonly assistantResponse: string | null;
@@ -810,6 +934,7 @@ export class MockLoadTestAgentSession implements AgentSession {
     this.logger = options.logger;
     this.modeId = options.config.modeId ?? MOCK_LOAD_TEST_MODE_ID;
     this.modelId = options.config.model ?? MOCK_LOAD_TEST_DEFAULT_MODEL_ID;
+    this.history = resolveModelProfile(this.modelId).keepsHistory ? retainedHistory(this.id) : [];
     this.assistantResponse =
       typeof options.config.featureValues?.mockAssistantResponse === "string"
         ? options.config.featureValues.mockAssistantResponse
@@ -896,6 +1021,7 @@ export class MockLoadTestAgentSession implements AgentSession {
     const questionPrompt = parseMockQuestionPrompt(prompt);
     const structuredBranchName = parseStructuredBranchNamePrompt(prompt);
     const settledAssistantImageMarkdown = parseSettledAssistantImageMarkdown(prompt);
+    const syntheticReply = parseSyntheticReply(prompt);
     const steeringReplayShape = parseSteeringReplayShape(prompt);
     const scheduleTurn = () => {
       if (shouldEmitTurnFailure(prompt)) {
@@ -913,6 +1039,16 @@ export class MockLoadTestAgentSession implements AgentSession {
         this.scheduleSettledAssistantTurn(turn, JSON.stringify(structuredBranchName));
       } else if (settledAssistantImageMarkdown) {
         this.scheduleSettledAssistantTurn(turn, settledAssistantImageMarkdown);
+      } else if (syntheticReply) {
+        this.scheduleSettledAssistantTurn(turn, syntheticReply);
+      } else if (shouldEmitProviderSubagents(prompt)) {
+        this.scheduleScriptedTurn(turn, () => this.emitProviderSubagents(turn));
+      } else if (shouldEmitTaskProgress(prompt)) {
+        this.scheduleScriptedTurn(turn, () => this.emitTaskProgress(turn));
+      } else if (shouldEmitPaseoToolCalls(prompt)) {
+        this.scheduleScriptedTurn(turn, () => this.emitPaseoToolCalls(turn));
+      } else if (shouldEmitRecordedPlanApprovalPrompt(prompt)) {
+        this.schedulePlanApprovalTurn(turn, true);
       } else if (shouldEmitPlanApprovalPrompt(prompt)) {
         this.schedulePlanApprovalTurn(turn);
       } else if (questionPrompt) {
@@ -1050,6 +1186,10 @@ export class MockLoadTestAgentSession implements AgentSession {
     this.pendingPermissions.delete(requestId);
 
     const turn = this.activeTurn;
+    const recordedPlan = this.recordedPlans.has(requestId);
+    if (recordedPlan && turn) {
+      this.emitRecordedPlan(turn.turnId, requestId, response.behavior === "allow");
+    }
     this.emit({
       type: "permission_resolved",
       provider: this.provider,
@@ -1058,7 +1198,12 @@ export class MockLoadTestAgentSession implements AgentSession {
       ...(turn ? { turnId: turn.turnId } : {}),
     });
 
-    if (turn) {
+    if (turn && recordedPlan) {
+      this.emitSettledAssistantTurn(
+        turn,
+        response.behavior === "allow" ? "Synthetic plan approved" : "Synthetic plan rejected",
+      );
+    } else if (turn) {
       this.finishTurnWithText(
         turn,
         request.kind === "question"
@@ -1103,15 +1248,19 @@ export class MockLoadTestAgentSession implements AgentSession {
   }
 
   async steerActiveTurn(
-    _prompt: AgentPromptInput,
+    prompt: AgentPromptInput,
     options: SteerActiveTurnOptions,
   ): Promise<SteerResult> {
-    if (this.activeTurn?.turnId !== options.expectedTurnId) {
+    const turn = this.activeTurn;
+    if (turn?.turnId !== options.expectedTurnId) {
       return { status: "unavailable" };
     }
     if (this.remainingSteerFailures > 0) {
       this.remainingSteerFailures -= 1;
       throw new Error("Requested mock steer transport failure");
+    }
+    if (options.clearPendingPermissions && this.recordedPlans.size > 0) {
+      this.rejectRecordedPlansForSteer(turn, prompt, options.clientMessageId);
     }
     return { status: "accepted" };
   }
@@ -1266,9 +1415,135 @@ export class MockLoadTestAgentSession implements AgentSession {
     turn.timer.unref?.();
   }
 
-  private schedulePlanApprovalTurn(turn: ActiveTurn): void {
+  /** Runs a script that emits a whole turn's items at once, then settles on its closing text. */
+  private scheduleScriptedTurn(turn: ActiveTurn, script: () => string): void {
     turn.timer = setTimeout(() => {
-      this.emitPlanApprovalTurn(turn);
+      if (this.activeTurn !== turn) {
+        return;
+      }
+      this.clearTurnTimer(turn);
+      this.emitTurnStarted(turn);
+      this.emitSettledAssistantTurn(turn, script());
+    }, 0);
+    turn.timer.unref?.();
+  }
+
+  /**
+   * A native subagent that starts one of its own, as Claude's Task tool reports them: each
+   * child has a descriptor and a transcript, and the nested one names its direct parent.
+   */
+  private emitProviderSubagents(turn: ActiveTurn): string {
+    const callId = `${turn.turnId}:task`;
+    const childId = `${turn.turnId}:subagent:child`;
+    const nestedId = `${turn.turnId}:subagent:nested`;
+    const detail: ToolCallDetail = {
+      type: "sub_agent",
+      subAgentType: "Explore",
+      description: "sentinel_child",
+    };
+    const subagent = (event: Extract<AgentStreamEvent, { type: "provider_subagent" }>["event"]) =>
+      this.emit({ type: "provider_subagent", provider: this.provider, event });
+
+    this.emitTimeline(
+      turn.turnId,
+      createToolCall({ callId, name: "Task", status: "running", detail }),
+    );
+    subagent({
+      type: "upsert",
+      id: childId,
+      title: "sentinel_child",
+      description: "Reply with the child sentinel",
+      status: "running",
+      toolCallId: callId,
+    });
+    subagent({
+      type: "timeline",
+      id: childId,
+      item: { type: "user_message", text: "Reply with exactly MOCK_CHILD_SENTINEL." },
+    });
+    subagent({
+      type: "upsert",
+      id: nestedId,
+      parentSubagentId: childId,
+      title: "nested_child",
+      description: "Reply with the nested sentinel",
+      status: "running",
+    });
+    subagent({
+      type: "timeline",
+      id: nestedId,
+      item: { type: "user_message", text: "Reply with exactly MOCK_NESTED_SENTINEL." },
+    });
+    subagent({
+      type: "timeline",
+      id: nestedId,
+      item: { type: "assistant_message", text: "MOCK_NESTED_SENTINEL" },
+    });
+    subagent({ type: "upsert", id: nestedId, status: "completed" });
+    subagent({
+      type: "timeline",
+      id: childId,
+      item: { type: "assistant_message", text: "MOCK_CHILD_SENTINEL" },
+    });
+    subagent({ type: "upsert", id: childId, status: "completed" });
+    this.emitTimeline(
+      turn.turnId,
+      createToolCall({ callId, name: "Task", status: "completed", detail }),
+    );
+    return "Synthetic provider subagents complete";
+  }
+
+  private emitTaskProgress(turn: ActiveTurn): string {
+    for (const statuses of TASK_PROGRESS_STEPS) {
+      this.emitTimeline(turn.turnId, {
+        type: "todo",
+        items: TASK_PROGRESS_TASKS.map((text, index) => ({
+          id: String(index),
+          text,
+          status: statuses[index],
+          completed: statuses[index] === "completed",
+        })),
+      });
+    }
+    return "Synthetic task progress complete";
+  }
+
+  private emitPaseoToolCalls(turn: ActiveTurn): string {
+    for (const call of PASEO_TOOL_CALLS) {
+      const callId = `${turn.turnId}:paseo:${call.tool}`;
+      const name = `paseo.${call.tool}`;
+      this.emitTimeline(
+        turn.turnId,
+        createToolCall({
+          callId,
+          name,
+          status: "running",
+          detail: { type: "unknown", input: call.input, output: null },
+        }),
+      );
+      this.emitTimeline(
+        turn.turnId,
+        createToolCall({
+          callId,
+          name,
+          status: "completed",
+          detail: {
+            type: "unknown",
+            input: call.input,
+            output: {
+              content: [{ type: "text", text: JSON.stringify(call.result) }],
+              structuredContent: call.result,
+            },
+          },
+        }),
+      );
+    }
+    return "Synthetic Paseo tool calls complete";
+  }
+
+  private schedulePlanApprovalTurn(turn: ActiveTurn, recorded = false): void {
+    turn.timer = setTimeout(() => {
+      this.emitPlanApprovalTurn(turn, recorded);
     }, 0);
     turn.timer.unref?.();
   }
@@ -1349,7 +1624,7 @@ export class MockLoadTestAgentSession implements AgentSession {
     });
   }
 
-  private emitPlanApprovalTurn(turn: ActiveTurn): void {
+  private emitPlanApprovalTurn(turn: ActiveTurn, recorded: boolean): void {
     if (this.activeTurn !== turn) {
       return;
     }
@@ -1357,6 +1632,12 @@ export class MockLoadTestAgentSession implements AgentSession {
     this.clearTurnTimer(turn);
     this.emitTurnStarted(turn);
 
+    // The (c), the quoted flag and the --- are load-bearing: they trip
+    // three different markdown-it typographer rules, and
+    // plan-card-markdown.spec.ts asserts all three render verbatim. That
+    // is the only guard against the plan card's parser prop going missing.
+    const plan =
+      '1. Add the (c) README note.\n2. Run --name="my repo".\n3. Verify ---buzz in the diff.';
     const request: AgentPermissionRequest = {
       id: `mock-plan-${turn.turnId}`,
       provider: this.provider,
@@ -1364,13 +1645,7 @@ export class MockLoadTestAgentSession implements AgentSession {
       kind: "plan",
       title: "Plan",
       description: "Review the proposed plan before implementation starts.",
-      input: {
-        // The (c), the quoted flag and the --- are load-bearing: they trip
-        // three different markdown-it typographer rules, and
-        // plan-card-markdown.spec.ts asserts all three render verbatim. That
-        // is the only guard against the plan card's parser prop going missing.
-        plan: '1. Add the (c) README note.\n2. Run --name="my repo".\n3. Verify ---buzz in the diff.',
-      },
+      input: { plan },
       actions: [
         {
           id: "implement",
@@ -1393,12 +1668,68 @@ export class MockLoadTestAgentSession implements AgentSession {
     };
 
     this.pendingPermissions.set(request.id, request);
+    if (recorded) {
+      // Reserve the proposal's place in the transcript before anything can resolve it.
+      this.recordedPlans.set(request.id, plan);
+      this.emitRecordedPlan(turn.turnId, request.id, null);
+    }
     this.emit({
       type: "permission_requested",
       provider: this.provider,
       request,
       turnId: turn.turnId,
     });
+  }
+
+  private emitRecordedPlan(turnId: string, requestId: string, approved: boolean | null): void {
+    const text = this.recordedPlans.get(requestId);
+    if (text === undefined) {
+      return;
+    }
+    this.emitTimeline(turnId, {
+      type: "tool_call",
+      callId: requestId,
+      name: "plan_approval",
+      status: approved === null ? "running" : "completed",
+      error: null,
+      detail: { type: "plan", text },
+      ...(approved === null ? {} : { metadata: { approved } }),
+    });
+    if (approved !== null) {
+      this.recordedPlans.delete(requestId);
+    }
+  }
+
+  /** A message sent while a recorded plan waits rejects the plan and is answered in the same turn. */
+  private rejectRecordedPlansForSteer(
+    turn: ActiveTurn,
+    prompt: AgentPromptInput,
+    clientMessageId: string | undefined,
+  ): void {
+    for (const requestId of Array.from(this.recordedPlans.keys())) {
+      this.pendingPermissions.delete(requestId);
+      this.emitRecordedPlan(turn.turnId, requestId, false);
+      this.emit({
+        type: "permission_resolved",
+        provider: this.provider,
+        requestId,
+        resolution: {
+          behavior: "deny",
+          message: "The user answered with a message instead of approving.",
+        },
+        turnId: turn.turnId,
+      });
+    }
+    this.emitTimeline(turn.turnId, {
+      type: "user_message",
+      text: promptToText(prompt),
+      messageId: randomUUID(),
+      ...(clientMessageId ? { clientMessageId } : {}),
+    });
+    this.scheduleSettledAssistantTurn(
+      turn,
+      parseSyntheticReply(prompt) ?? "Synthetic plan rejected by a follow-up",
+    );
   }
 
   private emitQuestionPromptTurn(
