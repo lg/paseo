@@ -102,7 +102,7 @@ test.describe("Worktree restore", () => {
     const openAgent = encodeURIComponent(`agent:${seeded.agent.id}`);
 
     await page.goto(`${workspaceRoute}?open=${openAgent}`);
-    await expect(page.getByText("Workspace archived", { exact: true })).toBeVisible({
+    await expect(page.getByTestId("workspace-recovery-action")).toBeVisible({
       timeout: 30_000,
     });
     await expect(page.getByTestId("workspace-recovery-action")).toHaveText("Restore");
@@ -242,7 +242,7 @@ test.describe("Worktree restore", () => {
 
     await page.goto(buildHostAgentDetailRoute(getServerId(), firstAgent.id, worktree.workspaceId));
 
-    await expect(page.getByText("Workspace archived", { exact: true })).toBeVisible({
+    await expect(page.getByTestId("workspace-recovery-action")).toBeVisible({
       timeout: 30_000,
     });
     await page.getByTestId("workspace-recovery-action").click();
@@ -315,7 +315,7 @@ test.describe("Worktree restore", () => {
     await expect.poll(() => fetchAgentArchivedAt(client, agent.id)).not.toBeNull();
 
     await page.goto(buildHostAgentDetailRoute(getServerId(), agent.id, agent.workspaceId));
-    await expect(page.getByText("Workspace archived", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("workspace-recovery-action")).toBeVisible();
     await expect(
       page.getByText("Restore Sample workspace to return to its agents.", { exact: true }),
     ).toBeVisible();
@@ -356,7 +356,7 @@ test.describe("Worktree restore", () => {
       await expect(page.getByTestId("workspace-recovery-error")).toHaveText(
         "The source repository needed to restore this worktree no longer exists.",
       );
-      await expect(page.getByTestId("workspace-recovery-action")).toHaveText("Retry");
+      await expect(page.getByTestId("workspace-recovery-action")).toHaveText("Restore");
       expect(existsSync(worktree.workspaceDirectory)).toBe(false);
     } finally {
       await rename(displacedProjectPath, tempRepo.path);

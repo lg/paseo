@@ -150,11 +150,11 @@ async function createCodexRestoreJourney(page: Page, client: SeedDaemonClient, i
     },
     async openArchivedWorkspace() {
       await openArchivedWorkspaceRow(page, getServerId(), created().workspaceId);
-      await expect(page.getByText("Workspace archived", { exact: true })).toBeVisible();
+      await expect(page.getByTestId("workspace-recovery-action")).toBeVisible();
     },
     async restoreWorkspace() {
       await page.getByRole("button", { name: "Restore", exact: true }).click();
-      await expect(page.getByText("Workspace archived", { exact: true })).toHaveCount(0, {
+      await expect(page.getByTestId("workspace-recovery-action")).toHaveCount(0, {
         timeout: 60_000,
       });
     },
