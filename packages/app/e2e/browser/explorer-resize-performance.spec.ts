@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "../support/fixtures";
 import { runWorkspaceActionFromCommandCenter } from "../support/helpers/command-center-workspace-actions";
+import { DEV_BUILD } from "../support/dev-build";
 
 interface DragMeasurement {
   observer: MutationObserver;
@@ -86,38 +87,39 @@ async function expectExplorerWidthSurvivesReload(page: Page, width: number): Pro
   await expect.poll(async () => (await explorer.boundingBox())?.width).toBeCloseTo(width, 0);
 }
 
-test("Explorer drag previews without rerendering panes or rewriting the shared stylesheet", async ({
-  page,
-  withWorkspace,
-}) => {
-  await page.setViewportSize({ width: 1600, height: 1000 });
-  await page.addInitScript(() => {
-    globalThis.__PASEO_RENDER_PROFILE_ENABLED__ = true;
-  });
-  const workspace = await withWorkspace();
-  await workspace.navigateTo();
-  await runWorkspaceActionFromCommandCenter(page, "Split pane right");
-  await runWorkspaceActionFromCommandCenter(page, "Split pane right");
-  await page.getByTestId("workspace-explorer-toggle").first().click();
-  await expect(page.getByTestId("workspace-explorer-sidebar")).toBeVisible();
-  // Verify that direct pane renders are being counted before resetting them.
-  expect(
-    await page.evaluate(() =>
-      Object.keys(globalThis.__PASEO_RENDER_PROFILE_REASONS__ ?? {}).some((id) =>
-        id.startsWith("SplitPaneView:"),
+test(
+  "Explorer drag previews without rerendering panes or rewriting the shared stylesheet",
+  DEV_BUILD,
+  async ({ page, withWorkspace }) => {
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await page.addInitScript(() => {
+      globalThis.__PASEO_RENDER_PROFILE_ENABLED__ = true;
+    });
+    const workspace = await withWorkspace();
+    await workspace.navigateTo();
+    await runWorkspaceActionFromCommandCenter(page, "Split pane right");
+    await runWorkspaceActionFromCommandCenter(page, "Split pane right");
+    await page.getByTestId("workspace-explorer-toggle").first().click();
+    await expect(page.getByTestId("workspace-explorer-sidebar")).toBeVisible();
+    // Verify that direct pane renders are being counted before resetting them.
+    expect(
+      await page.evaluate(() =>
+        Object.keys(globalThis.__PASEO_RENDER_PROFILE_REASONS__ ?? {}).some((id) =>
+          id.startsWith("SplitPaneView:"),
+        ),
       ),
-    ),
-  ).toBe(true);
-  // The first time the panes reach a width, the shared stylesheet can gain rules once, for style
-  // variants that had not been used yet. Cover the measured range first, there and back. The
-  // measured drags then check that dragging does not rewrite the stylesheet again.
-  await previewExplorerResize(page, -100);
-  await previewExplorerResize(page, 100);
-  const grown = await previewExplorerResize(page, -100);
-  const shrunk = await previewExplorerResize(page, 50);
-  expect(grown.stylesheetMutations).toBe(0);
-  expect(grown.paneRenders).toBe(0);
-  expect(shrunk.stylesheetMutations).toBe(0);
-  expect(shrunk.paneRenders).toBe(0);
-  await expectExplorerWidthSurvivesReload(page, shrunk.width);
-});
+    ).toBe(true);
+    // The first time the panes reach a width, the shared stylesheet can gain rules once, for style
+    // variants that had not been used yet. Cover the measured range first, there and back. The
+    // measured drags then check that dragging does not rewrite the stylesheet again.
+    await previewExplorerResize(page, -100);
+    await previewExplorerResize(page, 100);
+    const grown = await previewExplorerResize(page, -100);
+    const shrunk = await previewExplorerResize(page, 50);
+    expect(grown.stylesheetMutations).toBe(0);
+    expect(grown.paneRenders).toBe(0);
+    expect(shrunk.stylesheetMutations).toBe(0);
+    expect(shrunk.paneRenders).toBe(0);
+    await expectExplorerWidthSurvivesReload(page, shrunk.width);
+  },
+);

@@ -17,6 +17,7 @@ import {
   expectReconnectingToastGone,
   expectReconnectingToastVisible,
 } from "../support/helpers/workspace-ui";
+import { DEV_BUILD } from "../support/dev-build";
 
 interface ViewedTimelineScenario {
   client: SeedDaemonClient;
@@ -322,48 +323,53 @@ test.describe("Viewed agent timelines", () => {
     }
   });
 
-  test("a hidden retained chat stays current while rendering at most a few times a second", async ({
-    page,
-  }) => {
-    test.setTimeout(60_000);
-    const subscriptions = observeTimelineSubscriptions(page);
-    const scenario = await seedViewedTimelineScenario();
-    try {
-      await openAgent(page, scenario, scenario.firstAgentId, { recordRenders: true });
-      const composer = page.getByRole("textbox", { name: "Message agent..." });
-      await composer.fill("Unsent draft survives hidden streaming");
-      await selectAgent(page, "Second viewed chat");
-      await subscriptions.waitForSubscribedAgents([scenario.firstAgentId, scenario.secondAgentId]);
-      const hiddenCommits = await countChatCommits(page, scenario.firstAgentId);
-      expect(hiddenCommits).toBeGreaterThan(0);
-      const hiddenTurnStartedAt = Date.now();
-      await commitMessage(
-        scenario,
-        scenario.firstAgentId,
-        "Committed while the first chat is hidden.",
-      );
-      const hiddenTurnSeconds = (Date.now() - hiddenTurnStartedAt) / 1000;
-      await expect(
-        page.getByText("Committed while the first chat is hidden.", { exact: true }),
-      ).toHaveCount(0);
-      // This fork keeps hidden chats mounted instead of suspending them, and a hidden chat's
-      // stream reaches the store every 500ms. So the hidden chat renders about twice a second,
-      // where a visible one renders every frame.
-      const hiddenTurnCommits =
-        (await countChatCommits(page, scenario.firstAgentId)) - hiddenCommits;
-      expect(hiddenTurnCommits / hiddenTurnSeconds).toBeLessThan(4);
-      await selectAgent(page, "First viewed chat");
-      await expect(
-        page.getByText("Committed while the first chat is hidden.", { exact: true }),
-      ).toBeVisible();
-      await expect(page.getByText("(end of synthetic stream)", { exact: true })).toBeVisible();
-      await expect(composer).toHaveValue("Unsent draft survives hidden streaming");
-      await composer.fill("Draft edited after returning");
-      await expect(composer).toHaveValue("Draft edited after returning");
-    } finally {
-      await scenario.cleanup();
-    }
-  });
+  test(
+    "a hidden retained chat stays current while rendering at most a few times a second",
+    DEV_BUILD,
+    async ({ page }) => {
+      test.setTimeout(60_000);
+      const subscriptions = observeTimelineSubscriptions(page);
+      const scenario = await seedViewedTimelineScenario();
+      try {
+        await openAgent(page, scenario, scenario.firstAgentId, { recordRenders: true });
+        const composer = page.getByRole("textbox", { name: "Message agent..." });
+        await composer.fill("Unsent draft survives hidden streaming");
+        await selectAgent(page, "Second viewed chat");
+        await subscriptions.waitForSubscribedAgents([
+          scenario.firstAgentId,
+          scenario.secondAgentId,
+        ]);
+        const hiddenCommits = await countChatCommits(page, scenario.firstAgentId);
+        expect(hiddenCommits).toBeGreaterThan(0);
+        const hiddenTurnStartedAt = Date.now();
+        await commitMessage(
+          scenario,
+          scenario.firstAgentId,
+          "Committed while the first chat is hidden.",
+        );
+        const hiddenTurnSeconds = (Date.now() - hiddenTurnStartedAt) / 1000;
+        await expect(
+          page.getByText("Committed while the first chat is hidden.", { exact: true }),
+        ).toHaveCount(0);
+        // This fork keeps hidden chats mounted instead of suspending them, and a hidden chat's
+        // stream reaches the store every 500ms. So the hidden chat renders about twice a second,
+        // where a visible one renders every frame.
+        const hiddenTurnCommits =
+          (await countChatCommits(page, scenario.firstAgentId)) - hiddenCommits;
+        expect(hiddenTurnCommits / hiddenTurnSeconds).toBeLessThan(4);
+        await selectAgent(page, "First viewed chat");
+        await expect(
+          page.getByText("Committed while the first chat is hidden.", { exact: true }),
+        ).toBeVisible();
+        await expect(page.getByText("(end of synthetic stream)", { exact: true })).toBeVisible();
+        await expect(composer).toHaveValue("Unsent draft survives hidden streaming");
+        await composer.fill("Draft edited after returning");
+        await expect(composer).toHaveValue("Draft edited after returning");
+      } finally {
+        await scenario.cleanup();
+      }
+    },
+  );
 
   test("two visible split chats both stay current", async ({ page }) => {
     const scenario = await seedViewedTimelineScenario();

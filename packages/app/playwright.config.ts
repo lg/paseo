@@ -20,7 +20,18 @@ const baseURL =
   process.env.E2E_BASE_URL ?? `http://localhost:${process.env.E2E_METRO_PORT ?? "8081"}`;
 const relayDeploymentSpec = "**/relay-deployment-reconnect.real.spec.ts";
 
-function videoMode(): "on" | "on-first-retry" | "retain-on-failure" {
+// Outside CI Playwright records a video and a trace for every test and throws them away when the
+// test passes. E2E_NO_RECORDING=1 turns both off for runs that only need pass or fail, which takes
+// about a tenth off a full run. Rerun a failing spec without it to get the recordings.
+const recording = process.env.E2E_NO_RECORDING !== "1";
+
+function traceMode(): "off" | "on-first-retry" | "retain-on-failure" {
+  if (!recording) return "off";
+  return process.env.CI ? "on-first-retry" : "retain-on-failure";
+}
+
+function videoMode(): "off" | "on" | "on-first-retry" | "retain-on-failure" {
+  if (!recording) return "off";
   if (process.env.E2E_RECORD_VIDEO === "1") return "on";
   if (process.env.CI) return "on-first-retry";
   return "retain-on-failure";
@@ -38,10 +49,13 @@ export default defineConfig({
   fullyParallel: false,
   workers: Number(process.env.E2E_WORKERS ?? (process.env.CI ? "2" : "1")),
   retries: process.env.CI ? 1 : 0,
+  // E2E_STATIC_DIR serves an exported production build in place of Metro (global-setup.ts). The
+  // tests tagged @dev-build need what only the development build has, so that run leaves them out.
+  grepInvert: process.env.E2E_STATIC_DIR ? /@dev-build/ : undefined,
   reporter: [["list"]],
   use: {
     baseURL,
-    trace: process.env.CI ? "on-first-retry" : "retain-on-failure",
+    trace: traceMode(),
     screenshot: "only-on-failure",
     video: videoMode(),
   },
