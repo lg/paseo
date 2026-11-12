@@ -493,10 +493,12 @@ export class CheckoutSession {
 
     try {
       (await this.resolveForgeService(resolvedCwd))?.service.invalidate({ cwd: resolvedCwd });
+      // A refresh is asked for because something changed, so a load already running is too old.
       await this.workspaceGitService.getSnapshot(resolvedCwd, {
         force: true,
         includeForge: true,
         reason: "manual-refresh",
+        afterChange: true,
       });
       this.checkoutDiffManager.scheduleRefreshForCwd(resolvedCwd);
       this.host.emit({

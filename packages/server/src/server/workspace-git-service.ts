@@ -325,6 +325,12 @@ export type WorkspaceGitSnapshotOptions =
       includeForge?: boolean;
       waitFor?: "git";
       reason: string;
+      /**
+       * The caller knows the repository changed just before this call. A forced load already
+       * in flight may have read it before the change, so it is not an answer: run one more
+       * load after it. Without this, concurrent forced calls share the load in flight.
+       */
+      afterChange?: boolean;
     };
 
 interface WorkspaceGitRefreshRequest {
@@ -3135,7 +3141,7 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
       refreshWorktree: true,
       includeForge: options?.includeForge ?? true,
       reason: options?.reason ?? defaultReason,
-      queueIfBusy: false,
+      queueIfBusy: options?.force === true && options.afterChange === true,
       movedRemoteRefs: new Set(),
     };
   }

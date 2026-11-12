@@ -678,6 +678,37 @@ describe("WorkspaceGitServiceImpl", () => {
     service.dispose();
   });
 
+  test("a forced snapshot requested after a change reads the repository again", async () => {
+    // The first forced load reads the branch, then waits. The branch changes while it waits, and
+    // a request that says so arrives: it must not be answered with what the first load read.
+    const firstRead = createDeferred<CheckoutStatusGit>();
+    let branch = "main";
+    const getCheckoutStatus = vi
+      .fn(async () => createCheckoutStatus(REPO_CWD, { currentBranch: branch }))
+      .mockImplementationOnce(async () => firstRead.promise);
+    const service = createService({ getCheckoutStatus });
+
+    const first = service.getSnapshot(REPO_CWD, { force: true, reason: "first-load" });
+    await vi.waitFor(() => {
+      expect(getCheckoutStatus).toHaveBeenCalledTimes(1);
+    });
+    branch = "feature";
+    const second = service.getSnapshot(REPO_CWD, {
+      force: true,
+      reason: "after-checkout",
+      afterChange: true,
+    });
+    firstRead.resolve(createCheckoutStatus(REPO_CWD, { currentBranch: "main" }));
+
+    expect((await second).git.currentBranch).toBe("feature");
+    await first;
+    await expect(service.getSnapshot(REPO_CWD)).resolves.toMatchObject({
+      git: { currentBranch: "feature" },
+    });
+
+    service.dispose();
+  });
+
   test("bounds refresh generations and re-enqueues hot workspace successors fairly", async () => {
     const hotCwds = Array.from({ length: WORKSPACE_GIT_REFRESH_CONCURRENCY }, (_, index) =>
       path.resolve(`/tmp/hot-repo-${index}`),
