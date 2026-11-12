@@ -603,3 +603,218 @@ describe("MockLoadTestAgentClient", () => {
     }
   });
 });
+
+async function readHistory(session: {
+  streamHistory(): AsyncGenerator<AgentStreamEvent>;
+}): Promise<AgentTimelineItem[]> {
+  const items: AgentTimelineItem[] = [];
+  for await (const event of session.streamHistory()) {
+    if (event.type === "timeline") items.push(event.item);
+  }
+  return items;
+}
+
+function describeTask(task: { text: string; status?: string }): string {
+  return `${task.text}: ${task.status}`;
+}
+
+describe("MockLoadTestAgentClient scripted scenarios", () => {
+  test("replies with the text a prompt asks for", async () => {
+    const session = await new MockLoadTestAgentClient().createSession({
+      provider: "mock",
+      cwd: process.cwd(),
+      model: "e2e-fast-stream",
+    });
+
+    await expect(session.run("Emit synthetic reply SENTINEL_ONE")).resolves.toMatchObject({
+      finalText: "SENTINEL_ONE",
+      canceled: false,
+    });
+  });
+
+  test("the resumable model reads its history back after resume, other models start empty", async () => {
+    const client = new MockLoadTestAgentClient();
+    const resumedHistory = async (model: string) => {
+      const session = await client.createSession({ provider: "mock", cwd: process.cwd(), model });
+      await session.run("Emit synthetic reply SENTINEL_ONE");
+      const handle = session.describePersistence();
+      await session.close();
+      if (!handle) throw new Error("Mock session has no persistence handle");
+      return readHistory(await client.resumeSession(handle));
+    };
+
+    expect(await resumedHistory("e2e-resumable-stream")).toEqual([
+      expect.objectContaining({ type: "user_message", text: "Emit synthetic reply SENTINEL_ONE" }),
+      expect.objectContaining({ type: "assistant_message", text: "SENTINEL_ONE" }),
+    ]);
+    expect(await resumedHistory("e2e-fast-stream")).toEqual([]);
+  });
+
+  async function startRecordedPlan() {
+    const session = await new MockLoadTestAgentClient().createSession({
+      provider: "mock",
+      cwd: process.cwd(),
+      model: "e2e-fast-stream",
+    });
+    const events: AgentStreamEvent[] = [];
+    session.subscribe((event) => events.push(event));
+    const { turnId } = await session.startTurn("Emit a synthetic recorded plan approval.");
+    await vi.waitFor(() => expectSinglePermissionRequest(events));
+    const { request } = expectSinglePermissionRequest(events);
+    const planCalls = () =>
+      events.flatMap((event): AgentTimelineItem[] =>
+        event.type === "timeline" && event.item.type === "tool_call" ? [event.item] : [],
+      );
+    return { session, events, turnId, request, planCalls };
+  }
+
+  test("a recorded plan keeps one tool call that carries the button's outcome", async () => {
+    const { session, events, request, planCalls } = await startRecordedPlan();
+    expect(planCalls()).toEqual([
+      expect.objectContaining({ callId: request.id, name: "plan_approval", status: "running" }),
+    ]);
+
+    await session.respondToPermission(request.id, { behavior: "deny" });
+
+    expect(planCalls().at(-1)).toMatchObject({
+      callId: request.id,
+      status: "completed",
+      detail: { type: "plan", text: request.input?.plan },
+      metadata: { approved: false },
+    });
+    expect(events.at(-1)).toMatchObject({ type: "turn_completed" });
+    expect(session.getPendingPermissions()).toEqual([]);
+  });
+
+  test("a steer that clears permissions rejects a recorded plan and is answered", async () => {
+    const { session, events, turnId, request, planCalls } = await startRecordedPlan();
+
+    await expect(
+      session.steerActiveTurn?.("Emit synthetic reply STEER_RECEIVED", {
+        expectedTurnId: turnId,
+        clearPendingPermissions: true,
+        clientMessageId: "steer-1",
+      }),
+    ).resolves.toEqual({ status: "accepted" });
+    await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: "turn_completed" }));
+
+    expect(planCalls().at(-1)).toMatchObject({
+      callId: request.id,
+      status: "completed",
+      metadata: { approved: false },
+    });
+    expect(session.getPendingPermissions()).toEqual([]);
+    expect(await readHistory(session)).toEqual([
+      expect.objectContaining({ type: "user_message" }),
+      expect.objectContaining({ type: "tool_call", status: "running" }),
+      expect.objectContaining({ type: "tool_call", status: "completed" }),
+      expect.objectContaining({ type: "user_message", clientMessageId: "steer-1" }),
+      expect.objectContaining({ type: "assistant_message", text: "STEER_RECEIVED" }),
+    ]);
+  });
+
+  test("the plain plan approval still leaves no tool call and ignores a steer", async () => {
+    const session = await new MockLoadTestAgentClient().createSession({
+      provider: "mock",
+      cwd: process.cwd(),
+      model: "e2e-fast-stream",
+    });
+    const events: AgentStreamEvent[] = [];
+    session.subscribe((event) => events.push(event));
+    const { turnId } = await session.startTurn("Emit a synthetic plan approval.");
+    await vi.waitFor(() => expectSinglePermissionRequest(events));
+
+    await session.steerActiveTurn?.("Follow up", {
+      expectedTurnId: turnId,
+      clearPendingPermissions: true,
+    });
+
+    expect(session.getPendingPermissions()).toHaveLength(1);
+    expect(
+      events.some((event) => event.type === "timeline" && event.item.type === "tool_call"),
+    ).toBe(false);
+    await session.close();
+  });
+
+  test("reports Paseo tool calls with their arguments and MCP results", async () => {
+    const session = await new MockLoadTestAgentClient().createSession({
+      provider: "mock",
+      cwd: process.cwd(),
+      model: "e2e-fast-stream",
+    });
+
+    await session.run("Emit synthetic Paseo tool calls.");
+
+    const completed = (await readHistory(session)).flatMap((item) =>
+      item.type === "tool_call" && item.status === "completed" ? [item] : [],
+    );
+    expect(completed.map((item) => item.name)).toEqual([
+      "paseo.create_workspace",
+      "paseo.create_agent",
+      "paseo.create_schedule",
+      "paseo.create_heartbeat",
+      "paseo.send_agent_prompt",
+      "paseo.archive_workspace",
+    ]);
+    expect(completed[1]?.detail).toMatchObject({
+      type: "unknown",
+      input: { title: "Greeting child", initialPrompt: "Say hello back." },
+      output: { structuredContent: { agentId: "agt_mock_greeting" } },
+    });
+  });
+
+  test("scripts a native subagent that owns a nested one", async () => {
+    const session = await new MockLoadTestAgentClient().createSession({
+      provider: "mock",
+      cwd: process.cwd(),
+      model: "e2e-fast-stream",
+    });
+    const events: AgentStreamEvent[] = [];
+    session.subscribe((event) => events.push(event));
+
+    await session.run("Emit synthetic provider subagents.");
+
+    const subagentEvents = events.flatMap((event) =>
+      event.type === "provider_subagent" ? [event.event] : [],
+    );
+    const upserts = subagentEvents.flatMap((event) => (event.type === "upsert" ? [event] : []));
+    const [child, nested] = upserts;
+    expect(child).toMatchObject({ title: "sentinel_child", status: "running" });
+    expect(child?.parentSubagentId).toBeUndefined();
+    expect(nested).toMatchObject({ title: "nested_child", parentSubagentId: child?.id });
+    expect(upserts.slice(2).map((event) => [event.id, event.status])).toEqual([
+      [nested?.id, "completed"],
+      [child?.id, "completed"],
+    ]);
+    expect(
+      subagentEvents.flatMap((event) =>
+        event.type === "timeline" && event.item.type === "assistant_message"
+          ? [[event.id, event.item.text]]
+          : [],
+      ),
+    ).toEqual([
+      [nested?.id, "MOCK_NESTED_SENTINEL"],
+      [child?.id, "MOCK_CHILD_SENTINEL"],
+    ]);
+  });
+
+  test("moves two tasks from pending to completed one update at a time", async () => {
+    const session = await new MockLoadTestAgentClient().createSession({
+      provider: "mock",
+      cwd: process.cwd(),
+      model: "e2e-fast-stream",
+    });
+
+    await session.run("Emit synthetic task progress.");
+
+    const snapshots = (await readHistory(session)).flatMap((item) =>
+      item.type === "todo" ? [item.items.map(describeTask)] : [],
+    );
+    expect(snapshots).toEqual([
+      ["Mock inventory alpha: pending", "Mock inventory beta: pending"],
+      ["Mock inventory alpha: in_progress", "Mock inventory beta: pending"],
+      ["Mock inventory alpha: completed", "Mock inventory beta: in_progress"],
+      ["Mock inventory alpha: completed", "Mock inventory beta: completed"],
+    ]);
+  });
+});
