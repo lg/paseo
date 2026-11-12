@@ -209,6 +209,23 @@ async function expectWorkspaceMenuRows(page: Page, titles: readonly string[]) {
   }
 }
 
+/**
+ * `titles` as consecutive rows, wherever the run starts. The fork lists the workspace's own rows
+ * (archive, rename, copy) above the plugin rows.
+ */
+async function expectWorkspaceMenuRowRun(page: Page, titles: readonly string[]) {
+  const rows = compactWorkspaceMenu(page).getByRole("menuitem");
+  const first = workspaceMenuRow(page, titles[0]);
+  await expect(first).toBeVisible();
+  const start = await rows.evaluateAll(
+    (elements, target) => elements.findIndex((element) => element === target),
+    await first.elementHandle(),
+  );
+  for (const [index, title] of titles.entries()) {
+    await expect(rows.nth(start + index)).toHaveAccessibleName(title);
+  }
+}
+
 async function chooseInWorkspaceMenu(page: Page, title: string) {
   await workspaceMenuRow(page, title).click();
 }
@@ -578,13 +595,13 @@ export async function withButtonShowcase(
       useCompactWorkspaceMenu: () =>
         test.step("compact workspace menu carries header buttons with their actions, menus, and content", async () => {
           await openCompactWorkspaceMenu(page);
-          await expectWorkspaceMenuRows(page, [
+          await expectWorkspaceMenuRowRun(page, [
+            "Copy path",
             "Deploy application",
             "Header checks",
             "Header status",
             "Open deployment logs",
             "Production locked",
-            "Copy workspace path",
           ]);
           await expect(workspaceMenuRow(page, "Production locked")).toBeDisabled();
           // Deploy lost its label to "Use icon-only header" and logs never had one; rows read titles.
