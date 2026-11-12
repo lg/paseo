@@ -18,7 +18,7 @@ export default defineConfig({
           url: "http://127.0.0.1:8188/index.json",
         },
         {
-          command: "npm run build && npm run preview -- --host 127.0.0.1 --port 8187 --strictPort",
+          command: "bun run build && bun run preview --host 127.0.0.1 --port 8187 --strictPort",
           url: new URL("/logo.svg", baseURL).href,
           stdout: "pipe",
           env: {
