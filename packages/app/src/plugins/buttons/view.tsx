@@ -345,8 +345,9 @@ function ButtonControl({ view }: { view: ButtonView }) {
       compactMode="sheet"
       open={entry.open}
       onOpenChange={setOpen}
-      // A popover button opens the plugin's own view, which a native menu can't hold.
-      native={button.behavior.kind !== "popover"}
+      // A popover button opens the plugin's own view, which a native menu can't hold. A menu
+      // button is native only where native menus exist, which is the default.
+      native={button.behavior.kind === "popover" ? false : undefined}
     >
       <Tooltip enabledOnMobile={false}>
         <TooltipTrigger asChild>{trigger}</TooltipTrigger>
