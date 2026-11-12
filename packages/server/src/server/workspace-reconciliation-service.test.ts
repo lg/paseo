@@ -573,7 +573,9 @@ describe("WorkspaceReconciliationService", () => {
         allArchived: boolean;
         workerMessages: number;
       };
-      expect(blockingMs).toBeLessThan(20);
+      // The longest block measured 24 ms on a Ryzen 5950X during the parallel unit pass, over
+      // the earlier 20 ms bound. A scan that did not yield would block for seconds.
+      expect(blockingMs).toBeLessThan(60);
       expect(filesystemRequests).toBe(20001);
       expect(changesApplied).toBe(20000);
       expect(allArchived).toBe(true);
@@ -1227,6 +1229,7 @@ describe("WorkspaceReconciliationService", () => {
       background: false,
       title: null,
       pinnedAt: null,
+      snooze: null,
       branch: null,
       worktreeRoot: null,
       baseBranch: null,
