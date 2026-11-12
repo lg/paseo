@@ -209,6 +209,11 @@ async function runSingleTest(testFile: string): Promise<TestOutcome> {
           PASEO_LOCAL_SPEECH_AUTO_DOWNLOAD: testEnvDefaults.PASEO_LOCAL_SPEECH_AUTO_DOWNLOAD,
           PASEO_DICTATION_ENABLED: testEnvDefaults.PASEO_DICTATION_ENABLED,
           PASEO_VOICE_MODE_ENABLED: testEnvDefaults.PASEO_VOICE_MODE_ENABLED,
+          // Tests that turn the relay on must not dial the hosted one unless the run opts in to
+          // outside services. Nothing listens on the discard port.
+          ...(process.env.PASEO_TEST_EXTERNAL_SERVICES === "1"
+            ? { PASEO_TEST_EXTERNAL_SERVICES: "1" }
+            : { PASEO_RELAY_ENDPOINT: "127.0.0.1:9" }),
         },
         stdio: ["ignore", "pipe", "pipe"],
       });
