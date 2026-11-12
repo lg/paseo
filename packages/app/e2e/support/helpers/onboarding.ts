@@ -8,6 +8,11 @@ import { addProjectFlow, addProjectFlowInput, chooseAddProjectMethod } from "./a
 import { connectDaemonClient } from "./daemon-client-loader";
 import { buildCreateAgentPreferences, buildSeededHost } from "./daemon-registry";
 import { startIsolatedHostDaemon, type IsolatedHostDaemonOptions } from "./isolated-host-daemon";
+import {
+  newWorkspaceMenuProjectButton,
+  openNewWorkspaceMenu,
+  waitForSidebarHydration,
+} from "./workspace-ui";
 
 /** Points a fresh browser profile at one host, with no first-run record and no app settings. */
 export async function openAppAsNewUser(
@@ -128,6 +133,26 @@ export async function addProjectFromSetup(page: Page, projectPath: string): Prom
   await expect(addProjectFlow(page)).toHaveCount(0, { timeout: 30_000 });
 }
 
+/**
+ * The fork's sidebar has no project rows. An added project is a button in the `+` menu at the top
+ * of the sidebar, so setup has to be closed before calling this.
+ */
+export async function expectProjectsInNewWorkspaceMenu(
+  page: Page,
+  projects: { listed: readonly string[]; missing?: readonly string[] },
+): Promise<void> {
+  await waitForSidebarHydration(page);
+  const menu = await openNewWorkspaceMenu(page);
+  for (const name of projects.listed) {
+    await expect(newWorkspaceMenuProjectButton(menu, name)).toBeVisible({ timeout: 60_000 });
+  }
+  for (const name of projects.missing ?? []) {
+    await expect(newWorkspaceMenuProjectButton(menu, name)).toHaveCount(0);
+  }
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+}
+
 export async function showSetupAgainFromSettings(page: Page): Promise<void> {
   await page.locator('[data-testid="sidebar-settings"]:visible').first().click();
   await page.getByRole("button", { name: "Show setup again", exact: true }).click();
@@ -211,7 +236,10 @@ export async function startSetupHost(
   const claudeConfigDir = await seedClaudeHistory(options.claudeSessionsIn ?? []);
   const home = await mkdtemp(path.join(tmpdir(), "paseo-onboarding-home-"));
   const daemon = await startIsolatedHostDaemon(serverId, {
-    config: claudeOnlyConfig({ withBrokenProvider: options.withBrokenProvider ?? false }),
+    config: claudeOnlyConfig({
+      withBrokenProvider: options.withBrokenProvider ?? false,
+      claudeCommand: options.claudeSessionsIn ? await writeClaudeStub(home) : null,
+    }),
     environment: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: claudeConfigDir },
     mutableRelay: options.mutableRelay,
   });
@@ -249,7 +277,18 @@ async function seedClaudeHistory(cwds: readonly string[]): Promise<string> {
   return configDir;
 }
 
-function claudeOnlyConfig(options: { withBrokenProvider: boolean }) {
+/**
+ * A `claude` that exits at once. Test daemons start with real providers off, and suggestions only
+ * come from enabled providers. Claude's history is read from files, so the stub keeps the provider
+ * on without starting the real CLI or reaching its service.
+ */
+async function writeClaudeStub(directory: string): Promise<string> {
+  const stub = path.join(directory, "claude-stub");
+  await writeFile(stub, `#!${process.execPath}\nprocess.exit(1);\n`, { mode: 0o700 });
+  return stub;
+}
+
+function claudeOnlyConfig(options: { withBrokenProvider: boolean; claudeCommand: string | null }) {
   const brokenProvider = {
     "broken-acp": {
       extends: "acp",
@@ -260,6 +299,14 @@ function claudeOnlyConfig(options: { withBrokenProvider: boolean }) {
   return {
     agents: {
       providers: {
+        ...(options.claudeCommand
+          ? {
+              claude: {
+                enabled: true,
+                command: { mode: "replace", argv: [options.claudeCommand] },
+              },
+            }
+          : {}),
         codex: { enabled: false },
         copilot: { enabled: false },
         omp: { enabled: false },

@@ -136,6 +136,10 @@ const FOOTER_GEOMETRY_TOLERANCE = 0.01;
  * together at the end.
  */
 export async function expectFooterIconRow(page: Page): Promise<void> {
+  // The snapshot below is read once, so the row has to be there first.
+  for (const testID of FOOTER_ICON_TEST_IDS) {
+    await expect(page.locator(`[data-testid="${testID}"]:visible`)).toHaveCount(1);
+  }
   // Read one browser-frame snapshot: the compact drawer can translate between separate RPCs.
   const boxes = await page
     .locator(FOOTER_ICON_TEST_IDS.map((testID) => `[data-testid="${testID}"]:visible`).join(","))
@@ -180,7 +184,8 @@ export async function hoverFooterAddProject(page: Page): Promise<void> {
   await page.locator('[data-testid="sidebar-add-project"]:visible').hover();
   const tooltip = page.getByTestId("sidebar-add-project-tooltip");
   await expect(tooltip.getByText("Add project", { exact: true })).toBeVisible();
-  await expect(tooltip.getByText("Ctrl+O", { exact: true })).toBeVisible();
+  const shortcut = process.platform === "darwin" ? "⌘O" : "Ctrl+O";
+  await expect(tooltip.getByText(shortcut, { exact: true })).toBeVisible();
 }
 
 export async function openCompactSidebar(page: Page): Promise<void> {
