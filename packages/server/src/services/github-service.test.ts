@@ -996,8 +996,9 @@ describe("ForgeService", () => {
 
     now = EXPECTED_GITHUB_SLOW_POLL_MS;
     await vi.advanceTimersByTimeAsync(EXPECTED_GITHUB_SLOW_POLL_MS - EXPECTED_GITHUB_FAST_POLL_MS);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(currentPullRequestStatusCalls(runner.calls)).toHaveLength(2);
+    // The poll looks up the repository's host with a real git process before it calls gh, so
+    // it finishes on the real clock. Wait for it instead of assuming it is already done.
+    await vi.waitFor(() => expect(currentPullRequestStatusCalls(runner.calls)).toHaveLength(2));
     expect(reads.map((read) => read.reason)).toEqual([undefined, "self-heal-github"]);
 
     subscription?.unsubscribe();
