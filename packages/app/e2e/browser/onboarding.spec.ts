@@ -5,6 +5,7 @@ import { expect, metroTest as test } from "../support/fixtures";
 import {
   addProjectFromSetup,
   continueSetup,
+  expectProjectsInNewWorkspaceMenu,
   expectSetupStep,
   finishSetup,
   goToSetupStep,
@@ -90,11 +91,7 @@ test("a new user is walked through setup once", async ({ page }, testInfo) => {
     await test.step("Skip setup closes it for good", async () => {
       await skipSetup(page);
       await page.reload();
-      await expect(
-        page.locator('[data-testid^="sidebar-project-row-"]').filter({
-          hasText: path.basename(repo.path),
-        }),
-      ).toBeVisible({ timeout: 60_000 });
+      await expectProjectsInNewWorkspaceMenu(page, { listed: [path.basename(repo.path)] });
       await expect(setupModal(page)).toHaveCount(0);
     });
   } finally {
@@ -299,12 +296,8 @@ test("setup suggests the repos the user already ran agents in", async ({ page },
       await projectSuggestion(page, scratchName).click();
       await setupPrimaryButton(page, "Continue").click();
       await expectSetupStep(page, "Let agents use Paseo");
-      await expect(
-        page.locator('[data-testid^="sidebar-project-row-"]').filter({ hasText: repoName }),
-      ).toBeVisible({ timeout: 60_000 });
-      await expect(
-        page.locator('[data-testid^="sidebar-project-row-"]').filter({ hasText: scratchName }),
-      ).toHaveCount(0);
+      await skipSetup(page);
+      await expectProjectsInNewWorkspaceMenu(page, { listed: [repoName], missing: [scratchName] });
     });
   } finally {
     await host.close();

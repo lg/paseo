@@ -128,9 +128,11 @@ test.describe("Sidebar footer rows in Appearance settings", () => {
       await expectFooterSeparator(page, true);
     });
 
-    await test.step("hiding Sync removes its row and the separator", async () => {
+    await test.step("hiding every footer row removes Sync and the separator", async () => {
       await openSidebarNavSettings(page);
       await setFooterItemVisible(page, syncKey, false);
+      // The broken item renders nothing, but it counts as a row until it is turned off.
+      await setFooterItemVisible(page, brokenKey, false);
       await expectFooterSettingsKeys(page, [syncKey, brokenKey]);
       await leaveSettings(page);
       await expectFooterItemHidden(page, syncKey);
