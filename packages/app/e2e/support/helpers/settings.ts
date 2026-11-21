@@ -872,13 +872,15 @@ export async function captureCompactSidebarReturn(page: Page, returnAction: () =
 }
 
 export async function captureCompactSidebarContext(page: Page) {
-  const sidebar = await page.getByTestId("sidebar-project-workspace-list-scroll").elementHandle();
+  const sidebar = await page.getByTestId("sidebar-status-list-scroll").elementHandle();
   if (!sidebar) throw new Error("Open sidebar has no workspace list");
   await expect
     .poll(() => sidebar.evaluate((el) => el.scrollHeight - el.clientHeight))
     .toBeGreaterThan(0);
+  // Halfway, not the end: the fork's list grows by the height of the drawers pinned under it, so
+  // the end moves when a drawer does and would clamp the offset.
   const offset = await sidebar.evaluate((el) => {
-    el.scrollTop = el.scrollHeight;
+    el.scrollTop = Math.floor((el.scrollHeight - el.clientHeight) / 2);
     return el.scrollTop;
   });
   expect(offset).toBeGreaterThan(0);

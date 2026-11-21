@@ -72,8 +72,9 @@ async function selectTheme(page: Page, name: string) {
   await expect(theme).toBeChecked();
 }
 
-async function expectTimestampContrast(row: Locator) {
-  const timestamp = row.getByTestId("sidebar-workspace-timestamp");
+// The fork's rows show no timestamp, so the title stands for the row's text.
+async function expectTitleContrast(row: Locator) {
+  const timestamp = row.locator('[data-testid^="sidebar-workspace-title-"]');
   await expect(timestamp).toBeVisible();
   const hex = (rgb: string) =>
     `#${rgb
@@ -86,7 +87,7 @@ async function expectTimestampContrast(row: Locator) {
   expect(contrastRatio(hex(background), hex(foreground))).toBeGreaterThanOrEqual(2.5);
 }
 
-test("keeps plugin workspace timestamps readable on state surfaces and honors overrides", async ({
+test("keeps plugin workspace rows readable on state surfaces and honors overrides", async ({
   page,
 }) => {
   const directory = await mkdtemp(path.join(tmpdir(), "paseo-plugin-theme-state-"));
@@ -119,19 +120,15 @@ test("keeps plugin workspace timestamps readable on state surfaces and honors ov
     await expect(selectedRow).toHaveAttribute("aria-selected", "true", { timeout: 30_000 });
     await page.mouse.move(0, 0);
     await expect(selectedRow).toHaveCSS("background-color", "rgb(33, 58, 66)");
-    await expectTimestampContrast(selectedRow);
+    await expectTitleContrast(selectedRow);
     await hoveredRow.hover();
     await expect(hoveredRow).toHaveCSS("background-color", "rgb(19, 50, 60)");
-    await expectTimestampContrast(hoveredRow);
+    await expectTitleContrast(hoveredRow);
 
     await selectTheme(page, "Solarized Dark Custom");
     await openAgentRoute(page, selected);
     await page.mouse.move(0, 0);
     await expect(selectedRow).toHaveCSS("background-color", "rgb(51, 68, 85)");
-    await expect(selectedRow.getByTestId("sidebar-workspace-timestamp")).toHaveCSS(
-      "color",
-      "rgb(221, 238, 255)",
-    );
   } finally {
     await client.removePlugin(PLUGIN_ID).catch(() => undefined);
     await client

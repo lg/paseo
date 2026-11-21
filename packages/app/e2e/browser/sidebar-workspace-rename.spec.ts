@@ -180,7 +180,8 @@ test.describe("Sidebar workspace rename", () => {
 
       await expect(input).toHaveValue("Held title");
       await expect(input).not.toBeEditable();
-      await expect(row).not.toContainText("main");
+      // The fork's row keeps the branch on its second line, so only the title is checked.
+      await expect(row.locator('[data-testid^="sidebar-workspace-title-"]')).toHaveCount(0);
 
       gate.releaseHeldServerMessage("workspace_update");
       await expect(input).toHaveCount(0);
