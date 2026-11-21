@@ -1,12 +1,15 @@
 import { useMemo } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { DiffDocumentWorkspaceCacheProvider } from "@/git/diff-document/workspace-cache";
+import { SheetPaneHostProvider, type SheetPaneHost } from "@/screens/workspace/sheet-pane";
 import {
   buildWorkspacePaneContentModel,
   WorkspacePaneContent,
 } from "@/screens/workspace/workspace-pane-content";
-import type { WorkspaceTabTarget } from "@/workspace-tabs/model";
+import { buildWorkspaceTabPersistenceKey, type WorkspaceTabTarget } from "@/workspace-tabs/model";
 import { buildDeterministicWorkspaceTabId } from "@/workspace-tabs/identity";
+import { WorkspaceFocusProvider } from "@/workspace/focus";
 
 const noop = () => {};
 
@@ -43,15 +46,51 @@ export function ArchivedWorkspaceAgentView({
       onOpenImportSheet: noop,
     });
   }, [agentId, serverId, workspaceId]);
+  // The agent pane's tracks open their rows as sheets and need a host for them. The workspace
+  // screen mounts its providers around the workspace's layout, which an archived workspace
+  // never reaches, so this view mounts the same ones (WorkspaceContentProviders there).
+  const workspaceKey = useMemo(
+    () => buildWorkspaceTabPersistenceKey({ serverId, workspaceId }),
+    [serverId, workspaceId],
+  );
+  const sheetPaneHost = useMemo<SheetPaneHost | null>(() => {
+    if (!workspaceKey) return null;
+    return {
+      workspaceKey,
+      serverId,
+      workspaceId,
+      isWorkspaceFocused: isRouteFocused,
+      buildContent: (tab, closeCurrentTab) =>
+        buildWorkspacePaneContentModel({
+          tab,
+          normalizedServerId: serverId,
+          normalizedWorkspaceId: workspaceId,
+          host: "sheet",
+          onOpenTab: noop,
+          onOpenPreferredTarget: noop,
+          onCloseCurrentTab: closeCurrentTab,
+          onRetargetCurrentTab: noop,
+          onSetCurrentTabState: noop,
+          onOpenWorkspaceFile: noop,
+          onOpenImportSheet: noop,
+        }),
+    };
+  }, [isRouteFocused, serverId, workspaceId, workspaceKey]);
 
   return (
-    <View style={styles.pane} testID="archived-workspace-agent-view">
-      <WorkspacePaneContent
-        content={content}
-        isWorkspaceFocused={isRouteFocused}
-        isPaneFocused={true}
-      />
-    </View>
+    <WorkspaceFocusProvider workspaceKey={workspaceKey}>
+      <DiffDocumentWorkspaceCacheProvider>
+        <SheetPaneHostProvider value={sheetPaneHost}>
+          <View style={styles.pane} testID="archived-workspace-agent-view">
+            <WorkspacePaneContent
+              content={content}
+              isWorkspaceFocused={isRouteFocused}
+              isPaneFocused={true}
+            />
+          </View>
+        </SheetPaneHostProvider>
+      </DiffDocumentWorkspaceCacheProvider>
+    </WorkspaceFocusProvider>
   );
 }
 
