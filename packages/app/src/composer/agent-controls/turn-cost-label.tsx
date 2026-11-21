@@ -5,7 +5,6 @@ import { useTranslation } from "react-i18next";
 import { getClaudeModelRates } from "@getpaseo/protocol/claude-pricing";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { FAST_MODE_FEATURE_ID } from "@/agent-controls/policy";
-import { isFeatureActive } from "@/composer/agent-controls/utils";
 import { resolveCostDisplay } from "@/composer/agent-controls/turn-cost-model";
 import { useSessionStore } from "@/stores/session-store";
 
@@ -98,9 +97,7 @@ export function TurnCostLabel({ serverId, agentId }: { serverId: string; agentId
         turnCostUsd: agent?.lastUsage?.turnCostUsd ?? 0,
         sessionCostUsd: agent?.lastUsage?.sessionCostUsd ?? 0,
         model: agent?.runtimeInfo?.model ?? agent?.model ?? null,
-        isFastModeOn: (agent?.features ?? []).some(
-          (feature) => feature.id === FAST_MODE_FEATURE_ID && isFeatureActive(feature),
-        ),
+        isFastModeOn: agent?.options?.[FAST_MODE_FEATURE_ID] === true,
       };
     }),
   );

@@ -86,7 +86,7 @@ MCP 不提供解除 Agent 父子关系的工具。解除关系是用户在应用
 | `get_agent_status`   | 返回 Agent 的最新快照。                                                                                                                                                                                                          |
 | `list_agents`        | 以精简元数据列出最近的 Agent；`includeBackground: true` 会包含后台工作。                                                                                                                                                         |
 | `cancel_agent`       | 中止 Agent 当前的运行，但保留该 Agent。                                                                                                                                                                                          |
-| `archive_agent`      | 软删除 Agent，并把它从活动列表中移除。Agent 归档自己时，如果工作区里已没有其他 Agent 或终端，会一并归档该工作区。已置顶的工作区和有未提交或未推送改动的 worktree 会保留。 |
+| `archive_agent`      | 软删除 Agent，并把它从活动列表中移除。Agent 归档自己时，如果工作区里已没有其他 Agent 或终端，会一并归档该工作区。已置顶的工作区和有未提交或未推送改动的 worktree 会保留。                                                        |
 | `kill_agent`         | 永久终止 Agent 会话。                                                                                                                                                                                                            |
 | `update_agent`       | 更新 Agent 的名称、标签或运行时设置，例如模式、模型、思考选项和功能。                                                                                                                                                            |
 | `get_agent_activity` | 以整理后的摘要返回 Agent 最近的时间线条目。                                                                                                                                                                                      |

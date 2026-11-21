@@ -4489,9 +4489,9 @@ export class Session {
     request: Extract<SessionInboundMessage, { type: "workspace.archived.count.request" }>,
   ): Promise<void> {
     const [workspaces, projects, agents] = await Promise.all([
-      this.workspaceRegistry.list(),
+      this.workspaceRegistry.listAll(),
       this.projectRegistry.list(),
-      this.agentStorage.list(),
+      this.agentStorage.listAll(),
     ]);
     this.emit({
       type: "workspace.archived.count.response",
@@ -4506,9 +4506,9 @@ export class Session {
     request: Extract<SessionInboundMessage, { type: "workspace.archived.list.request" }>,
   ): Promise<void> {
     const [workspaces, projects, agents] = await Promise.all([
-      this.workspaceRegistry.list(),
+      this.workspaceRegistry.listAll(),
       this.projectRegistry.list(),
-      this.agentStorage.list(),
+      this.agentStorage.listAll(),
     ]);
     const archived = selectArchivedWorkspaces({ workspaces, projects, agents });
     const page = archived.slice(0, request.limit);
@@ -9599,18 +9599,22 @@ function sessionEventCategory(message: SessionOutboundMessage): SessionEventSubs
     case "schedule.update":
       return message.type;
     case "status":
-      switch (message.payload.status) {
-        case "server_info":
-          return "status.server_info";
-        case "daemon_config_changed":
-          return "status.daemon_config_changed";
-        case "plugin_catalog_changed":
-          return "status.plugin_catalog_changed";
-        case "plugin_settings_changed":
-          return "status.plugin_settings_changed";
-        default:
-          return null;
-      }
+      return statusEventCategory(message.payload.status);
+    default:
+      return null;
+  }
+}
+
+function statusEventCategory(status: string): SessionEventSubscription | null {
+  switch (status) {
+    case "server_info":
+      return "status.server_info";
+    case "daemon_config_changed":
+      return "status.daemon_config_changed";
+    case "plugin_catalog_changed":
+      return "status.plugin_catalog_changed";
+    case "plugin_settings_changed":
+      return "status.plugin_settings_changed";
     default:
       return null;
   }

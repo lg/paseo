@@ -576,9 +576,6 @@ It must resolve inside that directory to a regular file that passes the shared S
 (see [Plugin icons](#plugin-icons)). Paseo reads and validates the file when the plugin starts; the
 string is never inline SVG or a URL.
 
-
-
-
 ## Replace sidebar content
 
 The sidebar view slot is global across hosts, while header and footer contributions retain their
