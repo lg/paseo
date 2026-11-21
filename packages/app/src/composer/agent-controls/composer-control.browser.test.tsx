@@ -86,7 +86,8 @@ describe("ComposerControls", () => {
     const onChange = vi.fn();
     renderControls([{ ...base, type: "toggle", value: true, onChange }]);
     fireEvent.click(screen.getByRole("button", { name: /^Context$/ }));
-    expect(onChange).toHaveBeenCalledWith(false);
+    // The second argument reports why a change was refused, which the bolt shows as a bubble.
+    expect(onChange).toHaveBeenCalledWith(false, expect.any(Function));
   });
 
   it("lists a toggle as On or Off in the sheet", () => {
