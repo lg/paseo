@@ -4,6 +4,7 @@ import {
   NotGitRepoError,
 } from "../utils/checkout-git.js";
 import { runGitCommand } from "../utils/run-git-command.js";
+import { DiffReadError } from "./diff/git.js";
 
 export const READ_ONLY_GIT_ENV = {
   GIT_OPTIONAL_LOCKS: "0",
@@ -30,7 +31,11 @@ export async function resolveCheckoutGitDir(cwd: string): Promise<string | null>
 }
 
 export function toCheckoutError(error: unknown): CheckoutErrorPayload {
-  if (error instanceof NotGitRepoError) {
+  // The diff engine has its own error for a folder outside any repository.
+  if (
+    error instanceof NotGitRepoError ||
+    (error instanceof DiffReadError && error.code === "NOT_GIT_REPO")
+  ) {
     return { code: "NOT_GIT_REPO", message: error.message };
   }
   if (error instanceof MergeConflictError) {
