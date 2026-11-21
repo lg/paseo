@@ -339,9 +339,10 @@ test.each(["worktree", "index", "rev"] as const)(
 test.skipIf(process.platform === "win32")(
   "comparison roots preserve trailing folder spaces",
   async () => {
-    const root = await mkdtemp(join(tmpdir(), "diff-space-"));
+    const { mkdir, realpath } = await import("node:fs/promises");
+    // Git reports the resolved path, and macOS's temp folder sits behind a symlink.
+    const root = await realpath(await mkdtemp(join(tmpdir(), "diff-space-")));
     const cwd = join(root, "repo ");
-    const { mkdir } = await import("node:fs/promises");
     await mkdir(cwd);
     try {
       execFileSync("git", ["init", "-b", "main"], { cwd });
