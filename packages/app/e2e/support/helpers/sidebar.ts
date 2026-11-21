@@ -74,7 +74,7 @@ export async function focusWorkspaceRowWithKeyboard(
 }
 
 export async function scrollWorkspaceList(page: Page): Promise<void> {
-  const list = page.getByTestId("sidebar-project-workspace-list-scroll");
+  const list = page.getByTestId("sidebar-status-list-scroll");
   const before = await list.evaluate((element) => element.scrollTop);
   await list.evaluate((element) =>
     element.scrollBy({ top: element.scrollTop > 0 ? -40 : 40, behavior: "instant" }),

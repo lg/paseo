@@ -162,10 +162,9 @@ test.describe("Pin workspace shortcut", () => {
         await expect(pinnedSection(page)).toBeVisible({ timeout: 10_000 });
         expect(gate.sentCount()).toBe(3);
 
+        // A collapsed Pinned section still lists the row of the workspace you are on.
         await page.getByTestId("sidebar-pinned-section-header").click();
-        await expect(workspaceRow(page, workspace.workspaceId)).toHaveCount(0, {
-          timeout: 10_000,
-        });
+        await expect(workspaceRow(page, workspace.workspaceId)).toHaveCount(1);
 
         await page.keyboard.press(PIN_SHORTCUT);
         await expect(pinnedSection(page)).toHaveCount(0, { timeout: 10_000 });
