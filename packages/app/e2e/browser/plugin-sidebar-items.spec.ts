@@ -186,7 +186,7 @@ test.describe("Plugin sidebar items", () => {
 
     await test.step("scrolling navigation reaches its last row without moving workspaces", async () => {
       const before = await boxOf(workspace);
-      await visibleTestId(page, "sidebar-global-new-workspace").hover();
+      await visibleTestId(page, "sidebar-nav-scroll").hover();
       await page.mouse.wheel(0, 800);
       await expect(botRow(page, "status")).toBeInViewport({ ratio: 1 });
       await expect(workspace).toBeInViewport({ ratio: 1 });
