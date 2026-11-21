@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
-import { copyFile, mkdir, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { TestInfo } from "@playwright/test";
@@ -15,10 +15,6 @@ import {
 } from "../support/helpers/new-workspace";
 import { createTempDirectory, createTempGitRepo } from "../support/helpers/workspace";
 
-const SCREENSHOT_DIRECTORY = path.join(
-  process.env.HOME ?? tmpdir(),
-  ".paseo/plans/import-session-ux",
-);
 const claudeConfigDirectory = mkdtempSync(path.join(tmpdir(), "paseo-import-flow-claude-"));
 const claudeStub = path.join(
   mkdtempSync(path.join(tmpdir(), "paseo-import-flow-stub-")),
@@ -70,7 +66,6 @@ let client: Awaited<ReturnType<typeof connectNewWorkspaceDaemonClient>>;
 test.setTimeout(120_000);
 
 test.beforeAll(async () => {
-  await mkdir(SCREENSHOT_DIRECTORY, { recursive: true });
   const repo = await createTempGitRepo("isf-", {
     originUrl: "https://github.com/paseo-e2e/import-session-fixture.git",
   });
@@ -379,9 +374,8 @@ test("large import lists keep mounted rows bounded and remain scrollable", async
 });
 
 async function capture(page: Page, testInfo: TestInfo, name: string): Promise<void> {
-  const outputPath = testInfo.outputPath(name);
-  await page.screenshot({ path: outputPath, fullPage: true });
-  await copyFile(outputPath, path.join(SCREENSHOT_DIRECTORY, name));
+  // Kept with the test's output. Upstream also copies them into ~/.paseo/plans.
+  await page.screenshot({ path: testInfo.outputPath(name), fullPage: true });
 }
 
 async function seedClaudeSessions(input: {
