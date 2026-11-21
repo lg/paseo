@@ -103,7 +103,8 @@ export async function withComposerToolsExample(
         test.step(`type "${text}" and put the cursor after ${cursorAfter} characters`, async () => {
           const input = prompt(page);
           await input.fill(text);
-          await input.press("Home");
+          // Home does not move the cursor in a macOS text field.
+          await input.press(process.platform === "darwin" ? "Meta+ArrowLeft" : "Home");
           for (let index = 0; index < cursorAfter; index += 1) await input.press("ArrowRight");
         }),
       insertChecklistFromPanel: () =>

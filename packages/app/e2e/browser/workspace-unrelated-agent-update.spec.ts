@@ -1,4 +1,5 @@
 import { test, expect } from "../support/fixtures";
+import { DEV_BUILD } from "../support/dev-build";
 import { openAgentRoute } from "../support/helpers/mock-agent";
 import {
   readReactRenders,
@@ -28,7 +29,8 @@ test.describe("Updates to agents in other workspaces", () => {
     await other?.cleanup();
   });
 
-  test("do not re-render the open workspace screen", async ({ page }) => {
+  // Counts renders by component name, which only the development build keeps.
+  test("do not re-render the open workspace screen", DEV_BUILD, async ({ page }) => {
     open = await seedWorkspace({ repoPrefix: "unrelated-update-open-", title: "Open" });
     other = await seedWorkspace({ repoPrefix: "unrelated-update-other-", title: "Other" });
     const openAgentId = await createMockAgent(open, "Open agent");
