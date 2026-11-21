@@ -116,5 +116,5 @@ test("compact workspace menu keeps focus mode exit reachable", async ({ page, wi
   await enterFocusMode(page);
   await exitFocusModeFromCompactHeader(page);
   await expect(exitFocusModeButton(page)).toHaveCount(0);
-  await expect(page.getByTestId("sidebar-global-new-workspace")).toBeVisible();
+  await expect(page.getByTestId("sidebar-settings")).toBeVisible();
 });
