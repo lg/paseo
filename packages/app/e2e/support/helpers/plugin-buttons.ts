@@ -595,8 +595,8 @@ export async function withButtonShowcase(
       useCompactWorkspaceMenu: () =>
         test.step("compact workspace menu carries header buttons with their actions, menus, and content", async () => {
           await openCompactWorkspaceMenu(page);
+          // The fork lists Copy path with the workspace's own items, below the plugin rows.
           await expectWorkspaceMenuRowRun(page, [
-            "Copy path",
             "Deploy application",
             "Header checks",
             "Header status",

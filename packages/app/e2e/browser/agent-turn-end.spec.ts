@@ -408,6 +408,8 @@ async function expectTimingInsideFooter(page: Page): Promise<void> {
       const range = document.createRange();
       range.selectNodeContents(walker.currentNode);
       for (const rect of range.getClientRects()) {
+        // On macOS the space a line wraps at gets a rect of its own, hanging 2px past the label.
+        if (rect.width < 4) continue;
         lines.push(
           rect.left >= Math.max(rowBounds.left, labelBounds.left) - 0.5 &&
             rect.right <= Math.min(rowBounds.right, labelBounds.right) + 0.5 &&
