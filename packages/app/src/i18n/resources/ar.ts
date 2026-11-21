@@ -305,6 +305,11 @@ export const ar: TranslationResources = {
       unarchiving: "جارٍ إلغاء الأرشفة...",
     },
   },
+  agentList: {
+    badges: {
+      archived: "مؤرشف",
+    },
+  },
   message: {
     diagram: {
       diagram: "مخطط",
