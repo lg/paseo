@@ -377,7 +377,7 @@ describe("project preferences", () => {
     preferences = applyProjectPreferenceUpdate(
       preferences,
       "host:prj_a",
-      pick({ model: "opus", mode: "plan", featureValues: { fast: true } }),
+      pick({ model: "opus", mode: "plan", options: { fast: true } }),
     );
     preferences = applyProjectPreferenceUpdate(
       preferences,
@@ -385,7 +385,7 @@ describe("project preferences", () => {
       pick({
         model: "haiku",
         mode: "bypassPermissions",
-        featureValues: { fast: false },
+        options: { fast: false },
         thinkingByModel: { opus: "max" },
       }),
     );
@@ -395,12 +395,12 @@ describe("project preferences", () => {
     ).toEqual({
       model: "opus",
       mode: "plan",
-      featureValues: { fast: true },
+      options: { fast: true },
       thinkingByModel: { opus: "max" },
     });
     expect(
       resolveProjectPreferences(preferences, "host:prj_new").providerPreferences?.claude,
-    ).toMatchObject({ model: "haiku", mode: "bypassPermissions", featureValues: { fast: false } });
+    ).toMatchObject({ model: "haiku", mode: "bypassPermissions", options: { fast: false } });
   });
 
   it("remembers isolation per project with no global fallback", () => {

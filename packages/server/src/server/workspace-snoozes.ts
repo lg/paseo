@@ -4,7 +4,7 @@ import type { PersistedWorkspaceRecord, WorkspaceRegistry } from "./workspace-re
 const SNOOZE_CHECK_INTERVAL_MS = 15_000;
 
 export interface WorkspaceSnoozesDeps {
-  registry: Pick<WorkspaceRegistry, "list" | "update" | "subscribeToMutations">;
+  registry: Pick<WorkspaceRegistry, "listAll" | "update" | "subscribeToMutations">;
   /** Whether something moved the workspace out of Done: an agent working, waiting, failed or unread, or a working terminal. */
   hasLeftDone(workspaceId: string): Promise<boolean>;
   /** Calls back whenever activity that `hasLeftDone` reads may have changed. */
@@ -67,7 +67,7 @@ export class WorkspaceSnoozes {
     this.queuedCheck ??= this.enqueue(async () => {
       this.queuedCheck = null;
       let pending = 0;
-      for (const record of await this.deps.registry.list()) {
+      for (const record of await this.deps.registry.listAll()) {
         const snooze = record.snooze;
         if (!snooze || snooze.notifiedAt || record.archivedAt) continue;
         if (await this.checkOne({ workspaceId: record.workspaceId, until: snooze.until })) {

@@ -1889,7 +1889,10 @@ export class ClaudeAgentClient implements AgentClient {
   // answer serves them all for a while.
   private assertDraftFastModeAvailable(config: ClaudeAgentConfig): Promise<void> {
     const now = Date.now();
-    if (this.draftFastModeCheck && now - this.draftFastModeCheck.at < DRAFT_FAST_MODE_CHECK_TTL_MS) {
+    if (
+      this.draftFastModeCheck &&
+      now - this.draftFastModeCheck.at < DRAFT_FAST_MODE_CHECK_TTL_MS
+    ) {
       return this.draftFastModeCheck.result;
     }
     const result = (async () => {
@@ -3222,16 +3225,22 @@ class ClaudeAgentSession implements AgentSession {
     const ultracodeChanged = providerOptions.ultracode !== this.config.providerOptions.ultracode;
     if (ultracodeChanged) this.assertUltracodeChangeSupported(providerOptions.ultracode);
     if (fastModeChanged || ultracodeChanged) {
+      let fastModeAppliedByCheck = false;
       if (fastModeChanged && providerOptions.fast_mode === true) {
         // The check can start the query, which reads the patch's other options. Fast stays off
         // in the agent's own options until the check passes.
         this.config.providerOptions = { ...providerOptions, fast_mode: false };
-        await this.assertFastModeAvailable();
+        fastModeAppliedByCheck = await this.assertFastModeAvailable();
       }
-      await this.query?.applyFlagSettings({
-        ...(fastModeChanged ? { fastMode: providerOptions.fast_mode === true } : {}),
+      const flagPatch = {
+        ...(fastModeChanged && !fastModeAppliedByCheck
+          ? { fastMode: providerOptions.fast_mode === true }
+          : {}),
         ...(ultracodeChanged ? { ultracode: providerOptions.ultracode ?? false } : {}),
-      });
+      };
+      if (Object.keys(flagPatch).length > 0) {
+        await this.query?.applyFlagSettings(flagPatch);
+      }
       this.cachedRuntimeInfo = null;
     }
     // Held until the runtime accepts, so a rejected change is retried instead of skipped.
@@ -3258,16 +3267,16 @@ class ClaudeAgentSession implements AgentSession {
   // agent has none yet and turns the flag on in the CLI alone. The agent's own value stays off
   // until the check passes, because any state the app sees in the meantime would light the bolt.
   // Reinitializing re-registers hooks and can deny a tool call waiting on one, so the check only
-  // runs between turns.
-  private async assertFastModeAvailable(): Promise<void> {
+  // runs between turns. Returns whether it ran, which leaves the flag on in the CLI.
+  private async assertFastModeAvailable(): Promise<boolean> {
     if (this.activeForegroundTurnId || this.autonomousTurn) {
-      return;
+      return false;
     }
     const query = await this.ensureQuery();
     await query.applyFlagSettings({ fastMode: true });
     const { fast_mode_disabled_reason: reason } = await query.reinitialize();
     if (reason !== "extra_usage_disabled") {
-      return;
+      return true;
     }
     await query.applyFlagSettings({ fastMode: false });
     throw new ClaudeFastModeUnavailableError(reason);

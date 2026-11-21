@@ -41,7 +41,6 @@ import type { SidebarProjectIconTarget } from "@/utils/sidebar-project-row-model
 import { openExternalUrl } from "@/utils/open-external-url";
 import { useHostBadges } from "@/hosts/use-host-badges";
 import { PullRequestStateIcon } from "@/git/pull-request-state-icon";
-import { bySizing } from "@/components/ui/control-geometry";
 
 const ThemedExternalLink = withUnistyles(ExternalLink);
 

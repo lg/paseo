@@ -272,6 +272,7 @@ function renderConversationNonReadyView(args: {
   effectiveAgent: AgentScreenAgent | null;
   t: TFunction;
   onRetryLoad: () => void;
+  errorTarget: AgentLoadErrorTarget;
 }): React.ReactElement | null {
   if (args.draft) {
     return null;

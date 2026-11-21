@@ -4688,9 +4688,9 @@ export class Session {
     request: Extract<SessionInboundMessage, { type: "workspace.archived.count.request" }>,
   ): Promise<void> {
     const [workspaces, projects, agents] = await Promise.all([
-      this.workspaceRegistry.list(),
+      this.workspaceRegistry.listAll(),
       this.projectRegistry.list(),
-      this.agentStorage.list(),
+      this.agentStorage.listAll(),
     ]);
     this.emit({
       type: "workspace.archived.count.response",
@@ -4705,9 +4705,9 @@ export class Session {
     request: Extract<SessionInboundMessage, { type: "workspace.archived.list.request" }>,
   ): Promise<void> {
     const [workspaces, projects, agents] = await Promise.all([
-      this.workspaceRegistry.list(),
+      this.workspaceRegistry.listAll(),
       this.projectRegistry.list(),
-      this.agentStorage.list(),
+      this.agentStorage.listAll(),
     ]);
     const archived = selectArchivedWorkspaces({ workspaces, projects, agents });
     const page = archived.slice(0, request.limit);
