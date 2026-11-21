@@ -314,6 +314,11 @@ export const ru: TranslationResources = {
       unarchiving: "Разархивация...",
     },
   },
+  agentList: {
+    badges: {
+      archived: "В архиве",
+    },
+  },
   message: {
     diagram: {
       diagram: "Диаграмма",
