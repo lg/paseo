@@ -290,7 +290,7 @@ describe("collapseTurns", () => {
       timestamp: at,
     };
     const result = collapse([user("u1"), shell("c1"), image, reply("early"), reply("final")]);
-    expect(ids(result.tail)).toEqual(["u1", "image", "final"]);
+    expect(ids(result.tail)).toEqual(["u1", "turn-summary:u1", "image", "final"]);
     expect(result.hostIdByHiddenRowId.has("image")).toBe(false);
   });
 
