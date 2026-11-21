@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, expect } from "../support/fixtures";
 import {
@@ -34,6 +34,7 @@ import {
 import { expectOpenedProject } from "../support/helpers/project-picker-ui";
 import { connectSeedClient } from "../support/helpers/seed-client";
 import { getServerId } from "../support/helpers/server-id";
+import { e2eUserHome } from "../support/helpers/user-home";
 
 const MOD = process.platform === "darwin" ? "Meta" : "Control";
 
@@ -241,7 +242,7 @@ test.describe("Add project sheet", () => {
   test("keyboard navigation keeps the selected row inside the visible results", async ({
     page,
   }) => {
-    const parentDirectory = await mkdtemp(path.join(homedir(), "paseo-e2e-scroll-"));
+    const parentDirectory = await mkdtemp(path.join(e2eUserHome(), "paseo-e2e-scroll-"));
     const rowPath = (index: number) =>
       path.join(parentDirectory, `scroll-probe-${String(index).padStart(2, "0")}`);
     const rowName = (index: number) => path.basename(rowPath(index));
