@@ -306,6 +306,11 @@ export const ja: TranslationResources = {
       unarchive: "アーカイブ解除",
     },
   },
+  agentList: {
+    badges: {
+      archived: "アーカイブ済み",
+    },
+  },
   message: {
     diagram: {
       diagram: "図",

@@ -305,6 +305,11 @@ export const ptBR: TranslationResources = {
       unarchive: "Desarquivar",
     },
   },
+  agentList: {
+    badges: {
+      archived: "Arquivado",
+    },
+  },
   message: {
     diagram: {
       diagram: "Diagrama",
