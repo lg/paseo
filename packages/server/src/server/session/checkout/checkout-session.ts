@@ -502,6 +502,9 @@ export class CheckoutSession {
       await this.workspaceGitService.getSnapshot(resolvedCwd, {
         force: true,
         includeForge: true,
+        // A load in flight may have read the repository or the forge before the change the
+        // caller is refreshing for, so this waits for one that starts after it.
+        afterInFlight: true,
         reason: "manual-refresh",
       });
       await this.checkoutDiffManager.scheduleRefreshForCwd(resolvedCwd);
