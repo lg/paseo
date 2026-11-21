@@ -46,15 +46,16 @@ test("runtimeInfo.model is set as soon as the agent starts running, not after tu
     const catalog = await client.listProviderModels("claude", { cwd });
     const catalogModelIds = catalog.models?.map((model) => model.id);
 
-    // No model is configured, so the only source for one is what Claude reports on init.
+    // No model is configured, so the agent starts on the catalog's default, and the one Claude
+    // reports on init has to replace it while the turn is still open.
     const agent = await client.createAgent({ provider: "claude", cwd, title: "model-init-test" });
-    expect(agent.runtimeInfo?.model).toBeNull();
+    expect(agent.runtimeInfo?.model).not.toBe("claude-haiku-5-5");
 
     await client.sendMessage(agent.id, "Reply with exactly: OK");
 
     const snapshot = await client.waitForAgentUpsert(
       agent.id,
-      (candidate) => candidate.runtimeInfo?.model != null,
+      (candidate) => candidate.runtimeInfo?.model === "claude-haiku-5-5",
       10_000,
     );
 

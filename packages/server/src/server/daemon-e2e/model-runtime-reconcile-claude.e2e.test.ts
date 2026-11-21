@@ -16,11 +16,11 @@ import {
   createScriptedClaude,
 } from "../test-utils/scripted-claude-query.js";
 
-// Claude Code names the running model its own way: with a context suffix, without the release
-// date the catalog lists it under, or behind a gateway prefix.
+// Claude Code names the running model its own way: with a context suffix, with a release date
+// the catalog leaves out, or behind a gateway prefix.
 const RUNTIME_MODELS = [
   { reported: "claude-opus-5-5[1m]", catalogId: "claude-opus-5-5" },
-  { reported: "claude-haiku-4-5", catalogId: "claude-haiku-4-5-20251001" },
+  { reported: "claude-haiku-4-5-20251001", catalogId: "claude-haiku-4-5" },
   { reported: "us.anthropic.claude-sonnet-4-6-v1:0", catalogId: "claude-sonnet-4-6" },
 ];
 
