@@ -222,6 +222,37 @@ function usePendingRun() {
   return { pending, run };
 }
 
+/**
+ * A toggle's press, the failure its tooltip shows and how its icon draws while the daemon checks
+ * the change. An agent keeps the toggle off until the daemon confirms it, so a check shows it on.
+ */
+function useToggleCheck(
+  item: ComposerControlItem,
+  surface: ComposerControlSurface,
+  run: (invoke: () => void | Promise<void>) => void,
+) {
+  const { message: errorMessage, show: showError, clear: clearError } = useFeatureErrorTooltip();
+  const { isChecking, track: trackCheck } = useFeatureToggleCheck();
+  const toggle = item.type === "toggle" ? item : null;
+  // Only the toolbar has a tooltip to show the failure in.
+  const onError = surface === "toolbar" ? showError : undefined;
+  const press = useCallback(() => {
+    if (!toggle) return;
+    clearError();
+    const turningOn = !toggle.value;
+    run(() => {
+      const check = toggle.onChange(turningOn, onError);
+      if (turningOn) trackCheck(check);
+      return check;
+    });
+  }, [clearError, onError, run, toggle, trackCheck]);
+  const highlight = isChecking ? (toggle?.onHighlight ?? item.highlight) : item.highlight;
+  const iconToggleState = toggle?.filledIcon
+    ? resolveFeatureToggleGlyphState({ value: toggle.value, isChecking })
+    : undefined;
+  return { press, errorMessage, isChecking, highlight, iconToggleState };
+}
+
 export function ComposerControl({
   item,
   surface,
@@ -238,21 +269,13 @@ export function ComposerControl({
   const view = useMemo(() => describeControl(item, surface, t), [item, surface, t]);
 
   const { pending, run } = usePendingRun();
-  const { message: errorMessage, show: showError, clear: clearError } = useFeatureErrorTooltip();
-  const { isChecking, track: trackCheck } = useFeatureToggleCheck();
+  const toggle = useToggleCheck(item, surface, run);
+  const { errorMessage, isChecking } = toggle;
   const handlePress = useCallback(() => {
-    if (item.type === "toggle") {
-      clearError();
-      const turningOn = !item.value;
-      run(() => {
-        // Only the toolbar has a tooltip to show the failure in.
-        const check = item.onChange(turningOn, isSheet || isField ? undefined : showError);
-        if (turningOn) trackCheck(check);
-        return check;
-      });
-    } else if (item.type === "action") run(item.onPress);
+    if (item.type === "toggle") toggle.press();
+    else if (item.type === "action") run(item.onPress);
     onActionComplete?.();
-  }, [clearError, isField, isSheet, item, onActionComplete, run, showError, trackCheck]);
+  }, [item, onActionComplete, run, toggle]);
   const handleOpenPress = useCallback(() => onOpenChange(!open), [onOpenChange, open]);
   const handleSelect = useCallback(
     (value: string) => {
@@ -263,12 +286,7 @@ export function ComposerControl({
   );
 
   const select = item.type === "select" ? item : null;
-  const toggle = item.type === "toggle" ? item : null;
-  // An agent keeps the toggle off until the daemon confirms it, so a check shows it as on.
-  const highlight = isChecking ? (toggle?.onHighlight ?? item.highlight) : item.highlight;
-  const iconToggleState = toggle?.filledIcon
-    ? resolveFeatureToggleGlyphState({ value: toggle.value, isChecking })
-    : undefined;
+  const { highlight, iconToggleState } = toggle;
   // The pulse is the pending state of a toggle being checked, so it is not dimmed as well.
   const locked = disabled || (pending && !isChecking);
   const accessibilityLabel = item.accessibilityLabel ?? view.tooltip;

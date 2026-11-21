@@ -72,7 +72,7 @@ const projectPreferencesSchema: z.ZodType<ProjectPreferences> = z.strictObject({
   provider: z.string().optional(),
   modelByProvider: z.record(z.string(), z.string()).optional(),
   modeByProvider: z.record(z.string(), z.string()).optional(),
-  featureValuesByProvider: z.record(z.string(), featureValuesSchema).optional(),
+  featureValuesByProvider: z.record(z.string(), optionsSchema).optional(),
   isolation: z.enum(["local", "worktree"]).optional(),
 });
 
@@ -184,7 +184,7 @@ export function resolveProjectPreferences(
       ...global,
       ...(model !== undefined ? { model } : {}),
       ...(mode !== undefined ? { mode } : {}),
-      ...(featureValues ? { featureValues: { ...global.featureValues, ...featureValues } } : {}),
+      ...(featureValues ? { options: { ...global.options, ...featureValues } } : {}),
     };
   }
   return {
@@ -245,7 +245,7 @@ export function applyProjectPreferenceUpdate(
     featureValuesByProvider: withEntry(
       project.featureValuesByProvider,
       provider,
-      selected?.featureValues,
+      selected?.options,
     ),
   }));
 }

@@ -13,7 +13,7 @@ import {
   watchFooterClipping,
 } from "../support/helpers/sidebar-footer-overflow";
 import { addOfflineHostsAndReload } from "../support/helpers/hosts";
-import { openCompactSidebar } from "../support/helpers/usage-sidebar-item";
+import { openCompactSidebar } from "../support/helpers/sidebar-nav-settings";
 
 const TOUCH_CONTROL = 44;
 const MIN_SIDEBAR_WIDTH = 200;

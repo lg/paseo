@@ -1,13 +1,6 @@
 import { useCallback, useMemo, useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ChevronUp,
-  CircleHelp,
-  FolderPlus,
-  Plus,
-  Server,
-  Settings,
-} from "lucide-react-native";
+import { ChevronUp, CircleHelp, FolderPlus, Plus, Server, Settings } from "lucide-react-native";
 import { withUnistyles } from "react-native-unistyles";
 import { HostStatusDotSlot } from "@/components/hosts/host-picker";
 import type { SidebarFooterAction } from "@/components/sidebar-footer-layout";
