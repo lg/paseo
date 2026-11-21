@@ -65,7 +65,8 @@ function sidebarViews(
       }),
     ).toBeVisible();
     await expect(builtinRow()).toHaveCount(0);
-    await expect(visibleTestId(page, "sidebar-global-new-workspace")).toBeVisible();
+    // The fork has no New workspace row above the list, so the footer stands for the chrome.
+    await expect(visibleTestId(page, "sidebar-add-project")).toBeVisible();
     await expect(visibleTestId(page, "sidebar-settings")).toBeVisible();
   }
   return {
