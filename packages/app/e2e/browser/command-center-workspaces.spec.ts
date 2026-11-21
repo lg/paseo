@@ -229,7 +229,8 @@ test.describe("Command center workspaces", () => {
 
       await test.step("opening it lands where the workspace can be unarchived", async () => {
         await page.keyboard.press("Enter");
-        await expect(page.getByText("Workspace archived", { exact: true })).toBeVisible({
+        // The fork shows the archived workspace's chat, with the action in place of the composer.
+        await expect(page.getByTestId("archived-workspace-agent-view")).toBeVisible({
           timeout: 30_000,
         });
         await expect(page.getByRole("button", { name: "Unarchive", exact: true })).toBeVisible();

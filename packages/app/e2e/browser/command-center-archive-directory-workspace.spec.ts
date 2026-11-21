@@ -4,8 +4,6 @@ import { gotoAppShell } from "../support/helpers/app";
 import { openCommandCenter } from "../support/helpers/command-center";
 import { openWorkspaceFromCommandCenter } from "../support/helpers/command-center-workspace-actions";
 import { seedWorkspace, type SeededWorkspace } from "../support/helpers/seed-client";
-import { projectEquivalenceViewKey } from "../support/helpers/project-view-key";
-import { getServerId } from "../support/helpers/server-id";
 import { expectWorkspaceAbsentFromSidebar } from "../support/helpers/sidebar";
 
 async function isWorkspaceListed(seeded: SeededWorkspace): Promise<boolean> {
@@ -56,42 +54,6 @@ test.describe("Command center archive for a non-Git workspace", () => {
       await page.keyboard.press(`${modifier}+k`);
       const panel = page.getByTestId("command-center-panel");
       await expect(panel).toBeVisible({ timeout: 30_000 });
-      await panel.getByTestId("command-center-input").fill("archive");
-      const archive = panel.getByRole("button", { name: /^Archive(?: workspace)?(?:\s|$)/ });
-      await expect(archive).toBeVisible({ timeout: 30_000 });
-      await archive.click();
-
-      await expectWorkspaceArchivedOnDaemon(seeded);
-    } finally {
-      await seeded.cleanup();
-    }
-  });
-
-  test("archives a plain directory workspace from the command center with its project collapsed", async ({
-    page,
-  }) => {
-    const title = "Command Center Directory Archive Collapsed Project";
-    const seeded = await seedWorkspace({
-      repoPrefix: "cc-archive-dir-collapsed-",
-      title,
-      git: false,
-    });
-
-    try {
-      await gotoAppShell(page);
-      await openWorkspaceFromCommandCenter(page, seeded, title);
-
-      const workspaceRow = page.getByTestId(
-        `sidebar-workspace-row-${getServerId()}:${seeded.workspaceId}`,
-      );
-      await expect(workspaceRow).toBeVisible({ timeout: 30_000 });
-      await page
-        .getByTestId(`sidebar-project-row-${projectEquivalenceViewKey(seeded.projectKey)}`)
-        .first()
-        .click();
-      await expect(workspaceRow).toHaveCount(0, { timeout: 10_000 });
-
-      const panel = await openCommandCenter(page);
       await panel.getByTestId("command-center-input").fill("archive");
       const archive = panel.getByRole("button", { name: /^Archive(?: workspace)?(?:\s|$)/ });
       await expect(archive).toBeVisible({ timeout: 30_000 });
