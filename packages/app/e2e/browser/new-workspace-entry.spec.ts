@@ -165,9 +165,9 @@ test.describe("New workspace entry points", () => {
       await waitForSidebarHydration(page);
       await openGlobalNewWorkspaceComposer(page);
 
-      await openGlobalNewWorkspaceComposer(page);
-      await page.goBack();
-      await openNewWorkspaceProjectPickerWithShortcut(page, "Control+N");
+      // Upstream opens the screen a second time and goes back first. The fork's entry points
+      // reuse the open screen, so there is no second entry to go back from.
+      await openNewWorkspaceProjectPickerWithShortcut(page, "ControlOrMeta+N");
     } finally {
       await seeded.cleanup();
     }

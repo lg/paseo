@@ -82,7 +82,9 @@ test("an item's Issue list does not keep the previous project's results after a 
   );
 });
 
-test("an isolation set from a mount effect is remembered like a pick", async ({ page }) => {
+// The fork asks for Local or New worktree on every new workspace, so a plugin's choice holds for
+// the screen it was made on and the next one asks again.
+test("an isolation set from a mount effect lasts for that screen only", async ({ page }) => {
   test.setTimeout(180_000);
   await withNewWorkspaceIssuesExample(
     page,
@@ -90,7 +92,9 @@ test("an isolation set from a mount effect is remembered like a pick", async ({ 
     async (screen) => {
       await screen.expectIsolation("worktree");
       await screen.reopenWithoutPlugin();
-      await screen.expectIsolation("worktree");
+      await expect(page.getByRole("button", { name: "Workspace isolation" })).toContainText(
+        "Choose isolation",
+      );
     },
   );
 });
