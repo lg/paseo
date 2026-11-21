@@ -7,6 +7,7 @@ import { externalServicesEnabled } from "../external-services";
 import { installGithubEmulator } from "./github-fixtures";
 import { forkPaseoHomeMetadata, resolvePaseoHomePath } from "./paseo-home-fork";
 import { startIsolatedHostDaemon, withOfflineDefaults } from "./isolated-host-daemon";
+import { createE2EUserHome } from "./user-home";
 
 export interface E2EWorker {
   close(): Promise<void>;
@@ -180,6 +181,7 @@ export async function startE2EWorker(
     ? path.join(requestedRoot, `worker-${workerIndex}`)
     : await mkdtemp(path.join(tmpdir(), `paseo-e2e-worker-${workerIndex}-`));
   const preserveHome = Boolean(requestedRoot) || process.env.E2E_KEEP_PASEO_HOME === "1";
+  const userHome = createE2EUserHome(workerIndex);
   // Under the home, so a kept home keeps the emulator's repos and calls.log beside daemon.log.
   const githubEmulatorGh = externalServicesEnabled()
     ? null
@@ -229,11 +231,13 @@ export async function startE2EWorker(
       close: async () => {
         await daemon.close();
         await rm(fakeEditorBin, { recursive: true, force: true });
+        await rm(userHome, { recursive: true, force: true });
         console.log(`[e2e] Worker ${workerIndex} daemon stopped`);
       },
     };
   } catch (error) {
     await rm(fakeEditorBin, { recursive: true, force: true });
+    await rm(userHome, { recursive: true, force: true });
     if (!preserveHome) await rm(paseoHome, { recursive: true, force: true });
     throw error;
   }

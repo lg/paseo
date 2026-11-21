@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { classifyInvocation, isExistingDirectory, isPathLikeArg } from "./classify.js";
 
 const knownCommands = new Set(["ls", "run", "status"]);
@@ -102,19 +102,27 @@ describe("classifyInvocation", () => {
   });
 
   it("classifies a home-relative path as an open-project invocation", () => {
-    const projectDir = mkdtempSync(path.join(homedir(), "paseo-classify-home-"));
-    const relativeToHome = `~/${path.basename(projectDir)}`;
+    // A home of the test's own, so nothing is created in the real one.
+    const home = realpathSync(mkdtempSync(path.join(tmpdir(), "paseo-classify-home-")));
+    vi.stubEnv("HOME", home);
+    try {
+      const projectDir = mkdtempSync(path.join(home, "project-"));
+      const relativeToHome = `~/${path.basename(projectDir)}`;
 
-    expect(
-      classifyInvocation({
-        argv: [relativeToHome],
-        knownCommands,
-        cwd: process.cwd(),
-      }),
-    ).toEqual({
-      kind: "open-project",
-      resolvedPath: projectDir,
-    });
+      expect(
+        classifyInvocation({
+          argv: [relativeToHome],
+          knownCommands,
+          cwd: process.cwd(),
+        }),
+      ).toEqual({
+        kind: "open-project",
+        resolvedPath: projectDir,
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it("classifies an existing directory name as an open-project invocation", () => {

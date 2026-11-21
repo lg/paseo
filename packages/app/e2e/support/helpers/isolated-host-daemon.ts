@@ -248,6 +248,8 @@ export async function startIsolatedHostDaemon(
       cwd: serverDir,
       env: withDisabledE2ESpeechEnv({
         ...process.env,
+        // The worker's throwaway home, so no daemon reads or searches the developer's.
+        ...(process.env.E2E_USER_HOME ? { HOME: process.env.E2E_USER_HOME } : {}),
         ...options.environment,
         PASEO_HOME: paseoHome,
         PASEO_SERVER_ID: serverId,

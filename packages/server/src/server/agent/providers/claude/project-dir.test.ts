@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync } from "node:fs";
 import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { getSessionInfo } from "@anthropic-ai/claude-agent-sdk";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { claudeProjectDir, claudeProjectDirSync } from "./project-dir.js";
 
@@ -14,9 +14,11 @@ import { claudeProjectDir, claudeProjectDirSync } from "./project-dir.js";
 // that path. If we write a session file at the path our function computes and
 // the SDK finds it, our encoding matches theirs for that input.
 
-const workspaceRoot = join(homedir(), ".paseo-claude-parity-tests");
+// A home and a Claude config folder of the test's own. The session files used to go into the
+// developer's ~/.claude/projects, where each run left its project folders behind.
+const home = realpathSync(mkdtempSync(join(tmpdir(), "paseo-claude-parity-home-")));
+const workspaceRoot = join(home, ".paseo-claude-parity-tests");
 const tmpWorkspaceRoot = join(tmpdir(), "paseo-claude-parity");
-const createdSessionFiles: string[] = [];
 
 interface ParityCase {
   label: string;
@@ -74,15 +76,15 @@ const cases: ParityCase[] = [
 
 describe("claudeProjectDir parity with Claude Agent SDK", () => {
   beforeAll(async () => {
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("CLAUDE_CONFIG_DIR", join(home, ".claude"));
     await mkdir(workspaceRoot, { recursive: true });
     await mkdir(tmpWorkspaceRoot, { recursive: true });
   });
 
   afterAll(async () => {
-    for (const file of createdSessionFiles) {
-      await rm(file, { force: true });
-    }
-    await rm(workspaceRoot, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+    await rm(home, { recursive: true, force: true });
     await rm(tmpWorkspaceRoot, { recursive: true, force: true });
   });
 
@@ -95,7 +97,6 @@ describe("claudeProjectDir parity with Claude Agent SDK", () => {
       await mkdir(ourDir, { recursive: true });
       const sessionFile = join(ourDir, `${sessionId}.jsonl`);
       await writeFile(sessionFile, '{"type":"summary","summary":"parity"}\n');
-      createdSessionFiles.push(sessionFile);
 
       const info = await getSessionInfo(sessionId, { dir: cwd });
       expect(info?.sessionId).toBe(sessionId);

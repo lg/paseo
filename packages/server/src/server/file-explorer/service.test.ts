@@ -5,6 +5,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  realpath,
   rm,
   stat,
   truncate,
@@ -27,8 +28,19 @@ import {
   writeExplorerFile,
 } from "./service.js";
 
+// Inside a home of the test's own, so nothing is created in the real one. The caller restores
+// the environment and removes the home, which is the folder above the one returned.
 async function createHomeTempDir(prefix: string): Promise<string> {
-  return mkdtemp(path.join(os.homedir(), prefix));
+  const home = await realpath(
+    await mkdtemp(path.join(os.tmpdir(), "paseo-file-explorer-user-home-")),
+  );
+  vi.stubEnv("HOME", home);
+  return mkdtemp(path.join(home, prefix));
+}
+
+async function removeHomeTempDir(root: string): Promise<void> {
+  vi.unstubAllEnvs();
+  await rm(path.dirname(root), { recursive: true, force: true });
 }
 
 async function createTempDir(prefix: string): Promise<string> {
@@ -438,7 +450,7 @@ describe("file explorer service", () => {
       expect(result.kind).toBe("text");
       expect(result.content).toBe("hello from home\n");
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeHomeTempDir(root);
     }
   });
 
@@ -459,7 +471,7 @@ describe("file explorer service", () => {
       expect(result.path).toBe(path.relative(os.homedir(), filePath).split(path.sep).join("/"));
       expect(result.content).toBe("hello from home root\n");
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeHomeTempDir(root);
     }
   });
 
