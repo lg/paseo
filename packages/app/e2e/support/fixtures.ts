@@ -1,4 +1,5 @@
 import { test as base, expect, type Page } from "@playwright/test";
+import { recordAppCoverage } from "./app-coverage";
 import { hideDeveloperToasts } from "./developer-ui.mjs";
 import { startOutdatedDaemon, type OutdatedDaemon } from "./helpers/daemon-update";
 import { startE2EWorker } from "./helpers/e2e-worker";
@@ -23,7 +24,7 @@ interface TrackedProjectPickerFixture extends ProjectPickerFixture {
 // across spec-file boundaries — Playwright sometimes skips it for the first test of a
 // subsequent spec when multiple specs run in the same worker. Auto fixtures run
 // reliably for every test that uses this `test` object.
-const metroTest = base.extend({
+const metroTest = base.extend<{ appCoverage: void }>({
   baseURL: async ({}, provide) => {
     const metroPort = process.env.E2E_METRO_PORT;
     if (!metroPort) {
@@ -31,6 +32,12 @@ const metroTest = base.extend({
     }
     await provide(`http://localhost:${metroPort}`);
   },
+  appCoverage: [
+    async ({ page }, provide, testInfo) => {
+      await recordAppCoverage(page, testInfo, provide);
+    },
+    { auto: true },
+  ],
 });
 
 const daemonTest = metroTest.extend<
