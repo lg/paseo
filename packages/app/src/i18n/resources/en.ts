@@ -301,6 +301,11 @@ export const en = {
       unarchive: "Unarchive",
     },
   },
+  agentList: {
+    badges: {
+      archived: "Archived",
+    },
+  },
   message: {
     diagram: {
       diagram: "Diagram",

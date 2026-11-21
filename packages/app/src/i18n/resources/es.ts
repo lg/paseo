@@ -307,6 +307,11 @@ export const es: TranslationResources = {
       unarchive: "Desarchivar",
     },
   },
+  agentList: {
+    badges: {
+      archived: "Archivado",
+    },
+  },
   message: {
     diagram: {
       diagram: "Diagrama",

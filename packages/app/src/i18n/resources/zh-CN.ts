@@ -302,6 +302,11 @@ export const zhCN: TranslationResources = {
       unarchive: "取消归档",
     },
   },
+  agentList: {
+    badges: {
+      archived: "已归档",
+    },
+  },
   message: {
     diagram: {
       diagram: "图表",

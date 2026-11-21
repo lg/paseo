@@ -303,6 +303,11 @@ export const ko: TranslationResources = {
       unarchive: "보관 해제",
     },
   },
+  agentList: {
+    badges: {
+      archived: "보관됨",
+    },
+  },
   message: {
     diagram: {
       diagram: "다이어그램",
