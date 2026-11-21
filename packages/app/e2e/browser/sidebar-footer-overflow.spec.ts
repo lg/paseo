@@ -17,85 +17,55 @@ import { openCompactSidebar } from "../support/helpers/sidebar-nav-settings";
 
 const TOUCH_CONTROL = 44;
 const MIN_SIDEBAR_WIDTH = 200;
+// The fork's footer has no Usage, so four 44pt buttons and the row's padding need 192pt: they
+// fit the narrowest docked sidebar (200pt), and only a phone narrower than that overflows.
 const ALL_INLINE = [
   "sidebar-add-project",
-  "sidebar-usage-icon",
   "sidebar-hosts-trigger",
   "sidebar-help",
-  "sidebar-settings",
-];
-// Five 44pt buttons and the row's padding need 236pt; 200pt holds three and the caret.
-const NARROW_TOUCH_LINE = [
-  "sidebar-add-project",
-  "sidebar-hosts-trigger",
-  "sidebar-footer-overflow",
   "sidebar-settings",
 ];
 
 test.describe("Sidebar footer on a touch screen", () => {
   test.use({ viewport: { width: 1280, height: 800 }, hasTouch: true });
 
-  test("a narrow docked sidebar moves the actions it can't fit behind a caret", async ({
-    page,
-  }) => {
+  test("the narrowest docked sidebar keeps all four actions inline", async ({ page }) => {
     await seedDockedSidebarWidth(page, MIN_SIDEBAR_WIDTH);
     await watchFooterClipping(page);
     await gotoAppShell(page);
-    await expectFooterLine(page, { testIDs: NARROW_TOUCH_LINE, controlSize: TOUCH_CONTROL });
+    await expectFooterLine(page, { testIDs: ALL_INLINE, controlSize: TOUCH_CONTROL });
     await expectFooterNeverClipped(page);
 
-    await test.step("Help opens as a page of the overflow menu", async () => {
-      await openFooterOverflow(page);
-      await expectFooterOverflowActions(page, ["Usage", "Help and support"]);
-      await chooseFooterOverflowAction(page, "Help and support");
-      await expect(page.getByRole("menuitem", { name: "What's new" })).toBeVisible();
-      await expect(page.getByTestId("sidebar-help-menu")).toHaveCount(0);
-      await page.keyboard.press("Escape");
-      await expect(footerOverflowMenu(page)).toBeHidden();
-    });
-
-    await test.step("Usage opens from the overflow menu", async () => {
-      await openFooterOverflow(page);
-      await chooseFooterOverflowAction(page, "Usage");
-      await expect(footerOverflowMenu(page)).toBeHidden();
-      await expect(page.getByTestId("usage-modal")).toBeVisible();
-      await page.keyboard.press("Escape");
-      await expect(page.getByTestId("usage-modal")).toBeHidden();
-    });
-
     await test.step("Add project and Settings shortcuts still work", async () => {
-      await page.keyboard.press("Control+o");
+      await page.keyboard.press("ControlOrMeta+o");
       await expect(addProjectFlow(page)).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(addProjectFlow(page)).toBeHidden();
-      await page.keyboard.press("Control+,");
+      await page.keyboard.press("ControlOrMeta+,");
       await expect(page).toHaveURL(/\/settings\/general$/);
     });
   });
 
-  test("the default sidebar width keeps all five actions inline", async ({ page }) => {
+  test("the default sidebar width keeps all four actions inline", async ({ page }) => {
     await gotoAppShell(page);
     await expectFooterLine(page, { testIDs: ALL_INLINE, controlSize: TOUCH_CONTROL });
   });
 });
 
-test.describe("Sidebar footer in a compact overlay narrower than the footer", () => {
+test.describe("Sidebar footer in a 220pt compact overlay", () => {
   test.use({ viewport: { width: 220, height: 800 }, hasTouch: true });
 
-  test("the overflow menu reaches the hidden actions", async ({ page }) => {
+  test("the four actions fit inline", async ({ page }) => {
     await watchFooterClipping(page);
     await gotoAppShell(page);
     await openCompactSidebar(page);
-    await expectFooterLine(page, { testIDs: NARROW_TOUCH_LINE, controlSize: TOUCH_CONTROL });
+    await expectFooterLine(page, { testIDs: ALL_INLINE, controlSize: TOUCH_CONTROL });
     await expectFooterNeverClipped(page);
-    await openFooterOverflow(page);
-    await expectFooterOverflowActions(page, ["Usage", "Help and support"]);
-    await expectFooterMenusInsideViewport(page);
   });
 });
 
 test.describe("Sidebar footer on a short, narrow phone", () => {
-  // 164pt for buttons holds Settings, Add project and the caret, so Hosts moves behind it.
+  // 164pt for buttons holds Settings, Add project and the caret, so Hosts and Help move behind it.
   test.use({ viewport: { width: 180, height: 360 }, hasTouch: true });
 
   test("the overflow Hosts page scrolls to its last host and Add host", async ({ page }) => {
@@ -113,7 +83,7 @@ test.describe("Sidebar footer on a short, narrow phone", () => {
       controlSize: TOUCH_CONTROL,
     });
     await openFooterOverflow(page);
-    await expectFooterOverflowActions(page, ["Usage", "Hosts", "Help and support"]);
+    await expectFooterOverflowActions(page, ["Hosts", "Help and support"]);
     await expectFooterMenusInsideViewport(page);
     await chooseFooterOverflowAction(page, "Hosts");
     await expectFooterMenusInsideViewport(page);
@@ -123,5 +93,16 @@ test.describe("Sidebar footer on a short, narrow phone", () => {
     await expect(addHost).toBeInViewport();
     await addHost.click();
     await expect(page.getByText("Add connection", { exact: true })).toBeVisible();
+  });
+
+  test("Help opens as a page of the overflow menu", async ({ page }) => {
+    await gotoAppShell(page);
+    await openCompactSidebar(page);
+    await openFooterOverflow(page);
+    await chooseFooterOverflowAction(page, "Help and support");
+    await expect(page.getByRole("menuitem", { name: "What's new" })).toBeVisible();
+    await expect(page.getByTestId("sidebar-help-menu")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(footerOverflowMenu(page)).toBeHidden();
   });
 });
