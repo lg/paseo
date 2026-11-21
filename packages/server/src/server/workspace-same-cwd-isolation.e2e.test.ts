@@ -237,8 +237,11 @@ async function seedWorkspaceWithLegacyAgent(): Promise<{ paseoHomeRoot: string; 
     title: "Legacy cwd-only agent",
     labels: {},
     // Startup closes records left running by the previous daemon, so seed a status that
-    // survives a restart and still shows up on the owning workspace.
+    // survives a restart and still shows up on the owning workspace: an error nobody has read.
     lastStatus: "error",
+    requiresAttention: true,
+    attentionReason: "error",
+    attentionTimestamp: "2026-03-01T12:00:00.000Z",
     lastModeId: null,
     config: null,
     runtimeInfo: { provider: "codex", sessionId: null },

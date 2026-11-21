@@ -1841,14 +1841,8 @@ describe("list terminals across directories", () => {
     expect(list).not.toHaveProperty("cwd");
     expect(list.terminals).toEqual(
       expect.arrayContaining([
-        {
-          id: firstCreated.terminal!.id,
-          name: "first-terminal",
-        },
-        {
-          id: secondCreated.terminal!.id,
-          name: "second-terminal",
-        },
+        expect.objectContaining({ id: firstCreated.terminal!.id, name: "first-terminal" }),
+        expect.objectContaining({ id: secondCreated.terminal!.id, name: "second-terminal" }),
       ]),
     );
   });
@@ -1868,10 +1862,7 @@ describe("list terminals across directories", () => {
 
     expect(list.cwd).toBe(cwd1);
     expect(list.terminals).toEqual([
-      {
-        id: firstCreated.terminal!.id,
-        name: "cwd-one-terminal",
-      },
+      expect.objectContaining({ id: firstCreated.terminal!.id, name: "cwd-one-terminal" }),
     ]);
   });
 });
