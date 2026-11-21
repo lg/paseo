@@ -50,7 +50,11 @@ async function openNamedWorkspace(page: Page, names: typeof labels.long) {
   }
 }
 
-async function expectHeaderContentsFit(page: Page, info: TestInfo, long: boolean) {
+async function expectHeaderContentsFit(
+  page: Page,
+  info: TestInfo,
+  truncates: { title: boolean; project: boolean },
+) {
   const menu = page.getByTestId("menu-button").filter({ visible: true });
   const title = page.getByTestId("workspace-header-title");
   const project = page.getByTestId("workspace-header-subtitle");
@@ -85,8 +89,8 @@ async function expectHeaderContentsFit(page: Page, info: TestInfo, long: boolean
     // Long labels truncate instead of squeezing the host icon.
     expect(bounds.icon!.width).toBe(bounds.icon!.height);
     expect(bounds.badge!.x).toBeGreaterThan(bounds.project!.x + bounds.project!.width);
-    expect(bounds.titleTruncated).toBe(long);
-    expect(bounds.projectTruncated).toBe(long);
+    expect(bounds.titleTruncated).toBe(truncates.title);
+    expect(bounds.projectTruncated).toBe(truncates.project);
   }).toPass({ timeout: 5_000 });
   await info.attach("header-bounds", {
     body: JSON.stringify(await measure(), null, 2),
@@ -100,7 +104,11 @@ for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
       const workspace = await openNamedWorkspace(page, labels[kind]);
       try {
-        await expectHeaderContentsFit(page, info, kind === "long");
+        // The fork's second line also names the branch, which a 320px header has no room for.
+        await expectHeaderContentsFit(page, info, {
+          title: kind === "long",
+          project: kind === "long" || width === 320,
+        });
       } finally {
         await workspace.cleanup();
       }
