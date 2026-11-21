@@ -1272,7 +1272,7 @@ describe("live stream cadence", () => {
   afterEach(() => vi.useRealTimers());
 
   function enqueueLive(owner: ViewedTimelineOwner, text: string, seq: number): void {
-    owner.enqueueStreamEvent(AGENT_ID, {
+    owner.applyStreamEvent(AGENT_ID, {
       event: {
         type: "timeline",
         provider: "codex",
