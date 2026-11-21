@@ -175,7 +175,7 @@ export interface SidebarListLayout {
   rowHeight: number;
 }
 
-const SIDEBAR_LIST = "sidebar-project-workspace-list-scroll";
+const SIDEBAR_LIST = "sidebar-status-list-scroll";
 
 /** Scrolls the sidebar's workspace list to its end and reads where its rows sit. */
 export async function scrollSidebarListToEnd(page: Page): Promise<SidebarListLayout> {
