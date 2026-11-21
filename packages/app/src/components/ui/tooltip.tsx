@@ -482,7 +482,9 @@ export function TooltipContent({
   const [contentSize, setContentSize] = useState<{ width: number; height: number } | null>(null);
   const [position, setPosition] = useState<SurfacePosition | null>(null);
   // Where the bubble landed, for the arrow. `position` holds it by an edge and drops the side.
-  const [placement, setPlacement] = useState<{ x: number; y: number; actualSide: Side } | null>(null);
+  const [placement, setPlacement] = useState<{ x: number; y: number; actualSide: Side } | null>(
+    null,
+  );
 
   useEffect(() => {
     if (!ctx.open || !ctx.enabled || !ctx.triggerRef.current) {

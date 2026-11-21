@@ -74,8 +74,15 @@ describe("useWorkspaceArchive beforeHide", () => {
       archivedAt: null,
       error: null,
     }));
+    // The host says the worktree is clean, so the archive starts without a warning.
+    const getCheckoutStatus = vi.fn(async () => ({
+      isDirty: false,
+      aheadOfOrigin: 0,
+      error: null,
+    }));
     vi.spyOn(getHostRuntimeStore(), "getClient").mockReturnValue({
       archiveWorkspace,
+      getCheckoutStatus,
     } as unknown as DaemonClient);
     const exitAnimation = deferred();
     const beforeHide = vi.fn(() => exitAnimation.promise);
@@ -84,6 +91,7 @@ describe("useWorkspaceArchive beforeHide", () => {
         serverId: SERVER_ID,
         workspaceId: "workspace-1",
         workspaceKind: "worktree",
+        workspaceDirectory: "/repo/workspace-1",
         name: "workspace-1",
         onArchiveStarted: () => {},
         beforeHide,
@@ -108,14 +116,19 @@ describe("useWorkspaceArchive beforeHide", () => {
 
   it("does not run beforeHide when the archive confirmation is declined", async () => {
     confirmDialogMock.mockResolvedValue(false);
+    // The warning comes from the host's git state: the worktree has uncommitted changes.
+    const getCheckoutStatus = vi.fn(async () => ({ isDirty: true, aheadOfOrigin: 0, error: null }));
+    vi.spyOn(getHostRuntimeStore(), "getClient").mockReturnValue({
+      getCheckoutStatus,
+    } as unknown as DaemonClient);
     const beforeHide = vi.fn(async () => {});
     const { result } = renderHook(() =>
       useWorkspaceArchive({
         serverId: SERVER_ID,
         workspaceId: "workspace-1",
         workspaceKind: "worktree",
+        workspaceDirectory: "/repo/workspace-1",
         name: "workspace-1",
-        isDirty: true,
         onArchiveStarted: () => {},
         beforeHide,
       }),

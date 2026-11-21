@@ -5,9 +5,7 @@ import { seedMockAgentWorkspace } from "../support/helpers/mock-agent";
 import { openAgentRoute } from "../support/helpers/mock-agent";
 import { resetSeededPageState } from "../support/helpers/archive-tab";
 
-test("command center says just now for a fresh workspace and ages advance", async ({
-  page,
-}) => {
+test("command center says just now for a fresh workspace and ages advance", async ({ page }) => {
   const session = await seedMockAgentWorkspace({
     repoPrefix: "agent-relative-time-",
     title: "Relative time agent",

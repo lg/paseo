@@ -141,6 +141,34 @@ function isUnfinished(record: StoredAgentRecord): boolean {
   return record.lastStatus !== "idle" || (record.backgroundWork?.length ?? 0) > 0;
 }
 
+function toStoredBackgroundWork(
+  items: readonly StoredBackgroundWork[] | undefined,
+): StoredBackgroundWork[] | undefined {
+  if (!items || items.length === 0) return undefined;
+  return items.map(({ id, kind, description }) => ({ id, kind, description }));
+}
+
+/** What a snapshot of the live agent must not overwrite in the record it replaces. */
+function keepStoredFields(
+  record: StoredAgentRecord,
+  existing: StoredAgentRecord,
+  resumeIntentKept: boolean,
+): void {
+  // Preserve soft-delete/archive status across snapshot flushes. The
+  // projection runs inside the per-agent write queue so it cannot commit a
+  // stale pre-archive record after the archive mutation.
+  if (existing.archivedAt !== undefined) {
+    record.archivedAt = existing.archivedAt;
+  }
+  // Background is fixed at creation; a runtime opened without it cannot clear it.
+  if (existing.background) record.background = true;
+  record.resumeOnStartup = existing.resumeOnStartup && (resumeIntentKept || isUnfinished(record));
+  // An agent loaded without usage yet must not erase the cost it ran up before.
+  if (!record.cost && existing.cost) {
+    record.cost = existing.cost;
+  }
+}
+
 export function parseStoredAgentRecord(value: unknown): StoredAgentRecord {
   return STORED_AGENT_SCHEMA.parse(value);
 }
@@ -445,28 +473,9 @@ export class AgentStorage {
         createdAt: existing?.createdAt,
         internal: hasInternalOverride ? options?.internal : (agent.internal ?? existing?.internal),
       });
-      if (options?.backgroundWork?.length) {
-        record.backgroundWork = options.backgroundWork.map(({ id, kind, description }) => ({
-          id,
-          kind,
-          description,
-        }));
-      }
-
-      // Preserve soft-delete/archive status across snapshot flushes. The
-      // projection runs inside the per-agent write queue so it cannot commit a
-      // stale pre-archive record after the archive mutation.
-      if (existing && existing.archivedAt !== undefined) {
-        record.archivedAt = existing.archivedAt;
-      }
-      // Background is fixed at creation; a runtime opened without it cannot clear it.
-      if (existing?.background) record.background = true;
-      record.resumeOnStartup =
-        existing?.resumeOnStartup && (this.resumeIntentKept || isUnfinished(record));
-      // An agent loaded without usage yet must not erase the cost it ran up before.
-      if (!record.cost && existing?.cost) {
-        record.cost = existing.cost;
-      }
+      const backgroundWork = toStoredBackgroundWork(options?.backgroundWork);
+      if (backgroundWork) record.backgroundWork = backgroundWork;
+      if (existing) keepStoredFields(record, existing, this.resumeIntentKept);
       return record;
     });
   }

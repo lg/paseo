@@ -144,7 +144,6 @@ import {
   archivePersistedWorkspaceRecord,
   archiveWorkspaceContents,
   killTerminalsForWorkspace,
-  unarchiveWorkspaceContents,
   type ActiveWorkspaceRef,
 } from "./workspace-archive-service.js";
 import { WorkspaceArchiveOperations } from "./workspace-archive-operations.js";
@@ -1168,10 +1167,6 @@ export async function createPaseoDaemon(
     isDirectory: async (target) => (await stat(target).catch(() => null))?.isDirectory() ?? false,
     unarchiveWorkspace: async (workspace) => {
       await workspaceProvisioning.ensureWorkspaceRecordUnarchived(workspace);
-      await unarchiveWorkspaceContents(
-        { agentManager, agentStorage, sessionLogger: logger },
-        workspace,
-      );
     },
   });
   const restoreArchivedWorkspaceExternal = async (workspaceId: string) => {
