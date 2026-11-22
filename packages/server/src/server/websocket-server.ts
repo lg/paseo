@@ -696,7 +696,14 @@ export class VoiceAssistantWebSocketServer {
     deliver: ({ agentId }) => {
       const agent = this.agentManager.getAgent(agentId);
       if (agent)
-        this.deliverAgentAttention({ agentId, provider: agent.provider, reason: "finished" });
+        this.deliverAgentAttention({
+          agentId,
+          provider: agent.provider,
+          reason: "finished",
+          attentionTimestamp: agent.attention.requiresAttention
+            ? (agent.attention.attentionTimestamp ?? null)
+            : null,
+        });
     },
     subscribeToActivity: (onChange) => {
       const unsubscribeAgents = this.agentManager.subscribe(
@@ -3184,6 +3191,7 @@ export class VoiceAssistantWebSocketServer {
     agentId: string;
     provider: AgentProvider;
     reason: "finished" | "error" | "permission";
+    attentionTimestamp: Date | null;
   }): void {
     void this.broadcastAgentAttention(params).catch((err) => {
       this.logger.warn({ err, agentId: params.agentId }, "Failed to broadcast agent attention");

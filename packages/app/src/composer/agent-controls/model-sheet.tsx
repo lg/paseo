@@ -157,6 +157,13 @@ function useModelTriggerLabels(input: {
   return { labels: hold ? ("model" as const) : labels, measuredKey, onFrameLayout, onFullLayout };
 }
 
+function resolveModelViewportStyle(usesBottomSheet: boolean) {
+  return [
+    styles.modelViewport,
+    usesBottomSheet ? styles.flexibleModelViewport : styles.fixedModelViewport,
+  ];
+}
+
 export function CompactModelSheet({
   providers,
   selectedProvider,
@@ -388,10 +395,7 @@ export function CompactModelSheet({
         testID="agent-controls-model-sheet"
       >
         <View
-          style={[
-            styles.modelViewport,
-            usesBottomSheet ? styles.flexibleModelViewport : styles.fixedModelViewport,
-          ]}
+          style={resolveModelViewportStyle(usesBottomSheet)}
           testID="agent-controls-model-viewport"
         >
           <ModelBrowser

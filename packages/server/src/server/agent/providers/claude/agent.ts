@@ -1851,10 +1851,7 @@ export class ClaudeAgentClient implements AgentClient {
       await this.assertDraftFastModeAvailable(claudeConfig);
     }
     return {
-      controls: buildClaudeControls(
-        claudeConfig.model,
-        await this.supportsIndependentUltracode(),
-      ),
+      controls: buildClaudeControls(claudeConfig.model, await this.supportsIndependentUltracode()),
       options: config.providerOptions ?? {},
     };
   }

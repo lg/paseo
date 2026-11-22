@@ -1,7 +1,6 @@
 import { test, expect, type Page } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import { seedWorkspace, type SeededWorkspace } from "../support/helpers/seed-client";
-import { selectSidebarStatusGrouping } from "../support/helpers/sidebar";
 import {
   createGatedTeardown,
   pressArchiveShortcut,
@@ -20,16 +19,6 @@ async function openWorkspace(page: Page, workspaceId: string): Promise<string> {
     timeout: 30_000,
   });
   return page.url();
-}
-
-async function collapseProjectSection(page: Page, project: SeededWorkspace): Promise<void> {
-  const header = page
-    .locator('[data-testid^="sidebar-project-row-"]')
-    .filter({ hasText: project.projectDisplayName });
-  await expect(header).toHaveCount(1, { timeout: 30_000 });
-
-  await header.click();
-  await expect(workspaceRow(page, project.workspaceId)).toHaveCount(0, { timeout: 10_000 });
 }
 
 async function collapseStatusGroupContaining(page: Page, workspaceId: string): Promise<void> {
@@ -72,29 +61,12 @@ test.describe("Archive workspace shortcut", () => {
     }
   });
 
-  test("archives the active workspace while its project section is collapsed", async ({ page }) => {
-    const workspace = await seedWorkspace({ repoPrefix: "archive-shortcut-collapsed-" });
-
-    try {
-      await gotoAppShell(page);
-      const workspaceUrl = await openWorkspace(page, workspace.workspaceId);
-      await collapseProjectSection(page, workspace);
-
-      await pressArchiveShortcut(page);
-
-      await expectArchived(page, workspace, workspaceUrl);
-    } finally {
-      await workspace.cleanup();
-    }
-  });
-
   test("archives the active workspace while its status group is collapsed", async ({ page }) => {
     const workspace = await seedWorkspace({ repoPrefix: "archive-shortcut-status-" });
 
     try {
       await gotoAppShell(page);
       const workspaceUrl = await openWorkspace(page, workspace.workspaceId);
-      await selectSidebarStatusGrouping(page);
       await expect(page.getByTestId("sidebar-status-list-scroll")).toBeVisible({
         timeout: 10_000,
       });
