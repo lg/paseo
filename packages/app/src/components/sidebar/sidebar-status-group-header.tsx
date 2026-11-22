@@ -46,7 +46,7 @@ export function SidebarStatusGroupHeader({
         accessibilityLabel={t("sidebar.statusGroupAccessibility", { label })}
         accessibilityState={accessibilityState}
         style={rowStyle}
-        highlightStyle={styles.rowPressed}
+        highlightStyle={readRowPressedStyle}
         onPress={onToggle}
         testID={testID}
       >
@@ -74,6 +74,12 @@ function GroupChevron({ collapsed }: { collapsed: boolean }) {
     return <ThemedChevronRight uniProps={mutedIconProps} />;
   }
   return <ThemedChevronDown uniProps={mutedIconProps} />;
+}
+
+// Read at press time: the sidebar outlives appearance changes, so this row may not have rendered
+// since the theme changed.
+function readRowPressedStyle() {
+  return styles.rowPressed;
 }
 
 const styles = StyleSheet.create((theme) => ({
