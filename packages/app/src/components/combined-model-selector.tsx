@@ -4,7 +4,15 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
 import type { AgentProvider } from "@getpaseo/protocol/agent-types";
 import type { AgentProfile, AgentProfilePicker, AgentProfileSeed } from "@/agent-profiles";
-import { ComboboxTrigger } from "@/components/ui/combobox-trigger";
+import { ComboboxTrigger, ComboboxTriggerRow } from "@/components/ui/combobox-trigger";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { NATIVE_MENUS, type MenuTriggerState } from "@/components/ui/menu";
+import { useModelMenu } from "@/components/model-menu";
 import type { ComboboxProps } from "@/components/ui/combobox";
 import {
   AdaptiveModalSheet,
@@ -77,13 +85,139 @@ interface CombinedModelSelectorProps {
   };
 }
 
+function noop() {}
+
+/**
+ * Picking a model. Where menus are native (iOS) it's a native menu of the providers' models, the
+ * same rows the phone composer's Model page holds; elsewhere it's a sheet or two-pane popover.
+ */
 export function CombinedModelSelector(props: CombinedModelSelectorProps) {
   const isCompact = useIsCompactFormFactor();
+  if (NATIVE_MENUS) return <NativeModelSelector {...props} />;
   // One frame per form factor: a sheet that drills into providers, or a two-pane popover.
   return isCompact ? (
     <CompactCombinedModelSelector {...props} />
   ) : (
     <DesktopCombinedModelSelector {...props} />
+  );
+}
+
+function NativeModelSelector({
+  providers,
+  selectedProvider,
+  selectedModel,
+  onSelect,
+  isLoading,
+  profiles = null,
+  onApplyProfile,
+  onEditProfiles,
+  renderTrigger,
+  onOpen,
+  onClose,
+  onRetryProvider,
+  disabled = false,
+  serverId = null,
+  triggerFill = false,
+  toolbar,
+}: CombinedModelSelectorProps) {
+  const { t } = useTranslation();
+  const labels = useSelectedModelLabels({ providers, selectedProvider, selectedModel, isLoading });
+  const menuInput = useMemo(
+    () => ({
+      providers,
+      selectedProvider,
+      selectedModel,
+      canSwitchProvider: true,
+      onSelectModel: onSelect,
+      onRetryProvider,
+      profiles:
+        profiles && onApplyProfile
+          ? { picker: profiles, onApply: onApplyProfile, onEdit: onEditProfiles }
+          : null,
+    }),
+    [
+      onApplyProfile,
+      onEditProfiles,
+      onRetryProvider,
+      onSelect,
+      profiles,
+      providers,
+      selectedModel,
+      selectedProvider,
+    ],
+  );
+  const menu = useModelMenu(menuInput);
+  const handleOpenChange = useCallback(
+    (open: boolean) => (open ? onOpen?.() : onClose?.()),
+    [onClose, onOpen],
+  );
+  const triggerStyle = useCallback(
+    ({ pressed, hovered, open }: MenuTriggerState) =>
+      triggerFill
+        ? [
+            styles.trigger,
+            styles.customTriggerWrapper,
+            styles.triggerFill,
+            disabled && styles.triggerDisabled,
+          ]
+        : [
+            styles.trigger,
+            hovered && styles.triggerHovered,
+            (pressed || open) && styles.triggerPressed,
+            disabled && styles.triggerDisabled,
+            renderTrigger ? styles.customTriggerWrapper : null,
+          ],
+    [disabled, renderTrigger, triggerFill],
+  );
+  return (
+    <DropdownMenu onOpenChange={handleOpenChange}>
+      <DropdownMenuTrigger
+        disabled={disabled}
+        style={triggerStyle}
+        accessibilityRole="button"
+        accessibilityLabel={t("modelSelector.selectedModel", { model: labels.selectedModelLabel })}
+        testID="combined-model-selector"
+      >
+        {({ pressed, hovered, open }) =>
+          renderTrigger ? (
+            renderTrigger({
+              selectedModelLabel: labels.triggerLabel,
+              onPress: noop,
+              disabled,
+              isOpen: open,
+              hovered,
+              pressed,
+            })
+          ) : (
+            <ComboboxTriggerRow chevron={toolbar?.showCaret === false ? null : undefined}>
+              {selectedProvider.trim().length > 0 ? (
+                <View style={toolbar ? styles.toolbarGlyph : styles.glyph}>
+                  <ModelProviderGlyph
+                    provider={selectedProvider}
+                    serverId={serverId}
+                    size={toolbar?.glyph.size ?? ICON_SIZE.md}
+                    strokeWidth={toolbar?.glyph.strokeWidth}
+                    tone={toolbar?.glyph.tone}
+                  />
+                </View>
+              ) : null}
+              <Text style={styles.triggerText} numberOfLines={1} ellipsizeMode="tail">
+                {labels.triggerLabel}
+              </Text>
+            </ComboboxTriggerRow>
+          )
+        }
+      </DropdownMenuTrigger>
+      <DropdownMenuContent pages={menu.pages}>
+        {menu.rows}
+        {menu.profilesRow ? (
+          <>
+            <DropdownMenuSeparator />
+            {menu.profilesRow}
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
