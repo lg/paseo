@@ -37,7 +37,7 @@ export function usePressFill({
   const handlePressIn = useCallback(
     (event: GestureResponderEvent) => {
       if (highlightStyle != null) {
-        setPressFill(highlightStyle);
+        setPressFill(typeof highlightStyle === "function" ? highlightStyle() : highlightStyle);
         reportedRef.current = true;
         onHighlightChange?.(true);
       }

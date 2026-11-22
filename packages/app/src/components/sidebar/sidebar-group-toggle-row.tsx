@@ -49,7 +49,7 @@ export function SidebarGroupToggleRow({
       accessibilityLabel={label}
       onPress={onPress}
       style={rowStyle}
-      highlightStyle={styles.rowPressed}
+      highlightStyle={readRowPressedStyle}
       testID={testID}
     >
       {({ hovered, pressed }) => (
@@ -68,6 +68,12 @@ export function SidebarGroupToggleRow({
       )}
     </Pressable>
   );
+}
+
+// Read at press time: the sidebar outlives appearance changes, so this row may not have rendered
+// since the theme changed.
+function readRowPressedStyle() {
+  return styles.rowPressed;
 }
 
 const styles = StyleSheet.create((theme) => ({
