@@ -1068,6 +1068,10 @@ function useAgentOptionControls(
   );
 }
 
+function nonEmptyOptions<T>(items: T[]): T[] | undefined {
+  return items.length > 0 ? items : undefined;
+}
+
 export const AgentControls = memo(function AgentControls({
   showToolbar,
   agentId,
@@ -1364,7 +1368,7 @@ export const AgentControls = memo(function AgentControls({
             onEditAgentProfiles={handleEditAgentProfiles}
             onCreateAgentProfile={profileActions.create}
             onEditAgentProfile={profileActions.edit}
-            thinkingOptions={thinkingOptions.length > 0 ? thinkingOptions : undefined}
+            thinkingOptions={nonEmptyOptions(thinkingOptions)}
             selectedThinkingOptionId={modelSelection.selectedThinkingId ?? undefined}
             onSelectThinkingOption={handleSelectThinkingOption}
             optionControls={agentOptionControls}

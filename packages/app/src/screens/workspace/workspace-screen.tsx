@@ -14,7 +14,7 @@ import { useFileExplorerActions } from "@/hooks/use-file-explorer-actions";
 import { useWorkspaceFileActions } from "@/workspace/file-actions";
 import { useWindowLayout, resolveWorkspaceActionPlacement } from "@/window-layout";
 import { revealWorkspaceTab } from "@/workspace-tabs/navigation";
-import type { LayoutChangeEvent, StyleProp, ViewStyle } from "react-native";
+import type { StyleProp, ViewStyle } from "react-native";
 import { ExplorerSidebarDock } from "@/screens/workspace/explorer-sidebar";
 import { ForgeShorthandProvider } from "@/git/forge-shorthand";
 import { ExplorerFrame } from "./explorer-sidebar/frame";
@@ -3350,13 +3350,6 @@ function WorkspaceScreenContent({
     workspaceKey: persistenceKey,
   });
 
-  const explorerSidebarToggleLabel = isExplorerSidebarShowing
-    ? t("workspace.tabs.explorerSidebar.close")
-    : t("workspace.tabs.explorerSidebar.open");
-  const explorerSidebarToggleAccessibilityState = useMemo(
-    () => ({ expanded: isExplorerSidebarShowing }),
-    [isExplorerSidebarShowing],
-  );
   const explorerControls = useWorkspaceExplorerControls({
     hasWorkspace: !!workspaceDirectory,
     compact: isMobile,
@@ -3364,6 +3357,8 @@ function WorkspaceScreenContent({
     expanded: isExplorerSidebarShowing,
     onToggle: handleToggleExplorerSidebar,
   });
+  const explorerSidebarToggleLabel = explorerControls.label;
+  const explorerSidebarToggleAccessibilityState = explorerControls.accessibilityState;
   // A wide screen with a vertical bar (the iPhone Duo's inner screen) puts these in the bar.
   const hasWideRail = useHasWideVerticalBarRail(isMobile);
   const headerRight = useMemo(

@@ -130,8 +130,10 @@ export class ScheduleStore {
   constructor(
     private readonly dir: string,
     private readonly logger: Logger,
-    private readonly onChange: (change: ScheduleChange, previous?: StoredSchedule) => void =
-      () => {},
+    private readonly onChange: (
+      change: ScheduleChange,
+      previous?: StoredSchedule,
+    ) => void = () => {},
   ) {}
 
   private filePath(id: string): string {

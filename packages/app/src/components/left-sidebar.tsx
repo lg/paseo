@@ -845,11 +845,6 @@ function DesktopSidebar({
   // With every top item hidden the sidebar starts at the Workspaces section, as before the
   // nav scroller existed: no strip above it and no divider below it.
   const hasNavRows = useVisibleSidebarNavItems().length > 0;
-  // The first row sits below the top row, so it starts flush.
-  const sidebarHeaderGroupStyle = useMemo(
-    () => [styles.sidebarHeaderGroup, styles.sidebarHeaderGroupFlush],
-    [],
-  );
   const hasTrafficLights = useHasOwnedWindowChromeObstruction("top-left");
   return (
     <MobilePanelOverlay
@@ -908,7 +903,7 @@ function DesktopSidebar({
               still claim its no-drag rect. */}
           {hasNavRows ? (
             <SidebarNavScroll closeGestureRef={closeGestureRef} windowContent>
-              <SidebarNavRows style={sidebarHeaderGroupStyle} onBeforeNavigate={closeSidebar} />
+              <SidebarNavRows style={styles.sidebarHeaderGroup} onBeforeNavigate={closeSidebar} />
             </SidebarNavScroll>
           ) : null}
 

@@ -250,11 +250,12 @@ function useWorkspaceIsolation(input: {
       : null;
   const isolation = manualIsolation ?? rememberedIsolation;
   const isWorktree = isolation === "worktree" && canCreateWorktree && !existingWorktreePath;
-  const choice: IsolationChoice | null = !canCreateWorktree
-    ? "local"
-    : existingWorktreePath
-      ? "existing"
-      : isolation;
+  let choice: IsolationChoice | null = isolation;
+  if (!canCreateWorktree) {
+    choice = "local";
+  } else if (existingWorktreePath) {
+    choice = "existing";
+  }
 
   return {
     setIsolation: setup.chooseIsolation,

@@ -6,7 +6,7 @@ import { seedWorkspace, type SeededWorkspace } from "../support/helpers/seed-cli
 import { getServerId } from "../support/helpers/server-id";
 import { projectEquivalenceViewKey } from "../support/helpers/project-view-key";
 import { escapeRegex } from "../support/helpers/regex";
-import { expectSettled } from "../support/helpers/settled";
+import { expectSettled, expectStableHeight } from "../support/helpers/settled";
 import {
   expandScheduledToRow,
   openNewScheduleSheetFromSidebar,

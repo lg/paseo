@@ -81,7 +81,6 @@ describe("plugin host navigation", () => {
       { serverId: "selected", workspaceId: "one" },
       { serverId: "selected", workspaceId: "one" },
     ]);
-    expect(useSidebarViewStore.getState().hostFilters).toEqual(["selected"]);
   });
 
   it("focuses the host in the returned route for padded host IDs", () => {
@@ -94,13 +93,10 @@ describe("plugin host navigation", () => {
       { serverId: " selected ", workspaceId: "one" },
     ]);
     expect(focusedHosts).toEqual(["remote", "selected"]);
-    expect(useSidebarViewStore.getState().hostFilters).toEqual(["selected"]);
   });
 
   it("leaves existing sidebar filters alone unless explicitly requested", () => {
     useSidebarViewStore.setState({
-      hostFilters: ["remote"],
-      projectFilters: ["pinned-project"],
       labelFilter: { labels: ["urgent"] },
     });
     const { navigation, destinations, focusedHosts } = setup();
@@ -112,8 +108,6 @@ describe("plugin host navigation", () => {
     ]);
     expect(focusedHosts).toEqual([]);
     expect(useSidebarViewStore.getState()).toMatchObject({
-      hostFilters: ["remote"],
-      projectFilters: ["pinned-project"],
       labelFilter: { labels: ["urgent"] },
     });
     expect(navigation.supportsFocusHost).toBe(true);
@@ -121,8 +115,6 @@ describe("plugin host navigation", () => {
 
   it("preserves sidebar filters when the navigation route has no destination", () => {
     const filters = {
-      hostFilters: ["selected"],
-      projectFilters: ["pinned-project"],
       labelFilter: { labels: ["urgent"] },
     };
     useSidebarViewStore.setState(filters);
@@ -135,8 +127,6 @@ describe("plugin host navigation", () => {
 
   it("preserves sidebar filters when the destination host has been removed", () => {
     const filters = {
-      hostFilters: ["selected"],
-      projectFilters: ["pinned-project"],
       labelFilter: { labels: ["urgent"] },
     };
     useSidebarViewStore.setState(filters);
