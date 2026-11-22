@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import type { SFSymbol } from "sf-symbols-typescript";
 import { create } from "zustand";
 import type { NativeMenuSnapshot } from "@/components/ui/menu/menu-headless";
-import { useHasVerticalBarRail, useIsFoldableInnerScreen } from "./has-rail";
+import { useHasVerticalBarRail, useIsFoldableScreen } from "./has-rail";
 import { useRetainedPanelActive } from "@/components/retained-panel";
 import type { WorkspaceTabDescriptor } from "@/screens/workspace/workspace-tabs-types";
 
@@ -76,6 +76,6 @@ export function usePublishExplorerRailActions(
  */
 export function useExplorerActionsInBar(): boolean {
   const hasVerticalBar = useHasVerticalBarRail();
-  const foldableInner = useIsFoldableInnerScreen();
+  const foldableInner = useIsFoldableScreen();
   return hasVerticalBar || foldableInner;
 }
