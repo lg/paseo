@@ -1,13 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { router } from "expo-router";
-import {
-  View,
-  Pressable,
-  Keyboard,
-  useWindowDimensions,
-  type LayoutChangeEvent,
-} from "react-native";
+import { View, Pressable, Keyboard, useWindowDimensions } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useShallow } from "zustand/shallow";
 import { Settings2 } from "lucide-react-native";
@@ -53,7 +47,6 @@ import {
   type ToolbarGlyphs,
   toolbarSlot,
 } from "@/components/ui/control-geometry";
-import { readMeasuredWidth } from "@/hooks/use-container-width";
 import { useToast } from "@/contexts/toast-context";
 import { toErrorMessage } from "@/utils/error-messages";
 import { showProviderNoticeToast } from "@/utils/provider-notice-toast";
@@ -65,6 +58,7 @@ import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 import { useComposerKeyboardScope } from "@/composer/keyboard-scope";
 import {
   composerToolbarGeometry,
+  isDenserDensity,
   resolveComposerControlDensity,
   resolveComposerControlPresentation,
   type ComposerControlDensity,
@@ -106,6 +100,11 @@ import {
   type DraftAgentProfileControls,
 } from "@/agent-profiles";
 import { buildSettingsHostSectionRoute } from "@/utils/host-routes";
+import {
+  rememberedToolbarDensity,
+  useToolbarLayoutKey,
+  useToolbarWidth,
+} from "@/composer/agent-controls/use-toolbar-width";
 import { NATIVE_MENUS } from "@/components/ui/menu";
 import {
   useComposerControlsMenu,
@@ -118,6 +117,7 @@ interface AgentControlOption {
 }
 
 const EMPTY_AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [];
+
 const EMPTY_OPTIONS: ProviderOptions = {};
 
 interface ControlledAgentControlsProps {
@@ -475,10 +475,15 @@ function ControlledAgentControls({
   // A compact composer always folds its controls into the model sheet; the width budget only
   // decides whether the model keeps its label.
   const minimumDensity: ComposerControlDensity = isCompact ? "compact" : "full";
-  const initialDensity = minimumDensity;
+  // A new toolbar starts from the density the last one settled on in this layout, so it opens
+  // folded where it will fold instead of drawing full first.
+  const layoutKey = useToolbarLayoutKey();
+  const [initialDensity] = useState(() => {
+    const remembered = rememberedToolbarDensity(layoutKey);
+    return remembered && isDenserDensity(remembered, minimumDensity) ? remembered : minimumDensity;
+  });
   const [density, setDensity] = useState<ComposerControlDensity>(initialDensity);
   const densityRef = useRef<ComposerControlDensity>(initialDensity);
-  const availableWidthRef = useRef(0);
 
   const canSelectModel = Boolean(onSelectModel);
   const canSelectThinking = Boolean(
@@ -538,6 +543,17 @@ function ControlledAgentControls({
     [presentation, toolbarGeometry],
   );
 
+  const commitDensity = useCallback((nextDensity: ComposerControlDensity) => {
+    if (nextDensity === densityRef.current) return;
+    // Folding swaps the toolbar controls for the model sheet and back, so whatever menu or
+    // sheet was open belonged to controls that are gone.
+    if (densityFolds(nextDensity) !== densityFolds(densityRef.current)) {
+      setOpenSelector(null);
+      setActiveSheet(null);
+    }
+    densityRef.current = nextDensity;
+    setDensity(nextDensity);
+  }, []);
   const updateDensityForWidth = useCallback(
     (availableWidth: number) => {
       const nextDensity = resolveComposerControlDensity({
@@ -547,34 +563,25 @@ function ControlledAgentControls({
         geometry: toolbarGeometry,
         minimumDensity,
       });
-      if (nextDensity === densityRef.current) return;
-      // Folding swaps the toolbar controls for the model sheet and back, so whatever menu or
-      // sheet was open belonged to controls that are gone.
-      if (densityFolds(nextDensity) !== densityFolds(densityRef.current)) {
-        setOpenSelector(null);
-        setActiveSheet(null);
-      }
-      densityRef.current = nextDensity;
-      setDensity(nextDensity);
+      commitDensity(nextDensity);
+      return nextDensity;
     },
-    [controlPresence, minimumDensity, toolbarGeometry],
+    [commitDensity, controlPresence, minimumDensity, toolbarGeometry],
+  );
+  const applyDenserDensity = useCallback(
+    (nextDensity: ComposerControlDensity) => {
+      if (!isDenserDensity(nextDensity, densityRef.current)) return false;
+      commitDensity(nextDensity);
+      return true;
+    },
+    [commitDensity],
   );
 
-  const handleLayout = useCallback(
-    (event: LayoutChangeEvent) => {
-      const availableWidth = readMeasuredWidth(event);
-      if (availableWidth === null) return;
-      availableWidthRef.current = availableWidth;
-      updateDensityForWidth(availableWidth);
-    },
-    [updateDensityForWidth],
-  );
-
-  useEffect(() => {
-    if (availableWidthRef.current > 0) {
-      updateDensityForWidth(availableWidthRef.current);
-    }
-  }, [updateDensityForWidth]);
+  const { onLayout: handleLayout, holdingFoldAhead } = useToolbarWidth({
+    layoutKey,
+    resolve: updateDensityForWidth,
+    applyDenser: applyDenserDensity,
+  });
 
   const fallbackModelSelectorProviders = useMemo(
     () => buildFallbackModelSelectorProviders(provider, modelOptions),
@@ -722,6 +729,7 @@ function ControlledAgentControls({
             modeControl={modeControl}
             glyphs={layoutContextValue.glyphs}
             showLabels={presentation.showModelLabel}
+            holdModelLabel={holdingFoldAhead}
             modelSelectorServerId={modelSelectorServerId}
             canSwitchProvider={Boolean(onSelectProviderAndModel)}
           />
@@ -918,6 +926,8 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
 }
 
 interface SheetAgentControlsContentProps extends AgentControlsContentProps {
+  /** The toolbar is about to narrow, so the model control keeps to its model label until then. */
+  holdModelLabel: boolean;
   thinking: ThinkingControl | null;
   optionControls: ComposerOptionControls | undefined;
   /** A plugin's composer item is its own component, which a native menu has no row for. */
@@ -958,6 +968,7 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
     modeControl,
     glyphs,
     showLabels,
+    holdModelLabel,
     modelSelectorServerId,
     canSwitchProvider,
     thinking,
@@ -1046,6 +1057,7 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
       serverId={modelSelectorServerId}
       glyphs={glyphs}
       showLabels={showLabels}
+      holdModelLabel={holdModelLabel}
       canSwitchProvider={canSwitchProvider}
     >
       {sheetControls}
