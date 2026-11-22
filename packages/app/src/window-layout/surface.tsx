@@ -11,15 +11,17 @@ export function WindowLayoutSurface({
   children,
   compact,
   style,
+  leftPadding,
   rightPadding,
 }: {
   children: ReactNode;
   compact: boolean;
   style: StyleProp<ViewStyle>;
   /**
-   * Replaces the right safe-area inset as the padding. Zero lets the content reach the edge
+   * Replace the side safe-area insets as the padding. Zero lets the content reach the edge
    * under a vertical status bar, which a navigation bar needs to lay its items down that bar.
    */
+  leftPadding?: number;
   rightPadding?: number;
 }) {
   const insets = useSafeAreaInsets();
@@ -27,14 +29,15 @@ export function WindowLayoutSurface({
   // Wide browser layouts have no compact header to clear the standalone iOS status bar.
   // Native window chrome owns its own top band.
   const consumesTop = isWeb && !compact;
+  const paddingLeft = leftPadding ?? insets.left;
   const paddingRight = rightPadding ?? insets.right;
   const surfaceStyle = useMemo(
     () => [
       style,
       consumesTop && { paddingTop: insets.top },
-      (!compact || usesBar) && { paddingLeft: insets.left, paddingRight },
+      (!compact || usesBar) && { paddingLeft, paddingRight },
     ],
-    [style, compact, usesBar, consumesTop, insets.top, insets.left, paddingRight],
+    [style, compact, usesBar, consumesTop, insets.top, paddingLeft, paddingRight],
   );
   const contentInsets = useMemo(
     () => ({

@@ -151,7 +151,7 @@ import {
 import { PluginCatalogSync } from "@/plugins";
 import { NotificationOpenRouter } from "@/notification-open/react";
 import { ensureOsNotificationPermission } from "@/utils/os-notifications";
-import { hasVerticalStatusBar } from "@/utils/vertical-status-bar";
+import { verticalStatusBarEdge } from "@/utils/vertical-status-bar";
 import { useMenuScreenRouteToolbar } from "@/vertical-bar/menu-screen-rail";
 import { SidebarUnderBarProvider, useSidebarUnderBarWidth } from "@/vertical-bar/sidebar-under-bar";
 import { RAIL_SCREEN_OPTIONS } from "@/vertical-bar/rail";
@@ -401,8 +401,15 @@ const WINDOW_SIDEBAR_TOGGLE_HORIZONTAL_PADDING = 12;
  * `VerticalBarStripClearance`). The stack has to reach the screen's edge: a navigation bar that
  * stops short of the strip lays its items out across the top instead of down the bar.
  */
-function resolveRootRightPadding(insets: { left: number; right: number }): number {
-  return isNative && hasVerticalStatusBar(insets) ? 0 : insets.right;
+function resolveRootSidePadding(insets: { left: number; right: number }): {
+  left: number;
+  right: number;
+} {
+  const barEdge = isNative ? verticalStatusBarEdge(insets) : null;
+  return {
+    left: barEdge === "left" ? 0 : insets.left,
+    right: barEdge === "right" ? 0 : insets.right,
+  };
 }
 
 function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppContainerProps) {
@@ -529,9 +536,14 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
   if (isWeb) {
     themedSidebarChrome = <AppearanceStyleBoundary>{sidebarChrome}</AppearanceStyleBoundary>;
   }
-  const rootRightPadding = resolveRootRightPadding(insets);
+  const rootSidePadding = resolveRootSidePadding(insets);
   const workspaceChrome = (
-    <WindowLayoutSurface compact={isCompactLayout} style={rowStyle} rightPadding={rootRightPadding}>
+    <WindowLayoutSurface
+      compact={isCompactLayout}
+      style={rowStyle}
+      leftPadding={rootSidePadding.left}
+      rightPadding={rootSidePadding.right}
+    >
       <WorkspaceLayoutModePublisher />
       {!isCompactLayout ? (
         <WindowChromeRegion corners={appChromeLayout.sidebarCorners}>

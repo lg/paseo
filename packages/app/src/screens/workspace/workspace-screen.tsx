@@ -61,6 +61,7 @@ import {
   type MobileWorkspaceTabSwitcherProps,
 } from "@/screens/workspace/compact-workspace-header";
 import { useHasVerticalBarRail } from "@/vertical-bar/rail";
+import { usePublishLeadingStripSurface } from "@/vertical-bar/leading-strip-surface";
 import { SidebarStripBackdrop } from "@/vertical-bar/sidebar-rail";
 import {
   useHasWideVerticalBarRail,
@@ -1146,6 +1147,9 @@ function WorkspaceScreenContent({
 }: WorkspaceScreenContentProps) {
   const { t } = useTranslation();
   const _insets = useSafeAreaInsets();
+  // The workspace's surface reaches a vertical bar's strip down the left side, as it does one
+  // down the right.
+  usePublishLeadingStripSurface("workspace", isRouteFocused);
   const workspaceActionsInBar =
     resolveWorkspaceActionPlacement(useWindowLayout()) === "vertical-bar";
   const toast = useToast();
@@ -3623,7 +3627,8 @@ function WorkspaceScreenContent({
           workspaceId={normalizedWorkspaceId}
           verticalBar={(hasVerticalBarRail || hasWideRail) && !actionsOnly}
           isFocused={isRouteFocused}
-          rail={hasVerticalBarRail && !actionsOnly ? compactRail : null}
+          // A wide layout's own rail holds the bar, whichever header the column's width picks.
+          rail={hasVerticalBarRail && !hasWideRail && !actionsOnly ? compactRail : null}
         >
           <WorkspaceHeaderMenuMobile
             pane={paneTabs?.actions.pane}
