@@ -72,15 +72,16 @@ interface Entry {
  *
  * Rows register from layout effects, which React runs in tree order within a commit, so a full
  * pass (every row re-registering in one commit) yields the right order. A row that changes alone
- * updates in place. A row that mounts after the menu was first collected would land at the end,
- * so it asks for a new pass instead, by bumping the version every row depends on.
+ * updates in place. A row that mounts in a later commit would land at the end, so it asks for a
+ * new pass instead, by bumping the version every row depends on. The collector ends each pass
+ * from its own layout effect, which runs after its rows': a second commit can follow the first
+ * before any microtask runs, as when a provider's option controls arrive right after a mount.
  */
 export class NativeMenuController {
   private entries = new Map<string, Entry>();
   private seq = 0;
   private latestVersion = -1;
   private passCommit = false;
-  private published = false;
   private nodes: PaseoMenuNode[] = [];
   private listeners = new Set<() => void>();
   private publishQueued = false;
@@ -105,10 +106,15 @@ export class NativeMenuController {
       existing.row = row;
       existing.parent = parent;
     } else {
-      if (!existing && this.published && !this.passCommit) this.requestPass();
+      if (!existing && !this.passCommit) this.requestPass();
       this.entries.set(key, { parent, seq: this.seq++, version, row, select });
     }
     this.queuePublish();
+  }
+
+  /** The commit that held a pass is over: a row mounting from here on is a late one. */
+  endPass() {
+    this.passCommit = false;
   }
 
   unregister(key: string) {
@@ -148,7 +154,6 @@ export class NativeMenuController {
     queueMicrotask(() => {
       this.publishQueued = false;
       this.passCommit = false;
-      this.published = true;
       this.nodes = this.build(null);
       for (const listener of this.listeners) listener();
     });
@@ -298,6 +303,7 @@ export function NativeMenuCollector({
     };
   }, [controller, hasLayer, open, setOpen, triggerRef]);
   controller.requestPass = () => setVersion((current) => current + 1);
+  useLayoutEffect(() => controller.endPass());
   const pageMap = useMemo(() => new Map((pages ?? []).map((page) => [page.id, page])), [pages]);
   const scope = useMemo(
     () => ({ controller, version, parent: null, pages: pageMap }),
