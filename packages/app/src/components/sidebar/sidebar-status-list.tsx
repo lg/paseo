@@ -998,7 +998,7 @@ function StatusWorkspaceRowInnerContent({
               accessibilityRole="button"
               accessibilityState={accessibilityState}
               style={workspaceRowStyle}
-              highlightStyle={isEditingTitle ? undefined : styles.workspaceRowPressed}
+              highlightStyle={isEditingTitle ? undefined : readWorkspaceRowPressedStyle}
               onHighlightChange={setIsHighlighted}
               onPressIn={isEditingTitle ? undefined : startDragPress}
               onTouchMove={isEditingTitle ? undefined : moveDragPress}
@@ -1163,6 +1163,12 @@ function getStatusWorkspaceRowStyle({
     selected && styles.sidebarRowSelected,
     isDragging && styles.workspaceRowDragging,
   ];
+}
+
+// Read at press time: the sidebar outlives appearance changes, so a row may not have rendered
+// since the theme changed.
+function readWorkspaceRowPressedStyle() {
+  return styles.workspaceRowPressed;
 }
 
 function claimBlankPress() {

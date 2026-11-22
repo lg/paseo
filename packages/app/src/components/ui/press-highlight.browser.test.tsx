@@ -49,6 +49,31 @@ it("keeps a floating action opaque while showing its held-press feedback", async
   await waitFor(() => expect(getComputedStyle(button).backgroundColor).toBe(restingFill));
 });
 
+let currentFill = { backgroundColor: "rgb(20, 30, 40)" };
+function readCurrentFill() {
+  return currentFill;
+}
+
+it("reads a highlight style function when the press starts, not when the caller rendered", async () => {
+  currentFill = { backgroundColor: "rgb(20, 30, 40)" };
+  const { getByTestId } = render(
+    <GestureHandlerRootView>
+      <PressHighlight testID="row" style={rowStyle} highlightStyle={readCurrentFill} />
+    </GestureHandlerRootView>,
+  );
+  const row = getByTestId("row");
+
+  fireEvent.mouseDown(row, { button: 0 });
+  await waitFor(() => expect(getComputedStyle(row).backgroundColor).toBe("rgb(20, 30, 40)"));
+  fireEvent.mouseUp(row, { button: 0 });
+  await waitFor(() => expect(getComputedStyle(row).backgroundColor).toBe("rgb(255, 255, 255)"));
+
+  // The theme changed and the caller has not rendered since.
+  currentFill = { backgroundColor: "rgb(200, 210, 220)" };
+  fireEvent.mouseDown(row, { button: 0 });
+  await waitFor(() => expect(getComputedStyle(row).backgroundColor).toBe("rgb(200, 210, 220)"));
+});
+
 it("paints the native row fill while pressed and keeps its existing corners", async () => {
   const { getByTestId } = render(
     <GestureHandlerRootView>
