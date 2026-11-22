@@ -108,7 +108,7 @@ import { SidebarAgentListSkeleton } from "./sidebar-agent-list-skeleton";
 import { SidebarCalloutSlot } from "./sidebar-callout-slot";
 import { SidebarWorkspaceList } from "./sidebar-workspace-list";
 import { useHasVerticalBarRail } from "@/vertical-bar/rail";
-import { useHasWideVerticalBarRail } from "@/vertical-bar/has-rail";
+import { useHasWideVerticalBarRail, useLeadingBarStripWidth } from "@/vertical-bar/has-rail";
 import { useIsSidebarUnderBar } from "@/vertical-bar/sidebar-under-bar";
 import { useKeyboardShift } from "@/keyboard/shift";
 import { resolveVerticalBarBottomInset } from "@/utils/vertical-status-bar";
@@ -745,6 +745,12 @@ function DesktopSidebar({
   // Under the bar the sidebar draws over the screens, which paint its color behind it. It lets
   // touches through where it's empty, so the bar's buttons above it stay tappable.
   const underBar = useIsSidebarUnderBar();
+  // Beside a vertical bar down the left side, the sidebar starts where the bar's strip ends.
+  const barStripWidth = useLeadingBarStripWidth();
+  const underBarFrameStyle = useMemo(
+    () => [staticStyles.desktopSidebarUnderBar, { left: barStripWidth }],
+    [barStripWidth],
+  );
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const viewportWidth = windowWidth - insets.left - insets.right;
@@ -853,7 +859,7 @@ function DesktopSidebar({
       closeGesture={closeGesture}
       // Under the bar the dock itself leaves the row and draws over the screens. Its frame takes
       // the position, since a child's zIndex would stay inside the dock.
-      frameStyle={underBar ? staticStyles.desktopSidebarUnderBar : undefined}
+      frameStyle={underBar ? underBarFrameStyle : undefined}
       touchesPassEmptyAreas={underBar}
     >
       <Animated.View
