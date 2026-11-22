@@ -77,7 +77,10 @@ import {
   ComposerControls,
   type ComposerControlItem,
 } from "@/composer/agent-controls/composer-control";
-import { useAgentControlItems } from "@/composer/agent-controls/control-items";
+import {
+  useAgentControlItems,
+  type ThinkingControl,
+} from "@/composer/agent-controls/control-items";
 import { CompactModelSheet } from "@/composer/agent-controls/model-sheet";
 import { useComposerSheetBridge } from "@/composer/agent-controls/sheet-bridge";
 import { draftComposerAgent } from "@/composer/draft/composer-agent";
@@ -101,6 +104,11 @@ import {
   type DraftAgentProfileControls,
 } from "@/agent-profiles";
 import { buildSettingsHostSectionRoute } from "@/utils/host-routes";
+import { NATIVE_MENUS } from "@/components/ui/menu";
+import {
+  useComposerControlsMenu,
+  type ComposerControlsMenuInput,
+} from "@/composer/agent-controls/controls-menu";
 
 interface AgentControlOption {
   id: string;
@@ -697,6 +705,9 @@ function ControlledAgentControls({
             canSelectModel={canSelectModel}
             modelSelectorProviders={effectiveModelSelectorProviders}
             openSelector={openSelector}
+            thinking={thinking}
+            optionControls={optionControls}
+            hasPluginItems={pluginItemCount > 0}
             displayThinking={thinking ? displayThinking : null}
             highlightThinking={isHighThinkingOption(selectedThinkingOptionId)}
             handleSheetModelSelect={handleSheetModelSelect}
@@ -897,6 +908,10 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
 }
 
 interface SheetAgentControlsContentProps extends AgentControlsContentProps {
+  thinking: ThinkingControl | null;
+  optionControls: ComposerOptionControls | undefined;
+  /** A plugin's composer item is its own component, which a native menu has no row for. */
+  hasPluginItems: boolean;
   showLabels: boolean;
   displayThinking: string | null;
   highlightThinking: boolean;
@@ -934,7 +949,43 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
     showLabels,
     modelSelectorServerId,
     canSwitchProvider,
+    thinking,
+    optionControls,
+    hasPluginItems,
   } = props;
+
+  const controlsMenuInput = useMemo<ComposerControlsMenuInput>(
+    () => ({
+      providers: modelSelectorProviders,
+      selectedProvider: provider,
+      selectedModel: selectedModelId ?? "",
+      canSwitchProvider,
+      onSelectModel: handleSheetModelSelect,
+      onRetryProvider: onRetryModelProvider,
+      thinking,
+      mode: modeControl ?? null,
+      optionControls,
+      profiles:
+        agentProfiles && onApplyAgentProfile
+          ? { picker: agentProfiles, onApply: onApplyAgentProfile, onEdit: onEditAgentProfiles }
+          : null,
+    }),
+    [
+      agentProfiles,
+      canSwitchProvider,
+      handleSheetModelSelect,
+      modeControl,
+      modelSelectorProviders,
+      onApplyAgentProfile,
+      onEditAgentProfiles,
+      onRetryModelProvider,
+      optionControls,
+      provider,
+      selectedModelId,
+      thinking,
+    ],
+  );
+  const controlsMenu = useComposerControlsMenu(controlsMenuInput);
 
   const sheetControls = (
     <View style={styles.combinedSheetControls} testID="agent-controls-combined-sheet-controls">
@@ -961,6 +1012,7 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
 
   return canSelectModel ? (
     <CompactModelSheet
+      nativeMenu={NATIVE_MENUS && !hasPluginItems ? controlsMenu : undefined}
       providers={modelSelectorProviders}
       selectedProvider={provider}
       selectedModel={selectedModelId ?? ""}

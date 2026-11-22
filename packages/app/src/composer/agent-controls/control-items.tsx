@@ -3,7 +3,12 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { DensityIcon } from "@/components/ui/density-icon";
 import type { AgentOptionControl, ProviderOptions } from "@getpaseo/protocol/agent-types";
-import { getAgentFeatureIcon, isFilledFeatureIcon, ThinkingIcon } from "@/agent-controls/icons";
+import {
+  getAgentFeatureIcon,
+  isFilledFeatureIcon,
+  type AgentControlIcon,
+} from "@/agent-controls/icons";
+import { thinkingLevelIcon, thinkingLevelSymbol } from "@/agent-controls/thinking-level";
 import { isHighThinkingOption } from "@/agent-controls/labels";
 import {
   getControlTooltip,
@@ -71,7 +76,7 @@ function toFeatureItem(
   };
 }
 
-interface ThinkingControl {
+export interface ThinkingControl {
   options: readonly { id: string; label: string }[];
   selectedId: string | undefined;
   onSelect: (id: string) => void;
@@ -122,42 +127,52 @@ function toThinkingItem({
   const value = thinking.options.some((option) => option.id === thinking.selectedId)
     ? (thinking.selectedId ?? null)
     : (thinking.options[0]?.id ?? null);
+  // Each level carries its gauge: on the trigger, in the app's own list and in native menus.
+  const ids = thinking.options.map((option) => option.id);
   return {
     id: "thinking",
     type: "select",
     highlightValue: isHighThinkingOption(value),
     title: t("agentControls.thinking.title"),
-    icon: ThinkingIcon,
+    icon: thinkingLevelIcon(ids, value ?? undefined),
     tooltip: t(getAgentControlHintKey("thinking")),
     accessibilityLabel: t("agentControls.thinking.selectWithValue", {
       value: thinking.displayLabel,
     }),
     testID: isSheet ? "agent-controls-thinking" : "agent-thinking-selector",
     value,
-    choices: thinking.options.map((option) => ({ value: option.id, label: option.label })),
+    choices: thinking.options.map((option) => ({
+      value: option.id,
+      label: option.label,
+      systemImage: thinkingLevelSymbol(ids, option.id),
+    })),
     onChange: thinking.onSelect,
     iconOnly: !presentation.showThinkingLabel,
     showCaret: presentation.showCarets,
     searchable: !isSheet && thinking.options.length > SEARCH_THRESHOLD,
     desktopMinWidth: 200,
-    renderOption: (args) => <ThinkingOption {...args} />,
+    renderOption: (args) => (
+      <ThinkingOption {...args} icon={thinkingLevelIcon(ids, args.option.id)} />
+    ),
   };
 }
 
 function ThinkingOption({
   option,
+  icon,
   selected,
   active,
   onPress,
 }: {
   option: ComboboxOption;
+  icon: AgentControlIcon;
   selected: boolean;
   active: boolean;
   onPress: () => void;
 }) {
   const leadingSlot = useMemo(
-    () => <DensityIcon icon={ThinkingIcon} size="md" color="foreground" />,
-    [],
+    () => <DensityIcon icon={icon} size="md" color="foreground" />,
+    [icon],
   );
   return (
     <ComboboxItem

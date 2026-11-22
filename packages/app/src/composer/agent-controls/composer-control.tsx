@@ -12,6 +12,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import type { SFSymbol } from "sf-symbols-typescript";
 import type { AgentControlIcon } from "@/agent-controls/icons";
 import type { SheetHeader } from "@/components/adaptive-modal-sheet";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
@@ -47,6 +48,8 @@ export interface ComposerControlChoice {
   value: string;
   label: string;
   description?: string;
+  /** The choice's icon in a native menu. */
+  systemImage?: SFSymbol;
 }
 
 /**
@@ -174,6 +177,7 @@ function describeControl(
       id: choice.value,
       label: choice.label,
       description: choice.description,
+      systemImage: choice.systemImage,
     })),
     selectedId: String(item.value ?? ""),
     value: choiceLabel,
