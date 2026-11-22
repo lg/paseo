@@ -1,10 +1,18 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Pressable, Text, View, type PressableStateCallbackType } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import type { AgentProvider } from "@getpaseo/protocol/agent-types";
 import type { AgentProfilePicker, AgentProfileSeed } from "@/agent-profiles";
-import { ComboboxTrigger } from "@/components/ui/combobox-trigger";
+import { ComboboxTrigger, ComboboxTriggerRow } from "@/components/ui/combobox-trigger";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { NATIVE_MENUS, type MenuTriggerState } from "@/components/ui/menu";
+import { useModelMenu } from "@/components/model-menu";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Combobox, type ComboboxOption, type ComboboxProps } from "@/components/ui/combobox";
 import { ModelBrowser, ModelProviderGlyph, useModelBrowser } from "@/components/model-browser";
@@ -75,7 +83,142 @@ interface CombinedModelSelectorProps {
   };
 }
 
-export function CombinedModelSelector({
+/**
+ * Picking a model. Where menus are native (iOS) it's a native menu of the providers' models, the
+ * same rows the phone composer's Model page holds; elsewhere it's the searchable model browser.
+ */
+export function CombinedModelSelector(props: CombinedModelSelectorProps) {
+  return NATIVE_MENUS ? <NativeModelSelector {...props} /> : <ModelBrowserSelector {...props} />;
+}
+
+function NativeModelSelector({
+  providers,
+  selectedProvider,
+  selectedModel,
+  onSelect,
+  isLoading,
+  profiles = null,
+  onApplyProfile,
+  onEditProfiles,
+  renderTrigger,
+  onOpen,
+  onClose,
+  onRetryProvider,
+  disabled = false,
+  serverId = null,
+  triggerFill = false,
+  toolbar,
+}: CombinedModelSelectorProps) {
+  const { t } = useTranslation();
+  const browser = useModelBrowser({
+    providers,
+    selectedProvider,
+    selectedModel,
+    isLoading,
+    autoFocusSearch: false,
+    profiles,
+    serverId,
+  });
+  const menuInput = useMemo(
+    () => ({
+      providers,
+      selectedProvider,
+      selectedModel,
+      canSwitchProvider: true,
+      onSelectModel: onSelect,
+      onRetryProvider,
+      profiles:
+        profiles && onApplyProfile
+          ? { picker: profiles, onApply: onApplyProfile, onEdit: onEditProfiles }
+          : null,
+    }),
+    [
+      onApplyProfile,
+      onEditProfiles,
+      onRetryProvider,
+      onSelect,
+      profiles,
+      providers,
+      selectedModel,
+      selectedProvider,
+    ],
+  );
+  const menu = useModelMenu(menuInput);
+  const handleOpenChange = useCallback(
+    (open: boolean) => (open ? onOpen?.() : onClose?.()),
+    [onClose, onOpen],
+  );
+  const triggerStyle = useCallback(
+    ({ pressed, hovered, open }: MenuTriggerState) =>
+      triggerFill
+        ? [
+            styles.trigger,
+            styles.customTriggerWrapper,
+            styles.triggerFill,
+            disabled && styles.triggerDisabled,
+          ]
+        : [
+            styles.trigger,
+            hovered && styles.triggerHovered,
+            (pressed || open) && styles.triggerPressed,
+            disabled && styles.triggerDisabled,
+            renderTrigger ? styles.customTriggerWrapper : null,
+          ],
+    [disabled, renderTrigger, triggerFill],
+  );
+  return (
+    <DropdownMenu onOpenChange={handleOpenChange}>
+      <DropdownMenuTrigger
+        disabled={disabled}
+        style={triggerStyle}
+        accessibilityRole="button"
+        accessibilityLabel={t("modelSelector.selectedModel", { model: browser.selectedModelLabel })}
+        testID="combined-model-selector"
+      >
+        {({ pressed, hovered, open }) =>
+          renderTrigger ? (
+            renderTrigger({
+              selectedModelLabel: browser.triggerLabel,
+              onPress: noop,
+              disabled,
+              isOpen: open,
+              hovered,
+              pressed,
+            })
+          ) : (
+            <ComboboxTriggerRow chevron={toolbar?.showCaret === false ? null : undefined}>
+              {selectedProvider.trim().length > 0 ? (
+                <View style={toolbar ? styles.toolbarGlyph : styles.glyph}>
+                  <ModelProviderGlyph
+                    provider={selectedProvider}
+                    serverId={serverId}
+                    size={toolbar?.glyph.size ?? ICON_SIZE.md}
+                    strokeWidth={toolbar?.glyph.strokeWidth}
+                    tone={toolbar?.glyph.tone}
+                  />
+                </View>
+              ) : null}
+              <Text style={styles.triggerText} numberOfLines={1} ellipsizeMode="tail">
+                {browser.triggerLabel}
+              </Text>
+            </ComboboxTriggerRow>
+          )
+        }
+      </DropdownMenuTrigger>
+      <DropdownMenuContent pages={menu.pages}>
+        {menu.rows}
+        {menu.profilesRow ? (
+          <>
+            <DropdownMenuSeparator />
+            {menu.profilesRow}
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function ModelBrowserSelector({
   providers,
   selectedProvider,
   selectedModel,

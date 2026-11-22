@@ -37,6 +37,14 @@ import { useKeyboardToggle } from "@/hooks/use-keyboard-toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ControlTooltipHint } from "./composer-control";
 import { useModelPickerShortcut } from "./control-items";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import type { MenuTriggerState } from "@/components/ui/menu";
+import type { AgentControlIcon } from "@/agent-controls/icons";
+import type { ComposerControlsMenu } from "./controls-menu";
 
 const SNAP_POINTS = ["80%", "90%"];
 const MODEL_LIST_TOP_INSET = 4;
@@ -44,6 +52,8 @@ const MODEL_ROW_STRIDE = 44;
 const MODEL_VIEWPORT_VISIBLE_ROWS = 4.5;
 const FIXED_MODEL_VIEWPORT_HEIGHT =
   MODEL_LIST_TOP_INSET + MODEL_ROW_STRIDE * MODEL_VIEWPORT_VISIBLE_ROWS;
+/** The thinking level's and mode's icons beside the labels of a trigger that opens the menu. */
+const TRIGGER_DETAIL_ICON_SIZE = 14;
 
 interface CompactModelSheetProps {
   providers: ProviderSelectorProvider[];
@@ -72,6 +82,8 @@ interface CompactModelSheetProps {
   /** Carries the composer's contexts into the sheets, which draw away from it. */
   contextBridge?: ContextBridge | null;
   children: ReactNode;
+  /** The sheet's controls as one menu, used instead of the sheet where menus are native. */
+  nativeMenu?: ComposerControlsMenu;
 }
 
 function resolveModelSheetProfileActions(
@@ -107,9 +119,11 @@ function useModelTriggerLabels(input: {
   modelLabel: string;
   thinkingLabel: string | null;
   glyphSize: number;
+  /** How many icons the labels carry, which the full width includes. */
+  detailIcons: number;
 }) {
-  const { modelLabel, thinkingLabel, glyphSize } = input;
-  const measuredKey = `${glyphSize}\n${modelLabel}\n${thinkingLabel ?? ""}`;
+  const { modelLabel, thinkingLabel, glyphSize, detailIcons } = input;
+  const measuredKey = `${glyphSize}\n${detailIcons}\n${modelLabel}\n${thinkingLabel ?? ""}`;
   const [availableWidth, setAvailableWidth] = useState<number | undefined>(undefined);
   const [fullWidth, setFullWidth] = useState<{ key: string; width: number } | null>(null);
 
@@ -160,6 +174,7 @@ export function CompactModelSheet({
   canSwitchProvider,
   contextBridge = null,
   children,
+  nativeMenu,
 }: CompactModelSheetProps) {
   const { t } = useTranslation();
   const usesBottomSheet = useIsCompactFormFactor();
@@ -292,6 +307,10 @@ export function CompactModelSheet({
     }
     open();
   }, [close, isOpen, open]);
+  const handleMenuOpenChange = useCallback(
+    (menuOpen: boolean) => (menuOpen ? onOpen?.() : onClose?.()),
+    [onClose, onOpen],
+  );
 
   const mobileRootContent = useMemo(
     () => (
@@ -316,24 +335,31 @@ export function CompactModelSheet({
     [ModelIcon, children, disabled, openModelBrowser, rootBrowser.selectedModelLabel, t],
   );
 
+  const trigger = (
+    <ModelSheetTrigger
+      ModelIcon={hasSelectedProvider ? ModelIcon : null}
+      modelLabel={shortModelLabel(rootBrowser.triggerLabel)}
+      thinkingLabel={thinkingLabel}
+      glyphs={glyphs}
+      iconOnly={!showLabels && hasSelectedProvider}
+      isOpen={isOpen}
+      searchFocused={rootBrowser.isSearchFocused || modelBrowser.isSearchFocused}
+      disabled={disabled}
+      onPress={toggle}
+      accessibilityLabel={t("modelSelector.selectedModel", {
+        model: rootBrowser.selectedModelLabel,
+      })}
+      effortKeys={effortKeys}
+      highlightThinking={highlightThinking}
+      menu={nativeMenu}
+      onMenuOpenChange={handleMenuOpenChange}
+    />
+  );
+  if (nativeMenu) return trigger;
+
   return (
     <>
-      <ModelSheetTrigger
-        ModelIcon={hasSelectedProvider ? ModelIcon : null}
-        modelLabel={shortModelLabel(rootBrowser.triggerLabel)}
-        thinkingLabel={thinkingLabel}
-        glyphs={glyphs}
-        iconOnly={!showLabels && hasSelectedProvider}
-        isOpen={isOpen}
-        searchFocused={rootBrowser.isSearchFocused || modelBrowser.isSearchFocused}
-        disabled={disabled}
-        onPress={toggle}
-        accessibilityLabel={t("modelSelector.selectedModel", {
-          model: rootBrowser.selectedModelLabel,
-        })}
-        effortKeys={effortKeys}
-        highlightThinking={highlightThinking}
-      />
+      {trigger}
 
       <AdaptiveModalSheet
         header={rootHeader}
@@ -417,9 +443,57 @@ export function CompactModelSheet({
   );
 }
 
+/** The trigger's model and thinking labels, with the thinking level's and mode's icons. */
+function ModelTriggerLabelRow({
+  modelLabel,
+  thinkingLabel,
+  highlightThinking,
+  labels,
+  ThinkingLevelIcon,
+  ModeIcon,
+}: {
+  modelLabel: string;
+  thinkingLabel: string | null;
+  highlightThinking: boolean;
+  labels: ReturnType<typeof resolveModelTriggerLabels>;
+  ThinkingLevelIcon: AgentControlIcon | null;
+  ModeIcon: AgentControlIcon | null;
+}) {
+  // The thinking label and the icons give way together, before the model label truncates.
+  const showsDetail = !thinkingLabel || labels !== "model";
+  const thinkingColor = highlightThinking
+    ? styles.triggerThinkingHighlighted.color
+    : styles.triggerThinking.color;
+  return (
+    <View style={[styles.triggerLabels, labels === "measuring" && styles.triggerLabelsMeasuring]}>
+      <TailEllipsisText
+        text={modelLabel}
+        style={styles.triggerText}
+        testID="combined-model-selector-model-label"
+      />
+      {ThinkingLevelIcon && showsDetail ? (
+        <ThinkingLevelIcon size={TRIGGER_DETAIL_ICON_SIZE} color={thinkingColor} />
+      ) : null}
+      {thinkingLabel && labels !== "model" ? (
+        <Text
+          style={[styles.triggerThinking, highlightThinking && styles.triggerThinkingHighlighted]}
+          numberOfLines={1}
+          testID="combined-model-selector-thinking-label"
+        >
+          {thinkingLabel}
+        </Text>
+      ) : null}
+      {ModeIcon && showsDetail ? (
+        <ModeIcon size={TRIGGER_DETAIL_ICON_SIZE} color={styles.triggerThinking.color} />
+      ) : null}
+    </View>
+  );
+}
+
 /**
  * The folded model control in the toolbar: the provider glyph, then the model and thinking
- * labels for as long as they fit.
+ * labels for as long as they fit. With a `menu` it opens that menu itself, where menus are native
+ * (iOS), and its labels carry the icons the menu's thinking and mode rows show.
  */
 interface ModelSheetTriggerProps {
   /** The selected provider's glyph, or null before a provider is selected. */
@@ -436,6 +510,8 @@ interface ModelSheetTriggerProps {
   onPress: () => void;
   accessibilityLabel: string;
   effortKeys: ReturnType<typeof useShortcutKeys>;
+  menu?: ComposerControlsMenu;
+  onMenuOpenChange?: (open: boolean) => void;
 }
 
 function ModelSheetTrigger({
@@ -451,6 +527,8 @@ function ModelSheetTrigger({
   onPress,
   accessibilityLabel,
   effortKeys,
+  menu,
+  onMenuOpenChange,
 }: ModelSheetTriggerProps) {
   const { t } = useTranslation();
   const { action: toggleAction, keys: modelKeys } = useModelPickerShortcut(disabled);
@@ -461,75 +539,83 @@ function ModelSheetTrigger({
     searchFocused,
     onToggle: onPress,
   });
-
   const glyphRole = iconOnly ? "icon" : "label";
   const glyph = glyphs[glyphRole];
+  const ThinkingLevelIcon = thinkingLabel ? (menu?.thinkingIcon ?? null) : null;
+  const ModeIcon = menu?.modeIcon ?? null;
+  const detailIcons = (ThinkingLevelIcon ? 1 : 0) + (ModeIcon ? 1 : 0);
   const triggerLabels = useModelTriggerLabels({
     modelLabel,
     thinkingLabel: iconOnly ? null : thinkingLabel,
     glyphSize: glyph.size,
+    detailIcons,
   });
   const providerIconColor =
     glyph.tone === "foreground" ? styles.providerIconForeground.color : styles.providerIcon.color;
   const triggerStyle = useCallback(
-    ({ hovered, pressed }: PressableStateCallbackType) => [
+    ({
+      hovered,
+      pressed,
+      open,
+    }: (PressableStateCallbackType & { open?: boolean }) | MenuTriggerState) => [
       styles.trigger,
       iconOnly && styles.triggerIconOnly,
       hovered && styles.triggerHovered,
-      (pressed || isOpen) && styles.triggerPressed,
+      (pressed || isOpen || open) && styles.triggerPressed,
       disabled && styles.triggerDisabled,
     ],
     [disabled, iconOnly, isOpen],
   );
+  const content = (
+    <>
+      {ModelIcon ? (
+        <ComposerToolbarGlyph role={glyphRole}>
+          <ModelIcon size={glyph.size} strokeWidth={glyph.strokeWidth} color={providerIconColor} />
+        </ComposerToolbarGlyph>
+      ) : null}
+      {!iconOnly ? (
+        <ModelTriggerLabelRow
+          modelLabel={modelLabel}
+          thinkingLabel={thinkingLabel}
+          highlightThinking={highlightThinking}
+          labels={triggerLabels.labels}
+          ThinkingLevelIcon={ThinkingLevelIcon}
+          ModeIcon={ModeIcon}
+        />
+      ) : null}
+    </>
+  );
 
   const trigger = (
     <View style={styles.triggerFrame} onLayout={triggerLabels.onFrameLayout}>
-      <ComboboxTrigger
-        collapsable={false}
-        disabled={disabled}
-        onPress={onPress}
-        style={triggerStyle}
-        accessibilityRole="button"
-        accessibilityLabel={accessibilityLabel}
-        testID="combined-model-selector"
-        chevron={null}
-      >
-        {ModelIcon ? (
-          <ComposerToolbarGlyph role={glyphRole}>
-            <ModelIcon
-              size={glyph.size}
-              strokeWidth={glyph.strokeWidth}
-              color={providerIconColor}
-            />
-          </ComposerToolbarGlyph>
-        ) : null}
-        {!iconOnly ? (
-          <View
-            style={[
-              styles.triggerLabels,
-              triggerLabels.labels === "measuring" && styles.triggerLabelsMeasuring,
-            ]}
+      {menu ? (
+        <DropdownMenu onOpenChange={onMenuOpenChange}>
+          <DropdownMenuTrigger
+            collapsable={false}
+            disabled={disabled}
+            style={triggerStyle}
+            accessibilityRole="button"
+            accessibilityLabel={accessibilityLabel}
+            testID="combined-model-selector"
           >
-            <TailEllipsisText
-              text={modelLabel}
-              style={styles.triggerText}
-              testID="combined-model-selector-model-label"
-            />
-            {thinkingLabel && triggerLabels.labels !== "model" ? (
-              <Text
-                style={[
-                  styles.triggerThinking,
-                  highlightThinking && styles.triggerThinkingHighlighted,
-                ]}
-                numberOfLines={1}
-                testID="combined-model-selector-thinking-label"
-              >
-                {thinkingLabel}
-              </Text>
-            ) : null}
-          </View>
-        ) : null}
-      </ComboboxTrigger>
+            {content}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent pages={menu.pages}>{menu.rows}</DropdownMenuContent>
+        </DropdownMenu>
+      ) : (
+        <ComboboxTrigger
+          collapsable={false}
+          disabled={disabled}
+          onPress={onPress}
+          style={triggerStyle}
+          accessibilityRole="button"
+          accessibilityLabel={accessibilityLabel}
+          testID="combined-model-selector"
+          chevron={null}
+        >
+          {content}
+        </ComboboxTrigger>
+      )}
       {!iconOnly && thinkingLabel ? (
         <View
           // Keyed by what it measures: a retained node whose size does not change emits no new
@@ -550,6 +636,8 @@ function ModelSheetTrigger({
             <Text style={styles.triggerThinking} numberOfLines={1}>
               {thinkingLabel}
             </Text>
+            {ThinkingLevelIcon ? <View style={styles.triggerDetailIcon} /> : null}
+            {ModeIcon ? <View style={styles.triggerDetailIcon} /> : null}
           </View>
         </View>
       ) : null}
@@ -644,6 +732,11 @@ const styles = StyleSheet.create((theme) => ({
   },
   triggerThinkingHighlighted: {
     color: theme.colors.palette.yellow[400],
+  },
+  triggerDetailIcon: {
+    width: TRIGGER_DETAIL_ICON_SIZE,
+    height: TRIGGER_DETAIL_ICON_SIZE,
+    flexShrink: 0,
   },
   providerIcon: {
     color: theme.colors.foregroundMuted,
