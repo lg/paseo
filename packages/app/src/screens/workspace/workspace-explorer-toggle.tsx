@@ -96,6 +96,8 @@ export function useWorkspaceExplorerControls({
       );
       return {
         inDesktopTitlebar,
+        label: props.label,
+        accessibilityState: props.accessibilityState,
         headerAction: headerSlot,
         compactAction: headerSlot,
         dockAction: (
@@ -115,6 +117,8 @@ export function useWorkspaceExplorerControls({
 
     return {
       inDesktopTitlebar,
+      label: props.label,
+      accessibilityState: props.accessibilityState,
       headerAction: compact ? null : (
         <WorkspaceExplorerToggle {...props} mobile={false} style={styles.headerAction} />
       ),

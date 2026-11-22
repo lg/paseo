@@ -481,7 +481,11 @@ describe("VoiceAssistantWebSocketServer notification payloads", () => {
       workspaceId: WORKSPACE_ID,
       lifecycle: "idle",
       internal: false,
-      attention: { requiresAttention: true, attentionReason: "finished" },
+      attention: {
+        requiresAttention: true,
+        attentionReason: "finished",
+        attentionTimestamp: new Date("2026-04-06T00:00:00.000Z"),
+      },
       pendingPermissions: new Map(),
     };
     const busyAgent = { ...finishedAgent, id: "agent-b", lifecycle: "running" };
@@ -521,7 +525,11 @@ describe("VoiceAssistantWebSocketServer notification payloads", () => {
       workspaceId: WORKSPACE_ID,
       lifecycle: "idle",
       internal: false,
-      attention: { requiresAttention: true, attentionReason: "finished" },
+      attention: {
+        requiresAttention: true,
+        attentionReason: "finished",
+        attentionTimestamp: new Date("2026-04-06T00:00:00.000Z"),
+      },
       pendingPermissions: new Map(),
     };
     let terminals = [{ workspaceId: WORKSPACE_ID, getActivity: () => ({ state: "working" }) }];
@@ -566,7 +574,11 @@ describe("VoiceAssistantWebSocketServer notification payloads", () => {
       workspaceId: WORKSPACE_ID,
       lifecycle: "idle",
       internal: false,
-      attention: { requiresAttention: true, attentionReason: "finished" },
+      attention: {
+        requiresAttention: true,
+        attentionReason: "finished",
+        attentionTimestamp: new Date("2026-04-06T00:00:00.000Z"),
+      },
       pendingPermissions: new Map(),
     };
     const { agentManager, pushNotifications } = createServer({

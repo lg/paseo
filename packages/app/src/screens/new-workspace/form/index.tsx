@@ -373,6 +373,12 @@ function useRefPicker(base: NewWorkspaceFormProps["base"], isPending: boolean) {
   };
 }
 
+function resolveSelectedProjectIconUri(project: NewWorkspaceFormProps["project"]): string | null {
+  const { selectedProject } = project;
+  if (!selectedProject) return null;
+  return project.iconDataByProjectViewKey.get(selectedProject.viewKey) ?? null;
+}
+
 /**
  * The New workspace setup fields, one trigger per field, each opening its picker. Compact: a stack
  * of full-width fields with the label inside. Desktop: one meta row of badges. Either way, a field
@@ -395,9 +401,7 @@ export function useNewWorkspaceForm(props: NewWorkspaceFormProps): ReactElement 
   const selectedHostLabel =
     host.allHosts.find((h) => h.serverId === host.selectedServerId)?.label ?? "Host";
   const selectedProject = project.selectedProject;
-  const selectedProjectIconUri = selectedProject
-    ? (project.iconDataByProjectViewKey.get(selectedProject.viewKey) ?? null)
-    : null;
+  const selectedProjectIconUri = resolveSelectedProjectIconUri(project);
   const projectIcon = useMemo(
     () =>
       selectedProject ? (

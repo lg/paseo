@@ -27,6 +27,9 @@ const geometry: WindowLayout = {
   divisions: [],
 };
 
+const noop = () => undefined;
+const COLLAPSED_STATE = { expanded: false };
+
 it("updates compact header actions on panel changes without rendering the workspace owner", async () => {
   let ownerRenders = 0;
   function WorkspaceOwner({ focused = true, compact = true }) {
@@ -41,8 +44,15 @@ it("updates compact header actions on panel changes without rendering the worksp
         subtitle="Project"
         isSubtitleDistinct
         explorerAction={null}
+        onToggleExplorer={noop}
+        explorerToggleLabel="Open explorer"
+        explorerToggleAccessibilityState={COLLAPSED_STATE}
+        workspaceId="ws-1"
         inDesktopTitlebar={false}
         tabSwitcher={null}
+        verticalBar={false}
+        isFocused={focused}
+        rail={null}
         headerVariant="full"
       >
         <button type="button">Workspace menu</button>
