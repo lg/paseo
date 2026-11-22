@@ -197,6 +197,14 @@ function resolveDensityFloor(
  * the floor plus the hysteresis and keeping it tolerates the floor minus it, so a width near a
  * floor does not flip back and forth. `minimumDensity` is the widest density allowed.
  */
+/** Whether `density` shows less than `than`: further down the ladder. */
+export function isDenserDensity(
+  density: ComposerControlDensity,
+  than: ComposerControlDensity,
+): boolean {
+  return DENSITY_LADDER.indexOf(density) > DENSITY_LADDER.indexOf(than);
+}
+
 export function resolveComposerControlDensity(input: {
   availableWidth: number;
   currentDensity: ComposerControlDensity;
