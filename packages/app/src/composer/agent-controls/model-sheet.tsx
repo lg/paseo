@@ -78,6 +78,8 @@ interface CompactModelSheetProps {
   glyphs: ToolbarGlyphs;
   /** False when the toolbar is too narrow for labels: the trigger shows the provider glyph only. */
   showLabels: boolean;
+  /** Keeps the trigger to its model label while the toolbar waits for a narrower layout. */
+  holdModelLabel?: boolean;
   canSwitchProvider: boolean;
   /** Carries the composer's contexts into the sheets, which draw away from it. */
   contextBridge?: ContextBridge | null;
@@ -125,8 +127,10 @@ function useModelTriggerLabels(input: {
   glyphSize: number;
   /** How many icons the labels carry, which the full width includes. */
   detailIcons: number;
+  /** The frame is about to narrow, so its current width can't vouch for the thinking label. */
+  hold: boolean;
 }) {
-  const { modelLabel, thinkingLabel, glyphSize, detailIcons } = input;
+  const { modelLabel, thinkingLabel, glyphSize, detailIcons, hold } = input;
   const measuredKey = `${glyphSize}\n${detailIcons}\n${modelLabel}\n${thinkingLabel ?? ""}`;
   const [availableWidth, setAvailableWidth] = useState<number | undefined>(undefined);
   const [fullWidth, setFullWidth] = useState<{ key: string; width: number } | null>(null);
@@ -150,7 +154,7 @@ function useModelTriggerLabels(input: {
       fullWidth: fullWidth?.key === measuredKey ? fullWidth.width : undefined,
     },
   });
-  return { labels, measuredKey, onFrameLayout, onFullLayout };
+  return { labels: hold ? ("model" as const) : labels, measuredKey, onFrameLayout, onFullLayout };
 }
 
 export function CompactModelSheet({
@@ -175,6 +179,7 @@ export function CompactModelSheet({
   serverId = null,
   glyphs,
   showLabels,
+  holdModelLabel = false,
   canSwitchProvider,
   contextBridge = null,
   children,
@@ -360,6 +365,7 @@ export function CompactModelSheet({
       })}
       effortKeys={effortKeys}
       highlightThinking={highlightThinking}
+      holdModelLabel={holdModelLabel}
       menu={nativeMenu}
       onMenuOpenChange={handleMenuOpenChange}
     />
@@ -521,6 +527,7 @@ interface ModelSheetTriggerProps {
   onPress: () => void;
   accessibilityLabel: string;
   effortKeys: ReturnType<typeof useShortcutKeys>;
+  holdModelLabel: boolean;
   menu?: ComposerControlsMenu;
   onMenuOpenChange?: (open: boolean) => void;
 }
@@ -538,6 +545,7 @@ function ModelSheetTrigger({
   onPress,
   accessibilityLabel,
   effortKeys,
+  holdModelLabel,
   menu,
   onMenuOpenChange,
 }: ModelSheetTriggerProps) {
@@ -560,6 +568,7 @@ function ModelSheetTrigger({
     thinkingLabel: iconOnly ? null : thinkingLabel,
     glyphSize: glyph.size,
     detailIcons,
+    hold: holdModelLabel,
   });
   const providerIconColor =
     glyph.tone === "foreground" ? styles.providerIconForeground.color : styles.providerIcon.color;
