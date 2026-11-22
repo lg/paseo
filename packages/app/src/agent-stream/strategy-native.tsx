@@ -58,7 +58,10 @@ import {
   type HistoryStartPaginationInput,
 } from "./history-start-pagination";
 import { useHistoryStartPagination } from "./use-history-start-pagination";
-import { nativeHistoryStartGeometry } from "./native-history-start-geometry";
+import {
+  isNativeStreamMeasured,
+  nativeHistoryStartGeometry,
+} from "./native-history-start-geometry";
 import { useStreamTopOverlayInset } from "./top-overlay";
 import {
   createHistoryStartSettleScheduler,
@@ -227,9 +230,12 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
   const getEstimatedItemSize = useStableEvent((item: StreamItem) => newRowEstimates.estimate(item));
   const getHistoryStartPaginationInput = useStableEvent((): HistoryStartPaginationInput => {
     const metrics = streamViewportMetricsRef.current;
-    const hasMeasuredViewport =
-      metrics.viewportMeasuredForKey === metrics.containerKey &&
-      metrics.contentMeasuredForKey === metrics.containerKey;
+    const hasMeasuredViewport = isNativeStreamMeasured({
+      containerKey: metrics.containerKey,
+      viewportMeasuredForKey: metrics.viewportMeasuredForKey,
+      contentMeasuredForKey: metrics.contentMeasuredForKey,
+      rowCount: rows.length,
+    });
     return {
       ...nativeHistoryStartGeometry({
         contentHeight: metrics.contentHeight,
