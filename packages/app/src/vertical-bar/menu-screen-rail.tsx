@@ -3,7 +3,11 @@ import { type ReactElement, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { selectIsAgentListOpen, usePanelStore } from "@/stores/panel-store";
-import { useHasVerticalBarRail, useHasWideVerticalBarRail } from "./has-rail";
+import {
+  useHasVerticalBarRail,
+  useHasWideVerticalBarRail,
+  useIsShortVerticalBar,
+} from "./has-rail";
 import { VerticalBarRail } from "./rail";
 import { useSidebarRailGroups } from "./sidebar-rail";
 import { toolbarGroupBreak } from "./toolbar-menu";
@@ -18,8 +22,8 @@ interface MenuScreenRailItems {
  * The bar of a screen with the menu header (home, New Workspace, settings) on the iPhone Duo. It
  * keeps the sidebar's buttons whether or not the sidebar is open, so new workspace, search and
  * settings stay one tap away: the toggle, search and the new workspace menu, the screen's
- * `actions`, then the sidebar footer's buttons, which the bar across the top folds into a ⋯. The
- * sidebar draws none of these itself while a bar holds them.
+ * `actions`, then the sidebar footer's buttons, which the bar across the top and a short vertical
+ * bar fold into a ⋯. The sidebar draws none of these itself while a bar holds them.
  */
 export function MenuScreenRail(props: { wide: boolean; actions?: ReactElement[] }): ReactElement {
   const { leading, trailing } = useMenuScreenRailItems(props);
@@ -38,6 +42,7 @@ function useMenuScreenRailItems({
   const sidebarOpen = usePanelStore((state) => selectIsAgentListOpen(state, { isCompact }));
   const toggleAgentList = usePanelStore((state) => state.toggleAgentListForLayout);
   const hasVerticalBar = useHasVerticalBarRail();
+  const shortBar = useIsShortVerticalBar();
   const handleToggleSidebar = useCallback(
     () => toggleAgentList({ isCompact }),
     [isCompact, toggleAgentList],
@@ -60,6 +65,7 @@ function useMenuScreenRailItems({
   // Across the top the sidebar's buttons are one group at the leading end, its footer's folded
   // into a ⋯, whether or not the sidebar is open. The screen's own actions take the other end.
   if (!hasVerticalBar) return { leading: [...main, more], trailing: actions };
+  if (shortBar) return { trailing: [...leading, more] };
   return { trailing: [...leading, toolbarGroupBreak("footer-gap"), ...footer] };
 }
 

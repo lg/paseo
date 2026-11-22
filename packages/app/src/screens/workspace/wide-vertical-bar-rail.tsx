@@ -35,7 +35,11 @@ import {
 import type { MobileWorkspaceTabSwitcherProps } from "@/screens/workspace/compact-workspace-header/tab-switcher";
 import { useSidebarRailGroups } from "@/vertical-bar/sidebar-rail";
 import { GitActionsSource, gitActionsToolbarMenu } from "@/vertical-bar/git-menu";
-import { useHasVerticalBarRail, useHasWideVerticalBarRail } from "@/vertical-bar/has-rail";
+import {
+  useHasVerticalBarRail,
+  useHasWideVerticalBarRail,
+  useIsShortVerticalBar,
+} from "@/vertical-bar/has-rail";
 import { useIsSidebarUnderBar } from "@/vertical-bar/sidebar-under-bar";
 
 export interface WideWorkspaceRailProps {
@@ -117,6 +121,8 @@ function RailItems({
   const runGitAction = useGitActionRunner();
   const tabsMenu = useTabsToolbarMenu(props.tabSwitcher, presentations, colors);
   const hasVerticalBar = useHasVerticalBarRail();
+  // A short vertical bar (the front screen held sideways) holds six buttons at most.
+  const shortBar = useIsShortVerticalBar();
   const sidebarUnderBar = useIsSidebarUnderBar();
   const { explorerOpen, onToggleExplorer, tabSwitcher } = props;
   const activeTabId = tabSwitcher.activeTabKey;
@@ -165,14 +171,14 @@ function RailItems({
     closeLabel: props.explorerLabel,
     onClose: handleToggleExplorer,
     newTabMenu: explorerNewTabMenu,
-    tabsAsMenu: !hasVerticalBar,
+    tabsAsMenu: !hasVerticalBar || shortBar,
   });
   // While a panel is open the bar is mostly the panel's, as the phone's is, and the workspace
   // keeps its ⋯ with its tabs and git folded in (and the explorer, beside the sidebar) until the
-  // panel closes.
-  const workspaceMenu = (
+  // panel closes. A short bar keeps git in the ⋯ with no panel open too, beside the tabs' button.
+  const foldedMenu = (withTabs: boolean) => (
     <Stack.Toolbar.Menu key="workspace-actions" icon="ellipsis" title={actionsTitle}>
-      {tabsMenu}
+      {withTabs ? tabsMenu : null}
       {gitMenu}
       <Stack.Toolbar.Menu inline>{toolbarMenuItems(actionsMenu?.menu ?? null)}</Stack.Toolbar.Menu>
       {sidebarOpen ? (
@@ -197,6 +203,7 @@ function RailItems({
   // across states, so the bar keeps those buttons instead of fading new ones in. A vertical bar
   // holds everything in one column. The bar across the top in portrait has room at both ends:
   // the sidebar and workspace at the leading end, the explorer at the trailing.
+  const workspaceMenu = foldedMenu(true);
   let leading: ReactElement[];
   let trailing: ReactElement[];
   if (!hasVerticalBar && !explorerOpen) {
@@ -213,8 +220,11 @@ function RailItems({
       explorerToggle,
     }));
   } else if (sidebarOpen) {
-    leading = sidebarGroups.main;
-    trailing = [...sidebarGroups.footer, toolbarGroupBreak("workspace-gap"), workspaceMenu];
+    // A short bar folds the sidebar footer's buttons into a ⋯, as the bar across the top does.
+    leading = shortBar ? [...sidebarGroups.main, sidebarGroups.more] : sidebarGroups.main;
+    trailing = shortBar
+      ? [workspaceMenu]
+      : [...sidebarGroups.footer, toolbarGroupBreak("workspace-gap"), workspaceMenu];
   } else if (explorerOpen) {
     leading = [backButton, sidebarToggle, workspaceMenu].filter(
       (item): item is ReactElement => item !== null,
@@ -225,8 +235,9 @@ function RailItems({
       backButton,
       sidebarToggle,
       tabsMenu,
-      gitMenu,
-      workspaceActionsToolbarMenu(actionsMenu, actionsTitle),
+      ...(shortBar
+        ? [foldedMenu(false)]
+        : [gitMenu, workspaceActionsToolbarMenu(actionsMenu, actionsTitle)]),
     ].filter((item): item is ReactElement => item !== null);
     trailing = [explorerToggle];
   }

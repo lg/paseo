@@ -84,12 +84,13 @@ export function CompactHeader({
   const hasRail = useHasVerticalBarRail();
   const titleOnly = navigation === "none" || hasRail;
   // A title-only header sits in content that already keeps clear of a vertical bar.
+  const marginLeft = hasRail ? 0 : insets.left;
   const marginRight = titleOnly ? 0 : insets.right;
   const topPadding = titleOnly ? TITLE_ONLY_TOP_PADDING : HEADER_TOP_PADDING_MOBILE;
   const paddingTop = insets.top + (usesTitlebarHeight ? 0 : topPadding);
   const rootStyle = useMemo(
-    () => [styles.root, { paddingTop, marginLeft: insets.left, marginRight }],
-    [paddingTop, insets.left, marginRight],
+    () => [styles.root, { paddingTop, marginLeft, marginRight }],
+    [paddingTop, marginLeft, marginRight],
   );
 
   return (

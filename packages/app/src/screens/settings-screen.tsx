@@ -6,7 +6,8 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import type { ComponentType, ReactNode } from "react";
 import { Alert, Pressable, ScrollView, View, type PressableStateCallbackType } from "react-native";
 import { useRouter } from "expo-router";
-import { useFocusEffect } from "expo-router/react-navigation";
+import { useFocusEffect, useIsFocused } from "expo-router/react-navigation";
+import { usePublishLeadingStripSurface } from "@/vertical-bar/leading-strip-surface";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
@@ -1119,6 +1120,8 @@ export default function SettingsScreen({ view }: SettingsScreenProps) {
   const appVersion = resolveAppVersion();
   const appVersionText = formatVersionWithPrefix(appVersion);
   const isCompactLayout = useIsCompactFormFactor();
+  // The wide layout's own nav pane is the surface beside a vertical bar down the left side.
+  usePublishLeadingStripSurface("sidebar", useIsFocused() && !isCompactLayout);
   const onContentLayout = useSettingsContentPresented();
   const insets = useSafeAreaInsets();
   const insetBottomStyle = useMemo(() => ({ paddingBottom: insets.bottom }), [insets.bottom]);
