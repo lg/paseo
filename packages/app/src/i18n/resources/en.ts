@@ -1783,6 +1783,8 @@ export const en = {
     loadingSelector: "Loading model selector...",
     error: "Error",
     defaultModel: "Default",
+    recent: "Recent",
+    allModels: "All models",
     profiles: "Profiles",
     providers: "Providers",
     model: "Model",

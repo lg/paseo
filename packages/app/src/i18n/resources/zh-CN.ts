@@ -1737,6 +1737,8 @@ export const zhCN: TranslationResources = {
     loadingSelector: "正在加载模型选择器...",
     error: "错误",
     defaultModel: "默认",
+    recent: "最近使用",
+    allModels: "全部模型",
     profiles: "配置文件",
     providers: "提供方",
     model: "模型",

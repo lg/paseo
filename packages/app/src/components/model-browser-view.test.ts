@@ -6,6 +6,8 @@ import type {
 import {
   resolveInitialModelBrowserView,
   resolveModelBrowserAllView,
+  resolveRecentModelRows,
+  shouldShowProviderRecentModels,
   groupProfilesByProviderModel,
   resolveModelBrowserScrolling,
 } from "./model-browser-view";
@@ -63,6 +65,7 @@ describe("model browser initial view", () => {
         selectedProvider: "",
         selectedModel: "",
         hasProfiles: false,
+        hasRecentModels: false,
       }),
     ).toEqual({ kind: "provider", providerId: "pi", providerLabel: "Pi" });
   });
@@ -74,6 +77,7 @@ describe("model browser initial view", () => {
         selectedProvider: "pi",
         selectedModel: "pi-pro",
         hasProfiles: false,
+        hasRecentModels: false,
       }),
     ).toEqual({ kind: "provider", providerId: "pi", providerLabel: "Pi" });
   });
@@ -85,6 +89,19 @@ describe("model browser initial view", () => {
         selectedProvider: "pi",
         selectedModel: "pi-pro",
         hasProfiles: true,
+        hasRecentModels: false,
+      }),
+    ).toEqual({ kind: "all" });
+  });
+
+  it("opens the root so recent models are reachable without clicking back", () => {
+    expect(
+      resolveInitialModelBrowserView({
+        providers: [codex, pi],
+        selectedProvider: "pi",
+        selectedModel: "pi-pro",
+        hasProfiles: false,
+        hasRecentModels: true,
       }),
     ).toEqual({ kind: "all" });
   });
@@ -96,6 +113,7 @@ describe("model browser initial view", () => {
         selectedProvider: "pi",
         selectedModel: "pi-pro",
         hasProfiles: true,
+        hasRecentModels: true,
       }),
     ).toEqual({ kind: "provider", providerId: "pi", providerLabel: "Pi" });
   });
@@ -107,8 +125,79 @@ describe("model browser initial view", () => {
         selectedProvider: "gemini",
         selectedModel: "gemini-3",
         hasProfiles: false,
+        hasRecentModels: false,
       }),
     ).toEqual({ kind: "all" });
+  });
+});
+
+describe("resolveRecentModelRows", () => {
+  const claude = provider("claude", "Claude Code", [
+    modelRow("claude", "Claude Code", "opus-4.6", "Opus 4.6"),
+    modelRow("claude", "Claude Code", "sonnet-4.6", "Sonnet 4.6"),
+    modelRow("claude", "Claude Code", "", "Default"),
+  ]);
+  const codex = provider("codex", "Codex", [
+    modelRow("codex", "Codex", "gpt-5.4", "GPT-5.4"),
+    modelRow("codex", "Codex", "gpt-5.4-mini", "GPT-5.4 Mini"),
+  ]);
+  const loading: ProviderSelectorProvider = {
+    id: "pi",
+    label: "Pi",
+    modelSelection: { kind: "loading" },
+  };
+  const providers = [claude, codex, loading];
+
+  it("returns up to 3 recent models in MRU order and skips unavailable or duplicate entries", () => {
+    const rows = resolveRecentModelRows({
+      providers,
+      recentModels: [
+        { provider: "pi", modelId: "gemini-2.5" },
+        { provider: "claude", modelId: "opus-4.6" },
+        { provider: "codex", modelId: "gpt-5.4" },
+        { provider: "claude", modelId: "opus-4.6" },
+        { provider: "claude", modelId: "removed-model" },
+        { provider: "claude", modelId: "sonnet-4.6" },
+        { provider: "codex", modelId: "gpt-5.4-mini" },
+      ],
+    });
+
+    expect(rows.map((row) => row.favoriteKey)).toEqual([
+      "claude:opus-4.6",
+      "codex:gpt-5.4",
+      "claude:sonnet-4.6",
+    ]);
+  });
+
+  it("filters recent models to a single provider when providerId is set", () => {
+    const rows = resolveRecentModelRows({
+      providers,
+      providerId: "codex",
+      recentModels: [
+        { provider: "claude", modelId: "opus-4.6" },
+        { provider: "codex", modelId: "gpt-5.4" },
+        { provider: "codex", modelId: "gpt-5.4-mini" },
+      ],
+    });
+
+    expect(rows.map((row) => row.favoriteKey)).toEqual(["codex:gpt-5.4", "codex:gpt-5.4-mini"]);
+  });
+
+  it("ignores synthetic empty-id default rows", () => {
+    expect(
+      resolveRecentModelRows({
+        providers,
+        recentModels: [{ provider: "claude", modelId: "" }],
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("shouldShowProviderRecentModels", () => {
+  it("only shows a Recent section inside a provider view when the list has at least 5 models", () => {
+    expect(shouldShowProviderRecentModels({ providerModelCount: 4, recentCount: 2 })).toBe(false);
+    expect(shouldShowProviderRecentModels({ providerModelCount: 5, recentCount: 0 })).toBe(false);
+    expect(shouldShowProviderRecentModels({ providerModelCount: 5, recentCount: 1 })).toBe(true);
   });
 });
 

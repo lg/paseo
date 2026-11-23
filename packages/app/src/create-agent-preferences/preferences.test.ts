@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { CreateAgentPreferencesService } from "./service";
 import {
+  MAX_STORED_RECENT_MODELS,
   applyAgentProfilePreferences,
   applyProjectPreferenceUpdate,
   mergeCreateAgentSelectionPreferences,
   mergeProviderPreferences,
   parseFormPreferences,
+  recordRecentModel,
   rememberProjectIsolation,
   resolveProjectIsolation,
   resolveProjectPreferences,
@@ -415,5 +417,82 @@ describe("project preferences", () => {
     expect(resolveProjectIsolation(preferences, "host:prj_a")).toBe("worktree");
     expect(resolveProjectIsolation(preferences, "host:prj_b")).toBeNull();
     expect(parseFormPreferences(preferences)).toEqual(preferences);
+  });
+});
+
+describe("recent models", () => {
+  it("records most-recently-selected models first and moves duplicates to the front", () => {
+    let preferences: FormPreferences = {};
+    preferences = recordRecentModel(preferences, { provider: "claude", modelId: "opus-4.6" });
+    preferences = recordRecentModel(preferences, { provider: "codex", modelId: "gpt-5.4" });
+    preferences = recordRecentModel(preferences, { provider: "claude", modelId: "sonnet-4.6" });
+    preferences = recordRecentModel(preferences, { provider: "claude", modelId: "opus-4.6" });
+
+    expect(preferences.recentModels).toEqual([
+      { provider: "claude", modelId: "opus-4.6" },
+      { provider: "claude", modelId: "sonnet-4.6" },
+      { provider: "codex", modelId: "gpt-5.4" },
+    ]);
+  });
+
+  it("ignores empty provider or model ids and trims whitespace", () => {
+    const initial: FormPreferences = { provider: "claude" };
+
+    expect(recordRecentModel(initial, { provider: "", modelId: "opus-4.6" })).toBe(initial);
+    expect(recordRecentModel(initial, { provider: "claude", modelId: "   " })).toBe(initial);
+    expect(
+      recordRecentModel(initial, { provider: " codex ", modelId: " gpt-5.4 " }).recentModels,
+    ).toEqual([{ provider: "codex", modelId: "gpt-5.4" }]);
+  });
+
+  it("caps stored recent models at MAX_STORED_RECENT_MODELS", () => {
+    let preferences: FormPreferences = {};
+    for (let index = 0; index < MAX_STORED_RECENT_MODELS + 4; index += 1) {
+      preferences = recordRecentModel(preferences, {
+        provider: "codex",
+        modelId: `model-${index}`,
+      });
+    }
+
+    expect(preferences.recentModels).toHaveLength(MAX_STORED_RECENT_MODELS);
+    expect(preferences.recentModels?.[0]).toEqual({
+      provider: "codex",
+      modelId: `model-${MAX_STORED_RECENT_MODELS + 3}`,
+    });
+    expect(preferences.recentModels?.[MAX_STORED_RECENT_MODELS - 1]).toEqual({
+      provider: "codex",
+      modelId: "model-4",
+    });
+  });
+
+  it("persists, reloads, and keeps recent models global across project preference updates", async () => {
+    const storage = new FakeCreateAgentPreferenceStorage();
+    const service = new CreateAgentPreferencesService(storage);
+    const selectOpus = (projectCurrent: FormPreferences) =>
+      recordRecentModel(
+        mergeProviderPreferences({
+          preferences: projectCurrent,
+          provider: "claude",
+          updates: { model: "opus-4.6" },
+        }),
+        { provider: "claude", modelId: "opus-4.6" },
+      );
+
+    const save = service.update((current) =>
+      applyProjectPreferenceUpdate(current, "host:prj_a", selectOpus),
+    );
+    await storage.nextWrite();
+    storage.finishOldestWrite();
+    await save;
+
+    const reloaded = await new CreateAgentPreferencesService(storage).load();
+    expect(reloaded.recentModels).toEqual([{ provider: "claude", modelId: "opus-4.6" }]);
+    expect(resolveProjectPreferences(reloaded, "host:prj_b").recentModels).toEqual([
+      { provider: "claude", modelId: "opus-4.6" },
+    ]);
+  });
+
+  it("rejects malformed recentModels payloads as invalid stored preferences", () => {
+    expect(parseFormPreferences({ recentModels: [{ provider: "claude" }] })).toEqual({});
   });
 });

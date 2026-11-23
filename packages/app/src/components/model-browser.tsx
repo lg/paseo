@@ -59,8 +59,13 @@ import {
   groupProfilesByProviderModel,
   resolveInitialModelBrowserView,
   resolveModelBrowserAllView,
+  resolveRecentModelRows,
+  shouldShowProviderRecentModels,
   type ModelBrowserView,
 } from "@/components/model-browser-view";
+import type { RecentModelPreference } from "@/create-agent-preferences/preferences";
+
+const EMPTY_RECENT_MODELS: readonly RecentModelPreference[] = [];
 
 const DESKTOP_PROVIDER_VIEW_MIN_HEIGHT = 220;
 const DESKTOP_PROVIDER_VIEW_MAX_HEIGHT = 400;
@@ -191,6 +196,8 @@ interface ModelBrowserInput {
   autoFocusSearch?: boolean;
   /** Pinned above the provider list on the root view. `null` hides the section. */
   profiles?: AgentProfilePicker | null;
+  /** Most-recently-used models, pinned at the top for 1-click switching. */
+  recentModels?: readonly RecentModelPreference[];
   serverId?: string | null;
 }
 
@@ -200,6 +207,7 @@ export interface ModelBrowserState {
   selectedProvider: string;
   selectedModel: string;
   profiles: AgentProfilePicker | null;
+  recentModels: readonly RecentModelPreference[];
   view: ModelBrowserView;
   searchQuery: string;
   isSearchFocused: boolean;
@@ -242,6 +250,7 @@ interface ModelBrowserContentProps extends Omit<ModelBrowserProps, "state" | "sc
   searchQuery: string;
   isSearchFocused: boolean;
   profiles: AgentProfilePicker | null;
+  recentModels: readonly RecentModelPreference[];
   onDrillDown: (providerId: string, providerLabel: string) => void;
   scrolling: "sheet" | "independent";
   searchAllOnFocus: boolean;
@@ -306,6 +315,7 @@ export function useModelBrowser({
   isLoading,
   autoFocusSearch = isWeb,
   profiles = null,
+  recentModels = EMPTY_RECENT_MODELS,
   serverId = null,
 }: ModelBrowserInput): ModelBrowserState {
   const { t } = useTranslation();
@@ -314,6 +324,10 @@ export function useModelBrowser({
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [searchResetKey, bumpSearchResetKey] = useReducer((key: number) => key + 1, 0);
   const hasProfiles = (profiles?.rows.length ?? 0) > 0;
+  const hasRecentModels = useMemo(
+    () => resolveRecentModelRows({ providers, recentModels }).length > 0,
+    [providers, recentModels],
+  );
 
   const initialView = useMemo(
     () =>
@@ -322,8 +336,9 @@ export function useModelBrowser({
         selectedProvider,
         selectedModel,
         hasProfiles,
+        hasRecentModels,
       }),
-    [hasProfiles, providers, selectedModel, selectedProvider],
+    [hasProfiles, hasRecentModels, providers, selectedModel, selectedProvider],
   );
 
   const prepareToOpen = useCallback(() => {
@@ -437,6 +452,7 @@ export function useModelBrowser({
     selectedProvider,
     selectedModel,
     profiles,
+    recentModels,
     view,
     searchQuery,
     isSearchFocused,
@@ -677,11 +693,30 @@ function ModelRowProfileAction({
   );
 }
 
+type ModelRowDescriptionMode = "default" | "providerOnly" | "none";
+
+function resolveModelRowDescription(
+  row: ProviderSelectionModelRow,
+  showProviderLabel: boolean,
+  descriptionMode: ModelRowDescriptionMode,
+): string | undefined {
+  if (descriptionMode === "none") {
+    return undefined;
+  }
+  if (descriptionMode === "providerOnly") {
+    return row.providerLabel;
+  }
+  return showProviderLabel ? buildProviderQualifiedDescription(row) : row.description;
+}
+
 function ModelRow({
   row,
   serverId,
   isSelected,
   showProviderLabel = false,
+  descriptionMode = "default",
+  tone = "default",
+  testIDPrefix = "model-row",
   onPress,
   profiledRows,
   onCreateProfile,
@@ -692,6 +727,9 @@ function ModelRow({
   serverId: string | null;
   isSelected: boolean;
   showProviderLabel?: boolean;
+  descriptionMode?: ModelRowDescriptionMode;
+  tone?: "default" | "elevated";
+  testIDPrefix?: string;
   onPress: () => void;
   profiledRows: AgentProfilePickerRowModel[];
   onCreateProfile?: (seed: AgentProfileSeed) => void;
@@ -705,8 +743,9 @@ function ModelRow({
     [row.provider, serverId],
   );
 
-  const description = showProviderLabel ? buildProviderQualifiedDescription(row) : row.description;
+  const description = resolveModelRowDescription(row, showProviderLabel, descriptionMode);
   const primary = profiledRows[profiledRows.length - 1];
+  const actionTestIDPrefix = testIDPrefix === "model-row" ? "model" : testIDPrefix;
 
   const handleCreateProfile = useCallback(() => {
     onCreateProfile?.({
@@ -740,7 +779,7 @@ function ModelRow({
           hovered={isHovered}
           onPress={handleCreateProfile}
           label={t("modelSelector.createProfileFromModel")}
-          testID={`model-create-profile-${row.provider}-${row.modelId}`}
+          testID={`${actionTestIDPrefix}-create-profile-${row.provider}-${row.modelId}`}
         >
           <ThemedPlus size={ICON_SIZE.xs} uniProps={foregroundMutedMapping} />
         </ModelRowProfileAction>
@@ -755,7 +794,7 @@ function ModelRow({
           hovered={isHovered}
           onPress={handleEditProfile}
           label={t("modelSelector.editProfileLabel", { name: primary.name })}
-          testID={`model-edit-profile-${row.provider}-${row.modelId}`}
+          testID={`${actionTestIDPrefix}-edit-profile-${row.provider}-${row.modelId}`}
         >
           <AgentProfileGlyph icon={primary.icon} color={primary.color} size={ICON_SIZE.xs} />
         </ModelRowProfileAction>
@@ -769,12 +808,13 @@ function ModelRow({
         hovered={isHovered}
         onPress={handleEditProfiles}
         label={t("modelSelector.editProfilesCount", { count: profiledRows.length })}
-        testID={`model-edit-profiles-${row.provider}-${row.modelId}`}
+        testID={`${actionTestIDPrefix}-edit-profiles-${row.provider}-${row.modelId}`}
       >
         <AgentProfileGlyph icon={primary.icon} color={primary.color} size={ICON_SIZE.xs} />
       </ModelRowProfileAction>
     );
   }, [
+    actionTestIDPrefix,
     handleCreateProfile,
     handleEditProfile,
     handleEditProfiles,
@@ -792,10 +832,12 @@ function ModelRow({
   const pressableStyle = useCallback(
     ({ hovered, pressed }: PressableStateCallbackType & { hovered?: boolean }) => [
       styles.browserRow,
-      Boolean(hovered) && styles.browserRowHovered,
-      pressed && styles.browserRowPressed,
+      Boolean(hovered) &&
+        (tone === "elevated" ? styles.browserRowHoveredElevated : styles.browserRowHovered),
+      pressed &&
+        (tone === "elevated" ? styles.browserRowPressedElevated : styles.browserRowPressed),
     ],
-    [],
+    [tone],
   );
 
   return (
@@ -808,7 +850,7 @@ function ModelRow({
         onPress={onPress}
         style={pressableStyle}
         accessibilitySelected={isSelected}
-        testID={`model-row-${row.provider}-${row.modelId}`}
+        testID={`${testIDPrefix}-${row.provider}-${row.modelId}`}
       >
         <View style={styles.browserRowContent}>
           <View style={styles.browserRowLeading}>{leadingSlot}</View>
@@ -848,6 +890,9 @@ function SelectableModelRow({
   serverId,
   isSelected,
   showProviderLabel,
+  descriptionMode,
+  tone,
+  testIDPrefix,
   onSelect,
   profiledRows,
   onCreateProfile,
@@ -858,6 +903,9 @@ function SelectableModelRow({
   serverId: string | null;
   isSelected: boolean;
   showProviderLabel?: boolean;
+  descriptionMode?: ModelRowDescriptionMode;
+  tone?: "default" | "elevated";
+  testIDPrefix?: string;
   onSelect: (provider: string, modelId: string) => void;
   profiledRows: AgentProfilePickerRowModel[];
   onCreateProfile?: (seed: AgentProfileSeed) => void;
@@ -873,12 +921,64 @@ function SelectableModelRow({
       serverId={serverId}
       isSelected={isSelected}
       showProviderLabel={showProviderLabel}
+      descriptionMode={descriptionMode}
+      tone={tone}
+      testIDPrefix={testIDPrefix}
       onPress={handlePress}
       profiledRows={profiledRows}
       onCreateProfile={onCreateProfile}
       onEditProfile={onEditProfile}
       onEditProfiles={onEditProfiles}
     />
+  );
+}
+
+function RecentModelsSection({
+  rows,
+  serverId,
+  selectedProvider,
+  selectedModel,
+  descriptionMode,
+  onSelect,
+  profiledLookup,
+  onCreateProfile,
+  onEditProfile,
+  onEditProfiles,
+}: {
+  rows: ProviderSelectionModelRow[];
+  serverId: string | null;
+  selectedProvider: string;
+  selectedModel: string;
+  descriptionMode: ModelRowDescriptionMode;
+  onSelect: (provider: string, modelId: string) => void;
+  profiledLookup: Map<string, AgentProfilePickerRowModel[]>;
+  onCreateProfile?: (seed: AgentProfileSeed) => void;
+  onEditProfile?: (profileId: string) => void;
+  onEditProfiles?: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <View style={styles.profilesContainer} testID="model-recent-section">
+      <View style={styles.sectionHeading}>
+        <Text style={styles.sectionHeadingText}>{t("modelSelector.recent")}</Text>
+      </View>
+      {rows.map((row) => (
+        <SelectableModelRow
+          key={row.favoriteKey}
+          row={row}
+          serverId={serverId}
+          isSelected={row.provider === selectedProvider && row.modelId === selectedModel}
+          descriptionMode={descriptionMode}
+          tone="elevated"
+          testIDPrefix="model-recent-row"
+          onSelect={onSelect}
+          profiledRows={profiledLookup.get(`${row.provider}:${row.modelId}`) ?? []}
+          onCreateProfile={onCreateProfile}
+          onEditProfile={onEditProfile}
+          onEditProfiles={onEditProfiles}
+        />
+      ))}
+    </View>
   );
 }
 
@@ -1279,6 +1379,7 @@ function ProviderModelBrowserContent({
   view,
   provider,
   profiles,
+  recentModels,
   selectedProvider,
   selectedModel,
   normalizedQuery,
@@ -1297,6 +1398,7 @@ function ProviderModelBrowserContent({
   view: Extract<ModelBrowserView, { kind: "provider" }>;
   provider: ProviderSelectorProvider | null;
   profiles: AgentProfilePicker | null;
+  recentModels: readonly RecentModelPreference[];
   selectedProvider: string;
   selectedModel: string;
   normalizedQuery: string;
@@ -1320,24 +1422,69 @@ function ProviderModelBrowserContent({
     () => profiles?.rows.filter((row) => row.provider === view.providerId) ?? [],
     [profiles, view.providerId],
   );
-  const profileHeader = useMemo(
+  const providerRecentRows = useMemo(
     () =>
-      normalizedQuery.length === 0 && showProfilesSection && profiles ? (
-        <AgentProfilesPickerContent
-          rows={providerProfileRows}
-          onApplyProfile={onApplyProfile}
-          onEditProfiles={onEditProfiles}
-        />
-      ) : undefined,
-    [
-      normalizedQuery,
-      onApplyProfile,
-      onEditProfiles,
-      profiles,
-      providerProfileRows,
-      showProfilesSection,
-    ],
+      provider
+        ? resolveRecentModelRows({
+            providers: [provider],
+            recentModels,
+            providerId: view.providerId,
+          })
+        : [],
+    [provider, recentModels, view.providerId],
   );
+  const showProviderRecent =
+    normalizedQuery.length === 0 &&
+    shouldShowProviderRecentModels({
+      providerModelCount: visibleRows.length,
+      recentCount: providerRecentRows.length,
+    });
+  const showProviderProfiles = normalizedQuery.length === 0 && showProfilesSection && profiles;
+  const listHeader = useMemo(() => {
+    if (!showProviderRecent && !showProviderProfiles) {
+      return undefined;
+    }
+    return (
+      <View>
+        {showProviderRecent ? (
+          <RecentModelsSection
+            rows={providerRecentRows}
+            serverId={serverId}
+            selectedProvider={selectedProvider}
+            selectedModel={selectedModel}
+            descriptionMode="none"
+            onSelect={onSelect}
+            profiledLookup={profiledLookup}
+          />
+        ) : null}
+        {showProviderProfiles ? (
+          <AgentProfilesPickerContent
+            rows={providerProfileRows}
+            onApplyProfile={onApplyProfile}
+            onEditProfiles={onEditProfiles}
+          />
+        ) : null}
+        {showProviderRecent ? (
+          <View style={styles.sectionHeading}>
+            <Text style={styles.sectionHeadingText}>{t("modelSelector.allModels")}</Text>
+          </View>
+        ) : null}
+      </View>
+    );
+  }, [
+    onApplyProfile,
+    onEditProfiles,
+    onSelect,
+    profiledLookup,
+    providerProfileRows,
+    providerRecentRows,
+    selectedModel,
+    selectedProvider,
+    serverId,
+    showProviderProfiles,
+    showProviderRecent,
+    t,
+  ]);
 
   if (!provider) return <ModelSearchEmptyState />;
   const selection = provider.modelSelection;
@@ -1362,7 +1509,7 @@ function ProviderModelBrowserContent({
     );
   }
   if (visibleRows.length === 0) {
-    return profileHeader ?? <ModelSearchEmptyState />;
+    return listHeader ?? <ModelSearchEmptyState />;
   }
   return (
     <ModelRowList
@@ -1371,7 +1518,7 @@ function ProviderModelBrowserContent({
       selectedProvider={selectedProvider}
       selectedModel={selectedModel}
       onSelect={onSelect}
-      header={profileHeader}
+      header={listHeader}
       scrolling={scrolling}
       profiledLookup={profiledLookup}
       onCreateProfile={onCreateProfile}
@@ -1390,6 +1537,7 @@ function ModelBrowserContent({
   searchQuery,
   isSearchFocused,
   profiles,
+  recentModels,
   onSelect,
   onApplyProfile,
   onEditProfiles,
@@ -1409,6 +1557,10 @@ function ModelBrowserContent({
     () => groupProfilesByProviderModel(profiles?.rows ?? []),
     [profiles],
   );
+  const recentRows = useMemo(
+    () => resolveRecentModelRows({ providers, recentModels }),
+    [providers, recentModels],
+  );
   const selectedViewProvider = useMemo(
     () =>
       view.kind === "provider"
@@ -1425,7 +1577,8 @@ function ModelBrowserContent({
       }),
     [isSearchFocused, normalizedQuery, providers, searchAllOnFocus],
   );
-  const hasResults = profiles !== null || providers.length > 0 || rootBrowseContent != null;
+  const hasResults =
+    recentRows.length > 0 || profiles !== null || providers.length > 0 || rootBrowseContent != null;
 
   if (view.kind === "provider") {
     return (
@@ -1434,6 +1587,7 @@ function ModelBrowserContent({
         view={view}
         provider={selectedViewProvider}
         profiles={profiles}
+        recentModels={recentModels}
         selectedProvider={selectedProvider}
         selectedModel={selectedModel}
         normalizedQuery={normalizedQuery}
@@ -1480,8 +1634,23 @@ function ModelBrowserContent({
     );
   }
 
+  const showProvidersHeading = recentRows.length > 0 || Boolean(showProfilesSection && profiles);
   const allProvidersContent = (
     <View>
+      {recentRows.length > 0 ? (
+        <RecentModelsSection
+          rows={recentRows}
+          serverId={serverId}
+          selectedProvider={selectedProvider}
+          selectedModel={selectedModel}
+          descriptionMode={providers.length > 1 ? "providerOnly" : "none"}
+          onSelect={onSelect}
+          profiledLookup={profiledLookup}
+          onCreateProfile={onCreateProfile}
+          onEditProfile={onEditProfile}
+          onEditProfiles={onEditProfiles}
+        />
+      ) : null}
       {showProfilesSection && profiles ? (
         <AgentProfilesPickerContent
           rows={profiles.rows}
@@ -1492,7 +1661,7 @@ function ModelBrowserContent({
       {rootBrowseContent ??
         (providers.length > 0 ? (
           <View>
-            {showProfilesSection && profiles ? (
+            {showProvidersHeading ? (
               <View style={styles.sectionHeading}>
                 <Text style={styles.sectionHeadingText}>{t("modelSelector.providers")}</Text>
               </View>
@@ -1551,6 +1720,7 @@ export function ModelBrowser({
       searchQuery={state.searchQuery}
       isSearchFocused={state.isSearchFocused}
       profiles={state.profiles}
+      recentModels={state.recentModels}
       onSelect={onSelect}
       onApplyProfile={onApplyProfile}
       onEditProfiles={onEditProfiles}

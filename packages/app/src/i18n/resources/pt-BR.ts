@@ -1787,6 +1787,8 @@ export const ptBR: TranslationResources = {
     loadingSelector: "Carregando seletor de modelos...",
     error: "Erro",
     defaultModel: "Padrão",
+    recent: "Recentes",
+    allModels: "Todos os modelos",
     profiles: "Perfis",
     providers: "Provedores",
     model: "Modelo",

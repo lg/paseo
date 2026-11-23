@@ -23,10 +23,18 @@ export interface ProjectPreferences {
 
 export type LaunchTarget = { kind: "chat" } | { kind: "terminal"; profileId: string };
 
+export interface RecentModelPreference {
+  provider: string;
+  modelId: string;
+}
+
+export const MAX_STORED_RECENT_MODELS = 12;
+
 export interface FormPreferences {
   provider?: string;
   providerPreferences?: Record<string, ProviderPreferences>;
   favoriteModels?: Array<{ provider: string; modelId: string }>;
+  recentModels?: RecentModelPreference[];
   isolation?: "local" | "worktree";
   launchTarget?: LaunchTarget;
   projectPreferences?: Record<string, ProjectPreferences>;
@@ -81,6 +89,11 @@ const launchTargetSchema: z.ZodType<LaunchTarget> = z.discriminatedUnion("kind",
   z.strictObject({ kind: z.literal("terminal"), profileId: z.string() }),
 ]);
 
+const recentModelPreferenceSchema: z.ZodType<RecentModelPreference> = z.strictObject({
+  provider: z.string(),
+  modelId: z.string(),
+});
+
 export const FormPreferencesSchema = z.strictObject({
   provider: z.string().optional(),
   providerPreferences: z
@@ -90,14 +103,8 @@ export const FormPreferencesSchema = z.strictObject({
   // COMPAT(agentProfileFavoriteMigration): favourites were removed in v0.3.2.
   // Keep the legacy payload alive until every capable host has had a chance to
   // import it; ordinary preference writes must not erase it first.
-  favoriteModels: z
-    .array(
-      z.strictObject({
-        provider: z.string(),
-        modelId: z.string(),
-      }),
-    )
-    .optional(),
+  favoriteModels: z.array(recentModelPreferenceSchema).optional(),
+  recentModels: z.array(recentModelPreferenceSchema).optional(),
   isolation: z.enum(["local", "worktree"]).optional(),
   // What the New workspace composer submits to: the chat agent (default) or a
   // terminal profile. See `@/new-workspace-launch` for resolution/fallback.
@@ -266,6 +273,25 @@ export function rememberProjectIsolation(
     return preferences;
   }
   return withProjectEntry(preferences, scope, (project) => ({ ...project, isolation }));
+}
+
+export function recordRecentModel(
+  preferences: FormPreferences,
+  entry: RecentModelPreference,
+): FormPreferences {
+  const provider = entry.provider.trim();
+  const modelId = entry.modelId.trim();
+  if (!provider || !modelId) {
+    return preferences;
+  }
+  const existing = preferences.recentModels ?? [];
+  const filtered = existing.filter(
+    (item) => item.provider !== provider || item.modelId !== modelId,
+  );
+  return {
+    ...preferences,
+    recentModels: [{ provider, modelId }, ...filtered].slice(0, MAX_STORED_RECENT_MODELS),
+  };
 }
 
 function mergeDefinedRecord<T>(

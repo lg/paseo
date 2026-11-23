@@ -1787,6 +1787,8 @@ export const ru: TranslationResources = {
     loadingSelector: "Загрузка выбора модели...",
     error: "Ошибка",
     defaultModel: "По умолчанию",
+    recent: "Недавние",
+    allModels: "Все модели",
     profiles: "Профили",
     providers: "Провайдеры",
     model: "Модель",
