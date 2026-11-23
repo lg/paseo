@@ -6698,3 +6698,147 @@ describe("deferTurnOnRunningTools", () => {
     await connection.close();
   });
 });
+
+describe("runAcpProvider archived history with missing cwd", () => {
+  function archivedHistoryAgentSource(loadRequestsPath: string): string {
+    return `
+const fs = require("node:fs");
+const readline = require("node:readline");
+const rl = readline.createInterface({ input: process.stdin });
+function write(message) {
+  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+}
+rl.on("line", (line) => {
+  const message = JSON.parse(line);
+  if (message.method === "initialize") {
+    write({
+      id: message.id,
+      result: {
+        protocolVersion: message.params?.protocolVersion ?? 1,
+        agentCapabilities: { loadSession: true, sessionCapabilities: { close: {} } },
+      },
+    });
+    return;
+  }
+  if (message.method === "session/load") {
+    fs.writeFileSync(${JSON.stringify(loadRequestsPath)}, JSON.stringify(message.params));
+    write({
+      method: "session/update",
+      params: {
+        sessionId: message.params.sessionId,
+        update: { sessionUpdate: "user_message_chunk", content: { type: "text", text: "Hello" } },
+      },
+    });
+    write({
+      method: "session/update",
+      params: {
+        sessionId: message.params.sessionId,
+        update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hi there" } },
+      },
+    });
+    write({ id: message.id, result: {} });
+    return;
+  }
+  if (message.id !== undefined) write({ id: message.id, result: {} });
+});
+`;
+  }
+
+  it("spawns from homedir for history loads when the session directory was removed", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "paseo-acp-history-cwd-"));
+    temporaryDirectories.push(dir);
+    const removedCwd = path.join(dir, "removed-worktree");
+    const loadRequestsPath = path.join(dir, "load.json");
+    const executable = await fakeAcp(archivedHistoryAgentSource(loadRequestsPath));
+    const { connection, events } = await connect(executable, [
+      "prompt.message",
+      "session.persistence",
+    ]);
+    try {
+      await connection.send({
+        ...openInput(),
+        config: { cwd: removedCwd, env: {}, mcpServers: {}, settings: {}, persist: true },
+        persistence: { version: 1, data: { sessionId: "archived-1" } },
+        history: "replay",
+        purpose: "history",
+      });
+      await waitForEvent(events, (event) => event.type === "session.ready");
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: "session.opened",
+          cwd: removedCwd,
+        }),
+      );
+      const timelineTexts = events
+        .filter((event) => event.type === "timeline.item")
+        .map((event) =>
+          event.item.type === "user_message" || event.item.type === "assistant_message"
+            ? `${event.item.type}:${event.item.text}`
+            : event.item.type,
+        );
+      expect(timelineTexts).toEqual(["user_message:Hello", "assistant_message:Hi there"]);
+      expect(JSON.parse(await readFile(loadRequestsPath, "utf8"))).toMatchObject({
+        sessionId: "archived-1",
+        cwd: removedCwd,
+      });
+    } finally {
+      await connection.close();
+    }
+  });
+
+  it("falls back to homedir for history loads when the stored cwd path is now a file", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "paseo-acp-history-file-"));
+    temporaryDirectories.push(dir);
+    const fileCwd = path.join(dir, "now-a-file");
+    await writeFile(fileCwd, "not a directory", "utf8");
+    const loadRequestsPath = path.join(dir, "load.json");
+    const executable = await fakeAcp(archivedHistoryAgentSource(loadRequestsPath));
+    const { connection, events } = await connect(executable, [
+      "prompt.message",
+      "session.persistence",
+    ]);
+    try {
+      await connection.send({
+        ...openInput(),
+        config: { cwd: fileCwd, env: {}, mcpServers: {}, settings: {}, persist: true },
+        persistence: { version: 1, data: { sessionId: "archived-file" } },
+        history: "replay",
+        purpose: "history",
+      });
+      await waitForEvent(events, (event) => event.type === "session.ready");
+      expect(JSON.parse(await readFile(loadRequestsPath, "utf8"))).toMatchObject({
+        sessionId: "archived-file",
+        cwd: fileCwd,
+      });
+    } finally {
+      await connection.close();
+    }
+  });
+
+  it("still fails with ENOENT for interactive opens when cwd does not exist", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "paseo-acp-interactive-cwd-"));
+    temporaryDirectories.push(dir);
+    const removedCwd = path.join(dir, "missing-worktree");
+    const executable = await fakeAcp(archivedHistoryAgentSource(path.join(dir, "load.json")));
+    const { connection, events } = await connect(executable, [
+      "prompt.message",
+      "session.persistence",
+    ]);
+    try {
+      await connection.send({
+        ...openInput(),
+        config: { cwd: removedCwd, env: {}, mcpServers: {}, settings: {}, persist: true },
+        persistence: { version: 1, data: { sessionId: "interactive-1" } },
+        history: "replay",
+        purpose: "interactive",
+      });
+      const failed = await waitForEvent(
+        events,
+        (event) => event.type === "request.failed" && event.requestId === "open-1",
+      );
+      expect(failed.type === "request.failed" && failed.error.message).toMatch(/ENOENT/);
+    } finally {
+      await connection.close();
+    }
+  });
+});

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentStorage } from "./agent-storage.js";
@@ -3110,7 +3110,6 @@ test("reopens cleanly for mode changes and follow-up sends initiated while Stop 
   const home = await mkdtemp(join(tmpdir(), "paseo-acp-slow-stop-"));
   const storage = new AgentStorage(join(home, "agents"), logger);
   const script = join(home, "slow-stop-agent.cjs");
-  const { writeFile } = await import("node:fs/promises");
   await writeFile(
     script,
     `
@@ -3435,5 +3434,188 @@ test("bounds settings wait when Stop is queued behind an unanswered steer", asyn
     releaseSteer?.();
     await Promise.all(manager.listAgents().map((item) => manager.closeAgent(item.id)));
     await plugins.shutdown();
+  }
+});
+
+test("history resume forwards purpose and releases the plugin runtime after replaying history", async () => {
+  const harness = createProviderHarness({
+    capabilities: [...CAPABILITIES, "session.can_stop_runtime"],
+    async handleInput(input, emit) {
+      if (input.type === "session.open") {
+        emit({
+          type: "session.opened",
+          requestId: input.requestId,
+          sessionId: input.sessionId,
+          capabilities: [...CAPABILITIES, "session.can_stop_runtime"],
+          restoration: "core",
+          persistence: input.persistence ?? { version: 1, data: { token: "archived" } },
+          cwd: input.config.cwd,
+        });
+        emit({
+          type: "session.commands",
+          sessionId: input.sessionId,
+          commands: [{ name: "plan", description: "Plan" }],
+        });
+        emit({
+          type: "timeline.item",
+          sessionId: input.sessionId,
+          item: { type: "user_message", id: "u1", text: "Check logs" },
+        });
+        emit({
+          type: "timeline.item",
+          sessionId: input.sessionId,
+          item: { type: "assistant_message", id: "a1", text: "Logs look clean." },
+        });
+        emit({ type: "session.ready", requestId: input.requestId, sessionId: input.sessionId });
+        return true;
+      }
+      return false;
+    },
+  });
+  const registry = new PluginAgentClientRegistry(createTestLogger());
+  registry.replace([harness.registration]);
+  const client = registry.clients()[harness.registration.id]!;
+  const session = await client.resumeSession(
+    {
+      provider: harness.registration.id,
+      sessionId: 'plugin:{"version":1,"data":{"token":"archived"}}',
+      metadata: { pluginProviderPersistence: { version: 1, data: { token: "archived" } } },
+    },
+    { cwd: join(tmpdir(), "nonexistent-archived-worktree") },
+    undefined,
+    { purpose: "history" },
+  );
+  try {
+    expect(harness.inputs).toContainEqual(
+      expect.objectContaining({
+        type: "session.open",
+        history: "replay",
+        purpose: "history",
+      }),
+    );
+    expect(harness.inputs.filter((input) => input.type === "session.close")).toHaveLength(1);
+    expect(session.canStopRuntime).toBeUndefined();
+    expect(session.describePersistence()).toEqual({
+      provider: harness.registration.id,
+      sessionId: 'plugin:{"version":1,"data":{"token":"archived"}}',
+      metadata: { pluginProviderPersistence: { version: 1, data: { token: "archived" } } },
+    });
+    expect(await session.listCommands?.()).toEqual([
+      { name: "plan", description: "Plan", argumentHint: "", kind: "command" },
+    ]);
+
+    const history: string[] = [];
+    for await (const event of session.streamHistory()) {
+      if (
+        event.type === "timeline" &&
+        (event.item.type === "user_message" || event.item.type === "assistant_message")
+      ) {
+        history.push(`${event.item.type}:${event.item.text}`);
+      }
+    }
+    expect(history).toEqual(["user_message:Check logs", "assistant_message:Logs look clean."]);
+  } finally {
+    await session.close();
+    await registry.shutdown();
+  }
+});
+
+test("plugin ACP history resume replays an archived session after its worktree is removed and exits the child process", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "paseo-plugin-acp-archived-"));
+  const removedCwd = join(dir, "removed-worktree");
+  const pidPath = join(dir, "child.pid");
+  const scriptPath = join(dir, "fake-acp.cjs");
+  await writeFile(
+    scriptPath,
+    `
+const fs = require("node:fs");
+const readline = require("node:readline");
+fs.writeFileSync(${JSON.stringify(pidPath)}, String(process.pid));
+const rl = readline.createInterface({ input: process.stdin });
+function write(message) {
+  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+}
+rl.on("line", (line) => {
+  const message = JSON.parse(line);
+  if (message.method === "initialize") {
+    write({
+      id: message.id,
+      result: {
+        protocolVersion: message.params?.protocolVersion ?? 1,
+        agentCapabilities: { loadSession: true, sessionCapabilities: { close: {} } },
+      },
+    });
+    return;
+  }
+  if (message.method === "session/load") {
+    write({
+      method: "session/update",
+      params: {
+        sessionId: message.params.sessionId,
+        update: { sessionUpdate: "user_message_chunk", content: { type: "text", text: "Ship it" } },
+      },
+    });
+    write({
+      method: "session/update",
+      params: {
+        sessionId: message.params.sessionId,
+        update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Shipped." } },
+      },
+    });
+    write({ id: message.id, result: {} });
+    return;
+  }
+  if (message.id !== undefined) write({ id: message.id, result: {} });
+});
+`,
+    "utf8",
+  );
+  const registration = runAcpProvider({
+    id: "archived-acp",
+    label: "Archived ACP",
+    command: [process.execPath, scriptPath],
+  });
+  const registry = new PluginAgentClientRegistry(createTestLogger());
+  registry.replace([registration]);
+  try {
+    const client = registry.clients()[registration.id]!;
+    const session = await client.resumeSession(
+      {
+        provider: registration.id,
+        sessionId: 'plugin:{"version":1,"data":{"sessionId":"archived-acp-1"}}',
+        metadata: {
+          pluginProviderPersistence: { version: 1, data: { sessionId: "archived-acp-1" } },
+        },
+      },
+      { cwd: removedCwd },
+      undefined,
+      { purpose: "history" },
+    );
+    try {
+      const pid = Number(await readFile(pidPath, "utf8"));
+      let alive = true;
+      try {
+        process.kill(pid, 0);
+      } catch {
+        alive = false;
+      }
+      expect(alive).toBe(false);
+
+      const history: string[] = [];
+      for await (const event of session.streamHistory()) {
+        if (
+          event.type === "timeline" &&
+          (event.item.type === "user_message" || event.item.type === "assistant_message")
+        ) {
+          history.push(`${event.item.type}:${event.item.text}`);
+        }
+      }
+      expect(history).toEqual(["user_message:Ship it", "assistant_message:Shipped."]);
+    } finally {
+      await session.close();
+    }
+  } finally {
+    await registry.shutdown();
+    await rm(dir, { recursive: true, force: true });
   }
 });

@@ -1,3 +1,5 @@
+import { stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import {
   negotiateProviderCapabilities,
   requireProviderCapabilities,
@@ -156,9 +158,11 @@ function connect(launch: ProviderLaunch, negotiated: readonly string[]): Provide
     if (input.type === "session.open") {
       if (sessions.has(input.sessionId))
         throw new MuseError("duplicateSession", "Muse session is already open");
+      const processCwd = await resolveProcessCwd(input.config.cwd, input.purpose);
       const session = new Session({
         id: input.sessionId,
         config: input.config,
+        processCwd,
         launch,
         emit,
         capabilities: negotiated,
@@ -241,4 +245,26 @@ function connect(launch: ProviderLaunch, negotiated: readonly string[]): Provide
       listeners.clear();
     },
   };
+}
+
+async function isDirectory(target: string): Promise<boolean> {
+  try {
+    return (await stat(target)).isDirectory();
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      return false;
+    }
+    throw error;
+  }
+}
+
+async function resolveProcessCwd(
+  cwd: string,
+  purpose: "interactive" | "history" | undefined,
+): Promise<string> {
+  if (purpose !== "history" || (await isDirectory(cwd))) {
+    return cwd;
+  }
+  return homedir();
 }

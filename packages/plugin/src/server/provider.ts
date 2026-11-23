@@ -350,6 +350,7 @@ export type ProviderInput =
       config: ProviderSessionConfig;
       persistence?: ProviderPersistence;
       history: "replay" | "skip";
+      purpose?: "interactive" | "history";
     }
   | { type: "session.prompt"; sessionId: string; prompt: ProviderPrompt }
   | { type: "session.interrupt"; requestId: string; sessionId: string }
@@ -1044,6 +1045,7 @@ export const ProviderInputSchema: z.ZodType<ProviderInput> = z.discriminatedUnio
       config: sessionConfigSchema,
       persistence: persistenceSchema.optional(),
       history: z.enum(["replay", "skip"]),
+      purpose: z.enum(["interactive", "history"]).optional(),
     })
     .strict(),
   z

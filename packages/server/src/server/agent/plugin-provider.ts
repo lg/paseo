@@ -48,6 +48,7 @@ import type {
   AgentPermissionResponse,
   AgentPersistenceHandle,
   AgentPromptInput,
+  AgentResumeSessionOptions,
   AgentRunOptions,
   AgentRunResult,
   AgentSession,
@@ -100,6 +101,7 @@ interface OpenProviderSessionInput {
   config: ProviderSessionConfig;
   persistence?: ProviderPersistence;
   history: "replay" | "skip";
+  purpose?: "interactive" | "history";
 }
 
 function deferred<Value>(): Deferred<Value> {
@@ -321,6 +323,7 @@ class ProviderRuntime {
         config: input.config,
         persistence: input.persistence,
         history: input.history,
+        ...(input.purpose ? { purpose: input.purpose } : {}),
       });
       await ready;
       return session;
@@ -1068,6 +1071,7 @@ class PluginAgentClient implements AgentClient {
     handle: AgentPersistenceHandle,
     overrides?: Partial<AgentSessionConfig>,
     launchContext?: AgentLaunchContext,
+    options?: AgentResumeSessionOptions,
   ): Promise<AgentSession> {
     if (!overrides?.cwd) {
       throw new Error(`Plugin provider '${this.provider}' requires cwd to resume a session`);
@@ -1078,6 +1082,7 @@ class PluginAgentClient implements AgentClient {
       persistence: decodePersistence(handle),
       history: "replay",
       persist: true,
+      purpose: options?.purpose,
     });
   }
 
@@ -1172,6 +1177,7 @@ class PluginAgentClient implements AgentClient {
     persistence?: ProviderPersistence;
     history: "replay" | "skip";
     persist: boolean;
+    purpose?: "interactive" | "history";
   }): Promise<PluginAgentSession> {
     const sessionId = randomUUID();
     const bridge = await this.runtime.openSession({
@@ -1179,6 +1185,7 @@ class PluginAgentClient implements AgentClient {
       config: mapSessionConfig(input.config, input.launchContext, input.persist),
       persistence: input.persistence,
       history: input.history,
+      purpose: input.purpose,
     });
     const forget = () => {
       for (const [id, owner] of this.rootsBySession) {
@@ -1220,6 +1227,9 @@ class PluginAgentClient implements AgentClient {
         : undefined,
     );
     bind(bridge);
+    if (input.purpose === "history") {
+      await session.releaseHistoryRuntime();
+    }
     return session;
   }
 
@@ -1298,6 +1308,7 @@ class PluginAgentSession implements AgentSession {
   private applyingOptions = false;
   private currentTurnId: string | null = null;
   private closed = false;
+  private historyRuntimeReleased = false;
   private replay: {
     persistence: ProviderPersistence;
     config: ProviderConfigState;
@@ -1335,7 +1346,7 @@ class PluginAgentSession implements AgentSession {
   }
 
   usageSession() {
-    if (this.closed || !this.usageLaunch) return null;
+    if (this.closed || this.historyRuntimeReleased || !this.usageLaunch) return null;
     return {
       provider: this.provider,
       model: this.bridge.config.model,
@@ -1429,6 +1440,7 @@ class PluginAgentSession implements AgentSession {
   }
 
   get canStopRuntime(): (() => Promise<boolean>) | undefined {
+    if (this.historyRuntimeReleased) return undefined;
     if (!this.bridge.negotiatedCapabilities.includes("session.can_stop_runtime")) return undefined;
     return () => this.bridge.canStopRuntime();
   }
@@ -1484,6 +1496,21 @@ class PluginAgentSession implements AgentSession {
 
   async interrupt(): Promise<void> {
     await this.bridge.interrupt();
+  }
+
+  async releaseHistoryRuntime(): Promise<void> {
+    if (this.closed || this.historyRuntimeReleased) return;
+    this.historyRuntimeReleased = true;
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    for (const child of this.children.values()) child.unsubscribe();
+    this.children.clear();
+    this.onClose();
+    try {
+      await this.bridge.close();
+    } catch {
+      // Leave bridge close retryable from close() if shutdown fails.
+    }
   }
 
   async close(): Promise<void> {
