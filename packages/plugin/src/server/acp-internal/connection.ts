@@ -568,7 +568,7 @@ interface DeferredTurnState {
   resolve(outcome: DeferredTurnOutcome): void;
 }
 
-type DeferredReplyState = "idle" | "open" | "settled_with_open_tools" | "settled";
+type DeferredReplyState = "idle" | "open" | "settled";
 
 interface ActivePrompt {
   turnId: string;
@@ -2174,7 +2174,6 @@ class AcpRuntime {
         }
         this.fallbackChunkIds.clear();
         active.lastPromptResponseWireSeq = null;
-        if (active.replyState === "settled_with_open_tools") active.replyState = "idle";
         const response = await this.call(
           this.connection.prompt({ sessionId: this.nativeSessionId, prompt }),
         );
@@ -2304,12 +2303,7 @@ class AcpRuntime {
     if (!active.deferred && wasOpenQualifying && !isOpen && this.toolKeepsTurnOpen(snapshot)) {
       active.crossedEndTurn = true;
     }
-    if (
-      isOpenQualifying ||
-      (!isOpen &&
-        this.toolKeepsTurnOpen(snapshot) &&
-        active.replyState === "settled_with_open_tools")
-    ) {
+    if (isOpenQualifying || (wasOpenQualifying && !isOpen)) {
       active.replyState = "idle";
     }
     if (active.deferred) this.scheduleDeferredSettle();
@@ -2321,15 +2315,20 @@ class AcpRuntime {
   ): void {
     const active = this.activePrompt;
     if (!active || !this.isPostWirePrompt(active, wireSeq)) return;
-    if (kind === "agent_message_chunk") active.replyState = "open";
-    else if (active.replyState !== "open") active.replyState = "idle";
+    if (kind === "agent_message_chunk") {
+      // Interim progress text sent while qualifying background tools are still running
+      // cannot settle the turn before those tools finish.
+      if (!this.hasQualifyingOpenTools()) active.replyState = "open";
+    } else if (active.replyState !== "open") {
+      active.replyState = "idle";
+    }
     if (active.deferred) this.scheduleDeferredSettle();
   }
 
   private noteDeferredUsageUpdate(wireSeq: number): void {
     const active = this.activePrompt;
     if (!active || !this.isPostWirePrompt(active, wireSeq) || active.replyState !== "open") return;
-    active.replyState = this.hasQualifyingOpenTools() ? "settled_with_open_tools" : "settled";
+    active.replyState = this.hasQualifyingOpenTools() ? "idle" : "settled";
     if (active.deferred) this.scheduleDeferredSettle();
   }
 
@@ -2343,11 +2342,10 @@ class AcpRuntime {
       deferred.timer = null;
     }
     if (this.hasDeferredBlockers()) return;
-    const settled =
-      active.replyState === "settled" || active.replyState === "settled_with_open_tools";
-    const delayMs = settled
-      ? (config.settleDelayMs ?? DEFAULT_DEFERRED_SETTLE_DELAY_MS)
-      : (config.quietLimitMs ?? DEFAULT_DEFERRED_QUIET_LIMIT_MS);
+    const delayMs =
+      active.replyState === "settled"
+        ? (config.settleDelayMs ?? DEFAULT_DEFERRED_SETTLE_DELAY_MS)
+        : (config.quietLimitMs ?? DEFAULT_DEFERRED_QUIET_LIMIT_MS);
     deferred.timer = setTimeout(() => {
       deferred.timer = null;
       void this.trySettleDeferredTurn(active, deferred);
