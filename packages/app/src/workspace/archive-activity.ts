@@ -19,10 +19,10 @@ export type ArchiveActivityLevel = 0 | 1 | 2 | 3 | 4 | 5;
 
 function archiveActivityLevel(count: number): ArchiveActivityLevel {
   if (count <= 0) return 0;
-  if (count <= 1) return 1;
-  if (count <= 3) return 2;
-  if (count <= 6) return 3;
-  if (count <= 12) return 4;
+  if (count <= 3) return 1;
+  if (count <= 8) return 2;
+  if (count <= 15) return 3;
+  if (count <= 24) return 4;
   return 5;
 }
 
@@ -44,7 +44,7 @@ export interface ArchiveActivity {
 
 /**
  * Archives per local day as GitHub's contribution chart lays them out: a column per week, rows
- * Sunday to Saturday, shaded in fixed count buckets (0, 1, 2–3, 4–6, 7–12, 13+).
+ * Sunday to Saturday, shaded in fixed count buckets (0, 1–3, 4–8, 9–15, 16–24, 25+).
  *
  * The chart reaches `days` back at most. It stops a month before the first archive when that is
  * nearer, so room for a longer range doesn't fill with empty months, and it never reaches less
