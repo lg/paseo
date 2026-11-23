@@ -15,7 +15,16 @@ export function archiveActivityColumns(days: number): number {
   return Math.ceil((days + 7) / 7);
 }
 
-export type ArchiveActivityLevel = 0 | 1 | 2 | 3 | 4;
+export type ArchiveActivityLevel = 0 | 1 | 2 | 3 | 4 | 5;
+
+function archiveActivityLevel(count: number): ArchiveActivityLevel {
+  if (count <= 0) return 0;
+  if (count <= 2) return 1;
+  if (count <= 5) return 2;
+  if (count <= 10) return 3;
+  if (count <= 20) return 4;
+  return 5;
+}
 
 export interface ArchiveActivityDay {
   key: string;
@@ -35,7 +44,7 @@ export interface ArchiveActivity {
 
 /**
  * Archives per local day as GitHub's contribution chart lays them out: a column per week, rows
- * Sunday to Saturday, shaded in four steps of the busiest day.
+ * Sunday to Saturday, shaded in fixed count buckets (0, 1–2, 3–5, 6–10, 11–20, 21+).
  *
  * The chart reaches `days` back at most. It stops a month before the first archive when that is
  * nearer, so room for a longer range doesn't fill with empty months, and it never reaches less
@@ -68,7 +77,6 @@ export function buildArchiveActivity(
     const key = archivedDayKey(date);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  const max = Math.max(0, ...counts.values());
 
   const weeks: ArchiveActivityDay[][] = [];
   let countSince = [...counts.values()].reduce((total, count) => total + count, 0);
@@ -78,7 +86,7 @@ export function buildArchiveActivity(
     if (date.getDay() === 0) weeks.push([]);
     const key = archivedDayKey(date);
     const count = counts.get(key) ?? 0;
-    const level = count === 0 ? 0 : (Math.ceil((count / max) * 4) as ArchiveActivityLevel);
+    const level = archiveActivityLevel(count);
     weeks[weeks.length - 1]?.push({ key, date, count, countSince, level });
     countSince -= count;
   }
