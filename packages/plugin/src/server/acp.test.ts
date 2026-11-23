@@ -5411,7 +5411,7 @@ describe("deferTurnOnRunningTools", () => {
     }
   });
 
-  it("settles on the reply timer when reply text starts before the last background tool completes", async () => {
+  it("does not settle early when interim reply text starts before the last background tool completes", async () => {
     const { connector, instances } = connectorHarness({
       handleRequest(instance, request) {
         if (request.method !== "session/prompt") return false;
@@ -5477,16 +5477,16 @@ describe("deferTurnOnRunningTools", () => {
       );
       await new Promise((resolve) => setTimeout(resolve, 20));
 
-      // Job A finishes and assistant starts streaming the reply while Job B is still running.
+      // Job A finishes and assistant sends an interim update while Job B is still running.
       instances[1].notify("session/update", {
         sessionId: "connector-session",
         update: { sessionUpdate: "tool_call_update", toolCallId: "bg-a", status: "completed" },
       });
       instances[1].notify("session/update", {
         sessionId: "connector-session",
-        update: textChunk("Both jobs are finishing up."),
+        update: textChunk("Job A finished; still waiting for Job B."),
       });
-      // Job B completes, then the reply's usage_update arrives -> should settle via settleDelayMs.
+      // Job B completes, then the interim update's usage_update arrives -> must wait for Job B's reply.
       instances[1].notify("session/update", {
         sessionId: "connector-session",
         update: { sessionUpdate: "tool_call_update", toolCallId: "bg-b", status: "completed" },
@@ -5496,7 +5496,26 @@ describe("deferTurnOnRunningTools", () => {
         update: { sessionUpdate: "usage_update", used: 300, size: 1000 },
       });
 
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      expect(
+        events.some(
+          (event) =>
+            event.type === "session.turn" &&
+            event.turnId === "acp:overlap-turn" &&
+            event.state !== "started",
+        ),
+      ).toBe(false);
+
+      // Post-Job-B reply + usage_update now settle the turn promptly.
       const startedAt = Date.now();
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: textChunk("Both jobs completed."),
+      });
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: { sessionUpdate: "usage_update", used: 360, size: 1000 },
+      });
       await waitForEvent(
         events,
         (event) =>
@@ -5511,7 +5530,7 @@ describe("deferTurnOnRunningTools", () => {
     }
   });
 
-  it("settles on the reply timer when reply usage arrives before the final background tool completes", async () => {
+  it("keeps the turn open after a second background tool finishes when an interim reply settled while it was running", async () => {
     const { connector, instances } = connectorHarness({
       handleRequest(instance, request) {
         if (request.method !== "session/prompt") return false;
@@ -5522,16 +5541,6 @@ describe("deferTurnOnRunningTools", () => {
             toolCallId: "bg-u1",
             name: "run_command",
             title: "Job 1",
-            status: "in_progress",
-          },
-        });
-        instance.notify("session/update", {
-          sessionId: "connector-session",
-          update: {
-            sessionUpdate: "tool_call",
-            toolCallId: "bg-u2",
-            name: "run_command",
-            title: "Job 2",
             status: "in_progress",
           },
         });
@@ -5573,25 +5582,35 @@ describe("deferTurnOnRunningTools", () => {
         (event) =>
           event.type === "timeline.item" &&
           event.item.type === "tool_call" &&
-          event.item.id === "bg-u2",
+          event.item.id === "bg-u1",
       );
       await new Promise((resolve) => setTimeout(resolve, 20));
 
-      // Job 1 finishes, reply + usage_update arrive while Job 2 is still running.
+      // Job 1 finishes, agent starts Job 2 in the background, and emits an interim status + usage_update
+      // while Job 2 is still running.
       instances[1].notify("session/update", {
         sessionId: "connector-session",
         update: { sessionUpdate: "tool_call_update", toolCallId: "bg-u1", status: "completed" },
       });
       instances[1].notify("session/update", {
         sessionId: "connector-session",
-        update: textChunk("All done."),
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: "bg-u2",
+          name: "run_command",
+          title: "Job 2",
+          status: "in_progress",
+        },
+      });
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: textChunk("Running Job 2 now. I will report back once it completes."),
       });
       instances[1].notify("session/update", {
         sessionId: "connector-session",
         update: { sessionUpdate: "usage_update", used: 300, size: 1000 },
       });
       await new Promise((resolve) => setTimeout(resolve, 50));
-      // Still running because Job 2 has not completed yet.
       expect(
         events.some(
           (event) =>
@@ -5601,11 +5620,48 @@ describe("deferTurnOnRunningTools", () => {
         ),
       ).toBe(false);
 
-      // Job 2 completes -> should settle via settleDelayMs, not quietLimitMs.
-      const startedAt = Date.now();
+      // Job 2 completes -> agent takes longer than settleDelayMs before thinking/running follow-up tools.
       instances[1].notify("session/update", {
         sessionId: "connector-session",
         update: { sessionUpdate: "tool_call_update", toolCallId: "bg-u2", status: "completed" },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      expect(
+        events.some(
+          (event) =>
+            event.type === "session.turn" &&
+            event.turnId === "acp:usage-first-turn" &&
+            event.state !== "started",
+        ),
+      ).toBe(false);
+
+      // Agent reacts to Job 2 with a follow-up tool and final reply.
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: "follow-up-read",
+          name: "read_file",
+          title: "Read failure log",
+          status: "in_progress",
+        },
+      });
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId: "follow-up-read",
+          status: "completed",
+        },
+      });
+      const startedAt = Date.now();
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: textChunk("Job 2 finished and follow-up check passed."),
+      });
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: { sessionUpdate: "usage_update", used: 420, size: 1000 },
       });
       await waitForEvent(
         events,
