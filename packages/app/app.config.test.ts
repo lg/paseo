@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 // Load the copies the Expo CLI uses for prebuild, not older hoisted ones.
@@ -72,7 +74,6 @@ it("follows system rotation on Android", async () => {
 it("allows all orientations on iPhone and iPad", async () => {
   const { mkdtemp, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
-  const { join } = await import("node:path");
   const root = await mkdtemp(join(tmpdir(), "paseo-ios-config-"));
   try {
     const { exp } = await getPrebuildConfigAsync(__dirname, { platforms: ["ios"] });
@@ -138,3 +139,92 @@ it("points only the lg variant at the fork's update channel", () => {
   expect(production.updates?.url).toBeUndefined();
   expect(production.owner).toBe("getpaseo");
 }, 30_000);
+
+describe("fingerprint.config.js", () => {
+  const { createFingerprintConfig, stripNonIosExpoConfig } = require("./fingerprint.config.js");
+
+  it("skips non-native config versions, package scripts, gitignore, and generated vendor files", () => {
+    const config = createFingerprintConfig("lg");
+    expect(config.sourceSkips).toEqual([
+      "ExpoConfigVersions",
+      "PackageJsonScriptsAll",
+      "GitIgnore",
+    ]);
+    expect(config.ignorePaths).toEqual(
+      expect.arrayContaining([
+        "eas.json",
+        "**/node_modules/react-native-enriched-markdown/cpp/highlight/vendor/**/*",
+        "**/node_modules/**/.applied-patches/**/*",
+        "**/node_modules/**/android/**/*",
+        "plugins/with-android-*.js",
+        "plugins/with-fdroid-autolinking.js",
+      ]),
+    );
+  });
+
+  it("does not ignore Android native paths outside the iOS-only lg variant", () => {
+    const config = createFingerprintConfig("production");
+    expect(config.ignorePaths).not.toContain("**/node_modules/**/android/**/*");
+    expect(config.fileHookTransform).toBeUndefined();
+  });
+
+  it("strips android and web config from expoConfig while preserving iOS settings", () => {
+    const input = JSON.stringify({
+      android: { package: "sh.paseo.lg", permissions: ["CAMERA"] },
+      ios: {
+        appleTeamId: "FZ4YW5FZP9",
+        bundleIdentifier: "sh.paseo.lg",
+        infoPlist: { NSMicrophoneUsageDescription: "Mic" },
+      },
+      plugins: [
+        "./modules/paseo-hardware-keyboard/app.plugin",
+        "expo-router",
+        "withAndroidOptionalCamera",
+        ["expo-gradle-jvmargs", { xmx: "4096m" }],
+        [
+          "expo-build-properties",
+          { android: { minSdkVersion: 29 }, ios: { enableSceneSupport: true } },
+        ],
+        ["withAndroidAsyncStorageSize", 64],
+      ],
+      web: { output: "single" },
+    });
+
+    const transformed = JSON.parse(
+      stripNonIosExpoConfig({ type: "contents", id: "expoConfig" }, input, true),
+    );
+    expect(transformed).toEqual({
+      ios: {
+        appleTeamId: "FZ4YW5FZP9",
+        bundleIdentifier: "sh.paseo.lg",
+        infoPlist: { NSMicrophoneUsageDescription: "Mic" },
+      },
+      plugins: [
+        "./modules/paseo-hardware-keyboard/app.plugin",
+        "expo-router",
+        ["expo-build-properties", { ios: { enableSceneSupport: true } }],
+      ],
+    });
+  });
+
+  it("leaves non-expoConfig sources untouched", () => {
+    const chunk = Buffer.from("hello");
+    expect(
+      stripNonIosExpoConfig(
+        { type: "file", filePath: "modules/paseo-menu/ios/A.swift" },
+        chunk,
+        true,
+      ),
+    ).toBe(chunk);
+    expect(
+      stripNonIosExpoConfig({ type: "contents", id: "expoAutolinkingConfig:ios" }, "{}", true),
+    ).toBe("{}");
+  });
+
+  it("pins expo-updates to an exact version so unlocked installs do not float", () => {
+    const pkg = JSON.parse(readFileSync(join(__dirname, "package.json"), "utf8")) as {
+      dependencies: Record<string, string>;
+    };
+    expect(pkg.dependencies["expo-updates"]).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+});
