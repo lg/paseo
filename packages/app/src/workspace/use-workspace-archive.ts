@@ -19,7 +19,6 @@ import {
   refetchArchivedWorkspaces,
   removeWorkspaceFromArchivedCaches,
 } from "@/workspace/archived-workspaces";
-import { archiveWorkspaceWithUndo, supportsWorkspaceArchiveUndo } from "@/workspace/archive-undo";
 import { DELETE_WORKSPACE_MESSAGE, deleteWorkspaceAgents } from "@/workspace/use-workspace-delete";
 import {
   archiveWorkspaceOptimistically,
@@ -79,8 +78,7 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
   const onArchiveStartedRef = useRef(onArchiveStarted);
   onArchiveStartedRef.current = onArchiveStarted;
 
-  // A delete passes afterArchive. It archives without the undo toast, since what follows can't
-  // be undone.
+  // A delete passes afterArchive to delete the workspace's archived agents after archiving.
   const archiveWorkspaceRecord = useCallback(
     async (afterArchive?: (client: DaemonClient) => Promise<void>) => {
       const client = getHostRuntimeStore().getClient(serverId);
@@ -93,19 +91,9 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
       try {
         onArchiveStartedRef.current(workspace);
         await beforeHide?.();
-        if (!afterArchive && supportsWorkspaceArchiveUndo(serverId)) {
-          await archiveWorkspaceWithUndo({
-            client,
-            workspace,
-            toast,
-            onArchiveCommitted: () => purgeArchivedWorkspaceState(workspace),
-          });
-        } else {
-          // COMPAT(workspaceArchiveUndo): hosts before v0.15.3 cannot undo; remove after 2027-05-06.
-          await archiveWorkspaceOptimistically({ client, workspace });
-          purgeArchivedWorkspaceState(workspace);
-          await afterArchive?.(client);
-        }
+        await archiveWorkspaceOptimistically({ client, workspace });
+        purgeArchivedWorkspaceState(workspace);
+        await afterArchive?.(client);
       } catch (error) {
         toast.error(
           error instanceof Error ? error.message : t("sidebar.workspace.toasts.archiveFailed"),
