@@ -21,7 +21,11 @@ async function openWorkspace(page: Page, workspaceId: string): Promise<string> {
   return page.url();
 }
 
-async function collapseStatusGroupContaining(page: Page, workspaceId: string): Promise<void> {
+async function collapseStatusGroupContaining(
+  page: Page,
+  workspaceId: string,
+  siblingWorkspaceId: string,
+): Promise<void> {
   const rows = page
     .locator('[data-testid^="sidebar-status-group-rows-"]')
     .filter({ has: workspaceRow(page, workspaceId) });
@@ -31,8 +35,10 @@ async function collapseStatusGroupContaining(page: Page, workspaceId: string): P
   const bucket = rowsTestId?.replace("sidebar-status-group-rows-", "");
   expect(bucket).toBeTruthy();
 
+  await expect(workspaceRow(page, siblingWorkspaceId)).toHaveCount(1, { timeout: 10_000 });
   await page.getByTestId(`sidebar-status-group-${bucket}`).click();
-  await expect(workspaceRow(page, workspaceId)).toHaveCount(0, { timeout: 10_000 });
+  // The fork keeps the active workspace visible in a collapsed status group while hiding siblings.
+  await expect(workspaceRow(page, siblingWorkspaceId)).toHaveCount(0, { timeout: 10_000 });
 }
 
 async function expectArchived(page: Page, workspace: SeededWorkspace, workspaceUrl: string) {
@@ -63,6 +69,7 @@ test.describe("Archive workspace shortcut", () => {
 
   test("archives the active workspace while its status group is collapsed", async ({ page }) => {
     const workspace = await seedWorkspace({ repoPrefix: "archive-shortcut-status-" });
+    const sibling = await seedWorkspace({ repoPrefix: "archive-shortcut-sibling-" });
 
     try {
       await gotoAppShell(page);
@@ -70,13 +77,14 @@ test.describe("Archive workspace shortcut", () => {
       await expect(page.getByTestId("sidebar-status-list-scroll")).toBeVisible({
         timeout: 10_000,
       });
-      await collapseStatusGroupContaining(page, workspace.workspaceId);
+      await collapseStatusGroupContaining(page, workspace.workspaceId, sibling.workspaceId);
 
       await pressArchiveShortcut(page);
 
       await expectArchived(page, workspace, workspaceUrl);
     } finally {
       await workspace.cleanup();
+      await sibling.cleanup();
     }
   });
 
