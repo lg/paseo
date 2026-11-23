@@ -224,4 +224,32 @@ describe("ArchiveHeatMap", () => {
     expect(useSidebarCollapsedSectionsStore.getState().archivedOpenRequested).toBe(false);
     expect(usePanelStore.getState().mobilePanel.target).toBe("agent");
   });
+
+  it("shades cells across all six fixed-bucket opacity levels", () => {
+    const repeat = (date: number, count: number) =>
+      Array.from({ length: count }, () => at(11, date));
+    const activity = buildArchiveActivity(
+      [...repeat(3, 1), ...repeat(4, 3), ...repeat(5, 6), ...repeat(6, 11), ...repeat(7, 21)],
+      at(11, 9),
+      90,
+    );
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(<ArchiveHeatMap activity={activity} />);
+    });
+
+    const opacityOf = (key: string) => {
+      const fill = day(key).firstElementChild as HTMLElement | null;
+      return Number(fill?.style.opacity);
+    };
+
+    expect(opacityOf("2026-11-2")).toBe(0.05);
+    expect(opacityOf("2026-11-3")).toBe(0.2);
+    expect(opacityOf("2026-11-4")).toBe(0.36);
+    expect(opacityOf("2026-11-5")).toBe(0.54);
+    expect(opacityOf("2026-11-6")).toBe(0.75);
+    expect(opacityOf("2026-11-7")).toBe(1);
+  });
 });
