@@ -18,8 +18,8 @@ import {
 } from "../test-utils/scripted-claude-query.js";
 
 // The scenario of claude-thinking-memory.real.e2e.test.ts, with the real ClaudeAgentClient on a
-// scripted SDK query. A new thinking effort needs a new query, and Claude keeps the conversation
-// only if that query resumes the session.
+// scripted SDK query. Switching between effort levels applies live via flag settings without
+// restarting the query; clearing back to default restarts the query and resumes the same session.
 test("changing thinking effort resumes the same Claude session", async () => {
   const logger = pino({ level: "silent" });
   const cwd = await mkdtemp(path.join(tmpdir(), "claude-thinking-memory-"));
@@ -56,11 +56,20 @@ test("changing thinking effort resumes the same Claude session", async () => {
     await client.sendMessage(agent.id, "What code phrase did I ask you to remember?");
     expect((await client.waitForFinish(agent.id, 10_000)).status).toBe("idle");
 
+    expect(claude.flagSettings).toEqual([{ effortLevel: "low" }]);
     expect(claude.queries.map(({ effort, resume }) => ({ effort, resume }))).toEqual([
       { effort: "high", resume: undefined },
-      { effort: "low", resume: SCRIPTED_CLAUDE_SESSION_ID },
     ]);
-    expect(claude.prompts).toHaveLength(2);
+
+    expect(await client.setAgentThinkingOption(agent.id, null)).toBeNull();
+    await client.sendMessage(agent.id, "Confirm the code phrase again.");
+    expect((await client.waitForFinish(agent.id, 10_000)).status).toBe("idle");
+
+    expect(claude.queries.map(({ effort, resume }) => ({ effort, resume }))).toEqual([
+      { effort: "high", resume: undefined },
+      { effort: undefined, resume: SCRIPTED_CLAUDE_SESSION_ID },
+    ]);
+    expect(claude.prompts).toHaveLength(3);
   } finally {
     await client.close();
     await daemon.close();
