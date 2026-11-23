@@ -516,12 +516,13 @@ describe("createGiteaService", () => {
       hasMerged: false,
       ciStatus: "success",
     });
-    // Requests the explicit field set; tea's default omits url/mergeable/base/head/ci.
-    expect(calls[0]).toContain("--fields");
-    expect(calls[0]).toContain("-o");
-    expect(calls[0]).toContain("json");
-    expect(calls[1]).toEqual(["pr", "5", "-o", "json"]);
-    expect(calls[2]).toEqual([
+    // Requests the explicit field set; tea's default omits url/mergeable/base/head.
+    const listCall = calls.find((args) => args[0] === "pr" && args[1] === "list");
+    expect(listCall).toContain("--fields");
+    expect(listCall).toContain("-o");
+    expect(listCall).toContain("json");
+    expect(calls).toContainEqual(["pr", "5", "-o", "json"]);
+    expect(calls).toContainEqual([
       "api",
       "repos/example-user/sample-repo/commits/3333333333333333333333333333333333333333/status",
     ]);
@@ -1648,11 +1649,12 @@ describe("createGiteaService", () => {
       truncated: false,
     });
     expect(calls).toEqual([
+      ["api", "repos/example-user/sample-repo"],
       [
         "pr",
         "list",
         "--fields",
-        "index,state,author,url,title,body,mergeable,base,head,created,updated,labels,comments,ci",
+        "index,state,author,url,title,body,mergeable,base,head,created,updated,labels,comments",
         "--state",
         "open",
         "-o",
@@ -1846,7 +1848,7 @@ describe("createGiteaService", () => {
         checkRunId: 2,
       }),
     ).rejects.toThrow("Gitea pull request for branch feat/nonexistent was not found");
-    expect(calls[1]).toEqual([
+    expect(calls).toContainEqual([
       "api",
       "repos/example-user/sample-repo/pulls?state=all&sort=recentupdate&page=1&limit=50",
     ]);
@@ -2088,7 +2090,7 @@ describe("createGiteaService", () => {
     });
 
     expect(status).toMatchObject({ number: 8, headRefName: "feat/recently-closed" });
-    expect(calls[1]).toEqual([
+    expect(calls).toContainEqual([
       "api",
       "repos/example-user/sample-repo/pulls?state=all&sort=recentupdate&page=1&limit=50",
     ]);
@@ -2120,7 +2122,7 @@ describe("createGiteaService", () => {
     });
 
     expect(status).toMatchObject({ number: 8, headRefName: "feat/recently-closed" });
-    expect(calls[1]).toEqual([
+    expect(calls).toContainEqual([
       "api",
       "repos/{owner}/{repo}/pulls?state=all&sort=recentupdate&page=1&limit=50",
     ]);
@@ -2166,7 +2168,7 @@ describe("createGiteaService", () => {
     });
 
     expect(status).toBeNull();
-    expect(calls[1]).toEqual([
+    expect(calls).toContainEqual([
       "api",
       "repos/example-user/sample-repo/pulls?state=all&sort=recentupdate&page=1&limit=50",
     ]);
@@ -2259,6 +2261,126 @@ describe("createGiteaService", () => {
         headSha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       }),
     ).resolves.toBeNull();
+  });
+
+  it("resolves a cross-fork PR directly via pulls/{base}/{owner}:{head} even when headSha differs", async () => {
+    const forkPr = {
+      number: 1092,
+      html_url: "https://git.magicbean.dev/MagicBeanDev/Longshot/pulls/1092",
+      title: "feat(input): controller notices",
+      body: "",
+      state: "open",
+      merged: false,
+      mergeable: true,
+      updated_at: "2026-11-23T21:02:37Z",
+      labels: [],
+      head: {
+        ref: "feat/controller-notices",
+        sha: "39630ee55abe65cdf88bf0d22a46074305cb6616",
+        repo: { id: 2, owner: { login: "lg" } },
+      },
+      base: {
+        ref: "main",
+        repo: { id: 1, owner: { login: "MagicBeanDev" } },
+      },
+    };
+    const { service, calls } = makeService(
+      (args) => {
+        if (args[0] === "api" && args[1] === "repos/MagicBeanDev/Longshot") {
+          return ok(JSON.stringify({ full_name: "MagicBeanDev/Longshot", default_branch: "main" }));
+        }
+        if (
+          args[0] === "api" &&
+          args[1] === "repos/MagicBeanDev/Longshot/pulls/main/lg:feat/controller-notices"
+        ) {
+          return ok(JSON.stringify(forkPr));
+        }
+        if (args[0] === "api" && args[1].includes("/commits/")) {
+          return ok(JSON.stringify({ state: "success", statuses: [], total_count: 0 }));
+        }
+        if (args[0] === "api" && args[1].includes("/actions/tasks")) {
+          return ok(JSON.stringify({ workflow_runs: [], total_count: 0 }));
+        }
+        throw new Error(`unexpected call: ${args.join(" ")}`);
+      },
+      { resolveRemoteUrl: async () => "https://git.magicbean.dev/MagicBeanDev/Longshot.git" },
+    );
+
+    const status = await service.getCurrentPullRequestStatus({
+      cwd: "/repo",
+      headRef: "feat/controller-notices",
+      headRepositoryOwner: "lg",
+      headSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    });
+
+    expect(status).toMatchObject({
+      number: 1092,
+      state: "open",
+      headRefName: "feat/controller-notices",
+      headSha: "39630ee55abe65cdf88bf0d22a46074305cb6616",
+    });
+    // Direct lookup avoids both `tea pr list` pagination and a redundant `tea pr <N>` view.
+    expect(calls.some((args) => args[0] === "pr")).toBe(false);
+    expect(calls.some((args) => args[1]?.includes("/pulls?"))).toBe(false);
+
+    // Second poll reuses cached default_branch until invalidated.
+    await service.getCurrentPullRequestStatus({
+      cwd: "/repo",
+      headRef: "feat/controller-notices",
+      headRepositoryOwner: "lg",
+    });
+    expect(calls.filter((args) => args[1] === "repos/MagicBeanDev/Longshot")).toHaveLength(1);
+
+    service.invalidate({ cwd: "/repo" });
+    await service.getCurrentPullRequestStatus({
+      cwd: "/repo",
+      headRef: "feat/controller-notices",
+      headRepositoryOwner: "lg",
+    });
+    expect(calls.filter((args) => args[1] === "repos/MagicBeanDev/Longshot")).toHaveLength(2);
+  });
+
+  it("falls back to recent pulls without calling tea pr list when direct lookup misses", async () => {
+    const nonDefaultBasePr = {
+      ...currentPullRequestApi({
+        number: 42,
+        state: "open",
+        headRef: "feat/release-fix",
+        headSha: "cccccccccccccccccccccccccccccccccccccccc",
+      }),
+      base: { ref: "release/v2", repo: { id: 1, owner: { login: "example-user" } } },
+    };
+    const { service, calls } = makeService((args) => {
+      if (args[0] === "api" && args[1] === "repos/example-user/sample-repo") {
+        return ok(
+          JSON.stringify({ full_name: "example-user/sample-repo", default_branch: "main" }),
+        );
+      }
+      if (
+        args[0] === "api" &&
+        args[1] === "repos/example-user/sample-repo/pulls/main/feat/release-fix"
+      ) {
+        return ok(JSON.stringify({ message: "pull request does not exist" }));
+      }
+      if (args[0] === "api" && args[1].includes("/pulls?state=all")) {
+        return ok(JSON.stringify([nonDefaultBasePr]));
+      }
+      if (args[0] === "api" && args[1].includes("/commits/")) {
+        return ok(JSON.stringify({ state: "", statuses: [], total_count: 0 }));
+      }
+      if (args[0] === "api" && args[1].includes("/actions/tasks")) {
+        return ok(JSON.stringify({ workflow_runs: [], total_count: 0 }));
+      }
+      throw new Error(`unexpected call: ${args.join(" ")}`);
+    });
+
+    const status = await service.getCurrentPullRequestStatus({
+      cwd: "/repo",
+      headRef: "feat/release-fix",
+    });
+
+    expect(status).toMatchObject({ number: 42, baseRefName: "release/v2" });
+    expect(calls.some((args) => args[0] === "pr" && args[1] === "list")).toBe(false);
   });
 
   it("lists open pull requests", async () => {
@@ -3146,7 +3268,7 @@ describe("createGiteaService", () => {
       "pr",
       "list",
       "--fields",
-      "index,state,author,url,title,body,mergeable,base,head,created,updated,labels,comments,ci",
+      "index,state,author,url,title,body,mergeable,base,head,created,updated,labels,comments",
       "--state",
       "open",
       "-o",
@@ -3219,7 +3341,7 @@ describe("createGiteaService", () => {
         "pr",
         "list",
         "--fields",
-        "index,state,author,url,title,body,mergeable,base,head,created,updated,labels,comments,ci",
+        "index,state,author,url,title,body,mergeable,base,head,created,updated,labels,comments",
         "--state",
         "open",
         "-o",

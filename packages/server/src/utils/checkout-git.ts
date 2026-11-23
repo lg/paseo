@@ -15,7 +15,11 @@ import { tmpdir } from "node:os";
 import { setImmediate } from "node:timers/promises";
 import { TTLCache } from "@isaacs/ttlcache";
 import type { CheckoutCommit, CheckoutCommitFile } from "@getpaseo/protocol/messages";
-import { parseGitHubRemoteIdentity, parseGitRemoteLocation } from "@getpaseo/protocol/git-remote";
+import {
+  normalizeHost,
+  parseGitHubRemoteIdentity,
+  parseGitRemoteLocation,
+} from "@getpaseo/protocol/git-remote";
 import { maxSecuredPlaintextByteLength } from "@getpaseo/relay";
 import type { Logger } from "pino";
 import type { ParsedDiffFile } from "../server/utils/diff-highlighter.js";
@@ -1548,7 +1552,17 @@ async function resolvePullRequestStatusLookupTarget(
       null,
       context,
     );
-    return pushTarget ?? localBranchTarget;
+    if (pushTarget) {
+      return pushTarget;
+    }
+    const forkRemoteTarget = await resolvePullRequestLookupTargetFromForkRemoteRefs(
+      cwd,
+      currentBranch,
+      null,
+      null,
+      context,
+    );
+    return forkRemoteTarget ?? localBranchTarget;
   }
 
   const [branchRemoteUrl, originRemoteUrl, resolvedBaseRef] = await Promise.all([
@@ -1574,7 +1588,17 @@ async function resolvePullRequestStatusLookupTarget(
     resolvedBaseRef,
     context,
   );
-  return pushTarget ?? branchTarget;
+  if (pushTarget) {
+    return pushTarget;
+  }
+  const forkRemoteTarget = await resolvePullRequestLookupTargetFromForkRemoteRefs(
+    cwd,
+    currentBranch,
+    originRemoteUrl,
+    resolvedBaseRef,
+    context,
+  );
+  return forkRemoteTarget ?? branchTarget;
 }
 
 export async function resolveAbsoluteGitDir(
@@ -2129,6 +2153,111 @@ async function resolvePullRequestLookupTargetFromPushConfig(
   });
 }
 
+function parseSameHostForkRemotes(
+  remoteConfigOut: string,
+  originHost: string,
+  originRepo: string,
+): Array<{ remoteName: string; owner: string }> {
+  const forkRemotes: Array<{ remoteName: string; owner: string }> = [];
+  for (const line of remoteConfigOut.split("\n")) {
+    const match = line.match(/^remote\.(.+)\.url\s+(.+)$/);
+    if (!match) continue;
+    const [, remoteName, url] = match;
+    if (!remoteName || remoteName === "origin" || !url) continue;
+    const location = parseGitRemoteLocation(url);
+    const identity = location ? parseGitHubRemoteIdentity(location.path) : null;
+    if (!location || !identity) continue;
+    if (normalizeHost(location.host) !== originHost) continue;
+    if (areSameGitHubRepository(identity.repo, originRepo)) continue;
+    forkRemotes.push({ remoteName, owner: identity.owner });
+  }
+  return forkRemotes;
+}
+
+// Discover a fork owner when a branch was pushed to a same-host fork remote without setting
+// upstream tracking (e.g. `git push forge-fork feat/x`). Ignored when `origin` also has the
+// branch, when the branch is the base branch, or when multiple fork owners have matching refs.
+async function resolvePullRequestLookupTargetFromForkRemoteRefs(
+  cwd: string,
+  currentBranch: string,
+  knownOriginRemoteUrl: string | null,
+  knownResolvedBaseRef: string | null,
+  context?: CheckoutContext,
+): Promise<PullRequestStatusLookupTarget | null> {
+  const [originRemoteUrl, resolvedBaseRef] = await Promise.all([
+    knownOriginRemoteUrl === null
+      ? getGitConfigValue(cwd, "remote.origin.url", context)
+      : knownOriginRemoteUrl,
+    knownResolvedBaseRef === null ? getResolvedBaseRefForCwd(cwd, context) : knownResolvedBaseRef,
+  ]);
+  const normalizedBaseRef = resolvedBaseRef ? branchNameFromRef(resolvedBaseRef) : null;
+  if (!originRemoteUrl || (normalizedBaseRef && currentBranch === normalizedBaseRef)) {
+    return null;
+  }
+  const originLocation = parseGitRemoteLocation(originRemoteUrl);
+  const originIdentity = originLocation ? parseGitHubRemoteIdentity(originLocation.path) : null;
+  if (!originLocation || !originIdentity) {
+    return null;
+  }
+
+  let remoteConfigOut: string;
+  try {
+    const result = await getRunGitCommand(context)(
+      ["config", "--get-regexp", "^remote\\..*\\.url$"],
+      {
+        cwd,
+        envOverlay: READ_ONLY_GIT_ENV,
+        acceptExitCodes: [0, 1],
+        logger: context?.logger,
+      },
+    );
+    remoteConfigOut = result.stdout;
+  } catch {
+    return null;
+  }
+
+  const forkRemotes = parseSameHostForkRemotes(
+    remoteConfigOut,
+    normalizeHost(originLocation.host),
+    originIdentity.repo,
+  );
+  if (forkRemotes.length === 0) {
+    return null;
+  }
+
+  let refsOut: string;
+  try {
+    const result = await getRunGitCommand(context)(
+      ["for-each-ref", "--format=%(refname)", "refs/remotes/"],
+      {
+        cwd,
+        envOverlay: READ_ONLY_GIT_ENV,
+        logger: context?.logger,
+      },
+    );
+    refsOut = result.stdout;
+  } catch {
+    return null;
+  }
+
+  const presentRefs = new Set(refsOut.split("\n").filter(Boolean));
+  if (presentRefs.has(`refs/remotes/origin/${currentBranch}`)) {
+    return null;
+  }
+
+  const matchedOwners = new Map<string, string>();
+  for (const candidate of forkRemotes) {
+    if (presentRefs.has(`refs/remotes/${candidate.remoteName}/${currentBranch}`)) {
+      matchedOwners.set(candidate.owner.toLowerCase(), candidate.owner);
+    }
+  }
+  if (matchedOwners.size !== 1) {
+    return null;
+  }
+  const [headRepositoryOwner] = matchedOwners.values();
+  return { headRef: currentBranch, headRepositoryOwner };
+}
+
 async function resolveFactsPullRequestLookupTarget(input: {
   cwd: string;
   inspected: CheckoutInspectionContext;
@@ -2176,7 +2305,15 @@ async function resolveFactsPullRequestLookupTarget(input: {
         inspected.remoteUrl,
         input.resolvedBaseRef,
         context,
-      )) ?? target;
+      )) ??
+      (await resolvePullRequestLookupTargetFromForkRemoteRefs(
+        cwd,
+        inspected.currentBranch,
+        inspected.remoteUrl,
+        input.resolvedBaseRef,
+        context,
+      )) ??
+      target;
   }
   return target;
 }
