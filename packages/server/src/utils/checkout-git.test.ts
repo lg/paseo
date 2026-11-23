@@ -4030,6 +4030,87 @@ const x = 1;
     expect(lookupTarget).not.toHaveProperty("headRepositoryOwner");
   });
 
+  it("discovers headRepositoryOwner from a unique same-host fork remote ref without upstream tracking", async () => {
+    execFileSync("git", ["checkout", "-b", "feat/controller-notices"], { cwd: repoDir });
+    execFileSync(
+      "git",
+      ["remote", "add", "origin", "https://git.magicbean.dev/MagicBeanDev/Longshot.git"],
+      { cwd: repoDir },
+    );
+    execFileSync(
+      "git",
+      ["remote", "add", "forge-fork", "https://git.magicbean.dev/lg/Longshot.git"],
+      { cwd: repoDir },
+    );
+    const headSha = execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: repoDir,
+      encoding: "utf8",
+    }).trim();
+    execFileSync(
+      "git",
+      ["update-ref", "refs/remotes/forge-fork/feat/controller-notices", headSha],
+      { cwd: repoDir },
+    );
+
+    const factsTarget = await readPullRequestLookupTargetFromFacts(repoDir, paseoHome);
+    expect(factsTarget).toMatchObject({
+      headRef: "feat/controller-notices",
+      headRepositoryOwner: "lg",
+      headSha,
+    });
+
+    const requestedTargets: RequestedPullRequestTarget[] = [];
+    const forge = createGitHubServiceRecordingPullRequestTargets({ requestedTargets });
+    await getPullRequestStatus(repoDir, forge, { force: true, reason: "test" });
+    expect(requestedTargets).toEqual([
+      expect.objectContaining({
+        headRef: "feat/controller-notices",
+        headRepositoryOwner: "lg",
+        headSha,
+      }),
+    ]);
+  });
+
+  it("does not infer a fork owner when origin also has the branch or multiple forks match", async () => {
+    execFileSync("git", ["checkout", "-b", "feat/shared"], { cwd: repoDir });
+    execFileSync(
+      "git",
+      ["remote", "add", "origin", "https://git.magicbean.dev/MagicBeanDev/Longshot.git"],
+      { cwd: repoDir },
+    );
+    execFileSync(
+      "git",
+      ["remote", "add", "fork-a", "https://git.magicbean.dev/alice/Longshot.git"],
+      { cwd: repoDir },
+    );
+    execFileSync("git", ["remote", "add", "fork-b", "https://git.magicbean.dev/bob/Longshot.git"], {
+      cwd: repoDir,
+    });
+    const headSha = execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: repoDir,
+      encoding: "utf8",
+    }).trim();
+    execFileSync("git", ["update-ref", "refs/remotes/fork-a/feat/shared", headSha], {
+      cwd: repoDir,
+    });
+    execFileSync("git", ["update-ref", "refs/remotes/fork-b/feat/shared", headSha], {
+      cwd: repoDir,
+    });
+
+    const ambiguousTarget = await readPullRequestLookupTargetFromFacts(repoDir, paseoHome);
+    expect(ambiguousTarget).toMatchObject({ headRef: "feat/shared" });
+    expect(ambiguousTarget).not.toHaveProperty("headRepositoryOwner");
+
+    execFileSync("git", ["update-ref", "-d", "refs/remotes/fork-b/feat/shared"], { cwd: repoDir });
+    execFileSync("git", ["update-ref", "refs/remotes/origin/feat/shared", headSha], {
+      cwd: repoDir,
+    });
+
+    const originAlsoTarget = await readPullRequestLookupTargetFromFacts(repoDir, paseoHome);
+    expect(originAlsoTarget).toMatchObject({ headRef: "feat/shared" });
+    expect(originAlsoTarget).not.toHaveProperty("headRepositoryOwner");
+  });
+
   it("derives the same origin tracked head for on-demand PR status reads", async () => {
     execFileSync("git", ["checkout", "-b", "tender-parrot"], { cwd: repoDir });
     execFileSync("git", ["remote", "add", "origin", "https://github.com/getpaseo/paseo.git"], {
