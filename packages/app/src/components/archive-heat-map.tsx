@@ -21,15 +21,15 @@ const MAX_CELL_SIZE = 18;
 const CELL_GAP = 3;
 const WEEKDAY_WIDTH = 30;
 const WEEKDAY_GAP = 6;
-// One color in six strengths, stepped steeply from a faint empty cell to full foreground so
-// fixed count buckets (0, 1, 2–3, 4–6, 7–12, 13+) stay clearly separated.
+// One color in six strengths with light mid-tones and a higher multi-host ceiling so fixed count
+// buckets (0, 1–3, 4–8, 9–15, 16–24, 25+) stay airy at low volume and darken as totals grow.
 const LEVEL_OPACITY: Record<ArchiveActivityLevel, number> = {
   0: 0.04,
-  1: 0.12,
-  2: 0.24,
-  3: 0.44,
-  4: 0.72,
-  5: 1,
+  1: 0.11,
+  2: 0.22,
+  3: 0.38,
+  4: 0.62,
+  5: 0.95,
 };
 const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
 // GitHub labels every other row, starting at Monday.
