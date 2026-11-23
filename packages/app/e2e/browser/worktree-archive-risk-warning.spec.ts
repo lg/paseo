@@ -22,7 +22,6 @@ import { createTempGitRepo } from "../support/helpers/workspace";
 import {
   pressArchiveShortcut,
   rowArchiveButton,
-  undoButton,
   workspaceRow,
 } from "../support/helpers/workspace-archive-undo";
 import {
@@ -425,7 +424,7 @@ test.describe("Workspace archive risk warning for worktree backing", () => {
     await expectAppRoute(page, openedRoute);
 
     statusRequest.release();
-    await expect(undoButton(page)).toBeVisible();
+    await expectWorkspaceAbsentFromSidebar(page, worktree.workspaceId);
     // The redirect runs before the archive request, so once the host has archived the worktree
     // any redirect has already happened.
     await expect

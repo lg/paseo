@@ -8,10 +8,14 @@ import { useSessionStore, type WorkspaceDescriptor } from "@/stores/session-stor
 import { seedSessionHosts } from "@/test/seed-session";
 import { useWorkspaceArchive } from "@/workspace/use-workspace-archive";
 
-const { confirmDialogMock } = vi.hoisted(() => ({ confirmDialogMock: vi.fn() }));
+const { confirmDialogMock, toastShowMock, toastErrorMock } = vi.hoisted(() => ({
+  confirmDialogMock: vi.fn(),
+  toastShowMock: vi.fn(),
+  toastErrorMock: vi.fn(),
+}));
 
 vi.mock("@/contexts/toast-context", () => ({
-  useToast: () => ({ error: vi.fn() }),
+  useToast: () => ({ show: toastShowMock, error: toastErrorMock }),
 }));
 vi.mock("@/utils/confirm-dialog", () => ({
   confirmDialog: confirmDialogMock,
@@ -61,6 +65,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   confirmDialogMock.mockReset();
+  toastShowMock.mockReset();
+  toastErrorMock.mockReset();
   clearWorkspaceArchivePending({ serverId: SERVER_ID, workspaceId: "workspace-1" });
   seedSessionHosts([]);
   useSessionStore.setState((state) => ({ ...state, sessions: {} }));
@@ -112,6 +118,60 @@ describe("useWorkspaceArchive beforeHide", () => {
 
     expect(isListed("workspace-1")).toBe(false);
     expect(archiveWorkspace).toHaveBeenCalledWith("workspace-1");
+    expect(toastShowMock).not.toHaveBeenCalled();
+  });
+
+  it("archives without showing a toast even when the host advertises archive undo", async () => {
+    useSessionStore.setState((state) => ({
+      ...state,
+      sessions: {
+        ...state.sessions,
+        [SERVER_ID]: {
+          ...state.sessions[SERVER_ID],
+          serverInfo: {
+            serverId: SERVER_ID,
+            hostname: "test-host",
+            version: "0.17.1",
+            features: { workspaceArchiveUndo: true },
+          },
+        },
+      },
+    }));
+    const archiveWorkspace = vi.fn(async (workspaceId: string) => ({
+      requestId: "request",
+      workspaceId,
+      archivedAt: null,
+      error: null,
+    }));
+    const getCheckoutStatus = vi.fn(async () => ({
+      isDirty: false,
+      aheadOfOrigin: 0,
+      error: null,
+    }));
+    vi.spyOn(getHostRuntimeStore(), "getClient").mockReturnValue({
+      archiveWorkspace,
+      getCheckoutStatus,
+    } as unknown as DaemonClient);
+
+    const { result } = renderHook(() =>
+      useWorkspaceArchive({
+        serverId: SERVER_ID,
+        workspaceId: "workspace-1",
+        workspaceKind: "worktree",
+        workspaceDirectory: "/repo/workspace-1",
+        name: "workspace-1",
+        onArchiveStarted: () => {},
+      }),
+    );
+
+    await act(async () => {
+      result.current.archive();
+    });
+
+    expect(isListed("workspace-1")).toBe(false);
+    expect(archiveWorkspace).toHaveBeenCalledWith("workspace-1");
+    expect(toastShowMock).not.toHaveBeenCalled();
+    expect(toastErrorMock).not.toHaveBeenCalled();
   });
 
   it("does not run beforeHide when the archive confirmation is declined", async () => {

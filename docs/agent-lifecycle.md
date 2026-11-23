@@ -300,9 +300,9 @@ deletes its agents and keeps the record. Opening an agent from Archived must not
 lifecycle from `agent.archivedAt` or mutate either lifecycle. The workspace route asks the daemon for authoritative recovery state;
 the route exposes explicit Unarchive and Restore actions.
 
-Workspace archive is undoable from the archived toast, or with Cmd/Ctrl+Z, while the toast is up.
 The daemon runs one archive lane per workspace, shared by every connection
-(`packages/server/src/server/workspace-archive-operations.ts`):
+(`packages/server/src/server/workspace-archive-operations.ts`), so archive and undo requests
+serialize per workspace:
 
 | A request arrives while  | Result                                                    |
 | ------------------------ | --------------------------------------------------------- |
@@ -318,8 +318,8 @@ An aborted archive stops at its next checkpoint and reports `canceled`; the undo
 the agents that archive itself archived. Deleting the worktree directory is the point of no
 return: an undo after it recreates the worktree through workspace recovery. The client shows or
 hides the row by the latest local intent, so a late remove or upsert from a superseded request
-does not flip it back. Tabs and layout are purged only once the undo window closes with the
-archive committed.
+does not flip it back. The app archives workspaces directly without showing an archived toast and
+purges tabs and layout when the archive finishes.
 
 An agent never runs in an archived workspace:
 
