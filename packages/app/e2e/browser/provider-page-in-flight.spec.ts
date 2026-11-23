@@ -1,6 +1,12 @@
 import { expect, test } from "../support/fixtures";
-import { openCustomModels, removeCustomModel } from "../support/helpers/custom-models";
+import {
+  CLAUDE_CUSTOM_MODELS_DAEMON_CONFIG,
+  openCustomModels,
+  removeCustomModel,
+} from "../support/helpers/custom-models";
 import { installDaemonWebSocketGate } from "../support/helpers/daemon-websocket-gate";
+
+test.use({ e2eDaemonConfig: CLAUDE_CUSTOM_MODELS_DAEMON_CONFIG });
 
 // A pressed control shows its own progress while the daemon answers, the way Button's `loading`
 // does: a spinner in place of its icon, no further presses and, on a labelled button, a

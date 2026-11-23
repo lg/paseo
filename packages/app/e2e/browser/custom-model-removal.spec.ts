@@ -4,6 +4,7 @@ import { expect, test } from "../support/fixtures";
 import { gotoAppShell, openSettings } from "../support/helpers/app";
 import {
   addCustomModel,
+  CLAUDE_CUSTOM_MODELS_DAEMON_CONFIG,
   expectCustomModelRetained,
   openCustomModels,
   removeCustomModel,
@@ -16,6 +17,8 @@ import {
   openSettingsHost,
   openSettingsHostSection,
 } from "../support/helpers/settings";
+
+test.use({ e2eDaemonConfig: CLAUDE_CUSTOM_MODELS_DAEMON_CONFIG });
 
 const longModelId = "custom-model-with-a-long-name-".repeat(6);
 const shortModelId = "custom-short";
