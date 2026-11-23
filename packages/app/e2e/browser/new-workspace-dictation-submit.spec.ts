@@ -22,7 +22,10 @@ import {
   terminalPromptInput,
 } from "../support/helpers/new-workspace-launch";
 
-test.use({ channel: "chromium", launchOptions: { args: ["--use-fake-device-for-media-stream"] } });
+test.use({
+  channel: "chromium",
+  launchOptions: { args: ["--enable-unsafe-swiftshader", "--use-fake-device-for-media-stream"] },
+});
 
 type WebSocketMessage = string | Buffer;
 
@@ -273,6 +276,16 @@ async function controlMicrophonePermission(page: Page) {
       origin,
       browserContextId: targetInfo.browserContextId,
     });
+    await expect
+      .poll(() =>
+        page.evaluate(async () => {
+          const status = await navigator.permissions.query({
+            name: "microphone" as PermissionName,
+          });
+          return status.state;
+        }),
+      )
+      .toBe(setting);
   };
 }
 
@@ -333,7 +346,7 @@ test("shows dictation failure when the terminal prompt starts it by shortcut", a
 
     const setMicrophonePermission = await controlMicrophonePermission(page);
     await setMicrophonePermission("denied");
-    await terminalPromptInput(page).press("Control+d");
+    await terminalPromptInput(page).press("ControlOrMeta+d");
     await expectDictationPermissionError(page);
   } finally {
     await profiles.restore();
