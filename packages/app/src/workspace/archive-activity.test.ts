@@ -62,28 +62,45 @@ describe("buildArchiveActivity", () => {
     }
   });
 
-  it("counts archives per local day and shades them against the busiest day", () => {
+  it("counts archives per local day and shades them in fixed count buckets", () => {
+    const repeat = (month: number, date: number, count: number) =>
+      Array.from({ length: count }, () => at(month, date));
+
     const activity = buildArchiveActivity(
       [
-        ...Array.from({ length: 8 }, () => at(11, 2)),
-        at(11, 3, 0),
-        at(11, 3, 23),
-        at(11, 8, 1),
+        // Outside the 90-day range and in the future: ignored.
         at(5, 1),
         at(11, 9, 1),
+        // Bucket boundaries across October and November.
+        at(11, 8, 1),
+        at(11, 7, 0),
+        at(11, 7, 23),
+        ...repeat(11, 6, 3),
+        ...repeat(11, 5, 5),
+        ...repeat(11, 4, 6),
+        ...repeat(11, 3, 10),
+        ...repeat(11, 2, 11),
+        ...repeat(11, 1, 20),
+        ...repeat(10, 31, 21),
       ],
       today,
       90,
     );
-    const day = (date: number) =>
+    const day = (month: number, date: number) =>
       activity.weeks
         .flat()
-        .find((cell) => cell.date.getMonth() === 10 && cell.date.getDate() === date);
+        .find((cell) => cell.date.getMonth() === month - 1 && cell.date.getDate() === date);
 
-    expect(day(2)).toMatchObject({ count: 8, level: 4 });
-    expect(day(3)).toMatchObject({ count: 2, level: 1 });
-    expect(day(8)).toMatchObject({ count: 1, level: 1 });
-    expect(day(4)).toMatchObject({ count: 0, level: 0 });
+    expect(day(10, 30)).toMatchObject({ count: 0, level: 0 });
+    expect(day(11, 8)).toMatchObject({ count: 1, level: 1 });
+    expect(day(11, 7)).toMatchObject({ count: 2, level: 1 });
+    expect(day(11, 6)).toMatchObject({ count: 3, level: 2 });
+    expect(day(11, 5)).toMatchObject({ count: 5, level: 2 });
+    expect(day(11, 4)).toMatchObject({ count: 6, level: 3 });
+    expect(day(11, 3)).toMatchObject({ count: 10, level: 3 });
+    expect(day(11, 2)).toMatchObject({ count: 11, level: 4 });
+    expect(day(11, 1)).toMatchObject({ count: 20, level: 4 });
+    expect(day(10, 31)).toMatchObject({ count: 21, level: 5 });
   });
 
   it("counts the archives from each day through today", () => {

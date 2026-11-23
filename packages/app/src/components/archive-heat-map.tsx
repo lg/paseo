@@ -21,14 +21,15 @@ const MAX_CELL_SIZE = 18;
 const CELL_GAP = 3;
 const WEEKDAY_WIDTH = 30;
 const WEEKDAY_GAP = 6;
-// One color in five strengths, like GitHub's chart without the green. A day with no archives is a
-// faint outline of the grid, and a single archive already reads as a shade.
+// One color in six strengths, stepped in roughly equal perceptual contrast from a faint empty
+// cell to full foreground so fixed count buckets (0, 1–2, 3–5, 6–10, 11–20, 21+) stay distinct.
 const LEVEL_OPACITY: Record<ArchiveActivityLevel, number> = {
   0: 0.05,
-  1: 0.25,
-  2: 0.45,
-  3: 0.7,
-  4: 0.95,
+  1: 0.2,
+  2: 0.36,
+  3: 0.54,
+  4: 0.75,
+  5: 1,
 };
 const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
 // GitHub labels every other row, starting at Monday.
