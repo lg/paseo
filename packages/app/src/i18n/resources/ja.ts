@@ -1819,6 +1819,8 @@ export const ja: TranslationResources = {
     loadingSelector: "モデルセレクターを読み込み中...",
     error: "エラー",
     defaultModel: "デフォルト",
+    recent: "最近使ったモデル",
+    allModels: "すべてのモデル",
     profiles: "プロファイル",
     providers: "プロバイダー",
     models: "モデル",

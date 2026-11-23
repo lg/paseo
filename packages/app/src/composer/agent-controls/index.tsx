@@ -17,7 +17,15 @@ import { filterSelectableModels } from "@/provider-selection/model-catalog";
 import { useSessionStore } from "@/stores/session-store";
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
 import { resolveProviderDefinition } from "@/utils/provider-definitions";
-import { mergeProviderPreferences, useProjectFormPreferences } from "@/hooks/use-form-preferences";
+import {
+  mergeProviderPreferences,
+  useFormPreferences,
+  useProjectFormPreferences,
+} from "@/hooks/use-form-preferences";
+import {
+  recordRecentModel,
+  type RecentModelPreference,
+} from "@/create-agent-preferences/preferences";
 import { useAgentProjectScope } from "@/hooks/use-agent-project-scope";
 import {
   AgentModeControl,
@@ -464,6 +472,8 @@ function ControlledAgentControls({
   trailing,
 }: ControlledAgentControlsProps) {
   const { t } = useTranslation();
+  const { preferences } = useFormPreferences();
+  const recentModels = preferences.recentModels;
   const isCompactFormFactor = useIsCompactFormFactor();
   const isCompact = isCompactLayout ?? isCompactFormFactor;
   // Control sizes follow the window layout, as the toolbar's stylesheet does. A narrow pane in a
@@ -682,6 +692,7 @@ function ControlledAgentControls({
             onRetryModelProvider={onRetryModelProvider}
             isRetryingModelProvider={isRetryingModelProvider}
             agentProfiles={agentProfiles}
+            recentModels={recentModels}
             disabled={disabled}
             isModelLoading={isModelLoading}
             canSelectModel={canSelectModel}
@@ -715,6 +726,7 @@ function ControlledAgentControls({
             onRetryModelProvider={onRetryModelProvider}
             isRetryingModelProvider={isRetryingModelProvider}
             agentProfiles={agentProfiles}
+            recentModels={recentModels}
             disabled={disabled}
             isModelLoading={isModelLoading}
             canSelectModel={canSelectModel}
@@ -764,6 +776,7 @@ interface AgentControlsContentProps {
   onRetryModelProvider?: (provider: AgentProvider) => void;
   isRetryingModelProvider: boolean;
   agentProfiles: AgentProfilePicker | null;
+  recentModels?: readonly RecentModelPreference[];
   disabled: boolean;
   isModelLoading: boolean;
   canSelectModel: boolean;
@@ -804,6 +817,7 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
     onRetryModelProvider,
     isRetryingModelProvider,
     agentProfiles,
+    recentModels,
     disabled,
     isModelLoading,
     canSelectModel,
@@ -847,6 +861,7 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
             selectedModel={selectedModelId ?? ""}
             onSelect={handleDesktopModelSelect}
             profiles={agentProfiles}
+            recentModels={recentModels}
             onApplyProfile={onApplyAgentProfile}
             onEditProfiles={onEditAgentProfiles}
             onCreateProfile={onCreateAgentProfile}
@@ -957,6 +972,7 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
     onRetryModelProvider,
     isRetryingModelProvider,
     agentProfiles,
+    recentModels,
     disabled,
     isModelLoading,
     canSelectModel,
@@ -985,6 +1001,7 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
       canSwitchProvider,
       onSelectModel: handleSheetModelSelect,
       onRetryProvider: onRetryModelProvider,
+      recentModels,
       thinking,
       mode: modeControl ?? null,
       optionControls,
@@ -1004,6 +1021,7 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
       onRetryModelProvider,
       optionControls,
       provider,
+      recentModels,
       selectedModelId,
       thinking,
     ],
@@ -1044,6 +1062,7 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
       highlightThinking={highlightThinking}
       onSelect={handleSheetModelSelect}
       profiles={agentProfiles}
+      recentModels={recentModels}
       onApplyProfile={onApplyAgentProfile}
       onEditProfiles={onEditAgentProfiles}
       onCreateProfile={onCreateAgentProfile}
@@ -1164,11 +1183,14 @@ export const AgentControls = memo(function AgentControls({
       try {
         await client.setAgentModel(agentId, modelId);
         await updatePreferences((current) =>
-          mergeProviderPreferences({
-            preferences: current,
-            provider: agentProvider,
-            updates: { model: modelId },
-          }),
+          recordRecentModel(
+            mergeProviderPreferences({
+              preferences: current,
+              provider: agentProvider,
+              updates: { model: modelId },
+            }),
+            { provider: agentProvider, modelId },
+          ),
         );
       } catch (error) {
         console.warn("[AgentControls] setAgentModel or persist preference failed", error);

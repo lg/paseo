@@ -1,5 +1,6 @@
 import { compareMatchScores, scoreTextFields } from "@getpaseo/protocol/search/text-match";
 import { getNextActiveIndex } from "@/components/ui/combobox-keyboard";
+import type { RecentModelPreference } from "@/create-agent-preferences/preferences";
 import {
   filterAndRankModelRows,
   getAllProviderModelRows,
@@ -7,6 +8,9 @@ import {
   type ProviderSelectionModelRow,
   type ProviderSelectorProvider,
 } from "@/provider-selection/provider-selection";
+
+export const MAX_RECENT_MODELS = 3;
+export const MIN_PROVIDER_MODELS_FOR_RECENT = 5;
 
 export type ModelBrowserView =
   | { kind: "all" }
@@ -103,17 +107,89 @@ export function resolveModelBrowserAllView<T extends SearchableProfileRow>({
   return { kind: "searchResults", profiles: matchedProfiles, rows };
 }
 
+/**
+ * Resolves stored recent model refs against the live provider catalog, preserving
+ * most-recently-used order while skipping missing, unavailable, or duplicate entries.
+ */
+export function resolveRecentModelRows({
+  providers,
+  recentModels,
+  providerId,
+  limit = MAX_RECENT_MODELS,
+}: {
+  providers: readonly ProviderSelectorProvider[];
+  recentModels: readonly RecentModelPreference[];
+  providerId?: string;
+  limit?: number;
+}): ProviderSelectionModelRow[] {
+  if (recentModels.length === 0 || limit <= 0) {
+    return [];
+  }
+
+  const catalogByKey = new Map<string, ProviderSelectionModelRow>();
+  for (const provider of providers) {
+    if (providerId && provider.id !== providerId) {
+      continue;
+    }
+    for (const row of getProviderModelRows(provider)) {
+      if (!row.modelId.trim()) {
+        continue;
+      }
+      catalogByKey.set(`${row.provider}:${row.modelId}`, row);
+    }
+  }
+
+  const resolved: ProviderSelectionModelRow[] = [];
+  const seen = new Set<string>();
+  for (const entry of recentModels) {
+    if (providerId && entry.provider !== providerId) {
+      continue;
+    }
+    const key = `${entry.provider}:${entry.modelId}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    const row = catalogByKey.get(key);
+    if (!row) {
+      continue;
+    }
+    seen.add(key);
+    resolved.push(row);
+    if (resolved.length >= limit) {
+      break;
+    }
+  }
+
+  return resolved;
+}
+
+/**
+ * Inside a single-provider model list, only pin a Recent section when the list is
+ * long enough that repeating the top models actually saves scrolling.
+ */
+export function shouldShowProviderRecentModels({
+  providerModelCount,
+  recentCount,
+}: {
+  providerModelCount: number;
+  recentCount: number;
+}): boolean {
+  return recentCount > 0 && providerModelCount >= MIN_PROVIDER_MODELS_FOR_RECENT;
+}
+
 /** Where the picker lands when it opens. A sole provider skips the redundant root view. */
 export function resolveInitialModelBrowserView({
   providers,
   selectedProvider,
   selectedModel,
   hasProfiles,
+  hasRecentModels,
 }: {
   providers: ProviderSelectorProvider[];
   selectedProvider: string;
   selectedModel: string;
   hasProfiles: boolean;
+  hasRecentModels: boolean;
 }): ModelBrowserView {
   const singleProvider = providers.length === 1 ? providers[0] : undefined;
   if (singleProvider) {
@@ -124,7 +200,7 @@ export function resolveInitialModelBrowserView({
     };
   }
 
-  if (hasProfiles) {
+  if (hasProfiles || hasRecentModels) {
     return { kind: "all" };
   }
 

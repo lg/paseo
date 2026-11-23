@@ -1798,6 +1798,8 @@ export const ar: TranslationResources = {
     loadingSelector: "جارٍ تحميل محدد النموذج...",
     error: "خطأ",
     defaultModel: "تقصير",
+    recent: "الأخيرة",
+    allModels: "جميع النماذج",
     profiles: "الملفات الشخصية",
     providers: "المزودون",
     models: "النماذج",

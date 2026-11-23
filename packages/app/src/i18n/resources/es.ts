@@ -1848,6 +1848,8 @@ export const es: TranslationResources = {
     loadingSelector: "Cargando selector de modelo...",
     error: "Error",
     defaultModel: "Por defecto",
+    recent: "Recientes",
+    allModels: "Todos los modelos",
     profiles: "Perfiles",
     providers: "Proveedores",
     models: "Modelos",

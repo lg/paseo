@@ -19,6 +19,7 @@ import { ModelBrowser, ModelProviderGlyph, useModelBrowser } from "@/components/
 import { resolveModelBrowserScrolling } from "@/components/model-browser-view";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { isNative, isWeb } from "@/constants/platform";
+import type { RecentModelPreference } from "@/create-agent-preferences/preferences";
 import type { ProviderSelectorProvider } from "@/provider-selection/provider-selection";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import {
@@ -46,6 +47,7 @@ interface CombinedModelSelectorProps {
   onSelect: (provider: AgentProvider, modelId: string) => void;
   isLoading: boolean;
   profiles?: AgentProfilePicker | null;
+  recentModels?: readonly RecentModelPreference[];
   onApplyProfile?: (profileId: string) => void;
   onEditProfiles?: () => void;
   onCreateProfile?: (seed: AgentProfileSeed) => Promise<AgentProfile | null> | void;
@@ -98,6 +100,7 @@ function NativeModelSelector({
   onSelect,
   isLoading,
   profiles = null,
+  recentModels,
   onApplyProfile,
   onEditProfiles,
   renderTrigger,
@@ -117,6 +120,7 @@ function NativeModelSelector({
     isLoading,
     autoFocusSearch: false,
     profiles,
+    recentModels,
     serverId,
   });
   const menuInput = useMemo(
@@ -127,6 +131,7 @@ function NativeModelSelector({
       canSwitchProvider: true,
       onSelectModel: onSelect,
       onRetryProvider,
+      recentModels,
       profiles:
         profiles && onApplyProfile
           ? { picker: profiles, onApply: onApplyProfile, onEdit: onEditProfiles }
@@ -139,6 +144,7 @@ function NativeModelSelector({
       onSelect,
       profiles,
       providers,
+      recentModels,
       selectedModel,
       selectedProvider,
     ],
@@ -225,6 +231,7 @@ function ModelBrowserSelector({
   onSelect,
   isLoading,
   profiles = null,
+  recentModels,
   onApplyProfile,
   onEditProfiles,
   onCreateProfile,
@@ -254,6 +261,7 @@ function ModelBrowserSelector({
     selectedModel,
     isLoading,
     profiles,
+    recentModels,
     serverId,
   });
   const { prepareToOpen, reset } = browser;
