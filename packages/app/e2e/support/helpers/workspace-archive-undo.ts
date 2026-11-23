@@ -3,18 +3,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect } from "../fixtures";
-import type { connectNewWorkspaceDaemonClient } from "./new-workspace";
 import { daemonWsRoutePattern } from "./daemon-port";
 import { getServerId } from "./server-id";
 import { expectWorkspaceAbsentFromSidebar } from "./sidebar";
 
-type DaemonClient = Awaited<ReturnType<typeof connectNewWorkspaceDaemonClient>>;
-
-const UNDO_SHORTCUT = process.platform === "darwin" ? "Meta+Z" : "Control+Z";
 const ARCHIVE_SHORTCUT =
   process.platform === "darwin" ? "Meta+Shift+Backspace" : "Control+Shift+Backspace";
-/** The archived toast's lifetime, from `WORKSPACE_ARCHIVE_UNDO_WINDOW_MS`. */
-const UNDO_WINDOW_MS = 6000;
 
 export function workspaceRow(page: Page, workspaceId: string) {
   return page.getByTestId(`sidebar-workspace-row-${getServerId()}:${workspaceId}`);
@@ -28,10 +22,6 @@ export function rowKebab(page: Page, workspaceId: string) {
   return page.getByTestId(`sidebar-workspace-kebab-${getServerId()}:${workspaceId}`);
 }
 
-export function undoButton(page: Page) {
-  return page.getByRole("button", { name: /^Undo/ });
-}
-
 export async function workspaceTitleWidth(page: Page, workspaceId: string): Promise<number> {
   const box = await page
     .getByTestId(`sidebar-workspace-title-${getServerId()}:${workspaceId}`)
@@ -40,58 +30,16 @@ export async function workspaceTitleWidth(page: Page, workspaceId: string): Prom
   return box.width;
 }
 
-/** Archives a workspace with its row's hover button and waits for the undo toast. */
+/** Archives a workspace with its row's hover button and waits for the row to leave the sidebar. */
 export async function archiveFromRowButton(page: Page, workspaceId: string): Promise<void> {
   page.once("dialog", (dialog) => void dialog.accept());
   await workspaceRow(page, workspaceId).hover();
   await rowArchiveButton(page, workspaceId).click();
   await expectWorkspaceAbsentFromSidebar(page, workspaceId);
-  await expect(undoButton(page)).toBeVisible();
-}
-
-/** Drags the sidebar's edge past its minimum, leaving it as narrow as it goes. */
-export async function resizeSidebarToMinimum(page: Page): Promise<void> {
-  const handle = await page.getByTestId("left-sidebar-resize-handle").boundingBox();
-  if (!handle) throw new Error("Sidebar resize handle is not laid out");
-  const y = handle.y + handle.height / 2;
-  await page.mouse.move(handle.x + handle.width / 2, y);
-  await page.mouse.down();
-  await page.mouse.move(handle.x - 30, y, { steps: 8 });
-  await page.mouse.move(10, y, { steps: 16 });
-  await page.mouse.up();
-  await expect
-    .poll(async () => (await page.getByTestId("sidebar-footer").boundingBox())?.width)
-    .toBeLessThanOrEqual(200);
 }
 
 export async function pressArchiveShortcut(page: Page): Promise<void> {
   await page.keyboard.press(ARCHIVE_SHORTCUT);
-}
-
-export async function pressUndoShortcut(page: Page): Promise<void> {
-  await page.keyboard.press(UNDO_SHORTCUT);
-}
-
-/** Moves the page clock past the moment an unheld archived toast would have closed. */
-export async function outlastUndoWindow(page: Page): Promise<void> {
-  await page.clock.fastForward(UNDO_WINDOW_MS + 1000);
-}
-
-/** Waits until the host lists the workspace as active with no archive running on it. */
-export async function expectHostWorkspaceSettledActive(
-  client: DaemonClient,
-  workspaceId: string,
-): Promise<void> {
-  await expect
-    .poll(
-      async () => {
-        const { entries } = await client.fetchWorkspaces();
-        const entry = entries.find((candidate) => candidate.id === workspaceId);
-        return entry ? { active: true, archiving: Boolean(entry.archivingAt) } : null;
-      },
-      { timeout: 30_000 },
-    )
-    .toEqual({ active: true, archiving: false });
 }
 
 export async function expectDirectoryPresence(directory: string, present: boolean): Promise<void> {
@@ -150,7 +98,7 @@ export interface GatedTeardown {
   release(): void;
 }
 
-/** A worktree teardown that parks an archive mid-flight, so an undo lands while it runs. */
+/** A worktree teardown that parks an archive mid-flight. */
 export function createGatedTeardown(): GatedTeardown {
   const gateDir = mkdtempSync(path.join(tmpdir(), "archive-undo-gate-"));
   const startedPath = path.join(gateDir, "started");
@@ -161,68 +109,4 @@ export function createGatedTeardown(): GatedTeardown {
     expectStarted: () => expectDirectoryPresence(startedPath, true),
     release: () => writeFileSync(releasePath, "release\n"),
   };
-}
-
-export function archivedToast(page: Page) {
-  return page.getByTestId("workspace-archived-toast");
-}
-
-export interface SidebarListLayout {
-  /** Bottom edge of the list's visible area. */
-  listBottom: number;
-  /** Bottom edges of the visible project and workspace rows, top to bottom. */
-  rowBottoms: number[];
-  rowHeight: number;
-}
-
-const SIDEBAR_LIST = "sidebar-status-list-scroll";
-
-/** Scrolls the sidebar's workspace list to its end and reads where its rows sit. */
-export async function scrollSidebarListToEnd(page: Page): Promise<SidebarListLayout> {
-  await page.getByTestId(SIDEBAR_LIST).evaluate((element) => {
-    element.scrollTop = element.scrollHeight;
-  });
-  return readSidebarListLayout(page);
-}
-
-/** Reads where the sidebar list's rows sit, without scrolling it. */
-export async function readSidebarListLayout(page: Page): Promise<SidebarListLayout> {
-  return page.getByTestId(SIDEBAR_LIST).evaluate((element) => {
-    const visible = element.getBoundingClientRect();
-    const rows = Array.from(
-      element.querySelectorAll<HTMLElement>(
-        '[data-testid^="sidebar-workspace-row-"],[data-testid^="sidebar-project-row-"]',
-      ),
-    )
-      .map((row) => row.getBoundingClientRect())
-      .filter((row) => row.height > 0 && row.bottom > visible.top && row.top < visible.bottom);
-    return {
-      listBottom: visible.bottom,
-      rowBottoms: rows.map((row) => row.bottom).sort((a, b) => a - b),
-      rowHeight: Math.min(...rows.map((row) => row.height)),
-    };
-  });
-}
-
-/**
- * Starts recording the bottom edge of the sidebar list's last row once per painted frame.
- * Resolves with one value per frame after `frameCount` frames.
- */
-export function recordLastRowBottomPerFrame(page: Page, frameCount: number): Promise<number[]> {
-  return page.getByTestId(SIDEBAR_LIST).evaluate(
-    (element, count) =>
-      new Promise<number[]>((resolve) => {
-        const bottoms: number[] = [];
-        const sample = () => {
-          const rows = element.querySelectorAll<HTMLElement>(
-            '[data-testid^="sidebar-workspace-row-"],[data-testid^="sidebar-project-row-"]',
-          );
-          bottoms.push(Math.max(...Array.from(rows, (row) => row.getBoundingClientRect().bottom)));
-          if (bottoms.length >= count) resolve(bottoms);
-          else requestAnimationFrame(sample);
-        };
-        requestAnimationFrame(sample);
-      }),
-    frameCount,
-  );
 }
