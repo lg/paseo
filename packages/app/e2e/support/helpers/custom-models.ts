@@ -3,6 +3,28 @@ import { gotoAppShell, openSettings } from "./app";
 import { openSettingsHostSection } from "./settings";
 import { getServerId } from "./server-id";
 
+/**
+ * Test daemons start with real providers off. Replacement models skip CLI discovery so Claude
+ * stays enabled with search and custom models without invoking the real binary.
+ */
+export const CLAUDE_CUSTOM_MODELS_DAEMON_CONFIG = {
+  agents: {
+    providers: {
+      claude: {
+        enabled: true,
+        command: { mode: "replace", argv: ["node"] },
+        models: [
+          {
+            id: "claude-sonnet-4-5",
+            label: "Claude Sonnet 4.5",
+            description: "Test model",
+          },
+        ],
+      },
+    },
+  },
+};
+
 export async function openCustomModels(page: Page): Promise<void> {
   await gotoAppShell(page);
   await openSettings(page);
