@@ -73,14 +73,14 @@ describe("buildArchiveActivity", () => {
         at(11, 9, 1),
         // Bucket boundaries across October and November.
         at(11, 8, 1),
-        at(11, 7, 0),
-        at(11, 7, 23),
-        ...repeat(11, 6, 3),
-        ...repeat(11, 5, 4),
-        ...repeat(11, 4, 6),
-        ...repeat(11, 3, 7),
-        ...repeat(11, 2, 12),
-        ...repeat(11, 1, 13),
+        ...repeat(11, 7, 3),
+        ...repeat(11, 6, 4),
+        ...repeat(11, 5, 8),
+        ...repeat(11, 4, 9),
+        ...repeat(11, 3, 15),
+        ...repeat(11, 2, 16),
+        ...repeat(11, 1, 24),
+        ...repeat(10, 31, 25),
       ],
       today,
       90,
@@ -90,15 +90,16 @@ describe("buildArchiveActivity", () => {
         .flat()
         .find((cell) => cell.date.getMonth() === month - 1 && cell.date.getDate() === date);
 
-    expect(day(10, 31)).toMatchObject({ count: 0, level: 0 });
+    expect(day(10, 30)).toMatchObject({ count: 0, level: 0 });
     expect(day(11, 8)).toMatchObject({ count: 1, level: 1 });
-    expect(day(11, 7)).toMatchObject({ count: 2, level: 2 });
-    expect(day(11, 6)).toMatchObject({ count: 3, level: 2 });
-    expect(day(11, 5)).toMatchObject({ count: 4, level: 3 });
-    expect(day(11, 4)).toMatchObject({ count: 6, level: 3 });
-    expect(day(11, 3)).toMatchObject({ count: 7, level: 4 });
-    expect(day(11, 2)).toMatchObject({ count: 12, level: 4 });
-    expect(day(11, 1)).toMatchObject({ count: 13, level: 5 });
+    expect(day(11, 7)).toMatchObject({ count: 3, level: 1 });
+    expect(day(11, 6)).toMatchObject({ count: 4, level: 2 });
+    expect(day(11, 5)).toMatchObject({ count: 8, level: 2 });
+    expect(day(11, 4)).toMatchObject({ count: 9, level: 3 });
+    expect(day(11, 3)).toMatchObject({ count: 15, level: 3 });
+    expect(day(11, 2)).toMatchObject({ count: 16, level: 4 });
+    expect(day(11, 1)).toMatchObject({ count: 24, level: 4 });
+    expect(day(10, 31)).toMatchObject({ count: 25, level: 5 });
   });
 
   it("counts the archives from each day through today", () => {
