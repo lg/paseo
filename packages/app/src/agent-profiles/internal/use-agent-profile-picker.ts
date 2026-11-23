@@ -1,6 +1,9 @@
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { mergeCreateAgentSelectionPreferences } from "@/create-agent-preferences/preferences";
+import {
+  mergeCreateAgentSelectionPreferences,
+  recordRecentModel,
+} from "@/create-agent-preferences/preferences";
 import { useProjectFormPreferences } from "@/hooks/use-form-preferences";
 import { useAgentProjectScope } from "@/hooks/use-agent-project-scope";
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
@@ -122,16 +125,19 @@ export function useAgentProfilePicker(
 
   const persistSelection = useCallback(
     (resolved: MaterializedAgentProfile) => {
-      void updatePreferences((current) =>
-        mergeCreateAgentSelectionPreferences({
+      void updatePreferences((current) => {
+        const merged = mergeCreateAgentSelectionPreferences({
           preferences: current,
           provider: resolved.provider,
           modelId: resolved.modelId,
           modeId: resolved.modeId,
           thinkingOptionId: resolved.thinkingOptionId,
           ...(Object.keys(resolved.options).length > 0 ? { options: resolved.options } : {}),
-        }),
-      ).catch((error) => {
+        });
+        return resolved.modelId
+          ? recordRecentModel(merged, { provider: resolved.provider, modelId: resolved.modelId })
+          : merged;
+      }).catch((error) => {
         console.warn("[useAgentProfilePicker] persist profile selection failed", error);
       });
     },

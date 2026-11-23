@@ -1833,6 +1833,8 @@ export const ko: TranslationResources = {
     loadingSelector: "모델 선택기 불러오는 중...",
     error: "오류",
     defaultModel: "기본값",
+    recent: "최근 사용",
+    allModels: "모든 모델",
     profiles: "프로필",
     providers: "제공자",
     models: "모델",

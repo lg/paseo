@@ -28,6 +28,7 @@ import {
   useMobileModelPage,
 } from "@/components/mobile-model-page";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import type { RecentModelPreference } from "@/create-agent-preferences/preferences";
 import type { ProviderSelectorProvider } from "@/provider-selection/provider-selection";
 import { ICON_SIZE } from "@/styles/theme";
 import {
@@ -49,6 +50,7 @@ interface CombinedModelSelectorProps {
   onSelect: (provider: AgentProvider, modelId: string) => void;
   isLoading: boolean;
   profiles?: AgentProfilePicker | null;
+  recentModels?: readonly RecentModelPreference[];
   onApplyProfile?: (profileId: string) => void;
   onEditProfiles?: () => void;
   onCreateProfile?: (seed: AgentProfileSeed) => Promise<AgentProfile | null> | void;
@@ -109,6 +111,7 @@ function NativeModelSelector({
   onSelect,
   isLoading,
   profiles = null,
+  recentModels,
   onApplyProfile,
   onEditProfiles,
   renderTrigger,
@@ -130,6 +133,7 @@ function NativeModelSelector({
       canSwitchProvider: true,
       onSelectModel: onSelect,
       onRetryProvider,
+      recentModels,
       profiles:
         profiles && onApplyProfile
           ? { picker: profiles, onApply: onApplyProfile, onEdit: onEditProfiles }
@@ -142,6 +146,7 @@ function NativeModelSelector({
       onSelect,
       profiles,
       providers,
+      recentModels,
       selectedModel,
       selectedProvider,
     ],
@@ -228,6 +233,7 @@ function DesktopCombinedModelSelector({
   onSelect,
   isLoading,
   profiles = null,
+  recentModels,
   onApplyProfile,
   onEditProfiles,
   onCreateProfile,

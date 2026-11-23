@@ -19,6 +19,7 @@ import { useProviderIcon } from "@/components/provider-icons";
 import { ModelBrowser, useModelBrowser } from "@/components/model-browser";
 import { ComposerToolbarGlyph } from "@/composer/agent-controls/glyph";
 import { resolveModelTriggerLabels } from "@/composer/agent-controls/layout";
+import type { RecentModelPreference } from "@/create-agent-preferences/preferences";
 import type { ProviderSelectorProvider } from "@/provider-selection/provider-selection";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { isWeb } from "@/constants/platform";
@@ -66,6 +67,7 @@ interface CompactModelSheetProps {
   onSelect: (provider: string, modelId: string) => void;
   isLoading: boolean;
   profiles?: AgentProfilePicker | null;
+  recentModels?: readonly RecentModelPreference[];
   onApplyProfile?: (profileId: string) => void;
   onEditProfiles?: () => void;
   onCreateProfile?: (seed: AgentProfileSeed) => Promise<AgentProfile | null> | void;
@@ -173,6 +175,7 @@ export function CompactModelSheet({
   onSelect,
   isLoading,
   profiles = null,
+  recentModels,
   onApplyProfile,
   onEditProfiles,
   onCreateProfile,
@@ -210,6 +213,7 @@ export function CompactModelSheet({
     isLoading,
     autoFocusSearch: isWeb && !usesBottomSheet,
     profiles,
+    recentModels,
     serverId,
   });
   const ModelIcon = useProviderIcon(selectedProvider, serverId);

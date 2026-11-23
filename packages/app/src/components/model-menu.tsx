@@ -4,15 +4,26 @@
 import { useMemo, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import type { AgentProfilePicker } from "@/agent-profiles";
+import {
+  resolveRecentModelRows,
+  shouldShowProviderRecentModels,
+} from "@/components/model-browser-view";
 import { providerMenuImage } from "@/components/provider-icons";
 import {
   MenuHint,
   MenuItem,
+  MenuLabel,
   MenuSeparator,
   MenuSubTrigger,
   type MenuPageDefinition,
 } from "@/components/ui/menu";
-import type { ProviderSelectorProvider } from "@/provider-selection/provider-selection";
+import type { RecentModelPreference } from "@/create-agent-preferences/preferences";
+import {
+  getProviderModelRows,
+  type ProviderSelectorProvider,
+} from "@/provider-selection/provider-selection";
+
+const EMPTY_RECENT_MODELS: readonly RecentModelPreference[] = [];
 
 export interface ModelMenuInput {
   providers: ProviderSelectorProvider[];
@@ -22,6 +33,7 @@ export interface ModelMenuInput {
   canSwitchProvider: boolean;
   onSelectModel: (providerId: string, modelId: string) => void;
   onRetryProvider?: (providerId: string) => void;
+  recentModels?: readonly RecentModelPreference[];
   profiles: {
     picker: AgentProfilePicker;
     onApply: (profileId: string) => void;
@@ -53,6 +65,18 @@ export function useModelMenu(input: ModelMenuInput): ModelMenu {
     const others = input.canSwitchProvider
       ? input.providers.filter((provider) => provider.id !== input.selectedProvider)
       : [];
+    const recentRows = resolveRecentModelRows({
+      providers: input.providers,
+      recentModels: input.recentModels ?? EMPTY_RECENT_MODELS,
+      providerId: input.canSwitchProvider ? undefined : input.selectedProvider,
+    });
+    const showRecent =
+      recentRows.length > 0 &&
+      (others.length > 0 ||
+        shouldShowProviderRecentModels({
+          providerModelCount: current ? getProviderModelRows(current).length : 0,
+          recentCount: recentRows.length,
+        }));
     const pages: MenuPageDefinition[] = others.map((provider) => ({
       id: providerPage(provider.id),
       title: provider.label,
@@ -60,7 +84,31 @@ export function useModelMenu(input: ModelMenuInput): ModelMenu {
     }));
     const rows = (
       <>
-        {current ? <ProviderModelRows provider={current} input={input} /> : null}
+        {showRecent ? (
+          <>
+            <MenuLabel>{t("modelSelector.recent")}</MenuLabel>
+            {recentRows.map((row) => (
+              <MenuItem
+                key={`recent:${row.favoriteKey}`}
+                nativeImage={providerMenuImage(row.provider)}
+                description={others.length > 0 ? row.providerLabel : undefined}
+                selected={
+                  row.provider === input.selectedProvider && row.modelId === input.selectedModel
+                }
+                onSelect={() => input.onSelectModel(row.provider, row.modelId)}
+              >
+                {row.modelLabel}
+              </MenuItem>
+            ))}
+            <MenuSeparator />
+          </>
+        ) : null}
+        {current ? (
+          <>
+            {showRecent ? <MenuLabel>{current.label}</MenuLabel> : null}
+            <ProviderModelRows provider={current} input={input} />
+          </>
+        ) : null}
         {current && others.length > 0 ? <MenuSeparator /> : null}
         {others.map((provider) => (
           <MenuSubTrigger

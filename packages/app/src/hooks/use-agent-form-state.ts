@@ -14,7 +14,10 @@ import {
 } from "@/provider-selection/provider-selection";
 import { filterSelectableModels } from "@/provider-selection/model-catalog";
 import { OptimisticFormPreferences } from "@/create-agent-preferences/optimistic-preferences";
-import { applyAgentProfilePreferences } from "@/create-agent-preferences/preferences";
+import {
+  applyAgentProfilePreferences,
+  recordRecentModel,
+} from "@/create-agent-preferences/preferences";
 import { useProvidersSnapshot } from "./use-providers-snapshot";
 import {
   useProjectFormPreferences,
@@ -322,15 +325,16 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
       const providerModels = allProviderModels.get(provider) ?? null;
       const nextModelId =
         normalizeSelectedModelId(modelId) || resolveDefaultModelId(providerModels);
-      void updateCurrentPreferences((current) =>
-        mergeSelectedComposerPreferences({
+      void updateCurrentPreferences((current) => {
+        const merged = mergeSelectedComposerPreferences({
           preferences: current,
           provider,
           updates: {
             model: nextModelId || undefined,
           },
-        }),
-      );
+        });
+        return nextModelId ? recordRecentModel(merged, { provider, modelId: nextModelId }) : merged;
+      });
       return true;
     },
     [allProviderModels, formStore, updateCurrentPreferences],
@@ -371,7 +375,7 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
       dispatch(action);
       void updateCurrentPreferences((current) => {
         const { model, modeId, thinkingOptionId } = nextState.form;
-        return applyAgentProfilePreferences({
+        const applied = applyAgentProfilePreferences({
           preferences: current,
           previousProvider,
           previousProviderModeIds,
@@ -381,6 +385,7 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
           thinkingOptionId,
           options: profile.options,
         });
+        return model ? recordRecentModel(applied, { provider, modelId: model }) : applied;
       }).catch((error) => {
         console.warn("[useAgentFormState] persist profile preference failed", error);
       });
@@ -423,15 +428,18 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
         const nextModelId =
           normalizeSelectedModelId(modelId) ||
           resolveDefaultModelId(listed?.length ? listed : null);
-        void updateCurrentPreferences((current) =>
-          mergeSelectedComposerPreferences({
+        void updateCurrentPreferences((current) => {
+          const merged = mergeSelectedComposerPreferences({
             preferences: current,
             provider,
             updates: {
               model: nextModelId || undefined,
             },
-          }),
-        );
+          });
+          return nextModelId
+            ? recordRecentModel(merged, { provider, modelId: nextModelId })
+            : merged;
+        });
       }
     },
     [allProviderModels, formStore, updateCurrentPreferences],
