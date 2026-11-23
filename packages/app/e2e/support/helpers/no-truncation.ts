@@ -6,10 +6,20 @@ interface TruncatedLabel {
   clientWidth: number;
 }
 
-export async function expectNoTruncation(locator: Locator): Promise<void> {
-  await expect(locator.first()).toBeVisible({ timeout: 30_000 });
+export interface ExpectNoTruncationOptions {
+  /** Exact text values allowed to ellipsize (e.g. a host-dependent temp directory path). */
+  ignoreText?: readonly string[];
+}
 
-  const truncated = await locator.evaluateAll((elements): TruncatedLabel[] => {
+export async function expectNoTruncation(
+  locator: Locator,
+  options?: ExpectNoTruncationOptions,
+): Promise<void> {
+  await expect(locator.first()).toBeVisible({ timeout: 30_000 });
+  const ignored = options?.ignoreText ?? [];
+
+  const truncated = await locator.evaluateAll((elements, ignoredTexts): TruncatedLabel[] => {
+    const ignoredSet = new Set(ignoredTexts);
     function isVisible(element: HTMLElement): boolean {
       const style = window.getComputedStyle(element);
       const rect = element.getBoundingClientRect();
@@ -43,7 +53,7 @@ export async function expectNoTruncation(locator: Locator): Promise<void> {
         checked.add(candidate);
 
         const text = directText(candidate);
-        if (!text) continue;
+        if (!text || ignoredSet.has(text)) continue;
         if (candidate.scrollWidth <= candidate.clientWidth) continue;
 
         failures.push({
@@ -55,7 +65,7 @@ export async function expectNoTruncation(locator: Locator): Promise<void> {
     }
 
     return failures;
-  });
+  }, ignored);
 
   expect(truncated, "option labels should not be horizontally truncated").toEqual([]);
 }
