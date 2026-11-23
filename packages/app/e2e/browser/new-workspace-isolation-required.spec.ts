@@ -70,7 +70,8 @@ test.describe("New workspace isolation choice", () => {
       await createButton.click();
       const isolationPopup = page.getByTestId("combobox-desktop-container").last();
       await expect(isolationPopup).toBeVisible({ timeout: 30_000 });
-      await expectNoTruncation(isolationPopup);
+      // The inline project directory path is intentionally ellipsized when the OS temp root is long (e.g. macOS).
+      await expectNoTruncation(isolationPopup, { ignoreText: [tempRepo.path] });
       await page.getByTestId("workspace-create-isolation-worktree").click();
       await expectWorkspaceIsolationSelected(page, "worktree");
 
