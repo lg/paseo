@@ -1,5 +1,7 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { spawnProcess, terminateProcess } from "../process.js";
 import { Readable, Writable } from "node:stream";
 import {
@@ -471,6 +473,28 @@ function retireSession(state: AcpConnectionState, sessionId: string): void {
   }
 }
 
+async function isDirectory(target: string): Promise<boolean> {
+  try {
+    return (await stat(target)).isDirectory();
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      return false;
+    }
+    throw error;
+  }
+}
+
+async function resolveProcessCwd(
+  cwd: string,
+  purpose: "interactive" | "history" | undefined,
+): Promise<string> {
+  if (purpose !== "history" || (await isDirectory(cwd))) {
+    return cwd;
+  }
+  return homedir();
+}
+
 async function openSession(
   input: Extract<ProviderInput, { type: "session.open" }>,
   state: AcpConnectionState,
@@ -478,12 +502,13 @@ async function openSession(
   if (state.sessions.has(input.sessionId))
     throw new Error(`Session already exists: ${input.sessionId}`);
   state.discardWarmProbe();
+  const processCwd = await resolveProcessCwd(input.config.cwd, input.purpose);
   const runtime = await AcpRuntime.start({
     options: state.options,
     launch: state.launch,
     clientInfo: state.clientInfo,
     boundarySessionId: input.sessionId,
-    cwd: input.config.cwd,
+    cwd: processCwd,
     env: input.config.env,
     wrap: input.config.wrap,
     emit: state.emit,

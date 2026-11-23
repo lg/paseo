@@ -48,6 +48,7 @@ interface SessionOptions {
   serveArgs: string[];
   id: string;
   config: ProviderSessionConfig;
+  processCwd?: string;
   launch: ProviderLaunch;
   emit(event: ProviderEvent): void;
   capabilities: readonly string[];
@@ -87,7 +88,7 @@ export class Session {
     this.host = new MspConnection({
       launch: { ...options.launch, env: { ...options.launch.env, ...options.config.env } },
       wrap: options.config.wrap,
-      cwd: options.config.cwd,
+      cwd: options.processCwd ?? options.config.cwd,
       serveArgs: options.serveArgs,
     });
     this.host.onNotification((notification) => {

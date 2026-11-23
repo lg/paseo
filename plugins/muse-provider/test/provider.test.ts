@@ -1681,6 +1681,38 @@ test("closes the whole Muse host after an uncorrelated MSP error", async () => {
   }
 }, 15000);
 
+test("opens archived Muse history when the session working directory was removed", async () => {
+  const h = await harness("resume-without-cursor");
+  const removedCwd = path.join(h.root, "removed-worktree");
+  await h.send({
+    type: "session.open",
+    requestId: "open-history",
+    sessionId: "paseo-history",
+    config: {
+      cwd: removedCwd,
+      providerOptions: {},
+      env: {},
+      settings: {},
+      mcpServers: {},
+      persist: true,
+    },
+    persistence: { version: 1, data: { sessionId: "saved-session" } },
+    history: "replay",
+    purpose: "history",
+  });
+  const settled = await h.wait(
+    (event) => event.type === "session.ready" || event.type === "request.failed",
+  );
+  expect(settled.type).toBe("session.ready");
+  expect(h.events).toContainEqual(
+    expect.objectContaining({
+      type: "session.opened",
+      sessionId: "paseo-history",
+      cwd: removedCwd,
+    }),
+  );
+});
+
 async function stubbornHostHarness(env: Record<string, string> = {}) {
   const h = await harness("catalog-controls", { MUSE_TEST_STUBBORN: "1", ...env });
   if (process.platform === "win32") {

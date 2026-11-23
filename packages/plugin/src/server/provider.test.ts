@@ -161,3 +161,26 @@ describe("Provider launch wrap", () => {
     expect(() => open([] as unknown as [string])).toThrow();
   });
 });
+
+describe("Provider session.open purpose", () => {
+  it.each([undefined, "interactive", "history"] as const)(
+    "accepts purpose %s on session.open",
+    (purpose) => {
+      const input: ProviderInput = {
+        type: "session.open",
+        requestId: "open-1",
+        sessionId: "session-1",
+        config: {
+          cwd: "/workspace",
+          env: {},
+          mcpServers: {},
+          settings: {},
+          persist: true,
+        },
+        history: "replay",
+        ...(purpose ? { purpose } : {}),
+      };
+      expect(ProviderInputSchema.parse(input)).toEqual(input);
+    },
+  );
+});
