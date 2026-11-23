@@ -718,9 +718,13 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     }
 
     const directory = workspace.workspaceDirectory;
+    const parent = path.dirname(directory);
+    const originalParentMode = statSync(parent).mode & 0o777;
     const originalMode = statSync(directory).mode & 0o777;
-    // Deny removal of entries such as .git until the second archive request.
+    // Deny both rename in the parent directory (moveWorktreeAside) and unlinking entries such as .git
+    // until the second archive request.
     chmodSync(directory, originalMode & ~0o222);
+    chmodSync(parent, originalParentMode & ~0o222);
     try {
       const firstArchive = await ctx.client.archiveWorkspace(workspace.id);
 
@@ -728,6 +732,7 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
       expect((await activeWorkspaceIds()).has(workspace.id)).toBe(false);
       expect(existsSync(directory)).toBe(true);
     } finally {
+      if (existsSync(parent)) chmodSync(parent, originalParentMode);
       if (existsSync(directory)) chmodSync(directory, originalMode);
     }
 
