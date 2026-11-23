@@ -21,14 +21,14 @@ const MAX_CELL_SIZE = 18;
 const CELL_GAP = 3;
 const WEEKDAY_WIDTH = 30;
 const WEEKDAY_GAP = 6;
-// One color in six strengths, stepped in roughly equal perceptual contrast from a faint empty
-// cell to full foreground so fixed count buckets (0, 1–2, 3–5, 6–10, 11–20, 21+) stay distinct.
+// One color in six strengths, stepped steeply from a faint empty cell to full foreground so
+// fixed count buckets (0, 1, 2–3, 4–6, 7–12, 13+) stay clearly separated.
 const LEVEL_OPACITY: Record<ArchiveActivityLevel, number> = {
-  0: 0.05,
-  1: 0.2,
-  2: 0.36,
-  3: 0.54,
-  4: 0.75,
+  0: 0.04,
+  1: 0.12,
+  2: 0.24,
+  3: 0.44,
+  4: 0.72,
   5: 1,
 };
 const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
