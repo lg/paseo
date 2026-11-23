@@ -100,12 +100,14 @@ const GITEA_PULL_REQUEST_FLOW_AGIT = 1;
 
 /**
  * Fields requested from `tea pr list -o json`. tea's default field set omits the
- * ones the neutral mapping needs (url, mergeable, base, head, ci, body), so they
+ * ones the neutral mapping needs (url, mergeable, base, head, body), so they
  * must be requested explicitly — otherwise tea silently emits the short default
- * set and the mapping loses data.
+ * set and the mapping loses data. Omit `ci`: requesting it forces tea to fetch
+ * commit statuses once per listed PR, while current-PR checks are loaded directly
+ * for the matched PR in `loadCurrentPullRequestChecks`.
  */
 const PR_LIST_FIELDS =
-  "index,state,author,url,title,body,mergeable,base,head,created,updated,labels,comments,ci";
+  "index,state,author,url,title,body,mergeable,base,head,created,updated,labels,comments";
 
 const ISSUE_LIST_FIELDS = "index,state,author,url,title,body,labels,comments,created,updated";
 
@@ -630,7 +632,14 @@ function matchesCurrentHeadRef(
   if (expectedHeadOwner === null) {
     return !headHasOwner(item.head);
   }
-  return giteaHeadOwner(item) === expectedHeadOwner;
+  return giteaHeadOwner(item)?.toLowerCase() === expectedHeadOwner.toLowerCase();
+}
+
+function encodeBranchPath(branch: string): string {
+  return branch
+    .split("/")
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
 }
 
 function mapGiteaState(state: string): string {
@@ -1212,6 +1221,7 @@ export function createGiteaService(options: CreateGiteaServiceOptions = {}): For
   const resolveCurrentBranch = options.resolveCurrentBranch ?? defaultResolveCurrentBranch;
   const now = options.now ?? Date.now;
   const currentPrHeadShaCache = new Map<string, { sha: string; expiresAt: number }>();
+  const defaultBranchByCwd = new Map<string, string | null>();
 
   async function runRaw(
     args: string[],
@@ -1444,28 +1454,58 @@ export function createGiteaService(options: CreateGiteaServiceOptions = {}): For
       : "repos/{owner}/{repo}";
   }
 
-  async function findCurrentPullRequestForHeadRef(
-    input: CurrentPullRequestLookup,
-  ): Promise<GiteaPrListItem | null> {
-    const repoIdentity = await resolveCurrentRepoIdentity(input.cwd);
-    const expectedHeadOwner = repoIdentity?.owner ?? null;
-    const openMatch = await findOpenPullRequestForHeadRef(input, expectedHeadOwner);
-    if (openMatch) {
-      return openMatch;
+  async function readRepositoryDefaultBranch(
+    cwd: string,
+    repoPath: string,
+  ): Promise<string | null> {
+    const cacheKey = `${cwd}:${repoPath}`;
+    if (defaultBranchByCwd.has(cacheKey)) {
+      return defaultBranchByCwd.get(cacheKey) ?? null;
     }
+    try {
+      const repository = await readRepository(cwd, repoPath);
+      const defaultBranch = repository.default_branch?.trim() || null;
+      defaultBranchByCwd.set(cacheKey, defaultBranch);
+      return defaultBranch;
+    } catch (error) {
+      rethrowTeaAuthFailure(error);
+      return null;
+    }
+  }
 
-    // tea discovers repository context from any configured git remote, while
-    // the default remote resolver reads origin only. Preserve that broader
-    // discovery for repositories whose primary remote has another name.
-    const repoPath = repositoryApiPath(repoIdentity);
-    const recentItems = await runJsonArray(
-      [
-        "api",
-        `${repoPath}/pulls?state=all&sort=recentupdate&page=1&limit=${CURRENT_PR_LOOKUP_PAGE_SIZE}`,
-      ],
-      { cwd: input.cwd },
-      GiteaCurrentPullRequestApiSchema,
-    );
+  async function findDirectPullRequestForHeadRef(input: {
+    cwd: string;
+    repoPath: string;
+    repoOwner: string | null;
+    baseBranch: string;
+    headRef: string;
+    expectedHeadOwner: string | null;
+  }): Promise<GiteaCurrentPullRequestApi | null> {
+    const isCrossFork =
+      input.expectedHeadOwner !== null &&
+      input.repoOwner !== null &&
+      input.expectedHeadOwner.toLowerCase() !== input.repoOwner.toLowerCase();
+    const headPath = isCrossFork
+      ? `${encodeURIComponent(input.expectedHeadOwner!)}:${encodeBranchPath(input.headRef)}`
+      : encodeBranchPath(input.headRef);
+    try {
+      return await runJson(
+        ["api", `${input.repoPath}/pulls/${encodeURIComponent(input.baseBranch)}/${headPath}`],
+        { cwd: input.cwd },
+        GiteaCurrentPullRequestApiSchema,
+      );
+    } catch (error) {
+      rethrowTeaAuthFailure(error);
+      return null;
+    }
+  }
+
+  function selectRecentPullRequestCandidate(
+    recentItems: GiteaCurrentPullRequestApi[],
+    input: CurrentPullRequestLookup,
+    expectedHeadOwner: string | null,
+    directTerminalMatch: GiteaCurrentPullRequestApi | null,
+  ): GiteaCurrentPullRequestApi | null {
     const candidates = recentItems.filter((item) => {
       if (
         matchesCurrentHeadRef(
@@ -1483,7 +1523,7 @@ export function createGiteaService(options: CreateGiteaServiceOptions = {}): For
       // owner gate.
       return input.headSha !== undefined && item.head.sha === input.headSha;
     });
-    const match =
+    return (
       candidates.find((item) => mapGiteaState(item.state) === "open") ??
       candidates.find(
         (item) =>
@@ -1492,10 +1532,69 @@ export function createGiteaService(options: CreateGiteaServiceOptions = {}): For
           item.head.sha === input.headSha,
       ) ??
       candidates[0] ??
-      null;
+      directTerminalMatch ??
+      null
+    );
+  }
+
+  async function findCurrentPullRequestForHeadRef(
+    input: CurrentPullRequestLookup,
+  ): Promise<GiteaPrListItem | null> {
+    const repoIdentity = await resolveCurrentRepoIdentity(input.cwd);
+    const expectedHeadOwner = input.headRepositoryOwner ?? repoIdentity?.owner ?? null;
+    // tea discovers repository context from any configured git remote, while
+    // the default remote resolver reads origin only. Preserve that broader
+    // discovery for repositories whose primary remote has another name.
+    const repoPath = repositoryApiPath(repoIdentity);
+    const defaultBranch = await readRepositoryDefaultBranch(input.cwd, repoPath);
+
+    let directTerminalMatch: GiteaCurrentPullRequestApi | null = null;
+    if (defaultBranch) {
+      const directMatch = await findDirectPullRequestForHeadRef({
+        cwd: input.cwd,
+        repoPath,
+        repoOwner: repoIdentity?.owner ?? null,
+        baseBranch: defaultBranch,
+        headRef: input.headRef,
+        expectedHeadOwner,
+      });
+      if (directMatch) {
+        if (mapGiteaState(directMatch.state) === "open") {
+          return currentPullRequestApiToListItem(directMatch);
+        }
+        if (!isOnDefaultBranch(input, defaultBranch)) {
+          if (input.headSha !== undefined && directMatch.head.sha === input.headSha) {
+            return currentPullRequestApiToListItem(directMatch);
+          }
+          directTerminalMatch = directMatch;
+        }
+      }
+    } else {
+      const openMatch = await findOpenPullRequestForHeadRef(input, expectedHeadOwner);
+      if (openMatch) {
+        return openMatch;
+      }
+    }
+
+    const recentItems = await runJsonArray(
+      [
+        "api",
+        `${repoPath}/pulls?state=all&sort=recentupdate&page=1&limit=${CURRENT_PR_LOOKUP_PAGE_SIZE}`,
+      ],
+      { cwd: input.cwd },
+      GiteaCurrentPullRequestApiSchema,
+    );
+    const match = selectRecentPullRequestCandidate(
+      recentItems,
+      input,
+      expectedHeadOwner,
+      directTerminalMatch,
+    );
     if (match && mapGiteaState(match.state) !== "open") {
-      const repository = await readRepository(input.cwd, repoPath).catch(() => null);
-      if (isOnDefaultBranch(input, repository?.default_branch)) {
+      const effectiveDefaultBranch =
+        defaultBranch ??
+        (await readRepository(input.cwd, repoPath).catch(() => null))?.default_branch;
+      if (isOnDefaultBranch(input, effectiveDefaultBranch)) {
         return null;
       }
     }
@@ -1540,19 +1639,23 @@ export function createGiteaService(options: CreateGiteaServiceOptions = {}): For
       return status;
     }
     try {
-      const pr = await runJson(
-        ["pr", String(number), "-o", "json"],
-        { cwd },
-        GiteaPullRequestViewSchema,
-      );
-      if (!pr.headSha) {
+      let headSha = item.headSha;
+      if (!headSha) {
+        const pr = await runJson(
+          ["pr", String(number), "-o", "json"],
+          { cwd },
+          GiteaPullRequestViewSchema,
+        );
+        headSha = pr.headSha;
+      }
+      if (!headSha) {
         return status;
       }
       const checksInput = {
         cwd,
         repoOwner: status.repoOwner,
         repoName: status.repoName,
-        sha: pr.headSha,
+        sha: headSha,
       };
       const [combined, actionTasks] = await Promise.all([
         loadCombinedCommitStatusBestEffort(checksInput),
@@ -1563,12 +1666,7 @@ export function createGiteaService(options: CreateGiteaServiceOptions = {}): For
         combined,
         actionTasks,
       );
-      return applyGiteaChecks(
-        { ...status, headSha: pr.headSha },
-        combined,
-        actionTasks,
-        actionRequiredRunIds,
-      );
+      return applyGiteaChecks({ ...status, headSha }, combined, actionTasks, actionRequiredRunIds);
     } catch {
       return status;
     }
@@ -1741,19 +1839,18 @@ export function createGiteaService(options: CreateGiteaServiceOptions = {}): For
     if (!match || number === null) {
       throw new Error(`Gitea pull request for branch ${headRef} was not found`);
     }
-    const pr = await runJson(
-      ["pr", String(number), "-o", "json"],
-      { cwd },
-      GiteaPullRequestViewSchema,
-    );
-    if (!pr.headSha) {
+    const headSha =
+      match.headSha ??
+      (await runJson(["pr", String(number), "-o", "json"], { cwd }, GiteaPullRequestViewSchema))
+        .headSha;
+    if (!headSha) {
       throw new Error(`Gitea pull request #${number} did not include a head SHA`);
     }
     currentPrHeadShaCache.set(cacheKey, {
-      sha: pr.headSha,
+      sha: headSha,
       expiresAt: nowMs + CURRENT_PR_HEAD_SHA_CACHE_TTL_MS,
     });
-    return pr.headSha;
+    return headSha;
   }
 
   // Resolve the head SHA of a specific PR by its number. The current branch's
@@ -2186,6 +2283,11 @@ export function createGiteaService(options: CreateGiteaServiceOptions = {}): For
       for (const key of currentPrHeadShaCache.keys()) {
         if (key.startsWith(prefix)) {
           currentPrHeadShaCache.delete(key);
+        }
+      }
+      for (const key of defaultBranchByCwd.keys()) {
+        if (key.startsWith(prefix)) {
+          defaultBranchByCwd.delete(key);
         }
       }
     },
