@@ -17,6 +17,8 @@ export interface ScriptedClaude {
   rewoundTo: string[];
   /** Permission modes set on a live query, in order. */
   permissionModes: string[];
+  /** Flag settings applied to a live query, in order. */
+  flagSettings: Record<string, unknown>[];
   /** Options each query was started with. A restart mid-turn would kill a running command. */
   queries: ClaudeOptions[];
 }
@@ -33,6 +35,7 @@ export function createScriptedClaude(reply: ScriptedClaudeReply): ScriptedClaude
   const prompts: string[] = [];
   const rewoundTo: string[] = [];
   const permissionModes: string[] = [];
+  const flagSettings: Record<string, unknown>[] = [];
   const queries: ClaudeOptions[] = [];
   let live: FrameQueue | null = null;
 
@@ -62,7 +65,9 @@ export function createScriptedClaude(reply: ScriptedClaudeReply): ScriptedClaude
         permissionModes.push(mode);
       },
       setModel: async () => undefined,
-      applyFlagSettings: async () => undefined,
+      applyFlagSettings: async (settings: Record<string, unknown>) => {
+        flagSettings.push(settings);
+      },
       getContextUsage: async () => undefined,
       supportedModels: async () => [],
       supportedCommands: async () => [],
@@ -87,6 +92,7 @@ export function createScriptedClaude(reply: ScriptedClaudeReply): ScriptedClaude
     prompts,
     rewoundTo,
     permissionModes,
+    flagSettings,
     queries,
   };
 }
