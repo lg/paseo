@@ -4,6 +4,7 @@
       "bun install",
       "ln -sfn \"$PASEO_SOURCE_CHECKOUT_PATH/.lg\" .lg",
       "ln -sfn \"$PASEO_SOURCE_CHECKOUT_PATH/CLAUDE.local.md\" CLAUDE.local.md",
+      "ln -sfn \"$PASEO_SOURCE_CHECKOUT_PATH/CLAUDE.local.md\" GEMINI.md",
       "bun ./scripts/seed-ios-native-cache.mjs",
       "bun ./scripts/seed-worktree-dev-state.mjs",
       "bun .lg/cli.ts deps"
