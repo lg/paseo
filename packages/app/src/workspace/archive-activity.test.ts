@@ -76,12 +76,11 @@ describe("buildArchiveActivity", () => {
         at(11, 7, 0),
         at(11, 7, 23),
         ...repeat(11, 6, 3),
-        ...repeat(11, 5, 5),
+        ...repeat(11, 5, 4),
         ...repeat(11, 4, 6),
-        ...repeat(11, 3, 10),
-        ...repeat(11, 2, 11),
-        ...repeat(11, 1, 20),
-        ...repeat(10, 31, 21),
+        ...repeat(11, 3, 7),
+        ...repeat(11, 2, 12),
+        ...repeat(11, 1, 13),
       ],
       today,
       90,
@@ -91,16 +90,15 @@ describe("buildArchiveActivity", () => {
         .flat()
         .find((cell) => cell.date.getMonth() === month - 1 && cell.date.getDate() === date);
 
-    expect(day(10, 30)).toMatchObject({ count: 0, level: 0 });
+    expect(day(10, 31)).toMatchObject({ count: 0, level: 0 });
     expect(day(11, 8)).toMatchObject({ count: 1, level: 1 });
-    expect(day(11, 7)).toMatchObject({ count: 2, level: 1 });
+    expect(day(11, 7)).toMatchObject({ count: 2, level: 2 });
     expect(day(11, 6)).toMatchObject({ count: 3, level: 2 });
-    expect(day(11, 5)).toMatchObject({ count: 5, level: 2 });
+    expect(day(11, 5)).toMatchObject({ count: 4, level: 3 });
     expect(day(11, 4)).toMatchObject({ count: 6, level: 3 });
-    expect(day(11, 3)).toMatchObject({ count: 10, level: 3 });
-    expect(day(11, 2)).toMatchObject({ count: 11, level: 4 });
-    expect(day(11, 1)).toMatchObject({ count: 20, level: 4 });
-    expect(day(10, 31)).toMatchObject({ count: 21, level: 5 });
+    expect(day(11, 3)).toMatchObject({ count: 7, level: 4 });
+    expect(day(11, 2)).toMatchObject({ count: 12, level: 4 });
+    expect(day(11, 1)).toMatchObject({ count: 13, level: 5 });
   });
 
   it("counts the archives from each day through today", () => {

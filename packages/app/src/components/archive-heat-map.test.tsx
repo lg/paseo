@@ -229,7 +229,7 @@ describe("ArchiveHeatMap", () => {
     const repeat = (date: number, count: number) =>
       Array.from({ length: count }, () => at(11, date));
     const activity = buildArchiveActivity(
-      [...repeat(3, 1), ...repeat(4, 3), ...repeat(5, 6), ...repeat(6, 11), ...repeat(7, 21)],
+      [...repeat(3, 1), ...repeat(4, 2), ...repeat(5, 4), ...repeat(6, 7), ...repeat(7, 13)],
       at(11, 9),
       90,
     );
@@ -245,11 +245,11 @@ describe("ArchiveHeatMap", () => {
       return Number(fill?.style.opacity);
     };
 
-    expect(opacityOf("2026-11-2")).toBe(0.05);
-    expect(opacityOf("2026-11-3")).toBe(0.2);
-    expect(opacityOf("2026-11-4")).toBe(0.36);
-    expect(opacityOf("2026-11-5")).toBe(0.54);
-    expect(opacityOf("2026-11-6")).toBe(0.75);
+    expect(opacityOf("2026-11-2")).toBe(0.04);
+    expect(opacityOf("2026-11-3")).toBe(0.12);
+    expect(opacityOf("2026-11-4")).toBe(0.24);
+    expect(opacityOf("2026-11-5")).toBe(0.44);
+    expect(opacityOf("2026-11-6")).toBe(0.72);
     expect(opacityOf("2026-11-7")).toBe(1);
   });
 });
