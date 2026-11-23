@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import type { ProviderEvent } from "@getpaseo/plugin/server/provider";
@@ -37,6 +37,45 @@ it("reports a CLI without the acp subcommand as unavailable", async () => {
     available: false,
     diagnostic: expect.stringContaining("1.5.0"),
   });
+});
+
+it("appends ACP args for a bare-binary command override", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "paseo-antigravity-bare-"));
+  directories.push(directory);
+  const executable = path.join(directory, "agy");
+  const argsFile = path.join(directory, "argv.json");
+  await writeFile(
+    executable,
+    `#!${process.execPath}
+const { writeFileSync } = require("node:fs");
+const { createInterface } = require("node:readline");
+const args = process.argv.slice(2);
+writeFileSync(${JSON.stringify(argsFile)}, JSON.stringify(args));
+if (args[0] !== "acp") {
+  process.stderr.write("missing acp subcommand");
+  process.exit(1);
+}
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const { id, method } = JSON.parse(line);
+  if (method === "initialize") send({ id, result: { protocolVersion: 1 } });
+});
+`,
+  );
+  await chmod(executable, 0o755);
+
+  const provider = createAntigravityProvider();
+  const bareLaunch = { command: executable, args: [] as string[], env: {} };
+  expect(await provider.status!({ launch: bareLaunch })).toEqual({ available: true });
+  expect(JSON.parse(await readFile(argsFile, "utf8"))).toEqual(["acp", "--disable-telemetry"]);
+
+  const connection = await provider.connect({
+    launch: bareLaunch,
+    versions: [1],
+    capabilities: [],
+  });
+  await connection.close();
+  expect(JSON.parse(await readFile(argsFile, "utf8"))).toEqual(["acp", "--disable-telemetry"]);
 });
 
 it("publishes Antigravity skills separately from built-in commands", async () => {

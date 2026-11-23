@@ -86,13 +86,23 @@ async function readAgyVersion(
   return /\b\d+\.\d+\.\d+\S*/.exec(stdout)?.[0] ?? (firstLine || undefined);
 }
 
+const DEFAULT_ACP_ARGS = ["acp", "--disable-telemetry"] as const;
+
+// COMPAT(antigravityBareCommandOverride): added in v0.17.1, remove after 2027-11-21.
+// Pre-0.17.1 configs pointed `command` at the bare `agy` binary (e.g. `["/path/to/agy"]`),
+// because the old provider added its own flags. In 0.17.1 an override replaces the whole
+// command, so a bare binary launches interactive `agy` instead of ACP and fails status checks.
+function normalizeAcpLaunch<T extends { args: readonly string[] }>(launch: T): T {
+  return launch.args.length === 0 ? { ...launch, args: [...DEFAULT_ACP_ARGS] } : launch;
+}
+
 export function createAntigravityProvider(): ProviderRegistration {
   const provider = runAcpProvider({
     id: "antigravity",
     label: "Antigravity",
     description: "Antigravity CLI on your host",
     icon: "icon.svg",
-    command: ["agy", "acp", "--disable-telemetry"],
+    command: ["agy", ...DEFAULT_ACP_ARGS],
     acpOptions: {
       waitForInitialCommands: true,
       loadReplayQuietPeriodMs: 200,
@@ -122,6 +132,12 @@ export function createAntigravityProvider(): ProviderRegistration {
   });
   return {
     ...provider,
+    connect(request) {
+      return provider.connect({
+        ...request,
+        launch: request.launch ? normalizeAcpLaunch(request.launch) : undefined,
+      });
+    },
     // agy documents no update command and no release source, so there is nothing to check or run.
     installation: {
       installUrl: "https://antigravity.google/docs/getting-started?tab=cli",
@@ -135,7 +151,7 @@ export function createAntigravityProvider(): ProviderRegistration {
       if (!launch) return { available: false, diagnostic: "Install Antigravity 1.5.0 or later." };
       try {
         const connection = await provider.connect({
-          launch,
+          launch: normalizeAcpLaunch(launch),
           versions: [PROVIDER_PROTOCOL_VERSION],
           capabilities: [],
         });
