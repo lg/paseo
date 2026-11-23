@@ -8,7 +8,31 @@ import {
 } from "../support/helpers/command-center-agent-controls";
 import { openCommandCenter } from "../support/helpers/command-center";
 import { runWorkspaceActionFromCommandCenter } from "../support/helpers/command-center-workspace-actions";
-import { selectModel } from "../support/helpers/app";
+
+async function selectDraftModel(page: Page, model: string): Promise<void> {
+  const trigger = page.locator('[data-testid="combined-model-selector"]:visible').first();
+  await expect(trigger).toBeVisible({ timeout: 10_000 });
+  await trigger.click();
+
+  const searchInput = page.getByRole("textbox", { name: /search(?: all)? model/i });
+  await expect(searchInput).toBeVisible({ timeout: 10_000 });
+  await searchInput.fill(model);
+
+  const escaped = model.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const exactOption = page
+    .getByRole("dialog")
+    .getByText(new RegExp(`^${escaped}$`, "i"))
+    .first();
+  if (await exactOption.isVisible().catch(() => false)) {
+    await exactOption.click({ force: true });
+  } else {
+    await searchInput.press("Enter");
+  }
+  if (await searchInput.isVisible().catch(() => false)) {
+    await page.keyboard.press("Escape").catch(() => undefined);
+  }
+  await expect(searchInput).not.toBeVisible({ timeout: 5_000 });
+}
 
 const DISABLE_DEFAULT_SEED_ONCE_KEY = "@paseo:e2e-disable-default-seed-once";
 const SEED_NONCE_KEY = "@paseo:e2e-seed-nonce";
@@ -158,11 +182,11 @@ test.describe("Workspace draft thinking preferences", () => {
 
       await openNewAgentTab(page);
       await expectModeSelected(page, "Approval test");
-      await selectModel(page, "gpt-5.4-mini");
+      await selectDraftModel(page, "gpt-5.4-mini");
 
       await openNewAgentTab(page);
       await reloadWithPersistedPreferences(page);
-      await selectModel(page, "Five minute stream");
+      await selectDraftModel(page, "Five minute stream");
 
       await expectModeSelected(page, "Approval test");
     } finally {
