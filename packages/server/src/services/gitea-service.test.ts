@@ -1280,6 +1280,92 @@ describe("createGiteaService", () => {
     expect(status?.checks[0]?.status).toBe("pending");
   });
 
+  it("matches Forgejo approval-held runs using html_url and index_in_repo when database id differs", async () => {
+    // Forgejo 17+ returns run_number: null, a global database id, and an
+    // index_in_repo that appears in html_url and commit status target_url.
+    const headSha = STATUS_PR_VIEW.headSha;
+    const { service } = makeService((args) => {
+      if (args[0] === "pr" && args[1] === "list") return ok(JSON.stringify([OPEN_PR]));
+      if (args[0] === "pr" && args[1] === "5") return ok(JSON.stringify(STATUS_PR_VIEW));
+      if (args[0] === "api" && args[1].includes("/commits/")) {
+        return ok(
+          JSON.stringify({
+            state: "pending",
+            statuses: [
+              {
+                id: 301,
+                status: "pending",
+                context: "CI / Build (pull_request)",
+                target_url: "/example-user/sample-repo/actions/runs/51930/jobs/0",
+                creator: null,
+              },
+              {
+                id: 302,
+                status: "pending",
+                context: "CI / Lint (pull_request)",
+                target_url: "/example-user/sample-repo/actions/runs/51931/jobs/0",
+                creator: null,
+              },
+            ],
+            total_count: 2,
+          }),
+        );
+      }
+      if (args[0] === "api" && args[1].includes("/actions/tasks")) {
+        return ok(JSON.stringify({ workflow_runs: [], total_count: 0 }));
+      }
+      if (args[0] === "api" && args[1].includes("/actions/runs")) {
+        return ok(
+          JSON.stringify({
+            workflow_runs: [
+              {
+                id: 53985,
+                run_number: null,
+                index_in_repo: 51930,
+                status: "blocked",
+                need_approval: true,
+                head_sha: headSha,
+                html_url: "https://forgejo.example/example-user/sample-repo/actions/runs/51930",
+              },
+              {
+                id: 53986,
+                run_number: null,
+                index_in_repo: 51931,
+                status: "blocked",
+                need_approval: true,
+                head_sha: headSha,
+              },
+            ],
+            total_count: 2,
+          }),
+        );
+      }
+      throw new Error(`unexpected call: ${args.join(" ")}`);
+    });
+
+    const status = await service.getCurrentPullRequestStatus({
+      cwd: "/repo",
+      headRef: "feat/sample-change",
+    });
+
+    expect(status?.checks).toEqual([
+      {
+        name: "CI / Build (pull_request)",
+        status: "pending",
+        traits: ["action_required"],
+        url: "/example-user/sample-repo/actions/runs/51930/jobs/0",
+        checkRunId: 301,
+      },
+      {
+        name: "CI / Lint (pull_request)",
+        status: "pending",
+        traits: ["action_required"],
+        url: "/example-user/sample-repo/actions/runs/51931/jobs/0",
+        checkRunId: 302,
+      },
+    ]);
+  });
+
   it("keeps external statuses that only look like Actions shadows", async () => {
     const headSha = STATUS_PR_VIEW.headSha;
     const { service } = makeService((args) => {

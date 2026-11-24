@@ -305,13 +305,14 @@ const GiteaActionRunPullRequestRefSchema = z
 
 const GiteaActionRunMetadataSchema = z
   .object({
-    id: z.number().optional(),
-    run_number: z.number().optional(),
-    index_in_repo: z.number().optional(),
-    head_sha: z.string().optional(),
-    commit_sha: z.string().optional(),
-    status: z.string().optional(),
-    need_approval: z.boolean().optional().default(false),
+    id: z.number().nullable().optional(),
+    run_number: z.number().nullable().optional(),
+    index_in_repo: z.number().nullable().optional(),
+    html_url: z.string().nullable().optional(),
+    head_sha: z.string().nullable().optional(),
+    commit_sha: z.string().nullable().optional(),
+    status: z.string().nullable().optional(),
+    need_approval: z.boolean().nullable().optional().default(false),
     pull_requests: z
       .array(
         z
@@ -754,9 +755,17 @@ function deriveGiteaActionRequiredRunIds(runs: unknown[], sha: string): Set<numb
     const parsed = GiteaActionRunMetadataSchema.safeParse(raw);
     if (!parsed.success) continue;
     const run = parsed.data;
-    if (run.id === undefined) continue;
     if ((run.head_sha ?? run.commit_sha) !== sha) continue;
-    if (isGiteaRunAwaitingApproval(run)) runIds.add(run.id);
+    if (!isGiteaRunAwaitingApproval(run)) continue;
+    // Forgejo embeds index_in_repo in run URLs while Gitea embeds the database
+    // id; prefer the URL path id when present so both instances match target_url.
+    const urlRunId = getGiteaActionRunIdFromUrl(run.html_url);
+    if (urlRunId !== null) {
+      runIds.add(urlRunId);
+      continue;
+    }
+    if (run.index_in_repo != null) runIds.add(run.index_in_repo);
+    if (run.id != null) runIds.add(run.id);
   }
   return runIds;
 }
@@ -1758,7 +1767,7 @@ export function createGiteaService(options: CreateGiteaServiceOptions = {}): For
         const metadata = parsed.data;
         const runSha = metadata.head_sha ?? metadata.commit_sha;
         const runNumber = metadata.run_number ?? metadata.index_in_repo;
-        if (runSha === input.sha && runNumber !== undefined) approvalRunNumbers.add(runNumber);
+        if (runSha === input.sha && runNumber != null) approvalRunNumbers.add(runNumber);
       }
       return tasks.map((task) =>
         task.status.toLowerCase() === "blocked" &&
