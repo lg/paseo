@@ -4,29 +4,40 @@ import { selectCheckSummary, type CheckSummary } from "./check-summary";
 import type { WorkspaceServiceSummary } from "./service-summary";
 
 /**
- * What ends up on the line under a workspace title, in the order it is read: where the
- * workspace lives (its host, then its branch), what change it belongs to, whether that change
- * is passing, what it is running, and what someone filed it under. Identity first, then the
- * work, then the work's state, then the labels a person put on it.
+ * What ends up on the line under a workspace title, split into two groups:
+ *
+ * - Leading (left): where the workspace lives (its host, then its branch), what it is running,
+ *   and what someone filed it under.
+ * - Trailing (right): the change request and its CI state, right-aligned under the title line's
+ *   trailing stats so the leading items can use the rest of the row without being cut off early.
  *
  * Labels are one item rather than one per label: they are drawn as a run of chips with a single
- * separator in front of them, so the line reads as four peers however many labels a workspace
- * carries.
+ * separator in front of them, so the line reads as peers however many labels a workspace carries.
  */
-export type MetaRowItem =
-  | { kind: "branch"; name: string }
+export type LeadingMetaRowItem =
   | { kind: "host" }
-  | { kind: "changeRequest"; hint: PrHint }
-  | { kind: "checks"; summary: CheckSummary }
+  | { kind: "branch"; name: string }
   | { kind: "services"; summary: WorkspaceServiceSummary }
   | { kind: "labels"; labels: readonly WorkspaceLabelDefinition[] };
+
+export type TrailingMetaRowItem =
+  | { kind: "changeRequest"; hint: PrHint }
+  | { kind: "checks"; summary: CheckSummary };
+
+export type MetaRowItem = LeadingMetaRowItem | TrailingMetaRowItem;
+
+export interface MetaRowGroups {
+  leading: LeadingMetaRowItem[];
+  trailing: TrailingMetaRowItem[];
+}
 
 /** Items whose text nobody keeps short: the host label, the branch and a service name. */
 const OPEN_ENDED_KINDS: ReadonlySet<MetaRowItem["kind"]> = new Set(["host", "branch", "services"]);
 
 /**
- * Whether an item stops at a fixed width. Only an open-ended one with something after it does,
- * so one long name can't push the rest off the line. The last item runs to the row's edge.
+ * Whether an item stops at a fixed width. Only an open-ended one with something after it in its
+ * group does, so one long name can't push the rest of the group off the line. The last leading
+ * item takes whatever room the right-aligned PR group leaves behind.
  */
 export function isMetaItemCapped(items: readonly MetaRowItem[], index: number): boolean {
   return index < items.length - 1 && OPEN_ENDED_KINDS.has(items[index].kind);
@@ -44,32 +55,31 @@ export function selectMetaRowItems(input: {
   prHint: PrHint | null;
   serviceSummary: WorkspaceServiceSummary | null;
   labels: readonly WorkspaceLabelDefinition[];
-}): MetaRowItem[] {
+}): MetaRowGroups {
   const { currentBranch, hasHostBadge, prHint, serviceSummary, labels } = input;
-  const items: MetaRowItem[] = [];
+  const leading: LeadingMetaRowItem[] = [];
+  const trailing: TrailingMetaRowItem[] = [];
 
   if (hasHostBadge) {
-    items.push({ kind: "host" });
+    leading.push({ kind: "host" });
   }
   if (currentBranch) {
-    items.push({ kind: "branch", name: currentBranch });
+    leading.push({ kind: "branch", name: currentBranch });
   }
-  if (prHint) {
-    items.push({ kind: "changeRequest", hint: prHint });
+  if (serviceSummary) {
+    leading.push({ kind: "services", summary: serviceSummary });
+  }
+  if (labels.length > 0) {
+    leading.push({ kind: "labels", labels });
   }
 
+  if (prHint) {
+    trailing.push({ kind: "changeRequest", hint: prHint });
+  }
   const summary = selectCheckSummary(prHint);
   if (summary) {
-    items.push({ kind: "checks", summary });
+    trailing.push({ kind: "checks", summary });
   }
 
-  if (serviceSummary) {
-    items.push({ kind: "services", summary: serviceSummary });
-  }
-
-  if (labels.length > 0) {
-    items.push({ kind: "labels", labels });
-  }
-
-  return items;
+  return { leading, trailing };
 }
