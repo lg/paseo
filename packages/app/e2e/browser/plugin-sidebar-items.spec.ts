@@ -1,8 +1,12 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures";
 import { gotoWorkspace } from "../support/helpers/launcher";
 import { gotoAppShell } from "../support/helpers/app";
+import { connectNewWorkspaceDaemonClient } from "../support/helpers/new-workspace";
+import { pluginRequirements } from "../support/helpers/plugin-fixture";
 import {
   BOTS_PLUGIN_ID,
   COMPACT,
@@ -208,30 +212,65 @@ test.describe("Plugin sidebar items", () => {
   test("a short desktop sidebar keeps workspaces usable while navigation scrolls", async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 1280, height: 480 });
-    await gotoAppShell(page);
-    await expect(botRow(page, "status")).toBeAttached();
-    const workspace = visibleTestId(page, `sidebar-workspace-row-${getServerId()}:${workspaceId}`);
-    await expect(workspace).toBeInViewport({ ratio: 1 });
-    await expect(botRow(page, "status")).not.toBeInViewport();
-
-    await test.step("navigation stays within half the sidebar", async () => {
-      const nav = await boxOf(visibleTestId(page, "sidebar-nav-scroll"));
-      expect(nav.height).toBeLessThanOrEqual(480 / 2 + 1);
+    // The fork replaced the built-in New workspace and Search header rows with icons, so add five
+    // filler header items ahead of sidebar-bots so the nav block overflows its 50% cap at 480px.
+    const fillerPluginId = "aaa-nav-filler";
+    const fillerDir = await mkdtemp(path.join(tmpdir(), `paseo-${fillerPluginId}-`));
+    const fillerClient = await connectNewWorkspaceDaemonClient({ ownProjects: false });
+    await writeFile(
+      path.join(fillerDir, "paseo-plugin.json"),
+      JSON.stringify({ id: fillerPluginId, requirements: pluginRequirements }),
+    );
+    await writeFile(
+      path.join(fillerDir, "index.client.tsx"),
+      `import React from "react";
+import { SidebarRow } from "@getpaseo/plugin/client/ui";
+export default function contribute(client) {
+  for (const id of ["one", "two", "three", "four", "five"]) {
+    client.addSidebarHeaderItem({
+      id,
+      title: "Filler " + id,
+      Component: () => <SidebarRow icon="Circle" onPress={() => {}} />,
     });
-
-    await test.step("scrolling navigation reaches its last row without moving workspaces", async () => {
-      const before = await boxOf(workspace);
-      await visibleTestId(page, "sidebar-global-new-workspace").hover();
-      await page.mouse.wheel(0, 800);
-      await expect(botRow(page, "status")).toBeInViewport({ ratio: 1 });
+  }
+  return () => {};
+}
+`,
+    );
+    await fillerClient.installDirectoryPlugin(fillerDir);
+    try {
+      await page.setViewportSize({ width: 1280, height: 480 });
+      await gotoAppShell(page);
+      await expect(botRow(page, "status")).toBeAttached();
+      const workspace = visibleTestId(
+        page,
+        `sidebar-workspace-row-${getServerId()}:${workspaceId}`,
+      );
       await expect(workspace).toBeInViewport({ ratio: 1 });
-      expect((await boxOf(workspace)).y).toBe(before.y);
-      await qaScreenshot(page, "desktop-short-sidebar-nav-scrolled");
-      await botRow(page, "status").click();
-      await expect(page.getByText("Bot status details", { exact: true })).toBeVisible();
-      await page.getByRole("button", { name: "Close bot status", exact: true }).click();
-    });
+      await expect(botRow(page, "status")).not.toBeInViewport();
+
+      await test.step("navigation stays within half the sidebar", async () => {
+        const nav = await boxOf(visibleTestId(page, "sidebar-nav-scroll"));
+        expect(nav.height).toBeLessThanOrEqual(480 / 2 + 1);
+      });
+
+      await test.step("scrolling navigation reaches its last row without moving workspaces", async () => {
+        const before = await boxOf(workspace);
+        await visibleTestId(page, "sidebar-nav-scroll").hover();
+        await page.mouse.wheel(0, 800);
+        await expect(botRow(page, "status")).toBeInViewport({ ratio: 1 });
+        await expect(workspace).toBeInViewport({ ratio: 1 });
+        expect((await boxOf(workspace)).y).toBe(before.y);
+        await qaScreenshot(page, "desktop-short-sidebar-nav-scrolled");
+        await botRow(page, "status").click();
+        await expect(page.getByText("Bot status details", { exact: true })).toBeVisible();
+        await page.getByRole("button", { name: "Close bot status", exact: true }).click();
+      });
+    } finally {
+      await fillerClient.removePlugin(fillerPluginId).catch(() => undefined);
+      await fillerClient.close().catch(() => undefined);
+      await rm(fillerDir, { recursive: true, force: true });
+    }
   });
 
   test("a restored plugin screen waits for its catalog before rendering", async ({ page }) => {
