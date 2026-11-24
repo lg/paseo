@@ -71,6 +71,7 @@ import Animated from "react-native-reanimated";
 import { SidebarFlipRow } from "@/components/sidebar/sidebar-row-flipper";
 import { useSidebarRowExitAnimation } from "@/components/sidebar/use-sidebar-row-exit-animation";
 import { useSidebarWorkspaceMenuActions } from "@/components/sidebar/use-sidebar-workspace-menu-actions";
+import type { WorkspaceSnoozeChangeRequestOption, WorkspaceSnoozeChoice } from "@/workspace/snooze";
 import { hasVerticalStatusBar } from "@/utils/vertical-status-bar";
 
 // Themed icon wrappers
@@ -808,6 +809,7 @@ function StatusWorkspaceRowWithMenu({
           isPinned={actions.isPinned}
           onTogglePin={actions.onTogglePin}
           onSnooze={actions.onSnooze}
+          snoozeChangeRequest={actions.snoozeChangeRequest}
           reserveIdleStatusIndicatorSpace={reserveIdleStatusIndicatorSpace}
           inStatusGroup={inStatusGroup}
           drag={drag}
@@ -845,7 +847,8 @@ interface StatusWorkspaceRowInnerProps {
   archiveShortcutKeys?: ShortcutKey[][] | null;
   isPinned?: boolean;
   onTogglePin?: () => void;
-  onSnooze?: (until: Date) => void;
+  onSnooze?: (choice: WorkspaceSnoozeChoice) => void;
+  snoozeChangeRequest?: WorkspaceSnoozeChangeRequestOption | null;
   reserveIdleStatusIndicatorSpace?: boolean;
   /** Pinned rows are flat under their own header; status-group rows indent from theirs. */
   inStatusGroup?: boolean;
@@ -896,6 +899,7 @@ function StatusWorkspaceRowInnerContent({
   isPinned,
   onTogglePin,
   onSnooze,
+  snoozeChangeRequest,
   reserveIdleStatusIndicatorSpace = true,
   inStatusGroup = true,
   isDragging = false,
@@ -991,6 +995,7 @@ function StatusWorkspaceRowInnerContent({
               isPinned={isPinned}
               onTogglePin={onTogglePin}
               onSnooze={onSnooze}
+              snoozeChangeRequest={snoozeChangeRequest}
               openInFileManagerPath={workspace.workspaceDirectory}
               disabled={isArchiving}
               enabled={!isEditingTitle}
@@ -1033,6 +1038,7 @@ function StatusWorkspaceRowInnerContent({
                     isPinned={isPinned}
                     onTogglePin={onTogglePin}
                     onSnooze={onSnooze}
+                    snoozeChangeRequest={snoozeChangeRequest}
                     onCopyPath={onCopyPath}
                     onCopyBranchName={onCopyBranchName}
                     onRename={onRename}
@@ -1067,6 +1073,7 @@ function StatusWorkspaceActionSlot({
   isPinned,
   onTogglePin,
   onSnooze,
+  snoozeChangeRequest,
   onCopyPath,
   onCopyBranchName,
   onRename,
@@ -1088,7 +1095,8 @@ function StatusWorkspaceActionSlot({
   reserveSlotWidth: boolean;
   isPinned?: boolean;
   onTogglePin?: () => void;
-  onSnooze?: (until: Date) => void;
+  onSnooze?: (choice: WorkspaceSnoozeChoice) => void;
+  snoozeChangeRequest?: WorkspaceSnoozeChangeRequestOption | null;
   onCopyPath?: () => void;
   onCopyBranchName?: () => void;
   onRename?: () => void;
@@ -1134,6 +1142,7 @@ function StatusWorkspaceActionSlot({
             isPinned={isPinned}
             onTogglePin={onTogglePin}
             onSnooze={onSnooze}
+            snoozeChangeRequest={snoozeChangeRequest}
           />
         ) : null}
       </SidebarWorkspaceTrailingActionOverlay>

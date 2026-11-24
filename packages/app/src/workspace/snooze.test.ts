@@ -68,6 +68,37 @@ describe("isWorkspaceSnoozed", () => {
       isWorkspaceSnoozed({ statusBucket: "running", snoozedUntil: later }, SATURDAY_MORNING),
     ).toBe(false);
   });
+
+  test("hides a done workspace with a pending change-request snooze indefinitely", () => {
+    const pendingPrSnooze = {
+      url: "https://github.com/acme/repo/pull/42",
+      wokeAt: null,
+      wakeReason: null,
+      requiresAttention: false,
+    };
+    expect(
+      isWorkspaceSnoozed(
+        { statusBucket: "done", snoozedUntil: null, changeRequestSnooze: pendingPrSnooze },
+        new Date(2030, 0, 1),
+      ),
+    ).toBe(true);
+    expect(
+      isWorkspaceSnoozed(
+        {
+          statusBucket: "done",
+          snoozedUntil: null,
+          changeRequestSnooze: { ...pendingPrSnooze, wokeAt: later },
+        },
+        SATURDAY_MORNING,
+      ),
+    ).toBe(false);
+    expect(
+      isWorkspaceSnoozed(
+        { statusBucket: "attention", snoozedUntil: null, changeRequestSnooze: pendingPrSnooze },
+        SATURDAY_MORNING,
+      ),
+    ).toBe(false);
+  });
 });
 
 describe("resolveSnoozedStatusEnteredAt", () => {
@@ -104,14 +135,38 @@ describe("resolveSnoozedStatusEnteredAt", () => {
       }),
     ).toBe(finishedAt);
   });
+
+  test("a woken change-request snooze uses its wokeAt timestamp", () => {
+    expect(
+      resolveSnoozedStatusEnteredAt({
+        status: "done",
+        enteredAt: finishedAt,
+        snoozedUntil: null,
+        changeRequestSnooze: {
+          url: "https://github.com/acme/repo/pull/42",
+          wokeAt: wokeAt.toISOString(),
+          wakeReason: "PR merged",
+          requiresAttention: false,
+        },
+      }),
+    ).toEqual(wokeAt);
+  });
 });
 
 describe("nextSnoozeWakeTime", () => {
-  test("returns the earliest snooze still ahead", () => {
+  test("returns the earliest timed snooze still ahead and skips indefinite PR snoozes", () => {
     const evening = new Date(2026, 10, 7, 18, 0);
     expect(
       nextSnoozeWakeTime(
         [
+          {
+            statusBucket: "done",
+            snoozedUntil: null,
+            changeRequestSnooze: {
+              url: "https://github.com/acme/repo/pull/42",
+              wokeAt: null,
+            },
+          },
           { statusBucket: "done", snoozedUntil: new Date(2026, 10, 8, 9).toISOString() },
           { statusBucket: "done", snoozedUntil: evening.toISOString() },
           { statusBucket: "done", snoozedUntil: new Date(2026, 10, 7, 9).toISOString() },

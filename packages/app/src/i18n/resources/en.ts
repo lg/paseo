@@ -1136,6 +1136,12 @@ export const en = {
     wakeNow: "Wake now",
     changeTime: "Change time",
     failed: "Failed to snooze workspace",
+    untilPrUpdates: "Until PR updates",
+    untilPrUpdates_mr: "Until MR updates",
+    waitingOnPr: "Waiting on PR",
+    waitingOnPr_mr: "Waiting on MR",
+    onPrUpdate: "PR update",
+    onPrUpdate_mr: "MR update",
     presets: {
       inOneHour: "In 1 hour",
       thisEvening: "This evening",

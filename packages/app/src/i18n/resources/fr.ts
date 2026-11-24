@@ -1152,6 +1152,12 @@ export const fr: TranslationResources = {
     wakeNow: "Réveiller maintenant",
     changeTime: "Changer l’heure",
     failed: "Impossible de reporter l’espace de travail",
+    untilPrUpdates: "Jusqu’à mise à jour de la PR",
+    untilPrUpdates_mr: "Jusqu’à mise à jour de la MR",
+    waitingOnPr: "En attente de la PR",
+    waitingOnPr_mr: "En attente de la MR",
+    onPrUpdate: "Mise à jour PR",
+    onPrUpdate_mr: "Mise à jour MR",
     presets: {
       inOneHour: "Dans 1 heure",
       thisEvening: "Ce soir",

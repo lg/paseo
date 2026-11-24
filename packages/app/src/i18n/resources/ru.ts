@@ -1144,6 +1144,12 @@ export const ru: TranslationResources = {
     wakeNow: "Вернуть сейчас",
     changeTime: "Изменить время",
     failed: "Не удалось отложить рабочее пространство",
+    untilPrUpdates: "До обновления PR",
+    untilPrUpdates_mr: "До обновления MR",
+    waitingOnPr: "Ожидание PR",
+    waitingOnPr_mr: "Ожидание MR",
+    onPrUpdate: "Обновление PR",
+    onPrUpdate_mr: "Обновление MR",
     presets: {
       inOneHour: "Через час",
       thisEvening: "Сегодня вечером",

@@ -48,6 +48,7 @@ import {
   WORKSPACE_LABEL_PAGE_ID,
   type WorkspaceLabelTarget,
 } from "@/workspace-labels/picker";
+import type { WorkspaceSnoozeChangeRequestOption, WorkspaceSnoozeChoice } from "@/workspace/snooze";
 import { SnoozeMenuSubTrigger, useWorkspaceSnoozeMenuPages } from "@/workspace/snooze-menu";
 
 const foregroundColorMapping = (theme: Theme) => ({ color: theme.colors.foreground });
@@ -136,7 +137,8 @@ export interface SidebarWorkspaceMenuProps {
   onDelete?: () => void;
   isPinned?: boolean;
   onTogglePin?: () => void;
-  onSnooze?: (until: Date) => void;
+  onSnooze?: (choice: WorkspaceSnoozeChoice) => void;
+  snoozeChangeRequest?: WorkspaceSnoozeChangeRequestOption | null;
   openInFileManagerPath?: string | null;
   /**
    * Lifted so the row that reveals the kebab can keep it mounted while its menu is up. See
@@ -392,6 +394,7 @@ export function SidebarWorkspaceMenu({
   isPinned,
   onTogglePin,
   onSnooze,
+  snoozeChangeRequest,
   openInFileManagerPath,
   open,
   onOpenChange,
@@ -402,7 +405,7 @@ export function SidebarWorkspaceMenu({
       serverId && workspaceId ? { serverId, workspaceId, labels: workspaceLabels ?? [] } : null,
     [serverId, workspaceId, workspaceLabels],
   );
-  const pages = useWorkspaceMenuPages(workspaceTarget, onSnooze);
+  const pages = useWorkspaceMenuPages(workspaceTarget, onSnooze, snoozeChangeRequest);
   return (
     <DropdownMenu compactMode="sheet" open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger
@@ -475,6 +478,7 @@ export function SidebarWorkspaceContextMenu({
   isPinned,
   onTogglePin,
   onSnooze,
+  snoozeChangeRequest,
   openInFileManagerPath,
   accessibilityLabel,
   highlightStyle,
@@ -516,7 +520,7 @@ export function SidebarWorkspaceContextMenu({
     }),
     [workspace],
   );
-  const pages = useWorkspaceMenuPages(workspaceTarget, onSnooze);
+  const pages = useWorkspaceMenuPages(workspaceTarget, onSnooze, snoozeChangeRequest);
 
   return (
     <ContextMenu open={contextMenuOpen} onOpenChange={onContextMenuOpenChange}>
@@ -561,13 +565,14 @@ export function SidebarWorkspaceContextMenu({
   );
 }
 
-/** The pages every workspace menu can open: labels, and the snooze times when it can snooze. */
+/** The pages every workspace menu can open: labels, and the snooze options when it can snooze. */
 export function useWorkspaceMenuPages(
   labelTarget: WorkspaceLabelTarget | null,
-  onSnooze: ((until: Date) => void) | undefined,
+  onSnooze: ((choice: WorkspaceSnoozeChoice) => void) | undefined,
+  snoozeChangeRequest?: WorkspaceSnoozeChangeRequestOption | null,
 ): readonly MenuPageDefinition[] {
   const labelPages = useWorkspaceLabelMenuPages(labelTarget);
-  const snoozePages = useWorkspaceSnoozeMenuPages(onSnooze);
+  const snoozePages = useWorkspaceSnoozeMenuPages(onSnooze, snoozeChangeRequest);
   return useMemo(() => [...labelPages, ...snoozePages], [labelPages, snoozePages]);
 }
 

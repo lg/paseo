@@ -4,6 +4,7 @@ import {
 } from "./adaptive-workspace-chrome";
 import { planTimelineTailFetch } from "@/timeline/timeline-sync-plan";
 import { useHostFeature } from "@/runtime/host-features";
+import { useWorkspaceSnoozeAttentionClear } from "@/workspace/use-workspace-snooze-attention-clear";
 import {
   AssistantFileLinkResolverProvider,
   createInlinePathOpener,
@@ -1183,6 +1184,13 @@ function WorkspaceScreenContent({
 
   const client = useHostRuntimeClient(normalizedServerId);
   const isConnected = useHostRuntimeIsConnected(normalizedServerId);
+  useWorkspaceSnoozeAttentionClear({
+    workspaceId: normalizedWorkspaceId,
+    workspace: workspaceDescriptor,
+    client,
+    isConnected,
+    isWorkspaceFocused: isRouteFocused,
+  });
   const supportsProvidersSnapshot = useSessionStore(
     (state) => state.sessions[normalizedServerId]?.serverInfo?.features?.providersSnapshot === true,
   );

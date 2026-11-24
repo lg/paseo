@@ -294,11 +294,20 @@ function headOid(repo, record) {
 function statusContexts(repo, oid) {
   return Object.entries(readRecords(repo).statuses[oid] ?? {}).map(([context, status]) => ({
     __typename: "StatusContext",
+    id: `SC_${oid}_${context}`,
     context,
     state: status.state.toUpperCase(),
     targetUrl: status.targetUrl,
     createdAt: status.createdAt,
   }));
+}
+
+function statusRollupState(contexts) {
+  if (contexts.some((item) => item.state === "FAILURE" || item.state === "ERROR")) return "FAILURE";
+  if (contexts.some((item) => item.state === "PENDING" || item.state === "EXPECTED")) {
+    return "PENDING";
+  }
+  return contexts.length > 0 ? "SUCCESS" : null;
 }
 
 // Every field Paseo reads, in gh's `--json` spelling. GraphQL responses use the same names.
@@ -644,7 +653,7 @@ function escapeHtml(text) {
 }
 
 function connection(nodes) {
-  return { nodes, pageInfo: { hasNextPage: false } };
+  return { nodes, pageInfo: { hasNextPage: false, endCursor: null } };
 }
 
 // A pull request as GraphQL returns it: the `--json` fields plus the connections and the head
@@ -653,17 +662,32 @@ function pullRequestNode(repo, record) {
   const url = pullRequestUrl(repo, record.number);
   const described = describePullRequest(repo, record);
   const contexts = described.statusCheckRollup;
-  const comments = record.comments.map((comment) => ({
-    id: `IC_${record.number}_${comment.id}`,
-    body: comment.body,
-    bodyHTML: `<p>${escapeHtml(comment.body)}</p>`,
-    url: `${url}#issuecomment-${comment.id}`,
-    createdAt: comment.createdAt,
-    // No avatar, so the app under test does not load one from GitHub.
-    author: { login: LOGIN, url: `https://${HOST}/${LOGIN}`, avatarUrl: null },
-  }));
+  const comments = record.comments.map((comment) => {
+    const authorLogin = comment.author ?? LOGIN;
+    return {
+      id: `IC_${record.number}_${comment.id}`,
+      body: comment.body,
+      bodyHTML: `<p>${escapeHtml(comment.body)}</p>`,
+      url: `${url}#issuecomment-${comment.id}`,
+      createdAt: comment.createdAt,
+      viewerDidAuthor: authorLogin === LOGIN,
+      // No avatar, so the app under test does not load one from GitHub.
+      author: {
+        __typename: comment.isBot ? "Bot" : "User",
+        login: authorLogin,
+        url: `https://${HOST}/${authorLogin}`,
+        avatarUrl: null,
+      },
+    };
+  });
+  const rollup =
+    contexts.length > 0
+      ? { state: statusRollupState(contexts), contexts: connection(contexts) }
+      : null;
   return {
     ...described,
+    reviewDecision: record.reviewDecision ?? null,
+    statusCheckRollup: rollup,
     isCrossRepository: false,
     headRepository: { sshUrl: `git@${HOST}:${slug(repo)}.git`, url: repoUrl(repo) },
     reviews: connection([]),
@@ -672,7 +696,7 @@ function pullRequestNode(repo, record) {
     commits: connection([
       {
         commit: {
-          statusCheckRollup: contexts.length > 0 ? { contexts: connection(contexts) } : null,
+          statusCheckRollup: rollup,
         },
       },
     ]),
@@ -720,7 +744,7 @@ function batchQuery(query) {
   const resetAt = new Date(Date.now() + 3_600_000).toISOString();
   const data = { rateLimit: { limit: 5000, remaining: 5000, resetAt } };
   const errors = [];
-  const parts = query.split(/^\s*(t\d+): repository\(/m);
+  const parts = query.split(/^\s*((?:t|request)\d+): repository\(/m);
   for (let index = 1; index < parts.length; index += 2) {
     const alias = parts[index];
     const selection = parts[index + 1];
@@ -740,7 +764,8 @@ function batchQuery(query) {
 
 const PULL_REQUEST_QUERY =
   /query (PullRequestStatusFacts|PullRequestCheckoutTarget|PullRequestTimeline)\b/;
-const BATCH_QUERY = /query PaseoBatchPullRequest(Status|Checks)\b/;
+const BATCH_QUERY =
+  /query (?:PaseoBatchPullRequest(?:Status|Checks)|PaseoWatchedChangeRequests|PaseoMixedPullRequestPoll)\b/;
 
 function graphqlApi(args) {
   const query = args.fields.query ?? "";

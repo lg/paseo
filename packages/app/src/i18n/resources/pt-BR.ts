@@ -1149,6 +1149,12 @@ export const ptBR: TranslationResources = {
     wakeNow: "Retomar agora",
     changeTime: "Alterar horário",
     failed: "Não foi possível adiar o espaço de trabalho",
+    untilPrUpdates: "Até o PR atualizar",
+    untilPrUpdates_mr: "Até o MR atualizar",
+    waitingOnPr: "Aguardando PR",
+    waitingOnPr_mr: "Aguardando MR",
+    onPrUpdate: "Atualização de PR",
+    onPrUpdate_mr: "Atualização de MR",
     presets: {
       inOneHour: "Em 1 hora",
       thisEvening: "No fim da tarde",

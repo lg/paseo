@@ -1126,6 +1126,12 @@ export const ar: TranslationResources = {
     wakeNow: "إيقاظ الآن",
     changeTime: "تغيير الوقت",
     failed: "تعذّر تأجيل مساحة العمل",
+    untilPrUpdates: "حتى تحديث PR",
+    untilPrUpdates_mr: "حتى تحديث MR",
+    waitingOnPr: "بانتظار PR",
+    waitingOnPr_mr: "بانتظار MR",
+    onPrUpdate: "تحديث PR",
+    onPrUpdate_mr: "تحديث MR",
     presets: {
       inOneHour: "بعد ساعة",
       thisEvening: "هذا المساء",

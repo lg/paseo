@@ -15,7 +15,7 @@ import {
 import { getParentAgentIdFromLabels } from "@getpaseo/protocol/agent-labels";
 import { SortablePager } from "./pagination/sortable-pager.js";
 import type { PersistedProjectRecord, PersistedWorkspaceRecord } from "./workspace-registry.js";
-import { resolveProjectDisplayName } from "./workspace-registry.js";
+import { hasUnacknowledgedSnoozeWake, resolveProjectDisplayName } from "./workspace-registry.js";
 import {
   deriveTerminalActivityStatusBucket,
   type TerminalActivity,
@@ -288,6 +288,11 @@ export class WorkspaceDirectory {
       descriptorsByWorkspaceId,
       activityEntriesByWorkspaceId,
     });
+    this.applyWorkspaceSnoozeWakeContributions({
+      workspaces: includedWorkspaces,
+      descriptorsByWorkspaceId,
+      activityEntriesByWorkspaceId,
+    });
 
     const contributingAgentsByWorkspaceId = groupAgentsByWorkspaceId(
       activeAgents,
@@ -443,6 +448,31 @@ export class WorkspaceDirectory {
       activityEntriesByWorkspaceId.set(workspaceId, entries);
     }
     return activityEntriesByWorkspaceId;
+  }
+
+  private applyWorkspaceSnoozeWakeContributions(params: {
+    workspaces: PersistedWorkspaceRecord[];
+    descriptorsByWorkspaceId: Map<string, WorkspaceDescriptorPayload>;
+    activityEntriesByWorkspaceId: Map<string, WorkspaceBucketTimestampEntry[]>;
+  }): void {
+    for (const workspace of params.workspaces) {
+      if (!hasUnacknowledgedSnoozeWake(workspace.changeRequestSnooze)) {
+        continue;
+      }
+      const descriptor = params.descriptorsByWorkspaceId.get(workspace.workspaceId);
+      if (!descriptor) {
+        continue;
+      }
+      if (
+        getWorkspaceStateBucketPriority("attention") <
+        getWorkspaceStateBucketPriority(descriptor.status)
+      ) {
+        descriptor.status = "attention";
+      }
+      const entries = params.activityEntriesByWorkspaceId.get(workspace.workspaceId) ?? [];
+      entries.push({ bucket: "attention", changedAtIso: workspace.changeRequestSnooze.wokeAt });
+      params.activityEntriesByWorkspaceId.set(workspace.workspaceId, entries);
+    }
   }
 
   // Aggregate the workspace-level `statusEnteredAt` from its activity sources.

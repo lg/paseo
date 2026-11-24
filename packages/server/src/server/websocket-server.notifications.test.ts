@@ -59,7 +59,7 @@ interface WebSocketServerInternals {
     providerId?: string;
     timestamp?: string;
   }): Promise<void>;
-  deliverSnoozeWake(workspace: PersistedWorkspaceRecord): void;
+  deliverSnoozeWake(workspace: PersistedWorkspaceRecord, reason?: string | null): void;
 }
 
 function createLogger() {
@@ -260,6 +260,20 @@ describe("VoiceAssistantWebSocketServer notification payloads", () => {
       expect(pushNotifications.sent).toEqual([
         {
           title: "Snooze ended",
+          body: "Fix login",
+          data: { serverId: "srv-test", workspaceId: WORKSPACE_ID },
+        },
+      ]);
+    });
+
+    it("uses the wake reason as the notification title when provided", () => {
+      const { server, pushNotifications } = createServer();
+
+      asInternals<WebSocketServerInternals>(server).deliverSnoozeWake(woken, "PR merged");
+
+      expect(pushNotifications.sent).toEqual([
+        {
+          title: "PR merged",
           body: "Fix login",
           data: { serverId: "srv-test", workspaceId: WORKSPACE_ID },
         },

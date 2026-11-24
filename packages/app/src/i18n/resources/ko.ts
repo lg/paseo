@@ -1133,6 +1133,12 @@ export const ko: TranslationResources = {
     wakeNow: "지금 깨우기",
     changeTime: "시간 변경",
     failed: "워크스페이스를 다시 알림으로 설정하지 못했습니다",
+    untilPrUpdates: "PR 업데이트까지",
+    untilPrUpdates_mr: "MR 업데이트까지",
+    waitingOnPr: "PR 대기 중",
+    waitingOnPr_mr: "MR 대기 중",
+    onPrUpdate: "PR 업데이트",
+    onPrUpdate_mr: "MR 업데이트",
     presets: {
       inOneHour: "1시간 후",
       thisEvening: "오늘 저녁",

@@ -1,3 +1,4 @@
+import type { WorkspaceChangeRequestSnoozePayload } from "@getpaseo/protocol/messages";
 import type { WorkspaceDescriptor } from "@/stores/session-store";
 
 type WorkspaceStatus = WorkspaceDescriptor["status"];
@@ -15,16 +16,38 @@ export interface SnoozePreset {
   until: Date;
 }
 
+export type WorkspaceSnoozeChoice = Date | { changeRequestUrl: string };
+
+export interface WorkspaceSnoozeChangeRequestOption {
+  url: string;
+  number: number;
+  forge: string;
+}
+
+export function isPendingChangeRequestWorkspaceSnooze(
+  changeRequestSnooze: WorkspaceChangeRequestSnoozePayload | null | undefined,
+): changeRequestSnooze is WorkspaceChangeRequestSnoozePayload {
+  return Boolean(changeRequestSnooze && !changeRequestSnooze.wokeAt);
+}
+
 /**
- * A done workspace snoozed until a time still ahead. The sidebar lists it under Scheduled instead
- * of Done. Any other status shows as usual: the daemon drops the snooze when the workspace leaves
- * Done, and the status gets there first.
+ * A done workspace snoozed until a time still ahead or until a watched PR/MR updates. The sidebar
+ * lists it under Scheduled instead of Done. Any other status shows as usual: the daemon drops a
+ * pending snooze when the workspace leaves Done, and the status gets there first.
  */
 export function isWorkspaceSnoozed(
-  workspace: { statusBucket: WorkspaceStatus; snoozedUntil: string | null },
+  workspace: {
+    statusBucket: WorkspaceStatus;
+    snoozedUntil: string | null;
+    changeRequestSnooze?: WorkspaceChangeRequestSnoozePayload | null;
+  },
   now: Date,
 ): boolean {
-  if (workspace.statusBucket !== "done" || !workspace.snoozedUntil) return false;
+  if (workspace.statusBucket !== "done") return false;
+  if (isPendingChangeRequestWorkspaceSnooze(workspace.changeRequestSnooze)) {
+    return true;
+  }
+  if (!workspace.snoozedUntil) return false;
   return Date.parse(workspace.snoozedUntil) > now.getTime();
 }
 
@@ -36,23 +59,32 @@ export function resolveSnoozedStatusEnteredAt(input: {
   status: WorkspaceStatus;
   enteredAt: Date | null;
   snoozedUntil: string | null;
+  changeRequestSnooze?: WorkspaceChangeRequestSnoozePayload | null;
 }): Date | null {
-  if (input.status !== "done" || !input.snoozedUntil) return input.enteredAt;
-  const wokeAt = Date.parse(input.snoozedUntil);
+  if (input.status !== "done") return input.enteredAt;
+  const rawWake = input.changeRequestSnooze?.wokeAt ?? input.snoozedUntil;
+  if (!rawWake) return input.enteredAt;
+  const wokeAt = Date.parse(rawWake);
   if (!Number.isFinite(wokeAt)) return input.enteredAt;
   if (input.enteredAt && input.enteredAt.getTime() >= wokeAt) return input.enteredAt;
   return new Date(wokeAt);
 }
 
-/** The earliest snooze still ahead, in epoch ms, so the sidebar can wake it on time. */
+/** The earliest timed snooze still ahead, in epoch ms, so the sidebar can wake it on time. */
 export function nextSnoozeWakeTime(
-  workspaces: Iterable<{ statusBucket: WorkspaceStatus; snoozedUntil: string | null }>,
+  workspaces: Iterable<{
+    statusBucket: WorkspaceStatus;
+    snoozedUntil: string | null;
+    changeRequestSnooze?: WorkspaceChangeRequestSnoozePayload | null;
+  }>,
   now: Date,
 ): number | null {
   let next: number | null = null;
   for (const workspace of workspaces) {
     if (!isWorkspaceSnoozed(workspace, now)) continue;
+    if (isPendingChangeRequestWorkspaceSnooze(workspace.changeRequestSnooze)) continue;
     const until = Date.parse(workspace.snoozedUntil ?? "");
+    if (!Number.isFinite(until)) continue;
     if (next === null || until < next) next = until;
   }
   return next;
