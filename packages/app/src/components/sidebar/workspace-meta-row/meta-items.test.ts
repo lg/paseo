@@ -27,22 +27,20 @@ function select(overrides: Partial<Parameters<typeof selectMetaRowItems>[0]> = {
   });
 }
 
-const kinds = (items: ReturnType<typeof selectMetaRowItems>) => items.map((item) => item.kind);
+const leadingKinds = (groups: ReturnType<typeof selectMetaRowItems>) =>
+  groups.leading.map((item) => item.kind);
+const trailingKinds = (groups: ReturnType<typeof selectMetaRowItems>) =>
+  groups.trailing.map((item) => item.kind);
 
 describe("selectMetaRowItems", () => {
-  it("reads the host, then the branch, the change, its state, what is running, then labels", () => {
-    expect(kinds(select())).toEqual([
-      "host",
-      "branch",
-      "changeRequest",
-      "checks",
-      "services",
-      "labels",
-    ]);
+  it("groups leading items (host, branch, services, labels) separately from trailing change request and checks", () => {
+    const groups = select();
+    expect(leadingKinds(groups)).toEqual(["host", "branch", "services", "labels"]);
+    expect(trailingKinds(groups)).toEqual(["changeRequest", "checks"]);
   });
 
   it("carries only the branch name on the branch item", () => {
-    expect(select().find((item) => item.kind === "branch")).toEqual({
+    expect(select().leading.find((item) => item.kind === "branch")).toEqual({
       kind: "branch",
       name: "feature/sidebar-badges",
     });
@@ -50,16 +48,14 @@ describe("selectMetaRowItems", () => {
 
   it("omits what the workspace does not have", () => {
     expect(
-      kinds(
-        select({
-          currentBranch: null,
-          hasHostBadge: false,
-          prHint: null,
-          serviceSummary: null,
-          labels: [],
-        }),
-      ),
-    ).toEqual([]);
+      select({
+        currentBranch: null,
+        hasHostBadge: false,
+        prHint: null,
+        serviceSummary: null,
+        labels: [],
+      }),
+    ).toEqual({ leading: [], trailing: [] });
   });
 
   it("carries every label as one item, so the line keeps one separator however many there are", () => {
@@ -67,11 +63,11 @@ describe("selectMetaRowItems", () => {
       { name: "Urgent", color: "red" },
       { name: "Backend", color: "sky" },
     ];
-    expect(select({ labels }).at(-1)).toEqual({ kind: "labels", labels });
+    expect(select({ labels }).leading.at(-1)).toEqual({ kind: "labels", labels });
   });
 
   it("carries the resolved check summary rather than the raw hint", () => {
-    const checks = select().find((item) => item.kind === "checks");
+    const checks = select().trailing.find((item) => item.kind === "checks");
     expect(checks).toEqual({
       kind: "checks",
       summary: { state: "passed", completed: 1, total: 1 },
@@ -79,30 +75,36 @@ describe("selectMetaRowItems", () => {
   });
 
   it("keeps a change request whose forge reports no checks", () => {
-    const items = select({ prHint: { ...PR_HINT, checksStatus: undefined } });
-    expect(kinds(items)).toEqual(["host", "branch", "changeRequest", "services", "labels"]);
+    const groups = select({ prHint: { ...PR_HINT, checksStatus: undefined } });
+    expect(leadingKinds(groups)).toEqual(["host", "branch", "services", "labels"]);
+    expect(trailingKinds(groups)).toEqual(["changeRequest"]);
   });
 });
 
 describe("isMetaItemCapped", () => {
-  const capped = (items: ReturnType<typeof selectMetaRowItems>) =>
+  const capped = (items: ReturnType<typeof selectMetaRowItems>["leading"]) =>
     items.map((_, index) => isMetaItemCapped(items, index));
 
-  it("caps the host and the branch while more of the line follows them", () => {
-    expect(capped(select({ prHint: null, serviceSummary: null, labels: [] }))).toEqual([
-      true,
-      false,
-    ]);
+  it("caps the host while the branch follows it in the leading group", () => {
+    expect(capped(select({ serviceSummary: null, labels: [] }).leading)).toEqual([true, false]);
   });
 
-  it("lets the last item run to the edge, whichever it is", () => {
+  it("does not cap a branch just because a change request sits in the trailing group", () => {
     expect(
-      capped(select({ currentBranch: null, prHint: null, serviceSummary: null, labels: [] })),
+      capped(select({ hasHostBadge: false, serviceSummary: null, labels: [] }).leading),
     ).toEqual([false]);
-    expect(capped(select({ prHint: null, labels: [] }))).toEqual([true, true, false]);
   });
 
-  it("never caps items that are always short", () => {
-    expect(capped(select())).toEqual([true, true, false, false, true, false]);
+  it("lets the last leading item fill the remaining space, whichever it is", () => {
+    expect(
+      capped(
+        select({ currentBranch: null, prHint: null, serviceSummary: null, labels: [] }).leading,
+      ),
+    ).toEqual([false]);
+    expect(capped(select({ prHint: null, labels: [] }).leading)).toEqual([true, true, false]);
+  });
+
+  it("never caps labels", () => {
+    expect(capped(select().leading)).toEqual([true, true, true, false]);
   });
 });
