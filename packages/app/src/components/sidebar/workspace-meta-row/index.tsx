@@ -88,7 +88,7 @@ export function WorkspaceMetaRow({
   workspace?: { serverId: string; workspaceId: string } | null;
   backdrop: SidebarSurfaceBackdrop;
 }) {
-  const items = selectMetaRowItems({
+  const { leading, trailing } = selectMetaRowItems({
     currentBranch,
     hasHostBadge: hostBadge !== null,
     prHint,
@@ -96,35 +96,56 @@ export function WorkspaceMetaRow({
     labels,
   });
   const pluginItems = usePluginWorkspaceRowBadgeItems(workspace?.serverId ?? null);
+  const hasLeading = leading.length > 0 || (workspace !== null && pluginItems.length > 0);
+  const hasTrailing = trailing.length > 0;
 
-  if (items.length === 0 && (!workspace || pluginItems.length === 0)) return null;
+  if (!hasLeading && !hasTrailing) return null;
+
+  const separatorStyle = [
+    styles.separator,
+    backdrop === "surfaceSidebarHover" && styles.separatorHovered,
+    backdrop === "surfaceSidebarSelected" && styles.separatorSelected,
+  ];
 
   return (
     <View style={styles.row}>
-      {items.map((item, index) => (
-        <Fragment key={item.kind}>
-          {index > 0 ? (
-            <Text
-              style={[
-                styles.separator,
-                backdrop === "surfaceSidebarHover" && styles.separatorHovered,
-                backdrop === "surfaceSidebarSelected" && styles.separatorSelected,
-              ]}
-            >
-              ·
-            </Text>
+      {hasLeading ? (
+        <View style={styles.leadingGroup}>
+          {leading.map((item, index) => (
+            <Fragment key={item.kind}>
+              {index > 0 ? <Text style={separatorStyle}>·</Text> : null}
+              <MetaItemNode
+                item={item}
+                hostBadge={hostBadge}
+                leading={index === 0}
+                capped={isMetaItemCapped(leading, index)}
+                last={index === leading.length - 1}
+              />
+            </Fragment>
+          ))}
+          {workspace ? (
+            <PluginWorkspaceRowBadgeItems
+              targets={pluginItems}
+              workspaceId={workspace.workspaceId}
+            />
           ) : null}
-          <MetaItemNode
-            item={item}
-            hostBadge={hostBadge}
-            leading={index === 0}
-            capped={isMetaItemCapped(items, index)}
-            last={index === items.length - 1}
-          />
-        </Fragment>
-      ))}
-      {workspace ? (
-        <PluginWorkspaceRowBadgeItems targets={pluginItems} workspaceId={workspace.workspaceId} />
+        </View>
+      ) : null}
+      {hasTrailing ? (
+        <View style={styles.trailingGroup}>
+          {trailing.map((item, index) => (
+            <Fragment key={item.kind}>
+              {index > 0 ? <Text style={separatorStyle}>·</Text> : null}
+              <MetaItemNode
+                item={item}
+                hostBadge={hostBadge}
+                leading={false}
+                capped={false}
+                last={false}
+              />
+            </Fragment>
+          ))}
+        </View>
       ) : null}
     </View>
   );
@@ -356,8 +377,23 @@ const styles = StyleSheet.create((theme) => ({
   row: {
     flexDirection: "row",
     alignItems: "center",
-    gap: theme.spacing[1.5],
+    justifyContent: "space-between",
+    gap: theme.spacing[2],
     minWidth: 0,
+  },
+  leadingGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1.5],
+    flex: 1,
+    minWidth: 0,
+  },
+  trailingGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1.5],
+    flexShrink: 0,
+    marginLeft: "auto",
   },
   item: {
     flexDirection: "row",
