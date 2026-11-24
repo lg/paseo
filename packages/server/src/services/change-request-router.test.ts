@@ -56,8 +56,208 @@ describe("createChangeRequestRouter", () => {
       url: "https://gitlab.com/canonical/12",
     });
     expect(probeForge).not.toHaveBeenCalled();
-    expect(router.source("github")).toBe(githubSource);
-    expect(router.source("gitlab")).toBe(gitlabSource);
+    expect(router.source("github")?.describe("u")).toBe("github:u");
+    expect(router.source("gitlab")?.describe("u")).toBe("gitlab:u");
+    expect(router.source("github")).toBe(router.source("github"));
+  });
+
+  it("multiplexes concurrent observers for the same URL over one upstream watch", async () => {
+    const releaseUpstream = vi.fn();
+    let upstreamCallbacks: Parameters<ChangeRequestSource["observe"]>[1] | null = null;
+    const observe = vi.fn<ChangeRequestSource["observe"]>((_url, callbacks) => {
+      upstreamCallbacks = callbacks;
+      return releaseUpstream;
+    });
+    const githubSource: ChangeRequestSource = {
+      resolve: (url) => url,
+      describe: (url) => url,
+      observe,
+    };
+    const resolver = createForgeResolver({
+      probeForge: async () => null,
+      createService: (forge) => (forge === "github" ? createFakeForgeService(githubSource) : null),
+    });
+    const router = createChangeRequestRouter({ forgeResolver: resolver });
+    const source = router.source("github")!;
+
+    const firstSnapshots: string[] = [];
+    const secondSnapshots: string[] = [];
+    const releaseFirst = source.observe("https://github.com/acme/repo/pull/5", {
+      knownActivity: () => new Set(["c1", "c2"]),
+      snapshot: async (snap) => {
+        firstSnapshots.push(snap.state);
+      },
+      error: () => {},
+    });
+    const releaseSecond = source.observe("https://github.com/acme/repo/pull/5", {
+      knownActivity: () => new Set(["c2"]),
+      snapshot: async (snap) => {
+        secondSnapshots.push(snap.state);
+      },
+      error: () => {},
+    });
+
+    expect(observe).toHaveBeenCalledTimes(1);
+    expect([...(upstreamCallbacks!.knownActivity?.() ?? [])]).toEqual(["c2"]);
+
+    await upstreamCallbacks!.snapshot({
+      state: "merged",
+      headSha: "abc",
+      checksState: "passed",
+      checks: [],
+      reviewDecision: null,
+      activity: [],
+    });
+
+    expect(firstSnapshots).toEqual(["merged"]);
+    expect(secondSnapshots).toEqual(["merged"]);
+
+    releaseFirst();
+    expect(releaseUpstream).not.toHaveBeenCalled();
+    releaseSecond();
+    expect(releaseUpstream).toHaveBeenCalledTimes(1);
+  });
+
+  it("handles an observer unsubscribing during fan-out and does not replay stale snapshots to late joiners", async () => {
+    const releaseUpstream = vi.fn();
+    let upstreamCallbacks: Parameters<ChangeRequestSource["observe"]>[1] | null = null;
+    const observe = vi.fn<ChangeRequestSource["observe"]>((_url, callbacks) => {
+      upstreamCallbacks = callbacks;
+      return releaseUpstream;
+    });
+    const githubSource: ChangeRequestSource = {
+      resolve: (url) => url,
+      describe: (url) => url,
+      observe,
+    };
+    const resolver = createForgeResolver({
+      probeForge: async () => null,
+      createService: (forge) => (forge === "github" ? createFakeForgeService(githubSource) : null),
+    });
+    const router = createChangeRequestRouter({ forgeResolver: resolver });
+    const source = router.source("github")!;
+
+    const secondSnapshots: string[] = [];
+    const lateSnapshots: string[] = [];
+    let releaseFirst: () => void = () => {};
+    releaseFirst = source.observe("https://github.com/acme/repo/pull/6", {
+      knownActivity: () => new Set(["c1"]),
+      snapshot: async () => {
+        releaseFirst();
+      },
+      error: () => {},
+    });
+    const releaseSecond = source.observe("https://github.com/acme/repo/pull/6", {
+      knownActivity: () => new Set(["c1"]),
+      snapshot: async (snap) => {
+        secondSnapshots.push(snap.state);
+      },
+      error: () => {},
+    });
+
+    await upstreamCallbacks!.snapshot({
+      state: "open",
+      headSha: "sha-1",
+      checksState: "pending",
+      checks: [],
+      reviewDecision: null,
+      activity: [],
+    });
+
+    expect(secondSnapshots).toEqual(["open"]);
+    expect(releaseUpstream).not.toHaveBeenCalled();
+
+    const releaseLate = source.observe("https://github.com/acme/repo/pull/6", {
+      knownActivity: () => new Set(["c1"]),
+      snapshot: async (snap) => {
+        lateSnapshots.push(snap.state);
+      },
+      error: () => {},
+    });
+    await Promise.resolve();
+    expect(lateSnapshots).toEqual([]);
+
+    await upstreamCallbacks!.snapshot({
+      state: "merged",
+      headSha: "sha-1",
+      checksState: "passed",
+      checks: [],
+      reviewDecision: null,
+      activity: [],
+    });
+    expect(lateSnapshots).toEqual(["merged"]);
+
+    releaseSecond();
+    expect(releaseUpstream).not.toHaveBeenCalled();
+    releaseLate();
+    expect(releaseUpstream).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not deliver an in-flight partial poll to a listener that joined after knownActivity was sampled", async () => {
+    let upstreamCallbacks: Parameters<ChangeRequestSource["observe"]>[1] | null = null;
+    const githubSource: ChangeRequestSource = {
+      resolve: (url) => url,
+      describe: (url) => url,
+      observe: (_url, callbacks) => {
+        upstreamCallbacks = callbacks;
+        return () => {};
+      },
+    };
+    const resolver = createForgeResolver({
+      probeForge: async () => null,
+      createService: (forge) => (forge === "github" ? createFakeForgeService(githubSource) : null),
+    });
+    const router = createChangeRequestRouter({ forgeResolver: resolver });
+    const source = router.source("github")!;
+
+    const firstReceived: string[][] = [];
+    const joinedMidPollReceived: string[][] = [];
+    const releaseFirst = source.observe("https://github.com/acme/repo/pull/7", {
+      knownActivity: () => new Set(["c-old"]),
+      snapshot: async (snap) => {
+        firstReceived.push(snap.activity.map((a) => a.id));
+      },
+      error: () => {},
+    });
+
+    // Upstream poller starts a poll and samples knownActivity (only first listener is present).
+    expect([...(upstreamCallbacks!.knownActivity?.() ?? [])]).toEqual(["c-old"]);
+
+    // Second listener with no baseline joins while pagination is in flight.
+    const releaseSecond = source.observe("https://github.com/acme/repo/pull/7", {
+      knownActivity: () => new Set(),
+      snapshot: async (snap) => {
+        joinedMidPollReceived.push(snap.activity.map((a) => a.id));
+      },
+      error: () => {},
+    });
+
+    // Partial poll filtered against "c-old" finishes: only first listener receives it.
+    await upstreamCallbacks!.snapshot({
+      state: "open",
+      headSha: "sha-1",
+      checksState: "passed",
+      checks: [],
+      reviewDecision: null,
+      activity: [],
+    });
+    expect(firstReceived).toEqual([[]]);
+    expect(joinedMidPollReceived).toEqual([]);
+
+    // Next poll samples knownActivity across both listeners (empty intersection) and delivers full history.
+    expect([...(upstreamCallbacks!.knownActivity?.() ?? [])]).toEqual([]);
+    await upstreamCallbacks!.snapshot({
+      state: "open",
+      headSha: "sha-1",
+      checksState: "passed",
+      checks: [],
+      reviewDecision: null,
+      activity: [{ id: "c-old", kind: "comment", url: "https://github.com/acme/repo/pull/7#c1" }],
+    });
+    expect(joinedMidPollReceived).toEqual([["c-old"]]);
+
+    releaseFirst();
+    releaseSecond();
   });
 
   it("probes self-hosted hosts before parsing the URL path", async () => {

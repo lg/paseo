@@ -1,9 +1,11 @@
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
+import type { WorkspaceChangeRequestSnoozePayload } from "@getpaseo/protocol/messages";
 import { promises as fs } from "node:fs";
 
 import type { Logger } from "pino";
 import { z } from "zod";
 
+import { changeRequestStatusSchema } from "../services/change-request-source.js";
 import { writeJsonFileAtomic } from "./atomic-file.js";
 import { areEquivalentPaths } from "../utils/path.js";
 import {
@@ -54,7 +56,51 @@ const WorkspaceSnoozeSchema = z.object({
   notifiedAt: z.string().nullable(),
 });
 
+const WorkspaceChangeRequestSnoozeSchema = z.object({
+  forge: z.string().min(1),
+  url: z.string().url(),
+  baseline: changeRequestStatusSchema.nullable(),
+  // `null` until the first live poll records existing comments/reviews. Kept separate from
+  // `baseline` so state/checks can be seeded from runtime cache without skipping initial
+  // activity capture.
+  seenActivity: z.array(z.string()).nullable(),
+  createdAt: z.string(),
+  wokeAt: z.string().nullable(),
+  wakeReason: z.string().nullable(),
+  requiresAttention: z.boolean(),
+  notifiedAt: z.string().nullable(),
+});
+
 export type WorkspaceSnooze = z.infer<typeof WorkspaceSnoozeSchema>;
+export type WorkspaceChangeRequestSnooze = z.infer<typeof WorkspaceChangeRequestSnoozeSchema>;
+
+export function isPendingTimeSnooze(snooze: WorkspaceSnooze | null | undefined): boolean {
+  return snooze != null && snooze.notifiedAt === null;
+}
+
+export function isPendingChangeRequestSnooze(
+  snooze: WorkspaceChangeRequestSnooze | null | undefined,
+): snooze is WorkspaceChangeRequestSnooze & { wokeAt: null } {
+  return snooze != null && snooze.wokeAt === null;
+}
+
+export function hasUnacknowledgedSnoozeWake(
+  snooze: WorkspaceChangeRequestSnooze | null | undefined,
+): snooze is WorkspaceChangeRequestSnooze & { wokeAt: string } {
+  return snooze != null && snooze.wokeAt !== null && snooze.requiresAttention === true;
+}
+
+export function serializeWorkspaceChangeRequestSnooze(
+  snooze: WorkspaceChangeRequestSnooze | null | undefined,
+): WorkspaceChangeRequestSnoozePayload | null {
+  if (!snooze) return null;
+  return {
+    url: snooze.url,
+    wokeAt: snooze.wokeAt,
+    wakeReason: snooze.wakeReason,
+    requiresAttention: snooze.requiresAttention,
+  };
+}
 
 const PersistedWorkspaceRecordSchema = z.object({
   parentWorkspaceId: z.string().optional(),
@@ -114,6 +160,12 @@ const PersistedWorkspaceRecordSchema = z.object({
   // A done workspace set aside until `until`. `notifiedAt` records the wake notification, so a
   // daemon restart never sends it twice. Kept after waking: `until` is when it rejoined Done.
   snooze: WorkspaceSnoozeSchema.nullable()
+    .optional()
+    .transform((value) => value ?? null),
+  // COMPAT(workspaceSnoozeChangeRequest): added in v0.16.x, remove optional after 2027-05-24.
+  // A done workspace set aside until a watched PR/MR has an actionable update. Stored separately
+  // from `snooze` so older daemons can still parse `workspaces.json`.
+  changeRequestSnooze: WorkspaceChangeRequestSnoozeSchema.nullable()
     .optional()
     .transform((value) => value ?? null),
   labels: z.array(z.string()).optional(),
@@ -820,6 +872,7 @@ export class FileBackedWorkspaceRegistry
           head: context?.head,
           // Unarchiving brings it back to Done, not to a snooze that may have passed meanwhile.
           snooze: null,
+          changeRequestSnooze: null,
           ...(context?.autoArchivedChangeRequestUrl
             ? { autoArchivedChangeRequestUrl: context.autoArchivedChangeRequestUrl }
             : {}),
@@ -963,6 +1016,7 @@ export function createPersistedWorkspaceRecord(input: {
   autoArchivedChangeRequestUrl?: string | null;
   pinnedAt?: string | null;
   snooze?: WorkspaceSnooze | null;
+  changeRequestSnooze?: WorkspaceChangeRequestSnooze | null;
   labels?: string[];
   metadata?: Record<string, JsonValue>;
   untrustedSource?: UntrustedWorkspaceSource;
@@ -983,6 +1037,7 @@ export function createPersistedWorkspaceRecord(input: {
     autoArchivedChangeRequestUrl: input.autoArchivedChangeRequestUrl ?? null,
     pinnedAt: input.pinnedAt ?? null,
     snooze: input.snooze ?? null,
+    changeRequestSnooze: input.changeRequestSnooze ?? null,
   });
 }
 

@@ -13,6 +13,7 @@ export const changeRequestStatusSchema = z.object({
   checks: z.array(changeRequestCheckSchema),
   reviewDecision: z.string().nullable(),
 });
+export type ChangeRequestStatus = z.infer<typeof changeRequestStatusSchema>;
 const changeRequestSnapshotSchema = changeRequestStatusSchema.extend({
   activity: z.array(
     z.object({
@@ -20,6 +21,10 @@ const changeRequestSnapshotSchema = changeRequestStatusSchema.extend({
       kind: z.enum(["comment", "inline comment", "review", "approval"]),
       url: z.string(),
       message: z.string().optional(),
+      createdAt: z.string().optional(),
+      approvalAction: z.enum(["approved", "unapproved", "reset"]).optional(),
+      isBot: z.boolean().optional(),
+      isViewer: z.boolean().optional(),
     }),
   ),
 });

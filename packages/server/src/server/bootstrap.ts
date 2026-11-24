@@ -1527,8 +1527,9 @@ export async function createPaseoDaemon(
   });
   await scheduleService.start();
 
+  const changeRequestRouter = createChangeRequestRouter({ forgeResolver });
   const changeRequestWatches = createChangeRequestWatches({
-    router: createChangeRequestRouter({ forgeResolver }),
+    router: changeRequestRouter,
     backgroundWork: agentManager,
     paseoHome: config.paseoHome,
     logger,
@@ -2000,6 +2001,7 @@ export async function createPaseoDaemon(
               workspaceArchiveOperations,
               config.pushNotifications,
               restoreArchivedWorkspaceExternal,
+              changeRequestRouter,
             );
             pluginRuntime.bindPaseoSessionHost(wsServer);
             await pluginRuntime.start();

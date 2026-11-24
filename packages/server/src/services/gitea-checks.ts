@@ -13,6 +13,7 @@ export const GiteaLoginSchema = z
     name: z.string().optional(),
     url: z.string().optional(),
     ssh_host: z.string().optional(),
+    user: z.string().optional(),
   })
   .passthrough();
 
@@ -223,7 +224,10 @@ function parseTeaLogins(stdout: string): z.infer<typeof GiteaLoginSchema>[] {
   }
 }
 
-export function findTeaLoginNameForBaseUrl(stdout: string, baseUrl: string): string | null {
+export function findTeaLoginForBaseUrl(
+  stdout: string,
+  baseUrl: string,
+): { name: string; user: string | null } | null {
   const match = parseTeaLogins(stdout).find((login) => {
     if (!login.name || !login.url) return false;
     try {
@@ -233,7 +237,12 @@ export function findTeaLoginNameForBaseUrl(stdout: string, baseUrl: string): str
       return false;
     }
   });
-  return match?.name ?? null;
+  if (!match?.name) return null;
+  return { name: match.name, user: match.user?.trim() || null };
+}
+
+export function findTeaLoginNameForBaseUrl(stdout: string, baseUrl: string): string | null {
+  return findTeaLoginForBaseUrl(stdout, baseUrl)?.name ?? null;
 }
 
 export function findTeaLoginNameForHost(stdout: string, host: string): string | null {

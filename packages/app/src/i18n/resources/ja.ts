@@ -1166,6 +1166,12 @@ export const ja: TranslationResources = {
     wakeNow: "今すぐ再開",
     changeTime: "時刻を変更",
     failed: "ワークスペースをスヌーズできませんでした",
+    untilPrUpdates: "PRの更新まで",
+    untilPrUpdates_mr: "MRの更新まで",
+    waitingOnPr: "PRの更新待ち",
+    waitingOnPr_mr: "MRの更新待ち",
+    onPrUpdate: "PR更新時",
+    onPrUpdate_mr: "MR更新時",
     presets: {
       inOneHour: "1時間後",
       thisEvening: "夕方",

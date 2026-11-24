@@ -42,6 +42,7 @@ import {
   type WorkspaceRegistry,
 } from "./workspace-registry.js";
 import { WorkspaceSnoozes } from "./workspace-snoozes.js";
+import type { ChangeRequestRouter } from "../services/change-request-router.js";
 import type { ProjectUpdate } from "./workspace-reconciliation-service.js";
 import type { ScheduleService } from "./schedule/service.js";
 import type { CheckoutDiffManager, CheckoutDiffMetrics } from "./checkout-diff-manager.js";
@@ -582,6 +583,12 @@ function requireWebSocketServices(params: {
   return { scheduleService, checkoutDiffManager };
 }
 
+function resolveChangeRequestRouter(
+  router: ChangeRequestRouter | null | undefined,
+): ChangeRequestRouter | null {
+  return router ?? null;
+}
+
 /**
  * WebSocket server that only accepts sockets + parses/forwards messages to the session layer.
  */
@@ -727,6 +734,7 @@ export class VoiceAssistantWebSocketServer {
     },
   });
   private readonly workspaceSnoozes: WorkspaceSnoozes;
+  private readonly changeRequestRouter: ChangeRequestRouter | null;
   private readonly browserToolsBroker: BrowserToolsBroker | null;
   private readonly hubRelationships: HubRelationshipManagement | null;
   private connectionLifecycle: "starting" | "accepting" | "stopping" = "accepting";
@@ -805,8 +813,10 @@ export class VoiceAssistantWebSocketServer {
     workspaceArchiveOperations?: WorkspaceArchiveOperations,
     pushNotifications?: PushNotifications,
     restoreArchivedWorkspace?: (workspaceId: string) => Promise<void>,
+    changeRequestRouter?: ChangeRequestRouter | null,
   ) {
     this.logger = logger.child({ module: "websocket-server" });
+    this.changeRequestRouter = resolveChangeRequestRouter(changeRequestRouter);
     this.workspaceSetupRuntime = workspaceSetupRuntime;
     this.workspaceArchiveOperations = resolveWorkspaceArchiveOperations(workspaceArchiveOperations);
     this.advertiseDaemonStatusRpc = wsConfig.daemonStatusRpc !== false;
@@ -980,7 +990,8 @@ export class VoiceAssistantWebSocketServer {
           unsubscribeTerminals?.();
         };
       },
-      notify: (workspace) => this.deliverSnoozeWake(workspace),
+      notify: (workspace, reason) => this.onSnoozeWake(workspace, reason),
+      changeRequestRouter: this.changeRequestRouter,
       logger: this.logger.child({ module: "workspace-snoozes" }),
     });
     this.workspaceSnoozes.start();
@@ -1865,6 +1876,7 @@ export class VoiceAssistantWebSocketServer {
       scheduleService: this.scheduleService,
       checkoutDiffManager: this.checkoutDiffManager,
       github: this.github,
+      changeRequestRouter: this.changeRequestRouter,
       workspaceGitService: this.workspaceGitService,
       workspaceRuntimeStore: this.workspaceRuntimeStore,
       workspaceAutoName: this.workspaceAutoName,
@@ -2371,6 +2383,8 @@ export class VoiceAssistantWebSocketServer {
         workspacePinning: true,
         // COMPAT(workspaceSnooze): added in v0.15.x, remove gate after 2027-05-07.
         workspaceSnooze: true,
+        // COMPAT(workspaceSnoozeChangeRequest): added in v0.16.x, remove gate after 2027-05-24.
+        workspaceSnoozeChangeRequest: Boolean(this.changeRequestRouter),
         // COMPAT(workspaceMarkUnread): added in v0.5.0, remove after 2027-08-20.
         workspaceMarkUnread: true,
         // COMPAT(hubRelationship): added in v0.1.X, drop the gate when floor >= v0.1.X.
@@ -3216,8 +3230,21 @@ export class VoiceAssistantWebSocketServer {
     return agentLeftDone || (await this.isWorkspaceBusy(workspaceId));
   }
 
+  private onSnoozeWake(workspace: PersistedWorkspaceRecord, reason?: string | null): void {
+    this.deliverSnoozeWake(workspace, reason);
+    if (workspace.changeRequestSnooze) {
+      void this.workspaceGitService
+        .getSnapshot(workspace.cwd, {
+          force: true,
+          afterInFlight: true,
+          reason: "snooze-wake",
+        })
+        .catch(() => undefined);
+    }
+  }
+
   /** Pushes a woken snooze to the phone, unless a client is in use, whose sidebar shows it. */
-  private deliverSnoozeWake(workspace: PersistedWorkspaceRecord): void {
+  private deliverSnoozeWake(workspace: PersistedWorkspaceRecord, reason?: string | null): void {
     const allStates = [...this.sessions].map(([ws, connection]) =>
       this.getClientActivityState(connection.session, ws),
     );
@@ -3230,7 +3257,7 @@ export class VoiceAssistantWebSocketServer {
     if (!plan.shouldPush) return;
     void this.pushNotificationSender
       .send({
-        title: "Snooze ended",
+        title: reason ?? "Snooze ended",
         body: resolveWorkspaceDisplayName(workspace),
         data: { serverId: this.serverId, workspaceId: workspace.workspaceId },
       })

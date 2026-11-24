@@ -1144,6 +1144,12 @@ export const zhCN: TranslationResources = {
     wakeNow: "立即恢复",
     changeTime: "更改时间",
     failed: "无法延后工作区",
+    untilPrUpdates: "直到 PR 更新",
+    untilPrUpdates_mr: "直到 MR 更新",
+    waitingOnPr: "等待 PR 更新",
+    waitingOnPr_mr: "等待 MR 更新",
+    onPrUpdate: "PR 更新",
+    onPrUpdate_mr: "MR 更新",
     presets: {
       inOneHour: "1 小时后",
       thisEvening: "傍晚",

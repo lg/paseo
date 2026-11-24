@@ -133,7 +133,11 @@ export function useWorkspaceHeaderSidebarMenu(workspace: SidebarWorkspaceEntry) 
     }),
     [workspace.serverId, workspace.workspaceId, workspace.labels],
   );
-  const menuPages = useWorkspaceMenuPages(labelTarget, actions.onSnooze);
+  const menuPages = useWorkspaceMenuPages(
+    labelTarget,
+    actions.onSnooze,
+    actions.snoozeChangeRequest,
+  );
   return { actions, renameModal, menuPages };
 }
 

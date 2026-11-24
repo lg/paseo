@@ -55,6 +55,28 @@ describe("listScheduledItemsForSidebar", () => {
       items.map((item) => (item.kind === "schedule" ? item.schedule.id : item.workspace.id)),
     ).toEqual(["soon", "noon", "evening", "morning", "paused"]);
   });
+
+  it("places indefinite PR snoozes after timed items and ahead of paused schedules", () => {
+    const items = listScheduledItemsForSidebar(
+      [
+        schedule("paused", { status: "paused" }),
+        schedule("noon", { nextRunAt: new Date(2026, 9, 31, 12).toISOString() }),
+      ],
+      [
+        {
+          id: "pr-wait",
+          snoozedUntil: null,
+          changeRequestSnooze: { wokeAt: null },
+        },
+        { id: "soon", snoozedUntil: new Date(2026, 9, 31, 11).toISOString() },
+      ],
+      NOW,
+    );
+
+    expect(
+      items.map((item) => (item.kind === "schedule" ? item.schedule.id : item.workspace.id)),
+    ).toEqual(["soon", "noon", "pr-wait", "paused"]);
+  });
 });
 
 describe("listScheduledForSidebar", () => {

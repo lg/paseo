@@ -3825,25 +3825,42 @@ export class DaemonClient {
     return { pinnedAt: payload.pinnedAt };
   }
 
-  /** Snoozes a done workspace until `until`, an ISO time. Null wakes it now. */
+  /**
+   * Snoozes a done workspace until `until` (an ISO time) or until `changeRequestUrl` has an
+   * actionable update. Passing `until: null` without a changeRequestUrl wakes it now.
+   */
   async setWorkspaceSnooze(
     workspaceId: string,
     until: string | null,
-    requestId?: string,
-  ): Promise<{ snoozedUntil: string | null }> {
+    options?: string | { requestId?: string; changeRequestUrl?: string | null },
+  ): Promise<{
+    snoozedUntil: string | null;
+    changeRequestSnooze:
+      | Extract<
+          SessionOutboundMessage,
+          { type: "workspace.snooze.set.response" }
+        >["payload"]["changeRequestSnooze"]
+      | null;
+  }> {
+    const requestId = typeof options === "string" ? options : options?.requestId;
+    const changeRequestUrl = typeof options === "string" ? undefined : options?.changeRequestUrl;
     const payload = await this.sendCorrelatedSessionRequest({
       requestId,
       message: {
         type: "workspace.snooze.set.request",
         workspaceId,
         until,
+        ...(changeRequestUrl !== undefined ? { changeRequestUrl } : {}),
       },
       responseType: "workspace.snooze.set.response",
     });
     if (!payload.accepted) {
       throw new Error(payload.error ?? "setWorkspaceSnooze rejected");
     }
-    return { snoozedUntil: payload.snoozedUntil };
+    return {
+      snoozedUntil: payload.snoozedUntil,
+      changeRequestSnooze: payload.changeRequestSnooze ?? null,
+    };
   }
 
   async setWorkspaceBaseBranch(options: {

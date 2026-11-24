@@ -138,6 +138,7 @@ export interface WorkspaceDescriptor {
   title?: string | null;
   pinnedAt?: string | null;
   snoozedUntil?: string | null;
+  changeRequestSnooze?: WorkspaceDescriptorPayload["changeRequestSnooze"];
   labels?: string[];
   status: WorkspaceDescriptorPayload["status"];
   statusEnteredAt: Date | null;
@@ -185,6 +186,8 @@ export function normalizeWorkspaceDescriptor(
     pinnedAt: payload.pinnedAt ?? null,
     // COMPAT(workspaceSnooze): old daemons omit it; remove after 2027-05-07.
     snoozedUntil: payload.snoozedUntil ?? null,
+    // COMPAT(workspaceSnoozeChangeRequest): old daemons omit it; remove after 2027-05-24.
+    changeRequestSnooze: payload.changeRequestSnooze ?? null,
     // COMPAT(workspaceLabels): old daemons omit assignments.
     labels: payload.labels ?? [],
     status: payload.status,

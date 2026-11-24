@@ -53,7 +53,9 @@ import {
   type ProjectPlacementPayload,
   type WorkspaceSetupSnapshot,
   type WorkspaceDescriptorPayload,
+  type WorkspaceChangeRequestSnoozePayload,
 } from "./messages.js";
+import type { ChangeRequestRouter } from "../services/change-request-router.js";
 import type {
   TerminalManager,
   TerminalWorkspaceContributionChangedEvent,
@@ -180,9 +182,13 @@ import {
 } from "./workspace-registry-model.js";
 import { resolveWorkspaceIdForPath } from "./resolve-workspace-id-for-path.js";
 import {
+  hasUnacknowledgedSnoozeWake,
+  isPendingChangeRequestSnooze,
+  isPendingTimeSnooze,
   resolveProjectDisplayName,
   resolveWorkspaceDisplayName,
   resolveWorkspaceName,
+  serializeWorkspaceChangeRequestSnooze,
   type PersistedProjectRecord,
   type PersistedWorkspaceRecord,
   type ProjectMutation,
@@ -190,6 +196,7 @@ import {
   type WorkspaceMutation,
   type WorkspaceRegistry,
 } from "./workspace-registry.js";
+import { buildInitialChangeRequestSnoozeBaseline } from "./workspace-snoozes.js";
 import { wrapSpokenInput } from "./voice-config.js";
 import { isVoicePermissionAllowed } from "./voice-permission-policy.js";
 import {
@@ -533,6 +540,7 @@ export interface SessionOptions {
   scheduleService: ScheduleService;
   checkoutDiffManager: CheckoutDiffManager;
   github?: ForgeService;
+  changeRequestRouter?: ChangeRequestRouter | null;
   createAgentMcpTransport?: AgentMcpTransportFactory;
   // Injected so tests can substitute the git branch rename without module mocks;
   // defaults to the real checkout-git implementation.
@@ -720,6 +728,12 @@ function resolveWorkspaceLabelService(
   return service ?? null;
 }
 
+function resolveChangeRequestRouter(
+  router: ChangeRequestRouter | null | undefined,
+): ChangeRequestRouter | null {
+  return router ?? null;
+}
+
 function hasInitialCreationPrompt(
   request?: Pick<AgentCreateRequest, "initialPrompt" | "images" | "attachments">,
 ): boolean {
@@ -834,6 +848,7 @@ export class Session {
   private readonly directorySync: DirectorySyncService;
   private readonly filesystem: SessionFileSystem;
   private readonly github: ForgeService;
+  private readonly changeRequestRouter: ChangeRequestRouter | null;
   private readonly renameCurrentBranch: typeof renameCurrentBranchDefault;
   private readonly workspaceGitService: WorkspaceGitService;
   private readonly workspaceRuntimeStore: WorkspaceRuntimeStore;
@@ -1034,6 +1049,7 @@ export class Session {
     this.workspaceLabelService = resolveWorkspaceLabelService(workspaceLabelService);
     this.filesystem = filesystem ?? nodeSessionFileSystem;
     this.github = github ?? createGitHubService();
+    this.changeRequestRouter = resolveChangeRequestRouter(options.changeRequestRouter);
     this.renameCurrentBranch = renameCurrentBranch ?? renameCurrentBranchDefault;
     this.workspaceGitService = workspaceGitService;
     this.workspaceRuntimeStore = workspaceRuntimeStore;
@@ -4587,6 +4603,7 @@ export class Session {
         pinnedAt: nextPinnedAt,
         // A pinned workspace always shows, so pinning wakes a snoozed one.
         snooze: pinned ? null : existing.snooze,
+        changeRequestSnooze: pinned ? null : existing.changeRequestSnooze,
         updatedAt,
       }));
       if (!updated) {
@@ -4616,14 +4633,15 @@ export class Session {
   private async handleWorkspaceSnoozeSetRequest(
     request: Extract<SessionInboundMessage, { type: "workspace.snooze.set.request" }>,
   ): Promise<void> {
-    const { workspaceId, until, requestId } = request;
+    const { workspaceId, until, changeRequestUrl, requestId } = request;
     this.sessionLogger.info(
-      { workspaceId, until, requestId },
+      { workspaceId, until, changeRequestUrl, requestId },
       "session: workspace.snooze.set.request",
     );
     const respond = (payload: {
       accepted: boolean;
       snoozedUntil: string | null;
+      changeRequestSnooze?: WorkspaceChangeRequestSnoozePayload | null;
       error: string | null;
     }) =>
       this.emit({
@@ -4632,31 +4650,121 @@ export class Session {
       });
 
     const now = new Date();
-    const requested = until === null ? now : new Date(until);
-    if (Number.isNaN(requested.getTime())) {
-      respond({ accepted: false, snoozedUntil: null, error: "Invalid snooze time" });
-      return;
-    }
-    // Waking now stamps the wake as notified, so it sorts to the top of Done without a push.
-    const wakesNow = requested <= now;
     const nowIso = now.toISOString();
-    try {
-      const updated = await this.workspaceRegistry.update(workspaceId, (existing) => {
-        // Only a pending snooze can be woken. Waking anything else would just reorder Done.
-        if (wakesNow && (!existing.snooze || existing.snooze.notifiedAt)) return existing;
-        return {
-          ...existing,
-          snooze: wakesNow
-            ? { until: nowIso, notifiedAt: nowIso }
-            : { until: requested.toISOString(), notifiedAt: null },
-          updatedAt: nowIso,
-        };
-      });
-      if (!updated) {
-        respond({ accepted: false, snoozedUntil: null, error: "Workspace not found" });
+    const trimmedChangeRequestUrl = changeRequestUrl?.trim() ?? "";
+
+    let updater: (existing: PersistedWorkspaceRecord) => PersistedWorkspaceRecord;
+
+    if (trimmedChangeRequestUrl) {
+      if (!this.changeRequestRouter) {
+        respond({
+          accepted: false,
+          snoozedUntil: null,
+          changeRequestSnooze: null,
+          error: "Change request snooze is not supported on this host",
+        });
         return;
       }
-      respond({ accepted: true, snoozedUntil: updated.snooze?.until ?? null, error: null });
+      let resolved: { forge: string; url: string };
+      try {
+        resolved = await this.changeRequestRouter.resolve(trimmedChangeRequestUrl);
+      } catch (error) {
+        respond({
+          accepted: false,
+          snoozedUntil: null,
+          changeRequestSnooze: null,
+          error: getErrorMessageOr(error, "Invalid change request URL"),
+        });
+        return;
+      }
+      const source = this.changeRequestRouter.source(resolved.forge);
+      updater = (existing) => {
+        const baseline = buildInitialChangeRequestSnoozeBaseline({
+          pullRequest: this.workspaceRuntimeStore.get(existing.cwd)?.forge.pullRequest,
+          resolvedUrl: resolved.url,
+          canonicalizeUrl: source ? (url) => source.resolve(url) : undefined,
+        });
+        return {
+          ...existing,
+          snooze: null,
+          changeRequestSnooze: {
+            forge: resolved.forge,
+            url: resolved.url,
+            baseline,
+            seenActivity: null,
+            createdAt: nowIso,
+            wokeAt: null,
+            wakeReason: null,
+            requiresAttention: false,
+            notifiedAt: null,
+          },
+          updatedAt: nowIso,
+        };
+      };
+    } else {
+      const requested = until === null ? now : new Date(until);
+      if (Number.isNaN(requested.getTime())) {
+        respond({
+          accepted: false,
+          snoozedUntil: null,
+          changeRequestSnooze: null,
+          error: "Invalid snooze time",
+        });
+        return;
+      }
+      // Waking now stamps the wake as notified, so it sorts to the top of Done without a push.
+      const wakesNow = requested <= now;
+      updater = (existing) => {
+        if (wakesNow) {
+          if (isPendingChangeRequestSnooze(existing.changeRequestSnooze)) {
+            return {
+              ...existing,
+              snooze: null,
+              changeRequestSnooze: {
+                ...existing.changeRequestSnooze,
+                wokeAt: nowIso,
+                wakeReason: null,
+                requiresAttention: false,
+                notifiedAt: nowIso,
+              },
+              updatedAt: nowIso,
+            };
+          }
+          // Only a pending snooze can be woken. Waking anything else would just reorder Done.
+          if (!isPendingTimeSnooze(existing.snooze)) return existing;
+          return {
+            ...existing,
+            snooze: { until: nowIso, notifiedAt: nowIso },
+            changeRequestSnooze: null,
+            updatedAt: nowIso,
+          };
+        }
+        return {
+          ...existing,
+          snooze: { until: requested.toISOString(), notifiedAt: null },
+          changeRequestSnooze: null,
+          updatedAt: nowIso,
+        };
+      };
+    }
+
+    try {
+      const updated = await this.workspaceRegistry.update(workspaceId, updater);
+      if (!updated) {
+        respond({
+          accepted: false,
+          snoozedUntil: null,
+          changeRequestSnooze: null,
+          error: "Workspace not found",
+        });
+        return;
+      }
+      respond({
+        accepted: true,
+        snoozedUntil: snoozedUntil(updated),
+        changeRequestSnooze: serializeWorkspaceChangeRequestSnooze(updated.changeRequestSnooze),
+        error: null,
+      });
       await this.emitWorkspaceUpdatesForWorkspaceIds([workspaceId]);
     } catch (error) {
       this.sessionLogger.error(
@@ -4666,6 +4774,7 @@ export class Session {
       respond({
         accepted: false,
         snoozedUntil: null,
+        changeRequestSnooze: null,
         error: getErrorMessageOr(error, "Failed to snooze workspace"),
       });
     }
@@ -6486,6 +6595,7 @@ export class Session {
       title: workspace.title,
       pinnedAt: workspace.pinnedAt,
       snoozedUntil: snoozedUntil(workspace),
+      changeRequestSnooze: serializeWorkspaceChangeRequestSnooze(workspace.changeRequestSnooze),
       ...(workspace.labels && workspace.labels.length > 0 ? { labels: workspace.labels } : {}),
       metadata: workspace.metadata,
       background: workspace.background,
@@ -6587,6 +6697,9 @@ export class Session {
       title: result.workspace.title,
       pinnedAt: result.workspace.pinnedAt,
       snoozedUntil: snoozedUntil(result.workspace),
+      changeRequestSnooze: serializeWorkspaceChangeRequestSnooze(
+        result.workspace.changeRequestSnooze,
+      ),
       ...(result.workspace.labels && result.workspace.labels.length > 0
         ? { labels: result.workspace.labels }
         : {}),
@@ -8719,6 +8832,20 @@ export class Session {
           clearedAgentIds.push(agentId);
         }
         await this.clearWorkspaceTerminalAttention(workspace.workspaceId);
+
+        if (hasUnacknowledgedSnoozeWake(workspace.changeRequestSnooze)) {
+          await this.workspaceRegistry.update(workspace.workspaceId, (existing) =>
+            hasUnacknowledgedSnoozeWake(existing.changeRequestSnooze)
+              ? {
+                  ...existing,
+                  changeRequestSnooze: {
+                    ...existing.changeRequestSnooze,
+                    requiresAttention: false,
+                  },
+                }
+              : existing,
+          );
+        }
 
         await this.emitWorkspaceUpdateForWorkspaceId(workspace.workspaceId);
         results.push({

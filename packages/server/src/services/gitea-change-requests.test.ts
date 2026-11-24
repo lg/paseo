@@ -1023,12 +1023,111 @@ describe("Gitea-family ChangeRequestSource polling", () => {
         reviewDecision: null,
         activity: [
           { id: "comment:10", kind: "comment", url: `${prUrl}#issuecomment-10` },
-          { id: "review:20", kind: "review", url: `${prUrl}#pullrequestreview-20` },
+          {
+            id: "review:20",
+            kind: "review",
+            url: `${prUrl}#pullrequestreview-20`,
+            createdAt: "2026-11-20T06:00:00Z",
+          },
           { id: "inline:10", kind: "inline comment", url: `${prUrl}#issuecomment-999` },
         ],
       });
       expect(calls.some((c) => c.args.includes("reviews/21/comments"))).toBe(false);
       release();
+    } finally {
+      service.dispose?.();
+    }
+  });
+
+  it("populates isViewer, isBot, and createdAt from tea login user and Gitea comment metadata", async () => {
+    vi.useFakeTimers();
+    const prUrl = "https://codeberg.org/Alice/App/pulls/15";
+    const { runner } = createFakeTeaRunner((args) => {
+      if (args[0] === "login" && args[1] === "list") {
+        return {
+          stdout: JSON.stringify([
+            {
+              name: "cb-login",
+              url: "https://codeberg.org",
+              ssh_host: "codeberg.org",
+              user: "me",
+            },
+          ]),
+          stderr: "",
+        };
+      }
+      const endpoint = args[4] ?? "";
+      if (endpoint === "repos/Alice/App/pulls/15") {
+        return teaHttp({
+          number: 15,
+          state: "open",
+          merged: false,
+          html_url: prUrl,
+          head: { sha: "sha-15" },
+        });
+      }
+      if (endpoint.startsWith("repos/Alice/App/commits/sha-15/status")) {
+        return teaHttp({ state: "success", total_count: 0, statuses: [] });
+      }
+      if (endpoint.startsWith("repos/Alice/App/actions/tasks")) {
+        return teaHttp({ total_count: 0, workflow_runs: [] });
+      }
+      if (endpoint.startsWith("repos/Alice/App/issues/15/comments")) {
+        return teaHttp([
+          {
+            id: 1,
+            type: "comment",
+            html_url: `${prUrl}#issuecomment-1`,
+            created_at: "2026-11-20T06:00:00Z",
+            user: { login: "me" },
+          },
+          {
+            id: 2,
+            type: "comment",
+            html_url: `${prUrl}#issuecomment-2`,
+            created_at: "2026-11-20T06:01:00Z",
+            user: { login: "ci[bot]", is_bot: true },
+          },
+        ]);
+      }
+      if (endpoint.startsWith("repos/Alice/App/pulls/15/reviews")) {
+        return teaHttp([]);
+      }
+      throw new Error(`Unexpected tea endpoint: ${endpoint}`);
+    });
+    const service = createGiteaService({
+      runner,
+      resolveTeaPath: async () => "tea",
+      watchPollMs: 10_000,
+    });
+    const snapshots: ChangeRequestSnapshot[] = [];
+    try {
+      service.changeRequests!.observe(prUrl, {
+        async snapshot(s) {
+          snapshots.push(s);
+        },
+        error(err) {
+          throw err;
+        },
+      });
+      await vi.advanceTimersByTimeAsync(25);
+      expect(snapshots).toHaveLength(1);
+      expect(snapshots[0]!.activity).toEqual([
+        {
+          id: "comment:1",
+          kind: "comment",
+          url: `${prUrl}#issuecomment-1`,
+          createdAt: "2026-11-20T06:00:00Z",
+          isViewer: true,
+        },
+        {
+          id: "comment:2",
+          kind: "comment",
+          url: `${prUrl}#issuecomment-2`,
+          createdAt: "2026-11-20T06:01:00Z",
+          isBot: true,
+        },
+      ]);
     } finally {
       service.dispose?.();
     }
