@@ -100,9 +100,36 @@ function checkState(status: string | null): ChangeRequestSnapshot["checksState"]
   return "neutral";
 }
 
-const activitySchema = z.object({ id: z.string(), url: z.string().url() });
+const actorSchema = z
+  .object({
+    __typename: z.string().optional(),
+    login: z.string().optional(),
+  })
+  .nullable()
+  .optional();
+const activitySchema = z.object({
+  id: z.string(),
+  url: z.string().url(),
+  createdAt: z.string().optional(),
+  viewerDidAuthor: z.boolean().optional(),
+  author: actorSchema,
+});
 const reviewSchema = activitySchema.extend({ submittedAt: z.string().nullable() });
 const inlineSchema = activitySchema.extend({ publishedAt: z.string().nullable() });
+
+function githubActivityActor(item: z.infer<typeof activitySchema>): {
+  isBot?: boolean;
+  isViewer?: boolean;
+} {
+  const login = item.author?.login?.trim();
+  const isBot =
+    item.author?.__typename === "Bot" ||
+    (typeof login === "string" && login.toLowerCase().endsWith("[bot]"));
+  return {
+    ...(isBot ? { isBot: true } : {}),
+    ...(item.viewerDidAuthor === true ? { isViewer: true } : {}),
+  };
+}
 const prStates = { OPEN: "open", CLOSED: "closed", MERGED: "merged" } as const;
 const prSchema = z.object({
   state: z.enum(["OPEN", "CLOSED", "MERGED"]),
@@ -124,7 +151,7 @@ function connection(name: string, fields: string, cursor?: string, size = PAGE_S
 function conversation(cursor?: string) {
   return `comments(last: ${PAGE_SIZE}${cursor ? `, before: ${JSON.stringify(cursor)}` : ""}) {
     pageInfo { hasNextPage: hasPreviousPage endCursor: startCursor }
-    nodes { id url }
+    nodes { id url createdAt viewerDidAuthor author { __typename login } }
   }`;
 }
 
@@ -163,8 +190,8 @@ const pullRequestResult = z
   .object({ pullRequest: z.unknown() })
   .transform((result) => result.pullRequest);
 const threadResult = z.object({ comments: pageSchema });
-const reviewFields = "id url submittedAt";
-const inlineFields = "id url publishedAt";
+const reviewFields = "id url submittedAt viewerDidAuthor author { __typename login }";
+const inlineFields = "id url publishedAt viewerDidAuthor author { __typename login }";
 const threadFields = `id ${connection("comments", inlineFields, undefined, 10)}`;
 
 export async function readGitHubChangeRequests(
@@ -271,7 +298,15 @@ export async function readGitHubChangeRequests(
           (nodes) => {
             const comments = z.array(activitySchema).parse(nodes);
             for (const item of comments) {
-              if (!seen?.has(item.id)) snapshot.activity.push({ ...item, kind: "comment" });
+              if (!seen?.has(item.id)) {
+                snapshot.activity.push({
+                  id: item.id,
+                  url: item.url,
+                  kind: "comment",
+                  ...(item.createdAt ? { createdAt: item.createdAt } : {}),
+                  ...githubActivityActor(item),
+                });
+              }
             }
             // Walk recent comments first and stop when reaching the committed baseline.
             return !comments.some(({ id }) => seen?.has(id));
@@ -283,7 +318,13 @@ export async function readGitHubChangeRequests(
         schedulePullRequestPages(url, "reviews", reviewFields, pr.reviews, (nodes) => {
           for (const item of z.array(reviewSchema).parse(nodes)) {
             if (item.submittedAt)
-              snapshot.activity.push({ id: item.id, url: item.url, kind: "review" });
+              snapshot.activity.push({
+                id: item.id,
+                url: item.url,
+                kind: "review",
+                createdAt: item.submittedAt,
+                ...githubActivityActor(item),
+              });
           }
         });
         schedulePullRequestPages(
@@ -308,6 +349,8 @@ export async function readGitHubChangeRequests(
                         id: item.id,
                         url: item.url,
                         kind: "inline comment",
+                        createdAt: item.publishedAt,
+                        ...githubActivityActor(item),
                       });
                   }
                 },

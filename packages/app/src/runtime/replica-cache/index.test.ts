@@ -453,6 +453,31 @@ describe("ReplicaCache", () => {
     await expectLegacyWorkspaceRefresh(cached);
   });
 
+  it("refetches workspaces cached without changeRequestSnooze so PR-snoozed rows stay accurate", async () => {
+    const storage = new MemoryStorage();
+    const writer = createCache(storage);
+    const checkpoint: DirectoryCheckpoint = {
+      agents: { generation: "g", afterSeq: 12 },
+      projects: { generation: "g", afterSeq: 4 },
+      workspaces: { generation: "g", afterSeq: 8 },
+    };
+    const baseline = directory(checkpoint);
+    commitDirectory(writer, SERVER_ID, baseline);
+    await writer.flush();
+    const key = `${SERVER_ID}:workspace:workspace-1`;
+    const row = storage.rows.get(key)!;
+    const payload = JSON.parse(row.payload) as Record<string, unknown>;
+    delete payload.changeRequestSnooze;
+    storage.rows.set(key, { ...row, payload: JSON.stringify(payload) });
+
+    const restored = await createCache(storage).readDirectory(SERVER_ID);
+    expect(restored.workspaces.size).toBe(0);
+    expect(restored.checkpoint).toEqual({
+      agents: checkpoint.agents,
+      projects: checkpoint.projects,
+    });
+  });
+
   it.each([
     ["before the baseline fix", (checkpoint: DirectoryCheckpoint): unknown => checkpoint],
     [

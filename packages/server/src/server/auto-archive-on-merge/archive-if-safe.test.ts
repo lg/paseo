@@ -12,6 +12,7 @@ import {
   type AutoArchiveArchiveOptions,
 } from "./archive-if-safe.js";
 import type { ArchiveResult, ActiveWorkspaceRef } from "../workspace-archive-service.js";
+import { createPersistedWorkspaceRecord } from "../workspace-registry.js";
 import type { WorkspaceGitRuntimeSnapshot } from "../workspace-git-service.js";
 import { createWorktree, type WorktreeConfig } from "../../utils/worktree.js";
 import type { ForgeService } from "../../../services/forge-service.js";
@@ -489,6 +490,75 @@ describe("archiveIfSafe", () => {
     await runArchiveIfSafe(harness);
 
     expect(harness.deps.archiveByScope).toHaveBeenCalledTimes(1);
+  });
+
+  test("defers auto-archive while a workspace has a pending or unacknowledged change-request snooze", async () => {
+    const baseRecord = createPersistedWorkspaceRecord({
+      workspaceId: "ws-auto-archive",
+      projectId: "proj-1",
+      cwd: CWD,
+      kind: "worktree",
+      displayName: "feature",
+      createdAt: "2026-11-01T00:00:00.000Z",
+      updatedAt: "2026-11-01T00:00:00.000Z",
+    });
+
+    // Ordering 1: merge snapshot arrives before PR snooze poller wakes the workspace.
+    const pendingHarness = createHarness();
+    pendingHarness.options.getWorkspace = async () => ({
+      ...baseRecord,
+      changeRequestSnooze: {
+        forge: "github",
+        url: "https://github.com/acme/repo/pull/123",
+        baseline: null,
+        seenActivity: null,
+        createdAt: "2026-11-02T00:00:00.000Z",
+        wokeAt: null,
+        wakeReason: null,
+        requiresAttention: false,
+        notifiedAt: null,
+      },
+    });
+    await runArchiveIfSafe(pendingHarness);
+    expect(pendingHarness.deps.archiveByScope).not.toHaveBeenCalled();
+
+    // Ordering 2: PR snooze poller woke the workspace into Ready to review and triggered refresh.
+    const unacknowledgedHarness = createHarness();
+    unacknowledgedHarness.options.getWorkspace = async () => ({
+      ...baseRecord,
+      changeRequestSnooze: {
+        forge: "github",
+        url: "https://github.com/acme/repo/pull/123",
+        baseline: null,
+        seenActivity: [],
+        createdAt: "2026-11-02T00:00:00.000Z",
+        wokeAt: "2026-11-02T01:00:00.000Z",
+        wakeReason: "PR merged",
+        requiresAttention: true,
+        notifiedAt: "2026-11-02T01:00:00.000Z",
+      },
+    });
+    await runArchiveIfSafe(unacknowledgedHarness);
+    expect(unacknowledgedHarness.deps.archiveByScope).not.toHaveBeenCalled();
+
+    // Once acknowledged, auto-archive can proceed as normal.
+    const acknowledgedHarness = createHarness();
+    acknowledgedHarness.options.getWorkspace = async () => ({
+      ...baseRecord,
+      changeRequestSnooze: {
+        forge: "github",
+        url: "https://github.com/acme/repo/pull/123",
+        baseline: null,
+        seenActivity: [],
+        createdAt: "2026-11-02T00:00:00.000Z",
+        wokeAt: "2026-11-02T01:00:00.000Z",
+        wakeReason: "PR merged",
+        requiresAttention: false,
+        notifiedAt: "2026-11-02T01:00:00.000Z",
+      },
+    });
+    await runArchiveIfSafe(acknowledgedHarness);
+    expect(acknowledgedHarness.deps.archiveByScope).toHaveBeenCalledTimes(1);
   });
 
   test("records the consumed change request in the workspace archive mutation", async () => {

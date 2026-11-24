@@ -5191,6 +5191,88 @@ describe("exact GitHub pull request observations", () => {
       vi.useRealTimers();
     }
   });
+
+  it("populates author, isBot, and isViewer metadata on change-request activity", async () => {
+    vi.useFakeTimers();
+    const empty = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } };
+    const rateLimit = {
+      limit: 5000,
+      remaining: 4900,
+      resetAt: new Date(Date.now() + 100_000).toISOString(),
+    };
+    const runner = createRunner([
+      JSON.stringify({
+        data: {
+          rateLimit,
+          request0: {
+            pullRequest: {
+              state: "OPEN",
+              headRefOid: "abc",
+              reviewDecision: null,
+              statusCheckRollup: null,
+              comments: {
+                ...empty,
+                nodes: [
+                  {
+                    id: "c-bot",
+                    url: "https://github.com/owner/repo/pull/3#issuecomment-1",
+                    viewerDidAuthor: false,
+                    author: { __typename: "Bot", login: "codecov" },
+                  },
+                  {
+                    id: "c-self",
+                    url: "https://github.com/owner/repo/pull/3#issuecomment-2",
+                    viewerDidAuthor: true,
+                    author: { __typename: "User", login: "me" },
+                  },
+                  {
+                    id: "c-human",
+                    url: "https://github.com/owner/repo/pull/3#issuecomment-3",
+                    viewerDidAuthor: false,
+                    author: { __typename: "User", login: "reviewer" },
+                  },
+                ],
+              },
+              reviews: empty,
+              reviewThreads: empty,
+            },
+          },
+        },
+      }),
+    ]);
+    const service = createGitHubService({
+      runner: runner.runner,
+      resolveGhPath: async () => "gh",
+      resolveRepoHost: async () => null,
+    });
+    const received: unknown[] = [];
+    try {
+      service.changeRequests.observe("https://github.com/owner/repo/pull/3", {
+        async snapshot(snapshot) {
+          received.push(snapshot);
+        },
+        error(error) {
+          throw error;
+        },
+      });
+      await vi.advanceTimersByTimeAsync(25);
+      expect(received).toHaveLength(1);
+      expect(received[0]).toMatchObject({
+        activity: [
+          { id: "c-bot", kind: "comment", isBot: true },
+          { id: "c-self", kind: "comment", isViewer: true },
+          { id: "c-human", kind: "comment" },
+        ],
+      });
+      const items = (received[0] as { activity: Array<{ isBot?: boolean; isViewer?: boolean }> })
+        .activity;
+      expect(items[2]?.isBot).toBeUndefined();
+      expect(items[2]?.isViewer).toBeUndefined();
+    } finally {
+      service.dispose?.();
+      vi.useRealTimers();
+    }
+  });
 });
 
 it("batches co-due workspace discovery and exact PR reads with one check rollup", async () => {

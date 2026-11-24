@@ -10,7 +10,7 @@ import {
 } from "./change-request-poller.js";
 import type { ChangeRequestSnapshot, ChangeRequestSource } from "./change-request-source.js";
 import {
-  findTeaLoginNameForBaseUrl,
+  findTeaLoginForBaseUrl,
   getGiteaActionTaskName,
   GITEA_ACTION_MAX_PAGES,
   GITEA_ACTION_PAGE_LIMIT,
@@ -46,11 +46,21 @@ const giteaWatchPrSchema = z
   })
   .passthrough();
 
+const giteaUserSchema = z
+  .object({
+    login: z.string().optional(),
+    username: z.string().optional(),
+    is_bot: z.boolean().optional(),
+  })
+  .passthrough();
+
 const giteaIssueCommentSchema = z
   .object({
     id: z.number(),
     html_url: z.string().optional(),
     type: z.string().optional(),
+    created_at: z.string().nullable().optional(),
+    user: giteaUserSchema.nullable().optional(),
   })
   .passthrough();
 
@@ -62,6 +72,7 @@ const giteaReviewSchema = z
     submitted_at: z.string().nullable().optional(),
     updated_at: z.string().nullable().optional(),
     html_url: z.string().optional(),
+    user: giteaUserSchema.nullable().optional(),
   })
   .passthrough();
 
@@ -69,8 +80,47 @@ const giteaReviewCommentSchema = z
   .object({
     id: z.number(),
     html_url: z.string().optional(),
+    created_at: z.string().nullable().optional(),
+    user: giteaUserSchema.nullable().optional(),
   })
   .passthrough();
+
+function giteaActivityItem(input: {
+  id: string;
+  kind: "comment" | "review" | "inline comment";
+  url: string;
+  createdAt?: string | null;
+  user: z.infer<typeof giteaUserSchema> | null | undefined;
+  viewerUsername: string | null;
+}): ChangeRequestSnapshot["activity"][number] {
+  const createdAt = input.createdAt?.trim() || undefined;
+  return {
+    id: input.id,
+    kind: input.kind,
+    url: input.url,
+    ...(createdAt ? { createdAt } : {}),
+    ...giteaActivityActor(input.user, input.viewerUsername),
+  };
+}
+
+function giteaActivityActor(
+  user: z.infer<typeof giteaUserSchema> | null | undefined,
+  viewerUsername: string | null,
+): {
+  isBot?: boolean;
+  isViewer?: boolean;
+} {
+  const login = user?.login?.trim() || user?.username?.trim();
+  const isBot =
+    user?.is_bot === true || (typeof login === "string" && login.toLowerCase().endsWith("[bot]"));
+  const isViewer = Boolean(
+    viewerUsername && login && login.toLowerCase() === viewerUsername.toLowerCase(),
+  );
+  return {
+    ...(isBot ? { isBot: true } : {}),
+    ...(isViewer ? { isViewer: true } : {}),
+  };
+}
 
 const giteaActionJobSchema = z.object({
   id: z.number(),
@@ -442,15 +492,15 @@ export function createGiteaChangeRequestSource(
   const cachedReviewCommentsByUrl = new Map<string, Map<number, CachedReviewComments>>();
   const reviewCommentLimit = pLimit(GITEA_REVIEW_COMMENT_CONCURRENCY);
 
-  async function resolveLogin(baseUrl: string): Promise<string> {
+  async function resolveLogin(baseUrl: string): Promise<{ name: string; user: string | null }> {
     const result = await options.runCommand(["login", "list", "-o", "json"], {
       cwd: process.cwd(),
     });
-    const loginName = findTeaLoginNameForBaseUrl(result.stdout, baseUrl);
-    if (!loginName) {
+    const login = findTeaLoginForBaseUrl(result.stdout, baseUrl);
+    if (!login) {
       throw options.createAuthError(`No tea login configured for ${baseUrl}`);
     }
-    return loginName;
+    return login;
   }
 
   function parseJsonBody<T>(params: {
@@ -754,6 +804,7 @@ export function createGiteaChangeRequestSource(
     number: number;
     prWebUrl: string;
     terminal: boolean;
+    viewerUsername: string | null;
     knownActivity(): ReadonlySet<string> | undefined;
     isObserved(): boolean;
   }): Promise<ChangeRequestSnapshot["activity"]> {
@@ -777,20 +828,30 @@ export function createGiteaChangeRequestSource(
     const activity: ChangeRequestSnapshot["activity"] = [];
     for (const comment of comments) {
       if (comment.type !== undefined && comment.type !== "comment") continue;
-      activity.push({
-        id: `comment:${comment.id}`,
-        kind: "comment",
-        url: comment.html_url || `${params.prWebUrl}#issuecomment-${comment.id}`,
-      });
+      activity.push(
+        giteaActivityItem({
+          id: `comment:${comment.id}`,
+          kind: "comment",
+          url: comment.html_url || `${params.prWebUrl}#issuecomment-${comment.id}`,
+          createdAt: comment.created_at,
+          user: comment.user,
+          viewerUsername: params.viewerUsername,
+        }),
+      );
     }
 
     const submittedReviews = reviews.filter(isSubmittedGiteaReview);
     for (const review of submittedReviews) {
-      activity.push({
-        id: `review:${review.id}`,
-        kind: "review",
-        url: review.html_url || `${params.prWebUrl}#pullrequestreview-${review.id}`,
-      });
+      activity.push(
+        giteaActivityItem({
+          id: `review:${review.id}`,
+          kind: "review",
+          url: review.html_url || `${params.prWebUrl}#pullrequestreview-${review.id}`,
+          createdAt: review.submitted_at || review.updated_at,
+          user: review.user,
+          viewerUsername: params.viewerUsername,
+        }),
+      );
     }
 
     const known = params.knownActivity();
@@ -828,11 +889,19 @@ export function createGiteaChangeRequestSource(
             `${params.repoPrefix}/pulls/${params.number}/reviews/${review.id}/comments`,
             z.array(giteaReviewCommentSchema),
           );
-          const items: ChangeRequestSnapshot["activity"] = inlineComments.map((comment) => ({
-            id: `inline:${comment.id}`,
-            kind: "inline comment",
-            url: comment.html_url || `${params.prWebUrl}#issuecomment-${comment.id}`,
-          }));
+          const items: ChangeRequestSnapshot["activity"] = [];
+          for (const comment of inlineComments) {
+            items.push(
+              giteaActivityItem({
+                id: `inline:${comment.id}`,
+                kind: "inline comment",
+                url: comment.html_url || `${params.prWebUrl}#issuecomment-${comment.id}`,
+                createdAt: comment.created_at,
+                user: comment.user,
+                viewerUsername: params.viewerUsername,
+              }),
+            );
+          }
           return { reviewId: review.id, count: review.comments_count, items };
         }),
       ),
@@ -859,8 +928,8 @@ export function createGiteaChangeRequestSource(
   async function readPullRequest(context: PerHostReadContext): Promise<ChangeRequestSnapshot> {
     const identity = parseGiteaPullRequestUrl(context.url);
     const { baseUrl, owner, repo, number } = identity;
-    const loginName = await resolveLogin(baseUrl);
-    const api = bindTeaApi(context, loginName);
+    const login = await resolveLogin(baseUrl);
+    const api = bindTeaApi(context, login.name);
     const repoPrefix = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
     const prEndpoint = `${repoPrefix}/pulls/${number}`;
 
@@ -896,6 +965,7 @@ export function createGiteaChangeRequestSource(
       number,
       prWebUrl,
       terminal: state !== "open",
+      viewerUsername: login.user,
       knownActivity: context.knownActivity,
       isObserved: context.isObserved,
     });

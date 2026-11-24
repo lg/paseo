@@ -17,7 +17,11 @@ import type {
 import type { ForgeService } from "../../services/forge-service.js";
 import type { TerminalManager } from "../../terminal/terminal-manager.js";
 import { isPaseoOwnedWorktreeCwd } from "../../utils/worktree.js";
-import type { WorkspaceArchiveContext } from "../workspace-registry.js";
+import {
+  hasUnacknowledgedSnoozeWake,
+  isPendingChangeRequestSnooze,
+  type WorkspaceArchiveContext,
+} from "../workspace-registry.js";
 import type { PluginWorktreeManagerRuntime } from "../plugins/runtime.js";
 
 export interface AutoArchiveArchiveOptions {
@@ -99,6 +103,15 @@ export async function archiveIfSafe(input: {
   }
 
   try {
+    const workspace = await options.getWorkspace?.(workspaceId);
+    if (
+      workspace &&
+      (isPendingChangeRequestSnooze(workspace.changeRequestSnooze) ||
+        hasUnacknowledgedSnoozeWake(workspace.changeRequestSnooze))
+    ) {
+      return;
+    }
+
     const autoArchivedChangeRequestUrl = await options.getAutoArchivedChangeRequestUrl(workspaceId);
     if (autoArchivedChangeRequestUrl === pullRequest.url) {
       return;

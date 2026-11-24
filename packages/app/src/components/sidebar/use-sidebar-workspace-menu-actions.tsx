@@ -16,6 +16,7 @@ import type { ShortcutKey } from "@/utils/format-shortcut";
 import { redirectIfArchivingActiveWorkspace } from "@/utils/sidebar-workspace-archive-redirect";
 import { useWorkspaceArchive } from "@/workspace/use-workspace-archive";
 import { useSidebarWorkspaceRename, WorkspaceRenameModal } from "@/workspace-rename";
+import type { WorkspaceSnoozeChangeRequestOption, WorkspaceSnoozeChoice } from "@/workspace/snooze";
 import { useWorkspaceSnooze } from "@/workspace/use-workspace-snooze";
 
 export interface SidebarWorkspaceMenuActions {
@@ -33,7 +34,9 @@ export interface SidebarWorkspaceMenuActions {
   isPinned: boolean;
   onTogglePin?: () => void;
   /** Only for a done, unpinned workspace on a host that can snooze. */
-  onSnooze?: (until: Date) => void;
+  onSnooze?: (choice: WorkspaceSnoozeChoice) => void;
+  /** Open PR/MR that this workspace can snooze on until it updates. */
+  snoozeChangeRequest?: WorkspaceSnoozeChangeRequestOption | null;
 }
 
 interface UseSidebarWorkspaceMenuActionsInput {
@@ -136,14 +139,28 @@ export function useSidebarWorkspaceMenuActions({
   }, [onToggleWorkspacePin, workspace]);
 
   const supportsSnooze = useHostFeature(workspace.serverId, "workspaceSnooze");
+  const supportsSnoozeChangeRequest = useHostFeature(
+    workspace.serverId,
+    "workspaceSnoozeChangeRequest",
+  );
   const snooze = useWorkspaceSnooze();
   const canSnooze =
     supportsSnooze && workspace.statusBucket === "done" && workspace.pinnedAt == null;
+  const snoozeChangeRequest = useMemo<WorkspaceSnoozeChangeRequestOption | null>(() => {
+    if (!canSnooze || !supportsSnoozeChangeRequest || workspace.prHint?.state !== "open") {
+      return null;
+    }
+    return {
+      url: workspace.prHint.url,
+      number: workspace.prHint.number,
+      forge: workspace.prHint.forge,
+    };
+  }, [canSnooze, supportsSnoozeChangeRequest, workspace.prHint]);
   const handleSnooze = useCallback(
-    (until: Date) => {
+    (choice: WorkspaceSnoozeChoice) => {
       const { serverId, workspaceId, workspaceKey } = workspace;
       void collapseSidebarRow(workspaceKey, "scheduled").then(() =>
-        snooze({ serverId, workspaceId }, until, () => restoreSidebarRow(workspaceKey)),
+        snooze({ serverId, workspaceId }, choice, () => restoreSidebarRow(workspaceKey)),
       );
     },
     [snooze, workspace],
@@ -182,11 +199,13 @@ export function useSidebarWorkspaceMenuActions({
       isPinned: workspace.pinnedAt != null,
       onTogglePin: onToggleWorkspacePin ? handleTogglePin : undefined,
       onSnooze: canSnooze ? handleSnooze : undefined,
+      snoozeChangeRequest,
     }),
     [
       archiveShortcutKeys,
       canSnooze,
       handleSnooze,
+      snoozeChangeRequest,
       canCopyBranchName,
       canMarkUnread,
       handleArchive,

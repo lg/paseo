@@ -31,15 +31,33 @@ export type SidebarScheduledItem<TWorkspace> =
   | { kind: "snooze"; workspace: TWorkspace };
 
 /**
- * Everything the Scheduled drawer lists: active schedules and snoozed workspaces in one line,
- * soonest first, then the paused schedules.
+ * Everything the Scheduled drawer lists: active schedules and timed snoozed workspaces in one line
+ * soonest first, then indefinite PR-waiting snoozes, then the paused schedules.
  */
-export function listScheduledItemsForSidebar<TWorkspace extends { snoozedUntil: string | null }>(
+export function listScheduledItemsForSidebar<
+  TWorkspace extends {
+    snoozedUntil: string | null;
+    changeRequestSnooze?: { wokeAt?: string | null } | null;
+  },
+>(
   schedules: readonly AggregatedSchedule[],
   snoozed: readonly TWorkspace[],
   now: Date,
 ): SidebarScheduledItem<TWorkspace>[] {
   const listed = listScheduledForSidebar(schedules, now);
+  const timedSnoozed: Array<{ item: SidebarScheduledItem<TWorkspace>; at: number }> = [];
+  const waitingSnoozed: SidebarScheduledItem<TWorkspace>[] = [];
+  for (const workspace of snoozed) {
+    const isWaitingOnPr = Boolean(
+      workspace.changeRequestSnooze && !workspace.changeRequestSnooze.wokeAt,
+    );
+    const at = isWaitingOnPr ? Number.NaN : Date.parse(workspace.snoozedUntil ?? "");
+    if (Number.isFinite(at)) {
+      timedSnoozed.push({ item: { kind: "snooze" as const, workspace }, at });
+    } else {
+      waitingSnoozed.push({ kind: "snooze" as const, workspace });
+    }
+  }
   const timed = [
     ...listed
       .filter((schedule) => schedule.status !== "paused")
@@ -47,13 +65,11 @@ export function listScheduledItemsForSidebar<TWorkspace extends { snoozedUntil: 
         item: { kind: "schedule" as const, schedule },
         at: nextRunTime(schedule),
       })),
-    ...snoozed.map((workspace) => ({
-      item: { kind: "snooze" as const, workspace },
-      at: Date.parse(workspace.snoozedUntil ?? ""),
-    })),
+    ...timedSnoozed,
   ].sort((left, right) => left.at - right.at);
   return [
     ...timed.map(({ item }) => item),
+    ...waitingSnoozed,
     ...listed
       .filter((schedule) => schedule.status === "paused")
       .map((schedule) => ({ kind: "schedule" as const, schedule })),

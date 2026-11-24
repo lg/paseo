@@ -59,6 +59,7 @@ const gitLabWatchNoteAuthorSchema = z
   .object({
     username: z.string().optional(),
     name: z.string().optional(),
+    bot: z.boolean().optional(),
   })
   .passthrough();
 
@@ -69,7 +70,14 @@ const gitLabWatchNoteSchema = z
     system: z.boolean().optional(),
     type: z.string().nullable().optional(),
     position: z.unknown().nullable().optional(),
+    created_at: z.string().nullable().optional(),
     author: gitLabWatchNoteAuthorSchema.nullable().optional(),
+  })
+  .passthrough();
+
+const gitLabViewerSchema = z
+  .object({
+    username: z.string().optional(),
   })
   .passthrough();
 
@@ -267,7 +275,27 @@ interface ParsedApprovalNote {
   id: string;
   action: ApprovalNoteAction;
   actor: string | null;
+  author: z.infer<typeof gitLabWatchNoteAuthorSchema> | null | undefined;
+  createdAt?: string;
   url: string;
+}
+
+function classifyGitLabApprovalAction(body: string): ApprovalNoteAction | null {
+  if (body === "approved this merge request" || body.startsWith("approved this merge request")) {
+    return "approved";
+  }
+  if (
+    body === "unapproved this merge request" ||
+    body.startsWith("unapproved this merge request") ||
+    body.startsWith("removed approval") ||
+    body.startsWith("revoked approval")
+  ) {
+    return "unapproved";
+  }
+  if (body.startsWith("reset approvals")) {
+    return "reset";
+  }
+  return null;
 }
 
 function parseGitLabApprovalNote(
@@ -276,28 +304,17 @@ function parseGitLabApprovalNote(
 ): ParsedApprovalNote | null {
   if (note.system !== true) return null;
   const body = note.body?.trim().toLowerCase() ?? "";
-  if (!body) return null;
-
-  let action: ApprovalNoteAction | null = null;
-  if (body === "approved this merge request" || body.startsWith("approved this merge request")) {
-    action = "approved";
-  } else if (
-    body === "unapproved this merge request" ||
-    body.startsWith("unapproved this merge request") ||
-    body.startsWith("removed approval") ||
-    body.startsWith("revoked approval")
-  ) {
-    action = "unapproved";
-  } else if (body.startsWith("reset approvals")) {
-    action = "reset";
-  }
+  const action = body ? classifyGitLabApprovalAction(body) : null;
   if (!action) return null;
 
   const actor = note.author?.username?.trim() || note.author?.name?.trim() || null;
+  const createdAt = note.created_at?.trim() || undefined;
   return {
     id: `approval-note:${note.id}`,
     action,
     actor,
+    author: note.author,
+    ...(createdAt ? { createdAt } : {}),
     url: `${mrWebUrl}#note_${note.id}`,
   };
 }
@@ -343,9 +360,38 @@ interface ParsedDiscussionItems {
   approvalNotes: ParsedApprovalNote[];
 }
 
+function isGitLabBotAuthor(
+  author: z.infer<typeof gitLabWatchNoteAuthorSchema> | null | undefined,
+): boolean {
+  const username = author?.username?.trim() || author?.name?.trim();
+  return (
+    author?.bot === true ||
+    (typeof username === "string" &&
+      (username.toLowerCase().endsWith("[bot]") ||
+        /^(?:project|group)_\d+_bot(?:_[0-9a-f]+)?$/i.test(username)))
+  );
+}
+
+function gitLabNoteActor(
+  author: z.infer<typeof gitLabWatchNoteAuthorSchema> | null | undefined,
+  viewerUsername: string | null,
+): {
+  isBot?: boolean;
+  isViewer?: boolean;
+} {
+  const isBot = isGitLabBotAuthor(author);
+  const username = author?.username?.trim().toLowerCase();
+  const isViewer = Boolean(viewerUsername && username && username === viewerUsername);
+  return {
+    ...(isBot ? { isBot: true } : {}),
+    ...(isViewer ? { isViewer: true } : {}),
+  };
+}
+
 function parseDiscussionItems(
   discussions: GitLabWatchDiscussion[],
   mrWebUrl: string,
+  viewerUsername: string | null,
 ): ParsedDiscussionItems {
   const humanActivity: ChangeRequestSnapshot["activity"] = [];
   const approvalNotes: ParsedApprovalNote[] = [];
@@ -358,15 +404,29 @@ function parseDiscussionItems(
         continue;
       }
       const isInline = note.position != null || note.type === "DiffNote";
+      const createdAt = note.created_at?.trim() || undefined;
       humanActivity.push({
         id: isInline ? `inline:${note.id}` : `comment:${note.id}`,
         kind: isInline ? "inline comment" : "comment",
         url: `${mrWebUrl}#note_${note.id}`,
+        ...(createdAt ? { createdAt } : {}),
+        ...gitLabNoteActor(note.author, viewerUsername),
       });
     }
   }
 
   return { humanActivity, approvalNotes };
+}
+
+function discussionsHaveNonBotAuthor(discussions: GitLabWatchDiscussion[]): boolean {
+  for (const discussion of discussions) {
+    for (const note of discussion.notes) {
+      if (!note.author?.username?.trim() || isGitLabBotAuthor(note.author)) continue;
+      if (note.system !== true) return true;
+      if (parseGitLabApprovalNote(note, "https://gitlab.invalid") !== null) return true;
+    }
+  }
+  return false;
 }
 
 function resolvePipelineProjectId(
@@ -441,6 +501,8 @@ export function createGitLabChangeRequestSource(
   options: CreateGitLabChangeRequestSourceOptions,
 ): ChangeRequestSource & { dispose(): void } {
   const now = options.now ?? Date.now;
+  const viewerUsernameCache = new Map<string, { username: string | null; expiresAt: number }>();
+  const VIEWER_LOOKUP_FAILURE_TTL_MS = 5 * 60_000;
 
   async function readConfig(
     host: string,
@@ -778,6 +840,37 @@ export function createGitLabChangeRequestSource(
     }
   }
 
+  async function readOptionalViewerUsername(params: {
+    host: string;
+    poll: PerHostReadContext;
+  }): Promise<string | null> {
+    const cached = viewerUsernameCache.get(params.host);
+    if (cached && cached.expiresAt > now()) {
+      return cached.username;
+    }
+    try {
+      const { data } = await apiGet({
+        host: params.host,
+        endpoint: "user",
+        schema: gitLabViewerSchema,
+        poll: params.poll,
+      });
+      const username = data.username?.trim().toLowerCase() || null;
+      viewerUsernameCache.set(params.host, {
+        username,
+        expiresAt: username ? Number.POSITIVE_INFINITY : now() + VIEWER_LOOKUP_FAILURE_TTL_MS,
+      });
+      return username;
+    } catch (error) {
+      if (error instanceof ChangeRequestRateLimitError) throw error;
+      viewerUsernameCache.set(params.host, {
+        username: null,
+        expiresAt: now() + VIEWER_LOOKUP_FAILURE_TTL_MS,
+      });
+      return null;
+    }
+  }
+
   async function readOptionalApprovalCount(params: {
     host: string;
     endpoint: string;
@@ -858,9 +951,14 @@ export function createGitLabChangeRequestSource(
       throw new Error("Change request observation ended");
     }
 
+    const viewerUsername = discussionsHaveNonBotAuthor(discussionsResult.items)
+      ? await readOptionalViewerUsername({ host, poll: context })
+      : null;
+
     const { humanActivity, approvalNotes } = parseDiscussionItems(
       discussionsResult.items,
       mr.web_url,
+      viewerUsername,
     );
     const known = context.knownActivity();
     const hasNewApprovalNote =
@@ -876,15 +974,18 @@ export function createGitLabChangeRequestSource(
         })
       : null;
 
-    const activity: ChangeRequestSnapshot["activity"] = [
-      ...humanActivity,
-      ...approvalNotes.map((note) => ({
+    const activity: ChangeRequestSnapshot["activity"] = [...humanActivity];
+    for (const note of approvalNotes) {
+      activity.push({
         id: note.id,
-        kind: "approval" as const,
+        kind: "approval",
+        approvalAction: note.action,
         url: note.url,
         message: formatApprovalNoteMessage(note, approvalCount),
-      })),
-    ];
+        ...(note.createdAt ? { createdAt: note.createdAt } : {}),
+        ...gitLabNoteActor(note.author, viewerUsername),
+      });
+    }
 
     return {
       state: mapGitLabMrState(mr),
@@ -911,6 +1012,7 @@ export function createGitLabChangeRequestSource(
       return poller.observe(url, callbacks);
     },
     dispose() {
+      viewerUsernameCache.clear();
       poller.dispose();
     },
   };

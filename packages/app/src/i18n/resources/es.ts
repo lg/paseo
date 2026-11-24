@@ -1209,6 +1209,12 @@ export const es: TranslationResources = {
     wakeNow: "Reactivar ahora",
     changeTime: "Cambiar hora",
     failed: "No se pudo posponer el espacio de trabajo",
+    untilPrUpdates: "Hasta que se actualice el PR",
+    untilPrUpdates_mr: "Hasta que se actualice el MR",
+    waitingOnPr: "Esperando el PR",
+    waitingOnPr_mr: "Esperando el MR",
+    onPrUpdate: "Actualización de PR",
+    onPrUpdate_mr: "Actualización de MR",
     presets: {
       inOneHour: "En 1 hora",
       thisEvening: "Esta tarde",

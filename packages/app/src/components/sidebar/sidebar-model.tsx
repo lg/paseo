@@ -106,10 +106,16 @@ export function SidebarModelProvider({
     () =>
       [...filteredWorkspaceEntriesByKey.values()]
         .filter((workspace) => isWorkspaceSnoozed(workspace, snoozeNow))
-        .sort(
-          (left, right) =>
-            Date.parse(left.snoozedUntil ?? "") - Date.parse(right.snoozedUntil ?? ""),
-        ),
+        .sort((left, right) => {
+          const leftAt = left.snoozedUntil
+            ? Date.parse(left.snoozedUntil)
+            : Number.POSITIVE_INFINITY;
+          const rightAt = right.snoozedUntil
+            ? Date.parse(right.snoozedUntil)
+            : Number.POSITIVE_INFINITY;
+          if (leftAt !== rightAt) return leftAt - rightAt;
+          return left.name.localeCompare(right.name);
+        }),
     [filteredWorkspaceEntriesByKey, snoozeNow],
   );
   const projectionInput = useMemo(

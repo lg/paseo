@@ -2,11 +2,23 @@ import { useCallback, useMemo, useState, type ReactElement } from "react";
 import { Text } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { AlarmClock, CalendarClock, Moon, Sun, Sunrise } from "lucide-react-native";
-import { MenuItem, MenuSubTrigger, type MenuPageDefinition } from "@/components/ui/menu";
+import { AlarmClock, CalendarClock, GitPullRequest, Moon, Sun, Sunrise } from "lucide-react-native";
+import {
+  MenuItem,
+  MenuSeparator,
+  MenuSubTrigger,
+  type MenuPageDefinition,
+} from "@/components/ui/menu";
+import { getForgePresentation, normalizeForge } from "@/git/forge";
 import { formatScheduledRunTime } from "@/schedules/sidebar-scheduled";
 import type { Theme } from "@/styles/theme";
-import { buildSnoozePresets, type SnoozePreset, type SnoozePresetKey } from "@/workspace/snooze";
+import {
+  buildSnoozePresets,
+  type SnoozePreset,
+  type SnoozePresetKey,
+  type WorkspaceSnoozeChangeRequestOption,
+  type WorkspaceSnoozeChoice,
+} from "@/workspace/snooze";
 
 export const WORKSPACE_SNOOZE_PAGE_ID = "workspace-snooze";
 
@@ -16,6 +28,7 @@ const ThemedSun = withUnistyles(Sun);
 const ThemedMoon = withUnistyles(Moon);
 const ThemedSunrise = withUnistyles(Sunrise);
 const ThemedCalendarClock = withUnistyles(CalendarClock);
+const ThemedGitPullRequest = withUnistyles(GitPullRequest);
 const mutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
 const PRESET_ICONS: Record<SnoozePresetKey, ReactElement> = {
@@ -35,10 +48,12 @@ const PRESET_LABEL_KEYS = {
 } as const satisfies Record<SnoozePresetKey, string>;
 
 const snoozeLeadingIcon = <ThemedAlarmClock size={14} uniProps={mutedColorMapping} />;
+const prLeadingIcon = <ThemedGitPullRequest size={14} uniProps={mutedColorMapping} />;
 
-/** The page `SnoozeMenuSubTrigger` opens: the snooze times. Empty when there is nothing to snooze. */
+/** The page `SnoozeMenuSubTrigger` opens: PR updates (when open) and snooze times. */
 export function useWorkspaceSnoozeMenuPages(
-  onSnooze: ((until: Date) => void) | undefined,
+  onSnooze: ((choice: WorkspaceSnoozeChoice) => void) | undefined,
+  changeRequest?: WorkspaceSnoozeChangeRequestOption | null,
 ): readonly MenuPageDefinition[] {
   const { t } = useTranslation();
   return useMemo(() => {
@@ -47,10 +62,10 @@ export function useWorkspaceSnoozeMenuPages(
       {
         id: WORKSPACE_SNOOZE_PAGE_ID,
         title: t("workspaceSnooze.title"),
-        content: <SnoozePresetRows onSnooze={onSnooze} />,
+        content: <SnoozePresetRows onSnooze={onSnooze} changeRequest={changeRequest ?? null} />,
       },
     ];
-  }, [onSnooze, t]);
+  }, [changeRequest, onSnooze, t]);
 }
 
 export function SnoozeMenuSubTrigger({ label, testID }: { label: string; testID: string }) {
@@ -62,15 +77,61 @@ export function SnoozeMenuSubTrigger({ label, testID }: { label: string; testID:
 }
 
 /** Times are worked out when the page opens, so "in 1 hour" means an hour from then. */
-function SnoozePresetRows({ onSnooze }: { onSnooze: (until: Date) => void }) {
+function SnoozePresetRows({
+  onSnooze,
+  changeRequest,
+}: {
+  onSnooze: (choice: WorkspaceSnoozeChoice) => void;
+  changeRequest: WorkspaceSnoozeChangeRequestOption | null;
+}) {
   const [now] = useState(() => new Date());
   const presets = useMemo(() => buildSnoozePresets(now), [now]);
   return (
     <>
+      {changeRequest ? (
+        <>
+          <SnoozeChangeRequestRow changeRequest={changeRequest} onSnooze={onSnooze} />
+          <MenuSeparator />
+        </>
+      ) : null}
       {presets.map((preset) => (
         <SnoozePresetRow key={preset.key} preset={preset} now={now} onSnooze={onSnooze} />
       ))}
     </>
+  );
+}
+
+function SnoozeChangeRequestRow({
+  changeRequest,
+  onSnooze,
+}: {
+  changeRequest: WorkspaceSnoozeChangeRequestOption;
+  onSnooze: (choice: WorkspaceSnoozeChoice) => void;
+}) {
+  const { t } = useTranslation();
+  const presentation = getForgePresentation(normalizeForge(changeRequest.forge));
+  const handleSelect = useCallback(
+    () => onSnooze({ changeRequestUrl: changeRequest.url }),
+    [changeRequest.url, onSnooze],
+  );
+  const trailing = useMemo(
+    () => (
+      <Text style={styles.time}>
+        {presentation.numberPrefix}
+        {changeRequest.number}
+      </Text>
+    ),
+    [changeRequest.number, presentation.numberPrefix],
+  );
+  return (
+    <MenuItem
+      leading={prLeadingIcon}
+      trailing={trailing}
+      onSelect={handleSelect}
+      testID="workspace-snooze-until-pr-update"
+    >
+      {t("workspaceSnooze.untilPrUpdates", { context: presentation.changeRequestContext })}
+    </MenuItem>
   );
 }
 
@@ -81,7 +142,7 @@ function SnoozePresetRow({
 }: {
   preset: SnoozePreset;
   now: Date;
-  onSnooze: (until: Date) => void;
+  onSnooze: (choice: WorkspaceSnoozeChoice) => void;
 }) {
   const { t } = useTranslation();
   const handleSelect = useCallback(() => onSnooze(preset.until), [onSnooze, preset.until]);

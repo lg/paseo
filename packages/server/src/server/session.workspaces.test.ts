@@ -657,6 +657,7 @@ function createSessionForWorkspaceTests(
   const session = asTestSession(
     new Session({
       workspaceRuntimeStore: options.workspaceRuntimeStore ?? createWorkspaceRuntimeStore(),
+      changeRequestRouter: options.changeRequestRouter,
       messageReceipts: createMessageReceiptsStub(),
       agentMessages: createAgentMessageDeliveryStub(),
       creationService: createTestCreationService(),
@@ -8649,12 +8650,13 @@ test("workspace.snooze.set.request snoozes, wakes now and is cleared by pinning"
     workspaceId: "ws-1",
     accepted: true,
     snoozedUntil: until,
+    changeRequestSnooze: null,
     error: null,
   });
   expect(workspaces.get("ws-1")?.snooze).toEqual({ until, notifiedAt: null });
   expect(findByType(emitted, "workspace_update")?.payload).toMatchObject({
     kind: "upsert",
-    workspace: { id: "ws-1", snoozedUntil: until },
+    workspace: { id: "ws-1", snoozedUntil: until, changeRequestSnooze: null },
   });
 
   emitted.length = 0;
@@ -8667,7 +8669,7 @@ test("workspace.snooze.set.request snoozes, wakes now and is cleared by pinning"
 
   const woken = workspaces.get("ws-1")?.snooze;
   expect(woken?.notifiedAt).toBe(woken?.until);
-  expect(Date.parse(woken?.until ?? "")).toBeLessThan(Date.parse(until));
+  expect(Date.parse(woken!.until)).toBeLessThan(Date.parse(until));
 
   await session.handleMessage({
     type: "workspace.snooze.set.request",
@@ -8701,6 +8703,238 @@ test("workspace.snooze.set.request rejects an invalid time", async () => {
   expect(findByType(emitted, "workspace.snooze.set.response")?.payload).toMatchObject({
     accepted: false,
     error: "Invalid snooze time",
+  });
+});
+
+test("workspace.snooze.set.request snoozes on changeRequestUrl, seeds runtime baseline, wakes, pins, and clears attention", async () => {
+  const emitted: SessionOutboundMessage[] = [];
+  const prUrl = "https://github.com/acme/repo/pull/5149";
+  const workspaceRuntimeStore = createWorkspaceRuntimeStore();
+  workspaceRuntimeStore.set({
+    cwd: REPO_CWD,
+    git: {
+      isGit: true,
+      currentBranch: "pr-branch",
+      remoteUrl: "https://github.com/acme/repo.git",
+      isPaseoOwnedWorktree: false,
+      isDirty: false,
+      aheadBehind: null,
+      aheadOfOrigin: 0,
+      behindOfOrigin: 0,
+      diffStat: null,
+      baseRef: "main",
+      mainRepoRoot: null,
+      worktreeRoot: REPO_CWD,
+    },
+    forge: {
+      forge: "github",
+      featuresEnabled: true,
+      pullRequest: {
+        number: 5149,
+        url: prUrl,
+        title: "External PR",
+        state: "open",
+        baseRefName: "main",
+        headRefName: "pr-branch",
+        headSha: "sha-initial",
+        isMerged: false,
+        checksStatus: "pending",
+        checks: [{ name: "ci", status: "pending", url: null }],
+        reviewDecision: null,
+      },
+      error: null,
+    },
+  });
+  const session = asTestSession(
+    createSessionForWorkspaceTests({
+      onMessage: (message) => emitted.push(message),
+      workspaceRuntimeStore,
+      changeRequestRouter: {
+        resolve: async (input) => {
+          if (input === "bad-url") throw new Error("Enter a supported change request URL.");
+          return { forge: "github", url: prUrl };
+        },
+        source: () => null,
+      },
+    }),
+  );
+  const project = createPersistedProjectRecord({
+    projectId: "proj-1",
+    rootPath: REPO_CWD,
+    kind: "git",
+    displayName: "acme/repo",
+    createdAt: "2026-03-01T12:00:00.000Z",
+    updatedAt: "2026-03-01T12:00:00.000Z",
+  });
+  const workspace = createPersistedWorkspaceRecord({
+    workspaceId: "ws-1",
+    projectId: project.projectId,
+    cwd: REPO_CWD,
+    kind: "local_checkout",
+    displayName: "pr-branch",
+    createdAt: "2026-03-01T12:00:00.000Z",
+    updatedAt: "2026-03-01T12:00:00.000Z",
+  });
+  const workspaces = new Map([[workspace.workspaceId, workspace]]);
+  session.projectRegistry.get = async (id: string) => (id === project.projectId ? project : null);
+  session.projectRegistry.list = async () => [project];
+  session.workspaceRegistry.get = async (id: string) => workspaces.get(id) ?? null;
+  session.workspaceRegistry.listAll = async () => Array.from(workspaces.values());
+  session.workspaceRegistry.listActive = async () => Array.from(workspaces.values());
+  session.workspaceRegistry.update = async (id, updater) => {
+    const existing = workspaces.get(id);
+    if (!existing) return null;
+    const updated = updater(existing);
+    workspaces.set(id, updated);
+    return updated;
+  };
+  await session.handleMessage({
+    type: "fetch_workspaces_request",
+    requestId: "sub-workspaces",
+    subscribe: { subscriptionId: "sub-workspaces" },
+  });
+
+  // Invalid URL returns an error response.
+  emitted.length = 0;
+  await session.handleMessage({
+    type: "workspace.snooze.set.request",
+    workspaceId: "ws-1",
+    until: null,
+    changeRequestUrl: "bad-url",
+    requestId: "req-pr-bad",
+  });
+  expect(findByType(emitted, "workspace.snooze.set.response")?.payload).toMatchObject({
+    requestId: "req-pr-bad",
+    accepted: false,
+    error: "Enter a supported change request URL.",
+  });
+
+  emitted.length = 0;
+  await session.handleMessage({
+    type: "workspace.snooze.set.request",
+    workspaceId: "ws-1",
+    until: null,
+    changeRequestUrl: prUrl,
+    requestId: "req-pr-snooze",
+  });
+
+  expect(findByType(emitted, "workspace.snooze.set.response")?.payload).toEqual({
+    requestId: "req-pr-snooze",
+    workspaceId: "ws-1",
+    accepted: true,
+    snoozedUntil: null,
+    changeRequestSnooze: {
+      url: prUrl,
+      wokeAt: null,
+      wakeReason: null,
+      requiresAttention: false,
+    },
+    error: null,
+  });
+  expect(workspaces.get("ws-1")?.changeRequestSnooze?.baseline).toMatchObject({
+    state: "open",
+    headSha: "sha-initial",
+    checksState: "pending",
+  });
+  expect(workspaces.get("ws-1")?.changeRequestSnooze?.seenActivity).toBeNull();
+
+  // Manually waking a pending PR snooze marks it woken without attention.
+  emitted.length = 0;
+  await session.handleMessage({
+    type: "workspace.snooze.set.request",
+    workspaceId: "ws-1",
+    until: null,
+    requestId: "req-pr-manual-wake",
+  });
+  expect(workspaces.get("ws-1")?.changeRequestSnooze?.wokeAt).toBeTruthy();
+  expect(workspaces.get("ws-1")?.changeRequestSnooze?.requiresAttention).toBe(false);
+
+  // Pinning clears a pending change-request snooze.
+  await session.handleMessage({
+    type: "workspace.snooze.set.request",
+    workspaceId: "ws-1",
+    until: null,
+    changeRequestUrl: prUrl,
+    requestId: "req-pr-snooze-2",
+  });
+  await session.handleMessage({
+    type: "workspace.pin.set.request",
+    workspaceId: "ws-1",
+    pinned: true,
+    requestId: "req-pr-pin",
+  });
+  expect(workspaces.get("ws-1")?.changeRequestSnooze).toBeNull();
+
+  // Simulate daemon waking the PR snooze into Ready to review (attention).
+  const wokeAt = "2026-03-02T15:00:00.000Z";
+  await session.workspaceRegistry.update("ws-1", (existing) => ({
+    ...existing,
+    changeRequestSnooze: {
+      forge: "github",
+      url: prUrl,
+      baseline: null,
+      seenActivity: [],
+      createdAt: "2026-03-01T12:00:00.000Z",
+      wokeAt,
+      wakeReason: "PR merged",
+      requiresAttention: true,
+      notifiedAt: wokeAt,
+    },
+  }));
+
+  emitted.length = 0;
+  await session.handleMessage({
+    type: "fetch_workspaces_request",
+    requestId: "fetch-woken",
+  });
+  const wokenEntry = findByType(emitted, "fetch_workspaces_response")?.payload.entries.find(
+    (entry) => entry.id === "ws-1",
+  );
+  expect(wokenEntry?.status).toBe("attention");
+  expect(wokenEntry?.statusEnteredAt).toBeTruthy();
+  expect(wokenEntry?.changeRequestSnooze).toMatchObject({
+    url: prUrl,
+    wokeAt,
+    wakeReason: "PR merged",
+    requiresAttention: true,
+  });
+
+  // Clearing workspace attention acknowledges the woken snooze and returns it to Done.
+  emitted.length = 0;
+  await session.handleMessage({
+    type: "workspace.clear_attention.request",
+    workspaceId: "ws-1",
+    requestId: "req-clear",
+  });
+  expect(findByType(emitted, "workspace.clear_attention.response")?.payload.success).toBe(true);
+  expect(findByType(emitted, "workspace_update")?.payload).toMatchObject({
+    kind: "upsert",
+    workspace: {
+      id: "ws-1",
+      status: "done",
+      changeRequestSnooze: { url: prUrl, wokeAt, requiresAttention: false },
+    },
+  });
+});
+
+test("workspace.snooze.set.request rejects changeRequestUrl when host has no changeRequestRouter", async () => {
+  const emitted: SessionOutboundMessage[] = [];
+  const session = asTestSession(
+    createSessionForWorkspaceTests({ onMessage: (message) => emitted.push(message) }),
+  );
+
+  await session.handleMessage({
+    type: "workspace.snooze.set.request",
+    workspaceId: "ws-1",
+    until: null,
+    changeRequestUrl: "https://github.com/acme/repo/pull/1",
+    requestId: "req-no-router",
+  });
+
+  expect(findByType(emitted, "workspace.snooze.set.response")?.payload).toMatchObject({
+    requestId: "req-no-router",
+    accepted: false,
+    error: "Change request snooze is not supported on this host",
   });
 });
 

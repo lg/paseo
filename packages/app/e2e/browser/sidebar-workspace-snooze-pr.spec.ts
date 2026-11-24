@@ -1,0 +1,90 @@
+import { execFileSync } from "node:child_process";
+import { expect, test } from "../support/fixtures";
+import { gotoAppShell } from "../support/helpers/app";
+import { createTempGithubRepo } from "../support/helpers/github-fixtures";
+import { getServerId } from "../support/helpers/server-id";
+import {
+  connectWorkspaceSetupClient,
+  openProjectViaDaemon,
+} from "../support/helpers/workspace-setup";
+
+test.describe("Sidebar PR snooze", () => {
+  test("snoozes an open PR workspace until merge and wakes it into Ready to review", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const seedClient = await connectWorkspaceSetupClient();
+    const repoFixture = await createTempGithubRepo({
+      category: "snooze-pr",
+      prs: [
+        {
+          title: "Fix stacked sheet sizing",
+          state: "open",
+          checks: [{ context: "ci", state: "success" }],
+        },
+      ],
+    });
+
+    try {
+      const pr = repoFixture.prs[0]!;
+      const workspace = await openProjectViaDaemon(seedClient, pr.localPath);
+      const key = `${getServerId()}:${workspace.id}`;
+
+      await page.setViewportSize({ width: 960, height: 640 });
+      await gotoAppShell(page);
+
+      const doneGroup = page.getByTestId("sidebar-status-group-rows-done");
+      const attentionGroup = page.getByTestId("sidebar-status-group-rows-attention");
+      const row = doneGroup.getByTestId(`sidebar-workspace-row-${key}`);
+      await expect(row).toBeVisible({ timeout: 30_000 });
+      await expect(row).toContainText("passed", { timeout: 20_000 });
+
+      await row.click({ button: "right" });
+      const snoozeTrigger = page.getByTestId(`sidebar-workspace-menu-snooze-${key}`);
+      await expect(snoozeTrigger).toBeVisible();
+      await snoozeTrigger.hover();
+
+      const untilPrItem = page.getByTestId("workspace-snooze-until-pr-update");
+      await expect(untilPrItem).toBeVisible();
+      await expect(untilPrItem).toContainText("Until PR updates");
+      await expect(untilPrItem).toContainText(`#${pr.number}`);
+
+      await untilPrItem.click();
+
+      // Workspace leaves Done and appears inside the Scheduled drawer.
+      await expect(doneGroup.getByTestId(`sidebar-workspace-row-${key}`)).toBeHidden({
+        timeout: 15_000,
+      });
+
+      const scheduledToggle = page.getByTestId("sidebar-status-group-scheduled");
+      await expect(scheduledToggle).toBeVisible();
+      await scheduledToggle.click();
+
+      const snoozedRow = page.getByTestId(`sidebar-snoozed-row-${key}`);
+      await expect(snoozedRow).toBeVisible({ timeout: 10_000 });
+      await expect(snoozedRow).toContainText("Waiting on PR");
+      await expect(snoozedRow).toContainText(`PR #${pr.number}`);
+
+      // Merge the PR in the local GitHub emulator.
+      execFileSync("gh", ["pr", "merge", String(pr.number), "--merge"], {
+        cwd: pr.localPath,
+        stdio: "pipe",
+      });
+
+      // The next change-request poll wakes the workspace into Ready to review at the top.
+      const wokenRow = attentionGroup.getByTestId(`sidebar-workspace-row-${key}`);
+      await expect(wokenRow).toBeVisible({ timeout: 45_000 });
+      await expect(snoozedRow).toBeHidden();
+
+      // Opening the workspace acknowledges the wake and moves it back to Done.
+      await wokenRow.click();
+      await expect(doneGroup.getByTestId(`sidebar-workspace-row-${key}`)).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(attentionGroup.getByTestId(`sidebar-workspace-row-${key}`)).toBeHidden();
+    } finally {
+      await repoFixture.cleanup().catch(() => undefined);
+      await seedClient.close().catch(() => undefined);
+    }
+  });
+});

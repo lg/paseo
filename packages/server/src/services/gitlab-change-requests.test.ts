@@ -293,6 +293,7 @@ describe("GitLab ChangeRequestSource polling", () => {
         {
           id: "approval-note:103",
           kind: "approval",
+          approvalAction: "approved",
           url: `${mrUrl}#note_103`,
           message: `Merge request approved by @alice (0/1 approvals): ${mrUrl}#note_103`,
         },
@@ -393,6 +394,7 @@ describe("GitLab ChangeRequestSource polling", () => {
       expect(snapshots[1]!.activity).toContainEqual({
         id: "approval-note:2",
         kind: "approval",
+        approvalAction: "unapproved",
         url: `${mrUrl}#note_2`,
         message: `Merge request approval removed by @carol (0/1 approvals): ${mrUrl}#note_2`,
       });
@@ -402,9 +404,110 @@ describe("GitLab ChangeRequestSource polling", () => {
       expect(snapshots[2]!.activity).toContainEqual({
         id: "approval-note:3",
         kind: "approval",
+        approvalAction: "reset",
         url: `${mrUrl}#note_3`,
         message: `Merge request approvals reset by @dev (0/1 approvals): ${mrUrl}#note_3`,
       });
+    } finally {
+      service.dispose?.();
+    }
+  });
+
+  it("populates isViewer, isBot, createdAt, and approvalAction on GitLab comments and approvals", async () => {
+    vi.useFakeTimers();
+    const mrUrl = "https://gitlab.com/org/repo/-/merge_requests/77";
+    const encoded = encodeURIComponent("org/repo");
+    const { runner } = createFakeGlabRunner((args) => {
+      const endpoint = args.at(-1) ?? "";
+      if (endpoint === "user") {
+        return httpJson({ username: "me" });
+      }
+      if (endpoint === `projects/${encoded}/merge_requests/77`) {
+        return httpJson({
+          iid: 77,
+          state: "opened",
+          sha: "sha-77",
+          web_url: mrUrl,
+          head_pipeline: null,
+        });
+      }
+      if (endpoint.startsWith(`projects/${encoded}/merge_requests/77/discussions`)) {
+        return httpJson(
+          [
+            {
+              id: "d1",
+              notes: [
+                {
+                  id: 1,
+                  system: false,
+                  body: "Self comment",
+                  created_at: "2026-11-20T06:00:00Z",
+                  author: { username: "me" },
+                },
+                {
+                  id: 2,
+                  system: false,
+                  body: "Bot comment",
+                  created_at: "2026-11-20T06:01:00Z",
+                  author: { username: "project_12_bot", bot: true },
+                },
+                {
+                  id: 3,
+                  system: true,
+                  body: "approved this merge request",
+                  created_at: "2026-11-20T06:02:00Z",
+                  author: { username: "project_12_bot", bot: true },
+                },
+              ],
+            },
+          ],
+          { "X-Next-Page": "" },
+        );
+      }
+      throw new Error(`Unexpected: ${endpoint}`);
+    });
+    const service = createGitLabService({
+      runner,
+      resolveGlabPath: async () => "glab",
+      watchPollMs: 10_000,
+    });
+    const snapshots: ChangeRequestSnapshot[] = [];
+    try {
+      service.changeRequests!.observe(mrUrl, {
+        async snapshot(s) {
+          snapshots.push(s);
+        },
+        error(err) {
+          throw err;
+        },
+      });
+      await vi.advanceTimersByTimeAsync(25);
+      expect(snapshots).toHaveLength(1);
+      expect(snapshots[0]!.activity).toEqual([
+        {
+          id: "comment:1",
+          kind: "comment",
+          url: `${mrUrl}#note_1`,
+          createdAt: "2026-11-20T06:00:00Z",
+          isViewer: true,
+        },
+        {
+          id: "comment:2",
+          kind: "comment",
+          url: `${mrUrl}#note_2`,
+          createdAt: "2026-11-20T06:01:00Z",
+          isBot: true,
+        },
+        {
+          id: "approval-note:3",
+          kind: "approval",
+          approvalAction: "approved",
+          url: `${mrUrl}#note_3`,
+          message: `Merge request approved by @project_12_bot: ${mrUrl}#note_3`,
+          createdAt: "2026-11-20T06:02:00Z",
+          isBot: true,
+        },
+      ]);
     } finally {
       service.dispose?.();
     }
