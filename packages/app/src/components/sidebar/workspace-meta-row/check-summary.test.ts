@@ -80,6 +80,35 @@ describe("selectCheckSummary", () => {
       selectCheckSummary(hint({ checks: checks("failure"), checksStatus: "success" })),
     ).toEqual({ state: "failed", completed: 1, total: 1 });
   });
+
+  it("hides the summary when a check requires action and nothing failed", () => {
+    expect(
+      selectCheckSummary(
+        hint({
+          checksStatus: "pending",
+          checks: [
+            { name: "CI / Build", status: "pending", traits: ["action_required"], url: null },
+            { name: "external/approval", status: "pending", url: null },
+            { name: "PR description", status: "success", url: null },
+          ],
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it("still reports failure when a check failed alongside action_required checks", () => {
+    expect(
+      selectCheckSummary(
+        hint({
+          checksStatus: "failure",
+          checks: [
+            { name: "CI / Build", status: "pending", traits: ["action_required"], url: null },
+            { name: "CI / Lint", status: "failure", url: null },
+          ],
+        }),
+      ),
+    ).toEqual({ state: "failed", completed: 2, total: 2 });
+  });
 });
 
 describe("toFilledQuarters", () => {

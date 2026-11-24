@@ -1,3 +1,4 @@
+import { classifyCheck } from "@/git/check-presentation";
 import { mapCheckStatus } from "@/git/pull-request-panel/check-status";
 import type { PrHint } from "@/git/pr-hint";
 
@@ -19,13 +20,19 @@ export interface CheckSummary {
  * user to open the hover card, and a ring still filling says "wait" — so the moment any
  * check fails the summary is "failed" and the fraction stops mattering.
  *
+ * When a check is held for external approval (`action_required`) and nothing has failed,
+ * the sidebar hides the CI indicator instead of showing a stuck "running" pill.
+ *
  * `checks` is the richer source and the only one that can produce a fraction. Forges that
  * report a summary without the individual checks fall back to `checksStatus`, which
  * degrades the ring to empty-or-full rather than dropping the indicator.
  */
 export function selectCheckSummary(hint: PrHint | null): CheckSummary | null {
   if (!hint) return null;
-  return summarizeChecks(hint.checks) ?? summarizeChecksStatus(hint.checksStatus);
+  if (hint.checks && hint.checks.length > 0) {
+    return summarizeChecks(hint.checks);
+  }
+  return summarizeChecksStatus(hint.checksStatus);
 }
 
 /** The pie has four pieces, so a run reports progress in quarters. */
@@ -41,19 +48,20 @@ export function toFilledQuarters(summary: CheckSummary): number {
   return Math.floor((summary.completed / summary.total) * PIE_PIECES) / PIE_PIECES;
 }
 
-function summarizeChecks(checks: PrHint["checks"]): CheckSummary | null {
-  if (!checks || checks.length === 0) return null;
-
+function summarizeChecks(checks: NonNullable<PrHint["checks"]>): CheckSummary | null {
   let completed = 0;
   let failed = false;
+  let hasActionRequired = false;
   for (const check of checks) {
     const status = mapCheckStatus(check.status);
     if (status === "failure") failed = true;
+    if (classifyCheck(check) === "actionRequired") hasActionRequired = true;
     if (status !== "pending") completed += 1;
   }
 
   const total = checks.length;
   if (failed) return { state: "failed", completed: total, total };
+  if (hasActionRequired) return null;
   if (completed === total) return { state: "passed", completed: total, total };
   return { state: "running", completed, total };
 }
