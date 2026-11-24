@@ -733,7 +733,7 @@ test("a scheduled heartbeat opens a separate turn without reopening the previous
     });
     expect(created.error).toBeNull();
     scheduleId = created.schedule!.id;
-    const running = page.getByTestId("workspace-status-indicator-running");
+    const running = page.getByRole("status", { name: "Working", exact: true });
     const tasks = page.getByRole("button", { name: "1 background task", exact: true });
     await expect(tasks).toBeVisible();
     await expect(running).toHaveCount(0);
