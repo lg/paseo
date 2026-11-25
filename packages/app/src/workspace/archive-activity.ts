@@ -15,6 +15,13 @@ export function archiveActivityColumns(days: number): number {
   return Math.ceil((days + 7) / 7);
 }
 
+/** The local Sunday that starts a `days`-day chart ending on `today`. */
+export function archiveActivityWindowStart(today: Date, days: number): Date {
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - days);
+  start.setDate(start.getDate() - start.getDay());
+  return start;
+}
+
 export type ArchiveActivityLevel = 0 | 1 | 2 | 3 | 4 | 5;
 
 function archiveActivityLevel(count: number): ArchiveActivityLevel {
@@ -67,8 +74,7 @@ export function buildArchiveActivity(
     days,
     Math.max(ARCHIVE_ACTIVITY_RANGES[0], firstDaysAgo + EMPTY_LEAD_DAYS),
   );
-  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - reach);
-  start.setDate(start.getDate() - start.getDay());
+  const start = archiveActivityWindowStart(today, reach);
   const end = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
 
   const counts = new Map<string, number>();
