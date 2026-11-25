@@ -588,6 +588,7 @@ interface ActivePrompt {
   lastPromptResponseWireSeq: number | null;
   crossedEndTurn: boolean;
   replyState: DeferredReplyState;
+  interimReplyId: string | null;
   deferred: DeferredTurnState | null;
 }
 
@@ -624,6 +625,8 @@ class AcpRuntime {
   private commandWaiter: (() => void) | null = null;
   private receivedInitialCommands = false;
   private messageSequence = 0;
+  private autonomousTurnSequence = 0;
+  private startingPrompt = false;
   /**
    * Fallback ids for streamed chunks that carry no `messageId`, one per
    * chunk kind. Consecutive chunks of a kind continue the same timeline
@@ -948,19 +951,24 @@ class AcpRuntime {
     }
     const active = this.activePrompt;
     if (active) {
-      if (active.deferred && active.wirePromptsInFlight === 0) {
-        // Wire session/prompt already resolved; finish the deferred turn without sending
-        // session/cancel so running background tools stay alive into the follow-up turn.
-        this.finishDeferredTurn(active, { type: "complete", terminalizeTools: false });
-      } else {
-        const retired = await this.interrupt();
-        if (retired) {
-          // Notify caller that the session closed before failing the replacement prompt.
-          this.options.onRetired?.();
-          throw new Error("ACP session retired after stopping deferred background work");
+      this.startingPrompt = true;
+      try {
+        if (active.deferred && active.wirePromptsInFlight === 0) {
+          // Wire session/prompt already resolved; finish the deferred turn without sending
+          // session/cancel so running background tools stay alive into the follow-up turn.
+          this.finishDeferredTurn(active, { type: "complete", terminalizeTools: false });
+        } else {
+          const retired = await this.interrupt();
+          if (retired) {
+            // Notify caller that the session closed before failing the replacement prompt.
+            this.options.onRetired?.();
+            throw new Error("ACP session retired after stopping deferred background work");
+          }
         }
+        await active.settled;
+      } finally {
+        this.startingPrompt = false;
       }
-      await active.settled;
       if (this.closing || this.processFailed || this.deferredRetirement) {
         throw new Error("ACP session is closed");
       }
@@ -1003,6 +1011,7 @@ class AcpRuntime {
       lastPromptResponseWireSeq: null,
       crossedEndTurn: false,
       replyState: "idle",
+      interimReplyId: null,
       deferred: null,
     };
     // The SDK dispatches notifications without awaiting them, so the prompt response can resolve
@@ -1606,6 +1615,7 @@ class AcpRuntime {
       );
       this.fallbackChunkIds.delete("user_message_chunk");
       if (update.content.type !== "text") return;
+      this.ensureAutonomousDeferredTurn();
       const id = this.resolveChunkId(update.sessionUpdate, update.messageId);
       const text = `${this.messages.get(id) ?? ""}${update.content.text}`;
       this.messages.set(id, text);
@@ -1621,7 +1631,7 @@ class AcpRuntime {
             : {}),
         },
       });
-      this.noteDeferredChunk(update.sessionUpdate, wireSeq);
+      this.noteDeferredChunk(update.sessionUpdate, id, wireSeq);
       return;
     }
     if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") {
@@ -1743,7 +1753,10 @@ class AcpRuntime {
     }
     if (update.sessionUpdate === "compaction_update") {
       if (update.status === "completed") this.pendingCompactions.delete(update.compactionId);
-      else this.pendingCompactions.add(update.compactionId);
+      else {
+        this.pendingCompactions.add(update.compactionId);
+        this.ensureAutonomousDeferredTurn();
+      }
       this.emit({
         type: "timeline.item",
         sessionId: this.options.boundarySessionId,
@@ -1829,11 +1842,7 @@ class AcpRuntime {
       this.canceledToolCallIds.delete(update.toolCallId);
     }
     const tool = this.toolCalls.get(update.toolCallId);
-    const current = tool?.presentation;
-    const wasOpenQualifying =
-      current !== undefined &&
-      this.liveOpenToolIds.has(current.id) &&
-      this.toolKeepsTurnOpen(current);
+    const wasOpenQualifying = this.isLiveQualifyingTool(tool?.presentation);
     const { source, presentation: snapshot } = this.presentToolCall(update);
     this.toolCalls.set(snapshot.id, { source, presentation: snapshot });
     const isOpen = snapshot.status === "pending" || snapshot.status === "in_progress";
@@ -1841,13 +1850,15 @@ class AcpRuntime {
       if (isOpen) this.liveOpenToolIds.add(snapshot.id);
       else this.liveOpenToolIds.delete(snapshot.id);
     }
+    const isOpenQualifying = this.isLiveQualifyingTool(snapshot);
+    if (!wasOpenQualifying && isOpenQualifying) {
+      this.ensureAutonomousDeferredTurn();
+    }
     this.emit({
       type: "timeline.item",
       sessionId: this.options.boundarySessionId,
       item: toolTimelineItem(snapshot),
     });
-    const isOpenQualifying =
-      this.liveOpenToolIds.has(snapshot.id) && this.toolKeepsTurnOpen(snapshot);
     this.noteDeferredToolTransition(wasOpenQualifying, isOpenQualifying, isOpen, snapshot, wireSeq);
   }
 
@@ -2021,6 +2032,7 @@ class AcpRuntime {
         }
         this.fallbackChunkIds.clear();
         active.lastPromptResponseWireSeq = null;
+        active.interimReplyId = null;
         const response = await this.call(
           this.connection.prompt({ sessionId: this.nativeSessionId, prompt }),
         );
@@ -2106,6 +2118,14 @@ class AcpRuntime {
     return defer.keepsTurnOpen ? defer.keepsTurnOpen(snapshot) : true;
   }
 
+  private isLiveQualifyingTool(snapshot: AcpToolCallSnapshot | undefined): boolean {
+    return (
+      snapshot !== undefined &&
+      this.liveOpenToolIds.has(snapshot.id) &&
+      this.toolKeepsTurnOpen(snapshot)
+    );
+  }
+
   private hasQualifyingOpenTools(): boolean {
     for (const id of this.liveOpenToolIds) {
       const snapshot = this.toolCalls.get(id)?.presentation;
@@ -2156,16 +2176,61 @@ class AcpRuntime {
     if (active.deferred) this.scheduleDeferredSettle();
   }
 
+  private ensureAutonomousDeferredTurn(): void {
+    if (
+      this.activePrompt ||
+      this.startingPrompt ||
+      this.replayWindow !== null ||
+      this.closing ||
+      this.processFailed ||
+      this.deferredRetirement ||
+      !this.options.options.acpOptions?.deferTurnOnRunningTools
+    ) {
+      return;
+    }
+    const turnId = `acp:autonomous:${++this.autonomousTurnSequence}`;
+    this.fallbackChunkIds.clear();
+    this.emit({
+      type: "session.turn",
+      sessionId: this.options.boundarySessionId,
+      turnId,
+      state: "started",
+    });
+    const activePrompt: ActivePrompt = {
+      turnId,
+      settled: Promise.resolve(),
+      cancelling: false,
+      wirePromptsInFlight: 0,
+      wirePromptLane: Promise.resolve(),
+      lastPromptResponseWireSeq: 0,
+      crossedEndTurn: true,
+      replyState: "idle",
+      interimReplyId: null,
+      deferred: null,
+    };
+    this.activePrompt = activePrompt;
+    const settled = this.settleDeferredPrompt(activePrompt).finally(() => {
+      if (this.activePrompt?.turnId === turnId) this.activePrompt = null;
+    });
+    activePrompt.settled = settled;
+  }
+
   private noteDeferredChunk(
     kind: "agent_message_chunk" | "agent_thought_chunk",
+    messageId: string,
     wireSeq: number,
   ): void {
     const active = this.activePrompt;
     if (!active || !this.isPostWirePrompt(active, wireSeq)) return;
     if (kind === "agent_message_chunk") {
-      // Interim progress text sent while qualifying background tools are still running
-      // cannot settle the turn before those tools finish.
-      if (!this.hasQualifyingOpenTools()) active.replyState = "open";
+      // Interim progress text that starts while qualifying background tools are still running
+      // cannot settle the turn, even if its remaining chunks finish after those tools complete.
+      if (this.hasQualifyingOpenTools()) {
+        active.interimReplyId = messageId;
+      } else if (active.interimReplyId !== messageId) {
+        active.interimReplyId = null;
+        active.replyState = "open";
+      }
     } else if (active.replyState !== "open") {
       active.replyState = "idle";
     }
@@ -2174,7 +2239,13 @@ class AcpRuntime {
 
   private noteDeferredUsageUpdate(wireSeq: number): void {
     const active = this.activePrompt;
-    if (!active || !this.isPostWirePrompt(active, wireSeq) || active.replyState !== "open") return;
+    if (!active || !this.isPostWirePrompt(active, wireSeq)) return;
+    if (active.replyState !== "open") {
+      // A usage_update closes the interim reply step; clear its id so a later post-tool reply
+      // reusing the anonymous fallback chunk id can settle normally.
+      if (!this.hasQualifyingOpenTools()) active.interimReplyId = null;
+      return;
+    }
     active.replyState = this.hasQualifyingOpenTools() ? "idle" : "settled";
     if (active.deferred) this.scheduleDeferredSettle();
   }

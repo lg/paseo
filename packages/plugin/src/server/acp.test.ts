@@ -6929,6 +6929,452 @@ describe("deferTurnOnRunningTools", () => {
     });
     await connection.close();
   });
+
+  it("does not settle early when a background tool finishes mid-stream during an interim reply", async () => {
+    const { connector, instances } = connectorHarness({
+      handleRequest(instance, request) {
+        if (request.method !== "session/prompt") return false;
+        instance.notify("session/update", {
+          sessionId: "connector-session",
+          update: {
+            sessionUpdate: "tool_call",
+            toolCallId: "bg-mid",
+            name: "run_command",
+            title: "Land run",
+            status: "in_progress",
+          },
+        });
+        instance.respond(request, { stopReason: "end_turn" });
+        return true;
+      },
+    });
+    const registration = runAcpProvider({
+      id: "deferred-midstream-interim",
+      label: "Deferred Midstream Interim",
+      connector,
+      acpOptions: {
+        deferTurnOnRunningTools: {
+          settleDelayMs: 30,
+          quietLimitMs: 1_500,
+        },
+      },
+    });
+    const connection = await registration.connect({
+      versions: [1],
+      capabilities: ["prompt.message"],
+    });
+    const events: ProviderEvent[] = [];
+    connection.onEvent((event) => events.push(event));
+    try {
+      await connection.send(openInput());
+      await waitForEvent(events, (event) => event.type === "session.ready");
+      await connection.send({
+        type: "session.prompt",
+        sessionId: "session-1",
+        prompt: {
+          clientMessageId: "midstream-turn",
+          delivery: "auto",
+          input: { type: "message", content: [{ type: "text", text: "run land" }] },
+        },
+      });
+      await waitForEvent(
+        events,
+        (event) =>
+          event.type === "timeline.item" &&
+          event.item.type === "tool_call" &&
+          event.item.id === "bg-mid",
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      // Interim reply starts while bg-mid is running, bg-mid completes mid-stream,
+      // and the remaining chunk + usage_update of that interim reply arrive.
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: textChunk("Hit a flake during unit tests. "),
+      });
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: { sessionUpdate: "tool_call_update", toolCallId: "bg-mid", status: "completed" },
+      });
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: textChunk("I will check once this run exits."),
+      });
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: { sessionUpdate: "usage_update", used: 300, size: 1000 },
+      });
+
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      expect(
+        events.some(
+          (event) =>
+            event.type === "session.turn" &&
+            event.turnId === "acp:midstream-turn" &&
+            event.state !== "started",
+        ),
+      ).toBe(false);
+
+      // Post-tool reply + usage_update now settle the turn promptly.
+      const startedAt = Date.now();
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: textChunk("Fixed the flake and landed."),
+      });
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: { sessionUpdate: "usage_update", used: 380, size: 1000 },
+      });
+      await waitForEvent(
+        events,
+        (event) =>
+          event.type === "session.turn" &&
+          event.turnId === "acp:midstream-turn" &&
+          event.state === "completed",
+        400,
+      );
+      expect(Date.now() - startedAt).toBeLessThan(400);
+    } finally {
+      await connection.close();
+    }
+  });
+
+  it("reopens an autonomous deferred turn when live work arrives after the previous turn settled", async () => {
+    const { connector, instances } = connectorHarness({
+      handleRequest(instance, request) {
+        if (request.method !== "session/prompt") return false;
+        instance.notify("session/update", {
+          sessionId: "connector-session",
+          update: {
+            sessionUpdate: "tool_call",
+            toolCallId: "bg-1",
+            name: "run_command",
+            title: "Initial run",
+            status: "in_progress",
+          },
+        });
+        instance.respond(request, { stopReason: "end_turn" });
+        return true;
+      },
+    });
+    const registration = runAcpProvider({
+      id: "deferred-autonomous-reopen",
+      label: "Deferred Autonomous Reopen",
+      connector,
+      acpOptions: {
+        deferTurnOnRunningTools: {
+          settleDelayMs: 30,
+          quietLimitMs: 1_500,
+          keepsTurnOpen(toolCall) {
+            const input = toolCall.input;
+            if (typeof input === "object" && input !== null && !Array.isArray(input)) {
+              return input.IsDaemon !== true;
+            }
+            return true;
+          },
+        },
+      },
+    });
+    const connection = await registration.connect({
+      versions: [1],
+      capabilities: ["prompt.message"],
+    });
+    const events: ProviderEvent[] = [];
+    connection.onEvent((event) => events.push(event));
+    try {
+      await connection.send(openInput());
+      await waitForEvent(events, (event) => event.type === "session.ready");
+      await connection.send({
+        type: "session.prompt",
+        sessionId: "session-1",
+        prompt: {
+          clientMessageId: "first-turn",
+          delivery: "auto",
+          input: { type: "message", content: [{ type: "text", text: "run checks" }] },
+        },
+      });
+      await waitForEvent(
+        events,
+        (event) =>
+          event.type === "timeline.item" &&
+          event.item.type === "tool_call" &&
+          event.item.id === "bg-1",
+      );
+
+      // First turn settles cleanly.
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: { sessionUpdate: "tool_call_update", toolCallId: "bg-1", status: "completed" },
+      });
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: textChunk("Interim update before wakeup."),
+      });
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: { sessionUpdate: "usage_update", used: 200, size: 1000 },
+      });
+      await waitForEvent(
+        events,
+        (event) =>
+          event.type === "session.turn" &&
+          event.turnId === "acp:first-turn" &&
+          event.state === "completed",
+      );
+
+      // Excluded daemon tools and late updates on completed tools while idle must not reopen a turn.
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: "daemon-idle",
+          name: "run_command",
+          title: "Dev server",
+          status: "in_progress",
+          rawInput: { CommandLine: "bun run dev", IsDaemon: true },
+        },
+      });
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId: "bg-1",
+          status: "completed",
+          rawOutput: { output: "late log flush" },
+        },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect(
+        events.filter(
+          (event) => event.type === "session.turn" && event.turnId !== "acp:first-turn",
+        ),
+      ).toEqual([]);
+
+      // Agent wakes up autonomously and launches a new qualifying background tool.
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: "bg-2",
+          name: "run_command",
+          title: "Restarted land",
+          status: "in_progress",
+          rawInput: { CommandLine: "bun .lg/cli.ts land" },
+        },
+      });
+      const autoStart = await waitForEvent(
+        events,
+        (event): event is Extract<ProviderEvent, { type: "session.turn" }> =>
+          event.type === "session.turn" &&
+          event.turnId !== "acp:first-turn" &&
+          event.state === "started",
+      );
+      const startIndex = events.indexOf(autoStart);
+      const toolIndex = events.findIndex(
+        (event) =>
+          event.type === "timeline.item" &&
+          event.item.type === "tool_call" &&
+          event.item.id === "bg-2",
+      );
+      expect(toolIndex).toBeGreaterThan(startIndex);
+
+      // Interim reply while bg-2 is running must not close the autonomous turn.
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: textChunk("Restarted land. I will update you when it finishes."),
+      });
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: { sessionUpdate: "usage_update", used: 260, size: 1000 },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(
+        events.some(
+          (event) =>
+            event.type === "session.turn" &&
+            event.turnId === autoStart.turnId &&
+            event.state !== "started",
+        ),
+      ).toBe(false);
+
+      // Completing bg-2 + final reply + usage_update settles the autonomous turn.
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: { sessionUpdate: "tool_call_update", toolCallId: "bg-2", status: "completed" },
+      });
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: textChunk("Landed on origin/lg."),
+      });
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: { sessionUpdate: "usage_update", used: 320, size: 1000 },
+      });
+      await waitForEvent(
+        events,
+        (event) =>
+          event.type === "session.turn" &&
+          event.turnId === autoStart.turnId &&
+          event.state === "completed",
+      );
+    } finally {
+      await connection.close();
+    }
+  });
+
+  it("preserves running tools from an autonomous deferred turn across a follow-up prompt without cancel", async () => {
+    let promptCount = 0;
+    let cancelCount = 0;
+    const { connector, instances } = connectorHarness({
+      handleMessage(_instance, message) {
+        if ("method" in message && message.method === "session/cancel") {
+          cancelCount += 1;
+          return true;
+        }
+        return false;
+      },
+      handleRequest(instance, request) {
+        if (request.method !== "session/prompt") return false;
+        promptCount += 1;
+        if (promptCount === 2) {
+          instance.notify("session/update", {
+            sessionId: "connector-session",
+            update: textChunk("Still running in the background."),
+          });
+        }
+        instance.respond(request, { stopReason: "end_turn" });
+        return true;
+      },
+    });
+    const registration = runAcpProvider({
+      id: "deferred-autonomous-followup",
+      label: "Deferred Autonomous Followup",
+      connector,
+      acpOptions: {
+        deferTurnOnRunningTools: {
+          settleDelayMs: 30,
+          quietLimitMs: 1_500,
+        },
+      },
+    });
+    const connection = await registration.connect({
+      versions: [1],
+      capabilities: ["prompt.message"],
+    });
+    const events: ProviderEvent[] = [];
+    connection.onEvent((event) => events.push(event));
+    try {
+      await connection.send(openInput());
+      await waitForEvent(events, (event) => event.type === "session.ready");
+      await connection.send({
+        type: "session.prompt",
+        sessionId: "session-1",
+        prompt: {
+          clientMessageId: "seed-turn",
+          delivery: "auto",
+          input: { type: "message", content: [{ type: "text", text: "schedule check" }] },
+        },
+      });
+      await waitForEvent(
+        events,
+        (event) =>
+          event.type === "session.turn" &&
+          event.turnId === "acp:seed-turn" &&
+          event.state === "completed",
+      );
+
+      // Autonomous wakeup starts with thinking, then launches a background tool.
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: {
+          sessionUpdate: "agent_thought_chunk",
+          content: { type: "text", text: "Waking up for scheduled task." },
+        },
+      });
+      const autoStart = await waitForEvent(
+        events,
+        (event): event is Extract<ProviderEvent, { type: "session.turn" }> =>
+          event.type === "session.turn" &&
+          event.turnId !== "acp:seed-turn" &&
+          event.state === "started",
+      );
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: "bg-auto",
+          name: "run_command",
+          title: "Autonomous build",
+          status: "in_progress",
+        },
+      });
+      await waitForEvent(
+        events,
+        (event) =>
+          event.type === "timeline.item" &&
+          event.item.type === "tool_call" &&
+          event.item.id === "bg-auto",
+      );
+
+      // Follow-up prompt completes the autonomous turn without cancel and keeps bg-auto alive.
+      await connection.send({
+        type: "session.prompt",
+        sessionId: "session-1",
+        prompt: {
+          clientMessageId: "followup-turn",
+          delivery: "auto",
+          input: { type: "message", content: [{ type: "text", text: "status?" }] },
+        },
+      });
+      await waitForEvent(
+        events,
+        (event) =>
+          event.type === "session.turn" &&
+          event.turnId === autoStart.turnId &&
+          event.state === "completed",
+      );
+      expect(cancelCount).toBe(0);
+      await waitForEvent(
+        events,
+        (event) =>
+          event.type === "timeline.item" &&
+          event.item.type === "assistant_message" &&
+          event.item.text === "Still running in the background.",
+      );
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(
+        events.some(
+          (event) =>
+            event.type === "session.turn" &&
+            event.turnId === "acp:followup-turn" &&
+            event.state !== "started",
+        ),
+      ).toBe(false);
+
+      // Completing bg-auto + final reply settles the follow-up turn.
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: { sessionUpdate: "tool_call_update", toolCallId: "bg-auto", status: "completed" },
+      });
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: textChunk("Autonomous build done."),
+      });
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: { sessionUpdate: "usage_update", used: 220, size: 1000 },
+      });
+      await waitForEvent(
+        events,
+        (event) =>
+          event.type === "session.turn" &&
+          event.turnId === "acp:followup-turn" &&
+          event.state === "completed",
+      );
+    } finally {
+      await connection.close();
+    }
+  });
 });
 
 describe("ACP tool call rows", () => {
