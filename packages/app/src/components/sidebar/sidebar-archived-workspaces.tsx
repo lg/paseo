@@ -23,6 +23,7 @@ import {
   SidebarDrawerRowAction,
   SidebarDrawerRowTime,
 } from "@/components/sidebar/sidebar-drawer-group";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import { useCompactTimeAgo } from "@/hooks/use-time-ago";
@@ -54,6 +55,7 @@ const HOST_BADGE_SIZE = 10;
 const ThemedCircleArrowDown = withUnistyles(CircleArrowDown);
 const ThemedArchiveRestore = withUnistyles(ArchiveRestore);
 const ThemedTrash2 = withUnistyles(Trash2);
+const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
 const foregroundColorMapping = (theme: Theme) => ({ color: theme.colors.foreground });
 const foregroundMutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 const archivedGroupIcon = (
@@ -88,6 +90,7 @@ export function SidebarArchivedWorkspaces({
   workspaces,
   hasMore,
   total,
+  loading = false,
   projects,
   projectIconTargets,
   onWorkspacePress,
@@ -98,6 +101,8 @@ export function SidebarArchivedWorkspaces({
   hasMore: boolean;
   /** The hosts' own count of archived workspaces. Null if a host predates it. */
   total: number | null;
+  /** True while hosts are still connecting or answering and no archived rows have arrived yet. */
+  loading?: boolean;
   projects: readonly SidebarProjectEntry[];
   projectIconTargets: readonly ProjectIconTarget[];
   onWorkspacePress?: () => void;
@@ -161,13 +166,13 @@ export function SidebarArchivedWorkspaces({
   const iconByPlacementKey = useProjectIcons({ projects: iconTargets });
   const projectIconHostBadges = useProjectIconHostBadges(projects);
 
-  if (days.length === 0) return null;
+  if (days.length === 0 && !loading) return null;
 
   return (
     <SidebarDrawerGroup
       label={t("sidebar.statusBucket.archived")}
       icon={archivedGroupIcon}
-      count={formatArchivedCount({ total, loaded: workspaces.length, hasMore })}
+      count={formatArchivedCount({ total, loaded: workspaces.length, hasMore, loading })}
       expanded={expanded}
       onToggle={toggleArchivedExpanded}
       closeRequested={closeRequested}
@@ -178,27 +183,35 @@ export function SidebarArchivedWorkspaces({
       rowCount={rowCount}
       name="archived"
     >
-      {/* Each day is its own block, so its sticky divider leaves with its last row. */}
-      {days.map((day) => (
-        <ArchivedDayBlock
-          key={day.key}
-          dayKey={day.key}
-          revealing={day.key === revealDayKey}
-          onLayout={onDayLayout}
-        >
-          <SidebarDrawerDivider label={day.label} testID={`sidebar-archived-day-${day.key}`} />
-          {day.rows.map((row) => (
-            <ArchivedWorkspaceRow
-              key={row.workspace.key}
-              row={row}
-              iconDataUri={iconByPlacementKey.get(row.placementKey) ?? null}
-              hostBadge={resolveProjectIconHostBadge(projectIconHostBadges, row.workspace)}
-              onWorkspacePress={onWorkspacePress}
-            />
+      {days.length === 0 && loading ? (
+        <View style={styles.loadingState} testID="sidebar-archived-loading">
+          <ThemedLoadingSpinner size="small" uniProps={foregroundMutedColorMapping} />
+        </View>
+      ) : (
+        <>
+          {/* Each day is its own block, so its sticky divider leaves with its last row. */}
+          {days.map((day) => (
+            <ArchivedDayBlock
+              key={day.key}
+              dayKey={day.key}
+              revealing={day.key === revealDayKey}
+              onLayout={onDayLayout}
+            >
+              <SidebarDrawerDivider label={day.label} testID={`sidebar-archived-day-${day.key}`} />
+              {day.rows.map((row) => (
+                <ArchivedWorkspaceRow
+                  key={row.workspace.key}
+                  row={row}
+                  iconDataUri={iconByPlacementKey.get(row.placementKey) ?? null}
+                  hostBadge={resolveProjectIconHostBadge(projectIconHostBadges, row.workspace)}
+                  onWorkspacePress={onWorkspacePress}
+                />
+              ))}
+            </ArchivedDayBlock>
           ))}
-        </ArchivedDayBlock>
-      ))}
-      <SidebarArchivedEnd onVisibleChange={onEndVisibleChange} />
+          <SidebarArchivedEnd onVisibleChange={onEndVisibleChange} />
+        </>
+      )}
     </SidebarDrawerGroup>
   );
 }
@@ -419,8 +432,10 @@ function formatArchivedCount(input: {
   total: number | null;
   loaded: number;
   hasMore: boolean;
+  loading: boolean;
 }): string {
   if (input.total !== null) return String(Math.max(input.total, input.loaded));
+  if (input.loading && input.loaded === 0) return "";
   // COMPAT(archivedWorkspaceCount): added in v0.13.0, remove after 2027-04-26.
   return `${input.loaded}${input.hasMore ? "+" : ""}`;
 }
@@ -444,7 +459,7 @@ function ArchivedTimestamp({ archivedAt }: { archivedAt: Date }) {
   return <SidebarDrawerRowTime label={useCompactTimeAgo(archivedAt)} />;
 }
 
-const styles = StyleSheet.create({
+const styles = StyleSheet.create((theme) => ({
   // Overhangs the icon's bottom-left corner, by the same amount as the status badge on live rows.
   hostBadgePosition: {
     left: -4,
@@ -453,4 +468,8 @@ const styles = StyleSheet.create({
   iconFallbackText: {
     fontSize: 9,
   },
-});
+  loadingState: {
+    alignItems: "center",
+    paddingVertical: theme.spacing[3],
+  },
+}));

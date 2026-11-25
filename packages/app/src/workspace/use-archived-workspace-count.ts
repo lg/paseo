@@ -7,6 +7,8 @@ import {
   useHosts,
 } from "@/runtime/host-runtime";
 
+export const ARCHIVED_WORKSPACE_COUNT_QUERY_ROOT = ["archived-workspace-count"] as const;
+
 /**
  * The number of archived workspaces on the online hosts, summed from each host's own count, so it
  * covers History pages that have not loaded yet. Offline hosts are left out, as they are from the
@@ -29,7 +31,7 @@ export function useArchivedWorkspaceCount(refreshKey: string): number | null {
     onlineServerIds.every((serverId) => supportsCount.get(serverId) === true);
 
   const { data, refetch } = useFetchQuery({
-    queryKey: ["archived-workspace-count", onlineServerIds],
+    queryKey: [...ARCHIVED_WORKSPACE_COUNT_QUERY_ROOT, onlineServerIds],
     enabled,
     dataShape: "value",
     staleTimeMs: 30_000,
