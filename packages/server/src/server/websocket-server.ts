@@ -614,7 +614,7 @@ export class VoiceAssistantWebSocketServer {
   private readonly connectedHosts: ConnectedHosts;
 
   toolHosts() {
-    return createToolHosts(this.connectedHosts);
+    return createToolHosts(this.connectedHosts, this.daemonVersion);
   }
   private readonly passwordHash: string | undefined;
   private readonly credentialSource: DaemonAuthConfig | undefined;

@@ -139,6 +139,7 @@ import { createForgeResolver } from "../services/forge-resolver.js";
 import { createGitHubService } from "../services/github-service.js";
 import { createPaseoWorktree as createRegisteredPaseoWorktree } from "./paseo-worktree-service.js";
 import { createWorkspaceProvisioningService } from "./session/workspace-provisioning/workspace-provisioning-service.js";
+import { createProjectDirectory as createProjectDirectoryOnDisk } from "./project-directory-service.js";
 import { createPaseoWorktreeWorkflow } from "./worktree-session.js";
 import { DownloadTokenStore } from "./file-download/token-store.js";
 import { formatAttachmentContentDisposition } from "./file-download/content-disposition.js";
@@ -1616,12 +1617,14 @@ export async function createPaseoDaemon(
     idleRuntimeCleanup,
   );
 
+  const deferredWorkspaceArchives = new Set<string>();
   const createAgentToolHostDependencies = (
     runtime: PaseoToolRuntimeContext,
   ): PaseoToolHostDependencies => ({
     changeRequestWatches,
     finishSubscriptions: () => finishSubscriptions,
     restoreArchivedWorkspace: restoreArchivedWorkspaceExternal,
+    deferredWorkspaceArchives,
     agentMessages: () => {
       if (!wsServer) throw new Error("Daemon is not accepting agent messages");
       return wsServer.agentMessages;
@@ -1650,6 +1653,17 @@ export async function createPaseoDaemon(
     emitWorkspaceUpdatesForWorkspaceIds: emitWorkspaceUpdatesExternal,
     workspaceRegistry,
     projectRegistry,
+    createProjectDirectory: async ({ parentPath, name, initGit }) =>
+      createProjectDirectoryOnDisk(
+        { parentPath, name, initGit },
+        {
+          registerProject: (directoryPath) =>
+            workspaceProvisioning.findOrCreateProjectForDirectory(directoryPath),
+        },
+      ),
+    scheduleWorkspaceAutoName: ({ workspaceId, cwd, firstAgentContext }) => {
+      workspaceAutoName.scheduleForDirectory({ workspaceId, cwd, firstAgentContext });
+    },
     createDirectoryWorkspace: async (cwd, title, projectId, context) => {
       const workspace = await workspaceProvisioning.createWorkspaceForDirectory(
         cwd,
