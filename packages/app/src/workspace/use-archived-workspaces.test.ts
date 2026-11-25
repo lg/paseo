@@ -12,16 +12,21 @@ import {
   useArchivedWorkspaces,
 } from "@/workspace/use-archived-workspaces";
 
-const { history, hosts } = vi.hoisted(() => ({
+const { history, historyOptions, hosts } = vi.hoisted(() => ({
   history: { current: {} as Partial<AgentHistoryResult> },
+  historyOptions: { last: undefined as { enabled?: boolean } | undefined },
   hosts: {
-    current: [] as { serverId: string; list: boolean }[],
+    current: [] as { serverId: string; list: boolean; status?: string }[],
     listArchivedWorkspaces: null as unknown as ReturnType<typeof vi.fn>,
+    byServerId: new Map<string, ReturnType<typeof vi.fn>>(),
   },
 }));
 
 vi.mock("@/hooks/use-agent-history", () => ({
-  useAgentHistory: () => history.current,
+  useAgentHistory: (options?: { enabled?: boolean }) => {
+    historyOptions.last = options;
+    return history.current;
+  },
 }));
 vi.mock("@/workspace/use-archived-workspace-count", () => ({
   useArchivedWorkspaceCount: () => null,
@@ -29,9 +34,16 @@ vi.mock("@/workspace/use-archived-workspace-count", () => ({
 vi.mock("@/runtime/host-runtime", () => ({
   useHosts: () => hosts.current.map(({ serverId }) => ({ serverId })),
   useHostRuntimeConnectionStatuses: (serverIds: string[]) =>
-    new Map(serverIds.map((serverId) => [serverId, "online"])),
+    new Map(
+      serverIds.map((serverId) => [
+        serverId,
+        hosts.current.find((host) => host.serverId === serverId)?.status ?? "online",
+      ]),
+    ),
   getHostRuntimeStore: () => ({
-    getClient: () => ({ listArchivedWorkspaces: hosts.listArchivedWorkspaces }),
+    getClient: (serverId: string) => ({
+      listArchivedWorkspaces: hosts.byServerId.get(serverId) ?? hosts.listArchivedWorkspaces,
+    }),
   }),
 }));
 vi.mock("@/runtime/host-features", () => ({
@@ -77,9 +89,12 @@ const loadMore = vi.fn();
 function resetHistory() {
   loadMore.mockReset();
   hosts.listArchivedWorkspaces = vi.fn();
+  hosts.byServerId.clear();
+  historyOptions.last = undefined;
   history.current = {
     agents: [],
     hasMore: true,
+    isLoading: false,
     isLoadingMore: false,
     isError: false,
     loadMore,
@@ -139,6 +154,68 @@ describe("useArchivedWorkspaces on hosts that list archived workspaces", () => {
       3 * ARCHIVED_WORKSPACES_PAGE_SIZE,
     );
     expect(loadMore).not.toHaveBeenCalled();
+  });
+
+  it("stays loading while hosts are connecting and settles once empty", async () => {
+    hosts.current = [{ serverId: "new", list: true, status: "connecting" }];
+    hosts.listArchivedWorkspaces.mockResolvedValue({ workspaces: [], hasMore: false });
+
+    const { result, rerender } = renderArchived();
+    expect(result.current.loading).toBe(true);
+    expect(result.current.workspaces).toEqual([]);
+    expect(historyOptions.last?.enabled).toBe(false);
+
+    hosts.current = [{ serverId: "new", list: true, status: "online" }];
+    rerender();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.workspaces).toEqual([]);
+  });
+
+  it("shows a fast host's archived workspaces while another host is still loading", async () => {
+    const fast = vi.fn().mockResolvedValue({
+      workspaces: [
+        {
+          workspaceId: "sun",
+          archivedAt: "2026-11-04T21:28:01.264Z",
+          agentId: "agent-1",
+          placement: placement("sun"),
+        },
+      ],
+      hasMore: false,
+    });
+    const slow = vi.fn(() => new Promise(() => {}));
+    hosts.current = [
+      { serverId: "fast", list: true, status: "online" },
+      { serverId: "slow", list: true, status: "online" },
+    ];
+    hosts.byServerId.set("fast", fast);
+    hosts.byServerId.set("slow", slow);
+
+    const { result } = renderArchived();
+    await waitFor(() => expect(workspaceKeys(result)).toEqual(["fast:sun"]));
+    expect(result.current.loading).toBe(false);
+    expect(historyOptions.last?.enabled).toBe(false);
+  });
+
+  it("keeps previously loaded archived workspaces on screen while a host reconnects", async () => {
+    hosts.listArchivedWorkspaces.mockResolvedValue({
+      workspaces: [
+        {
+          workspaceId: "sun",
+          archivedAt: "2026-11-04T21:28:01.264Z",
+          agentId: "agent-1",
+          placement: placement("sun"),
+        },
+      ],
+      hasMore: false,
+    });
+
+    const { result, rerender } = renderArchived();
+    await waitFor(() => expect(workspaceKeys(result)).toEqual(["new:sun"]));
+
+    hosts.current = [{ serverId: "new", list: true, status: "connecting" }];
+    rerender();
+    expect(workspaceKeys(result)).toEqual(["new:sun"]);
   });
 });
 

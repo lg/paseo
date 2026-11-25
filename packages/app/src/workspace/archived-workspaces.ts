@@ -208,7 +208,7 @@ export function markWorkspaceArchivedInCaches(
       placement,
       archivedAt: input.archivedAt,
     });
-    updateArchivedListCache(queryClient, (workspaces) => [
+    updateArchivedListCache(queryClient, input.serverId, (workspaces) => [
       row,
       ...workspaces.filter((workspace) => workspace.key !== row.key),
     ]);
@@ -230,7 +230,7 @@ export function removeWorkspaceFromArchivedCaches(
   input: { serverId: string; workspaceId: string },
 ): void {
   const workspaceId = normalizeWorkspaceOpaqueId(input.workspaceId) ?? input.workspaceId;
-  updateArchivedListCache(queryClient, (workspaces) =>
+  updateArchivedListCache(queryClient, input.serverId, (workspaces) =>
     workspaces.filter((workspace) => workspace.key !== `${input.serverId}:${workspaceId}`),
   );
   updateHistoryCacheAgents(queryClient, input.serverId, (agents) =>
@@ -242,12 +242,21 @@ export function removeWorkspaceFromArchivedCaches(
   );
 }
 
+function archivedListQueryIncludesServer(queryKey: readonly unknown[], serverId: string): boolean {
+  const serverIds = queryKey[1];
+  return !Array.isArray(serverIds) || serverIds.includes(serverId);
+}
+
 function updateArchivedListCache(
   queryClient: QueryClient,
+  serverId: string,
   updateWorkspaces: (workspaces: ArchivedWorkspace[]) => ArchivedWorkspace[],
 ): void {
   queryClient.setQueriesData<ArchivedWorkspaceList>(
-    { queryKey: ARCHIVED_WORKSPACES_QUERY_ROOT },
+    {
+      queryKey: ARCHIVED_WORKSPACES_QUERY_ROOT,
+      predicate: (query) => archivedListQueryIncludesServer(query.queryKey, serverId),
+    },
     (current) => current && { ...current, workspaces: updateWorkspaces(current.workspaces) },
   );
 }
@@ -270,6 +279,16 @@ function updateHistoryCacheAgents(
     { queryKey: allAgentHistoryQueryRootKey() },
     update,
   );
+}
+
+export function invalidateArchivedWorkspacesForServer(
+  queryClient: QueryClient,
+  serverId: string,
+): void {
+  void queryClient.invalidateQueries({
+    queryKey: ARCHIVED_WORKSPACES_QUERY_ROOT,
+    predicate: (query) => archivedListQueryIncludesServer(query.queryKey, serverId),
+  });
 }
 
 export function refetchArchivedWorkspaces(queryClient: QueryClient): void {

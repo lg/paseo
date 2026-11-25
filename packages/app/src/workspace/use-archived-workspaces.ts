@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/shallow";
 import { hasPendingWorkspaceArchives } from "@/contexts/session-workspace-upserts";
-import { useFetchQuery } from "@/data/query";
+import { useFetchQueries } from "@/data/query";
 import { useAgentHistory } from "@/hooks/use-agent-history";
 import { useHostFeatureMap } from "@/runtime/host-features";
 import {
@@ -37,15 +37,17 @@ export interface ArchivedWorkspacesResult {
   hasMore: boolean;
   /** Every archived workspace on the online hosts, loaded or not. Null if a host can't count. */
   total: number | null;
+  /** True while hosts are still connecting or answering and no archived rows have arrived yet. */
+  loading: boolean;
   /** Report whether the end of the stack is on screen. While it is, older ones load. */
   setEndVisible: (visible: boolean) => void;
 }
 
 /**
- * The archived workspaces on the online hosts, newest archive first. Each host lists its archived
- * workspace records directly, so a workspace shows here whatever state its agents are in. Call it
- * from the component that renders the row flipper, so the flipper sees the stack change in the
- * same render.
+ * The archived workspaces on the configured hosts, newest archive first. Each host queries its own
+ * archived workspace records independently so one slow or connecting host never blocks the others
+ * and reconnects keep the last loaded rows on screen. Call it from the component that renders the
+ * row flipper, so the flipper sees the stack change in the same render.
  */
 export function useArchivedWorkspaces(): ArchivedWorkspacesResult {
   const hosts = useHosts();
@@ -98,39 +100,51 @@ export function useArchivedWorkspaces(): ArchivedWorkspacesResult {
       clearTimeout(timer);
     };
   }, []);
-  const list = useFetchQuery({
-    queryKey: archivedWorkspacesQueryKey(listServerIds, limit),
-    enabled: listServerIds.length > 0,
-    dataShape: "list",
-    staleTimeMs: 30_000,
-    queryFn: () =>
-      fetchArchivedWorkspaces({
-        hosts: listServerIds.flatMap((serverId) => {
-          const client = getHostRuntimeStore().getClient(serverId);
-          return client ? [{ serverId, client }] : [];
-        }),
-        limit,
-      }),
-  });
-  const { refetch } = list;
+  const listQueries = useFetchQueries(
+    useMemo(
+      () =>
+        serverIds.map((serverId) => ({
+          queryKey: archivedWorkspacesQueryKey([serverId], limit),
+          enabled:
+            connectionStatuses.get(serverId) === "online" && supportsList.get(serverId) === true,
+          dataShape: "list" as const,
+          staleTimeMs: 30_000,
+          queryFn: () => {
+            const client = getHostRuntimeStore().getClient(serverId);
+            if (!client) throw new Error(`Host ${serverId} is not connected`);
+            return fetchArchivedWorkspaces({ hosts: [{ serverId, client }], limit });
+          },
+        })),
+      [connectionStatuses, limit, serverIds, supportsList],
+    ),
+  );
+  const listQueriesRef = useRef(listQueries);
+  listQueriesRef.current = listQueries;
+  const previousListedKeyRef = useRef(listedKey);
   // A workspace leaving or rejoining the live list is an archive or unarchive, so the hosts' lists
   // changed too. Joins a fetch already in flight instead of starting another. A local archive
   // refetches once the daemon answers, and refetching before then would drop its row until it did.
   useEffect(() => {
-    if (listServerIds.length > 0 && !hasPendingWorkspaceArchives()) {
-      void refetch({ cancelRefetch: false });
+    if (previousListedKeyRef.current === listedKey) return;
+    previousListedKeyRef.current = listedKey;
+    if (listServerIds.length === 0 || hasPendingWorkspaceArchives()) return;
+    for (const query of listQueriesRef.current) {
+      if (query.isEnabled) void query.refetch({ cancelRefetch: false });
     }
-  }, [listServerIds.length, listedKey, refetch]);
-  const listHasMore = list.data?.hasMore === true;
-  const listCanGrow = listHasMore && !list.isFetching && !list.isError;
+  }, [listServerIds.length, listedKey]);
+  const listHasMore = listQueries.some((query) => query.data?.hasMore === true);
+  const listAnyFetching = listQueries.some((query) => query.isFetching);
+  const listAllErrored =
+    listServerIds.length > 0 && listQueries.every((query) => !query.isEnabled || query.isError);
+  const listCanGrow = listHasMore && !listAnyFetching && !listAllErrored;
   useEffect(() => {
     if (endVisible && listCanGrow) setLimit((current) => current + ARCHIVED_WORKSPACES_PAGE_SIZE);
   }, [endVisible, listCanGrow]);
 
   // COMPAT(archivedWorkspaceList): added in v0.15.1, remove after 2027-05-04. Hosts without the
   // list still get their archived workspaces from History's archived agents.
-  const history = useAgentHistory({});
   const hasHistoryHosts = onlineServerIds.length > listServerIds.length;
+  const history = useAgentHistory({ enabled: hasHistoryHosts });
   const historyHasMore = hasHistoryHosts && history.hasMore;
   const { isLoadingMore, isError, loadMore } = history;
   // Keeps going while the end stays on screen, since a page can hold no archived workspaces and
@@ -141,19 +155,47 @@ export function useArchivedWorkspaces(): ArchivedWorkspacesResult {
 
   const workspaces = useMemo(() => {
     const listed = new Set(listedWorkspaceKeys);
-    const fromList = new Set(listServerIds);
-    const historyAgents = hasHistoryHosts
-      ? history.agents.filter((agent) => !fromList.has(agent.serverId))
-      : [];
-    const listRows = (list.data?.workspaces ?? []).filter(
-      (workspace) => fromList.has(workspace.serverId) && !listed.has(workspace.key),
+    const historyHostIds = new Set(
+      onlineServerIds.filter((serverId) => supportsList.get(serverId) !== true),
     );
+    const historyAgents = hasHistoryHosts
+      ? history.agents.filter((agent) => historyHostIds.has(agent.serverId))
+      : [];
+    const listRows = listQueries.flatMap((query, index) => {
+      const serverId = serverIds[index];
+      if (!serverId || historyHostIds.has(serverId)) return [];
+      return (query.data?.workspaces ?? []).filter((workspace) => !listed.has(workspace.key));
+    });
     return sortByNewestArchive([
       ...listRows,
       ...archivedWorkspacesFromHistory(historyAgents, listed),
     ]);
-  }, [hasHistoryHosts, history.agents, list.data, listServerIds, listedWorkspaceKeys]);
+  }, [
+    hasHistoryHosts,
+    history.agents,
+    listQueries,
+    listedWorkspaceKeys,
+    onlineServerIds,
+    serverIds,
+    supportsList,
+  ]);
+
+  const hasSettlingHost = serverIds.some((serverId) => {
+    const status = connectionStatuses.get(serverId);
+    return status === "connecting" || status === "idle";
+  });
+  const hasPendingListHost = listQueries.some(
+    (query, index) =>
+      connectionStatuses.get(serverIds[index]!) === "online" &&
+      supportsList.get(serverIds[index]!) === true &&
+      query.data === undefined,
+  );
+  const hasPendingHistory = hasHistoryHosts && (history.isLoading || history.isError);
+  const loading =
+    workspaces.length === 0 &&
+    serverIds.length > 0 &&
+    (onlineServerIds.length === 0 || hasSettlingHost || hasPendingListHost || hasPendingHistory);
 
   const total = useArchivedWorkspaceCount(`${workspaces.length}:${listedWorkspaceKeys.length}`);
-  return { workspaces, hasMore: listHasMore || historyHasMore, total, setEndVisible };
+  return { workspaces, hasMore: listHasMore || historyHasMore, total, loading, setEndVisible };
 }

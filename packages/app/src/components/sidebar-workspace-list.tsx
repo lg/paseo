@@ -231,6 +231,7 @@ export function SidebarWorkspaceList({
         workspaces={archived.workspaces}
         hasMore={archived.hasMore}
         total={archived.total}
+        loading={archived.loading}
         projects={projects}
         projectIconTargets={projectIconTargets}
         onWorkspacePress={onWorkspacePress}
