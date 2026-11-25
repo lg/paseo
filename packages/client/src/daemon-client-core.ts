@@ -3253,7 +3253,7 @@ export class DaemonClientCore {
   }
 
   async createProjectDirectory(
-    input: { parentPath: string; name: string },
+    input: { parentPath: string; name: string; initGit?: boolean },
     requestId?: string,
   ): Promise<ProjectCreateDirectoryPayload> {
     return this.sendNamespacedCorrelatedSessionRequest<"project.create_directory.response">({
@@ -3262,6 +3262,7 @@ export class DaemonClientCore {
         type: "project.create_directory.request",
         parentPath: input.parentPath,
         name: input.name,
+        ...(input.initGit !== undefined ? { initGit: input.initGit } : {}),
       },
     });
   }

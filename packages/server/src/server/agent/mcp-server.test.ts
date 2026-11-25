@@ -8593,3 +8593,335 @@ describe("modern MCP protocol (2026-07-28)", () => {
     }
   });
 });
+
+describe("workspace handoff and project creation MCP tools", () => {
+  const logger = createTestLogger();
+
+  it("create_project splits the path and defaults initGit to true", async () => {
+    const { agentManager, agentStorage } = createTestDeps();
+    const createProjectDirectory = vi.fn(
+      async ({
+        parentPath,
+        name,
+        initGit,
+      }: {
+        parentPath: string;
+        name: string;
+        initGit?: boolean;
+      }) => ({
+        directoryPath: `${parentPath}/${name}`,
+        project: {
+          projectId: "prj_new",
+          rootPath: `${parentPath}/${name}`,
+          kind: initGit === false ? ("non_git" as const) : ("git" as const),
+          displayName: name,
+          projectKey: null,
+          customName: null,
+          customIconRevision: null,
+          createdAt: "2026-11-25T00:00:00.000Z",
+          updatedAt: "2026-11-25T00:00:00.000Z",
+          archivedAt: null,
+        },
+      }),
+    );
+    const server = await createAgentMcpServer({
+      agentManager,
+      agentStorage,
+      providerSnapshotManager: createOpenCodeManager().manager,
+      createProjectDirectory,
+      logger,
+    });
+    const tool = registeredTool(server, "create_project");
+
+    const defaultResult = await invokeToolWithParsedInput(tool, { path: "~/proj/demo-app" });
+    expect(createProjectDirectory).toHaveBeenCalledWith({
+      parentPath: "~/proj",
+      name: "demo-app",
+      initGit: true,
+    });
+    expect(defaultResult.structuredContent).toEqual({
+      projectId: "prj_new",
+      path: "~/proj/demo-app",
+      kind: "git",
+      displayName: "demo-app",
+    });
+
+    const nonGitResult = await invokeToolWithParsedInput(tool, {
+      path: "/tmp/plain-app",
+      initGit: false,
+    });
+    expect(createProjectDirectory).toHaveBeenLastCalledWith({
+      parentPath: "/tmp",
+      name: "plain-app",
+      initGit: false,
+    });
+    expect(nonGitResult.structuredContent).toEqual({
+      projectId: "prj_new",
+      path: "/tmp/plain-app",
+      kind: "non_git",
+      displayName: "plain-app",
+    });
+  });
+
+  it("agent-scoped create_agent inherits caller provider, model, and thinking when provider is omitted", async () => {
+    const { agentManager, agentStorage, spies } = createTestDeps();
+    const parentAgent = {
+      id: "caller-agent",
+      provider: "antigravity",
+      cwd: "/tmp/source",
+      workspaceId: "wks_source",
+      lifecycle: "running",
+      currentModeId: "full-access",
+      availableModes: [],
+      config: {
+        provider: "antigravity",
+        cwd: "/tmp/source",
+        model: "gemini-4-neon",
+        thinkingOptionId: "high",
+      },
+    } as unknown as ManagedAgent;
+    const childAgent = {
+      id: "child-agent",
+      provider: "antigravity",
+      cwd: "/tmp/target",
+      workspaceId: "wks_target",
+      lifecycle: "idle",
+      currentModeId: "full-access",
+      availableModes: [],
+      config: { title: "Continue in target" },
+    } as unknown as ManagedAgent;
+    const sameWorkspaceChild = {
+      id: "same-wks-child",
+      provider: "antigravity",
+      cwd: "/tmp/source",
+      workspaceId: "wks_source",
+      lifecycle: "idle",
+      currentModeId: "full-access",
+      availableModes: [],
+      config: { title: "Same-workspace helper" },
+    } as unknown as ManagedAgent;
+    spies.agentManager.getAgent.mockImplementation((id: string) => {
+      if (id === "caller-agent") return parentAgent;
+      if (id === "child-agent") return childAgent;
+      if (id === "same-wks-child") return sameWorkspaceChild;
+      return undefined;
+    });
+    spies.agentManager.createAgent.mockResolvedValue(childAgent);
+    const scheduleWorkspaceAutoName = vi.fn();
+    const server = await createAgentMcpServer({
+      agentManager,
+      agentStorage,
+      providerSnapshotManager: createOpenCodeManager().manager,
+      callerAgentId: "caller-agent",
+      listActiveWorkspaces: async () => [
+        { workspaceId: "wks_target", cwd: "/tmp/target", kind: "local_checkout" },
+        { workspaceId: "wks_source", cwd: "/tmp/source", kind: "local_checkout" },
+      ],
+      workspaceRegistry: {
+        get: async (workspaceId) =>
+          workspaceId === "wks_target" || workspaceId === "wks_source"
+            ? {
+                workspaceId,
+                projectId: workspaceId === "wks_target" ? "prj_target" : "prj_source",
+                cwd: workspaceId === "wks_target" ? "/tmp/target" : "/tmp/source",
+                kind: "local_checkout",
+                displayName: workspaceId === "wks_target" ? "target" : "source",
+                title: null,
+                branch: null,
+                worktreeRoot: null,
+                baseBranch: null,
+                isPaseoOwnedWorktree: false,
+                mainRepoRoot: null,
+                createdAt: "2026-11-25T00:00:00.000Z",
+                updatedAt: "2026-11-25T00:00:00.000Z",
+                archivedAt: null,
+                autoArchivedChangeRequestUrl: null,
+                pinnedAt: null,
+                snooze: null,
+                changeRequestSnooze: null,
+                metadata: {},
+                background: false,
+              }
+            : null,
+        listActive: async () => [],
+        upsert: async () => {},
+      },
+      scheduleWorkspaceAutoName,
+      logger,
+    });
+
+    await invokeToolWithParsedInput(registeredTool(server, "create_agent"), {
+      title: "Continue in target",
+      workspaceId: "wks_target",
+      initialPrompt: "Build the new project here",
+      notifyOnFinish: false,
+    });
+
+    expect(spies.agentManager.createAgent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: "antigravity",
+        model: "gemini-4-neon",
+        thinkingOptionId: "high",
+        cwd: "/tmp/target",
+      }),
+      undefined,
+      expect.objectContaining({ workspaceId: "wks_target" }),
+    );
+    expect(scheduleWorkspaceAutoName).toHaveBeenCalledWith({
+      workspaceId: "wks_target",
+      cwd: "/tmp/target",
+      firstAgentContext: { prompt: "Build the new project here" },
+    });
+
+    // When another agent already lives in the target workspace (e.g. a same-workspace subagent),
+    // auto-naming must not rename the existing workspace.
+    scheduleWorkspaceAutoName.mockClear();
+    spies.agentManager.createAgent.mockResolvedValue(sameWorkspaceChild);
+    spies.agentManager.listAgents.mockReturnValue([parentAgent, sameWorkspaceChild]);
+    await invokeToolWithParsedInput(registeredTool(server, "create_agent"), {
+      title: "Same-workspace helper",
+      workspaceId: "wks_source",
+      initialPrompt: "Check something in source workspace",
+      notifyOnFinish: false,
+    });
+    expect(scheduleWorkspaceAutoName).not.toHaveBeenCalled();
+  });
+
+  it("defers archiving the caller's own workspace until turn_completed, and cancels on turn_canceled", async () => {
+    const workdir = await mkdtemp(join(tmpdir(), "mcp-deferred-archive-"));
+    const storage = new AgentStorage(join(workdir, "agents"), logger);
+    const client = new HeldTurnAgentClient("codex", true);
+    const manager = new AgentManager({ clients: { codex: client }, registry: storage, logger });
+    const archiveWorkspaceRecord = vi.fn(async () => {});
+    const emitWorkspaceUpdatesForWorkspaceIds = vi.fn(async () => {});
+    const markWorkspaceArchiving = vi.fn();
+    const clearWorkspaceArchiving = vi.fn();
+    const deferredWorkspaceArchives = new Set<string>();
+    let mcp: Client | undefined;
+    try {
+      const caller = await manager.createAgent(
+        { provider: "codex", cwd: workdir, model: "gpt-5.4" },
+        undefined,
+        { workspaceId: "wks_self" },
+      );
+      const startTurn = manager.runAgent(caller.id, "Move this conversation");
+      await vi.waitFor(() => expect(manager.getAgent(caller.id)?.lifecycle).toBe("running"));
+
+      const server = await createAgentMcpServer({
+        agentManager: manager,
+        agentStorage: storage,
+        providerSnapshotManager: createOpenCodeManager().manager,
+        callerAgentId: caller.id,
+        deferredWorkspaceArchives,
+        github: createGitHubServiceStub(),
+        workspaceGitService: {
+          getSnapshot: vi.fn(),
+          listWorktrees: vi.fn(),
+          resolveRepoRoot: vi.fn(),
+          invalidateWorktrees: vi.fn(),
+        },
+        findWorkspaceIdForCwd: async () => "wks_self",
+        listActiveWorkspaces: async () => [
+          { workspaceId: "wks_self", cwd: workdir, kind: "local_checkout" },
+        ],
+        archiveWorkspaceRecord,
+        emitWorkspaceUpdatesForWorkspaceIds,
+        markWorkspaceArchiving,
+        clearWorkspaceArchiving,
+        logger,
+      });
+      mcp = await connectInMemoryMcpClient(server);
+
+      const first = await mcp.callTool({
+        name: "archive_workspace",
+        arguments: { workspaceId: "wks_self" },
+      });
+      expect(first.isError).not.toBe(true);
+      expect(first.structuredContent).toMatchObject({
+        workspaceId: "wks_self",
+        deferred: true,
+        archivedAgentIds: [],
+        removedDirectory: false,
+      });
+      // Calling a second time in the same turn is deduplicated.
+      const second = await mcp.callTool({
+        name: "archive_workspace",
+        arguments: { workspaceId: "wks_self" },
+      });
+      expect(second.structuredContent).toMatchObject({ workspaceId: "wks_self", deferred: true });
+      // Not archived yet while the turn is still running.
+      expect(archiveWorkspaceRecord).not.toHaveBeenCalled();
+
+      // Finish the turn; the deferred archive should now run exactly once.
+      client.sessions[0]!.finishTurn("Moved to the new workspace.");
+      await startTurn;
+      await vi.waitFor(() => expect(archiveWorkspaceRecord).toHaveBeenCalledTimes(1));
+      expect(archiveWorkspaceRecord).toHaveBeenCalledWith("wks_self", expect.any(String));
+      expect(deferredWorkspaceArchives.size).toBe(0);
+    } finally {
+      await mcp?.close();
+      await removeAgentStateDir(manager, storage, workdir);
+    }
+  });
+
+  it("cancels a deferred self workspace archive when the turn fails or is canceled", async () => {
+    const workdir = await mkdtemp(join(tmpdir(), "mcp-deferred-archive-cancel-"));
+    const storage = new AgentStorage(join(workdir, "agents"), logger);
+    const client = new HeldTurnAgentClient("codex", true);
+    const manager = new AgentManager({ clients: { codex: client }, registry: storage, logger });
+    const archiveWorkspaceRecord = vi.fn(async () => {});
+    const deferredWorkspaceArchives = new Set<string>();
+    let mcp: Client | undefined;
+    try {
+      const caller = await manager.createAgent(
+        { provider: "codex", cwd: workdir, model: "gpt-5.4" },
+        undefined,
+        { workspaceId: "wks_self_cancel" },
+      );
+      const startTurn = manager.runAgent(caller.id, "Move this conversation");
+      await vi.waitFor(() => expect(manager.getAgent(caller.id)?.lifecycle).toBe("running"));
+
+      const server = await createAgentMcpServer({
+        agentManager: manager,
+        agentStorage: storage,
+        providerSnapshotManager: createOpenCodeManager().manager,
+        callerAgentId: caller.id,
+        deferredWorkspaceArchives,
+        github: createGitHubServiceStub(),
+        workspaceGitService: {
+          getSnapshot: vi.fn(),
+          listWorktrees: vi.fn(),
+          resolveRepoRoot: vi.fn(),
+          invalidateWorktrees: vi.fn(),
+        },
+        findWorkspaceIdForCwd: async () => "wks_self_cancel",
+        listActiveWorkspaces: async () => [
+          { workspaceId: "wks_self_cancel", cwd: workdir, kind: "local_checkout" },
+        ],
+        archiveWorkspaceRecord,
+        emitWorkspaceUpdatesForWorkspaceIds: vi.fn(async () => {}),
+        markWorkspaceArchiving: vi.fn(),
+        clearWorkspaceArchiving: vi.fn(),
+        logger,
+      });
+      mcp = await connectInMemoryMcpClient(server);
+
+      const res = await mcp.callTool({
+        name: "archive_workspace",
+        arguments: { workspaceId: "wks_self_cancel" },
+      });
+      expect(res.structuredContent).toMatchObject({
+        workspaceId: "wks_self_cancel",
+        deferred: true,
+      });
+
+      await manager.cancelRun(caller.id);
+      await startTurn.catch(() => {});
+      await vi.waitFor(() => expect(deferredWorkspaceArchives.size).toBe(0));
+      expect(archiveWorkspaceRecord).not.toHaveBeenCalled();
+    } finally {
+      await mcp?.close();
+      await removeAgentStateDir(manager, storage, workdir);
+    }
+  });
+});

@@ -3047,6 +3047,7 @@ export const ProjectCreateDirectoryRequestSchema = z.object({
   type: z.literal("project.create_directory.request"),
   parentPath: z.string(),
   name: z.string(),
+  initGit: z.boolean().optional(),
   requestId: z.string(),
 });
 

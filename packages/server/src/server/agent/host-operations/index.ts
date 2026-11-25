@@ -30,6 +30,39 @@ import {
   type PaseoToolResult,
 } from "../tools/types.js";
 
+/**
+ * Split a project path into `{ parentPath, name }` without resolving `~`,
+ * so remote daemons can expand `~` on their own machine.
+ */
+export function splitProjectPath(inputPath: string): { parentPath: string; name: string } {
+  const trimmed = inputPath.trim();
+  if (!trimmed) {
+    throw new PaseoToolInputError("path is required");
+  }
+  const normalized =
+    trimmed.length > 1 && !/^[A-Za-z]:[\\/]$/.test(trimmed)
+      ? trimmed.replace(/[\\/]+$/, "")
+      : trimmed;
+  const lastSep = Math.max(normalized.lastIndexOf("/"), normalized.lastIndexOf("\\"));
+  if (lastSep === -1) {
+    throw new PaseoToolInputError(
+      "path must include a parent directory, for example ~/proj/my-app",
+    );
+  }
+  const name = normalized.slice(lastSep + 1);
+  if (!name || name === "." || name === "..") {
+    throw new PaseoToolInputError("path must end with a valid directory name");
+  }
+  const rawParent = normalized.slice(0, lastSep);
+  let parentPath = rawParent;
+  if (rawParent.length === 0) {
+    parentPath = normalized.slice(0, 1);
+  } else if (/^[A-Za-z]:$/.test(rawParent)) {
+    parentPath = `${rawParent}${normalized[lastSep]}`;
+  }
+  return { parentPath, name };
+}
+
 export class HostOperationRejectedError extends Error {
   readonly code: unknown;
   constructor(error: unknown) {
@@ -48,6 +81,7 @@ export type HostOperation = (
 ) => Promise<PaseoToolResult>;
 export interface HostOperations {
   createAgent: HostOperation;
+  createProject: HostOperation;
   createWorkspace: HostOperation;
   listWorkspaces: HostOperation;
   updateWorkspace: HostOperation;
@@ -55,6 +89,9 @@ export interface HostOperations {
   getStatus: HostOperation;
   getActivity: HostOperation;
   listAgents: HostOperation;
+  listProviders: HostOperation;
+  listModels: HostOperation;
+  listProfiles: HostOperation;
 }
 /** Connection authority at the host boundary, independent of child lifecycle. */
 export class HostObservationError extends Error {
@@ -89,7 +126,7 @@ export interface ToolHosts {
 }
 
 /** Daemon MCP has the daemon's authority, bounded by the destination's admission of its link. */
-export function createToolHosts(hosts: ConnectedHosts): ToolHosts {
+export function createToolHosts(hosts: ConnectedHosts, appVersion?: string): ToolHosts {
   return {
     directory: () => hosts.list(),
     async use(serverId, action, signal) {
@@ -160,6 +197,7 @@ export function createToolHosts(hosts: ConnectedHosts): ToolHosts {
       const client = new DaemonClient({
         url: "ws://host-route/ws",
         clientId: randomUUID(),
+        ...(appVersion ? { appVersion } : {}),
         transportFactory,
         reconnect: { enabled: false },
       });
@@ -183,7 +221,7 @@ export function createToolHosts(hosts: ConnectedHosts): ToolHosts {
 
 const remoteCreate = z
   .object({
-    provider: z.string().min(1),
+    provider: z.string().min(1).optional(),
     title: z.string().trim().min(1).max(60),
     initialPrompt: z.string().min(1),
     workspaceId: z.string().min(1),
@@ -205,13 +243,20 @@ const result = (structuredContent: unknown): PaseoToolResult => ({
   structuredContent,
 });
 
+export interface HostOperationCaller extends BackgroundCaller {
+  provider: string;
+  model?: string;
+  currentModeId: string | null;
+  thinkingOptionId?: string;
+}
+
 export function createHostResolver(input: {
   serverId: string;
   local: HostOperations;
   hosts: () => ToolHosts;
   callerAgentId?: string;
   /** The destination can't see the caller, so its background and mode defaults resolve before routing. */
-  caller: () => (BackgroundCaller & { provider: string; currentModeId: string | null }) | null;
+  caller: () => HostOperationCaller | null;
   lockedCwd?: string;
 }) {
   return {
@@ -228,12 +273,30 @@ export function createHostResolver(input: {
         action({
           async createAgent(args) {
             const parsed = remoteCreate.parse(args);
-            const { provider, model } = resolveRequiredProviderModel(parsed.provider);
             const caller = input.caller();
-            // Same-provider children inherit the caller's mode, as they would on the same host.
+            const resolvedProviderModel = parsed.provider
+              ? resolveRequiredProviderModel(parsed.provider)
+              : (() => {
+                  if (!caller) {
+                    throw new PaseoToolInputError(
+                      "provider is required outside an agent-scoped session",
+                    );
+                  }
+                  if (!caller.model) {
+                    throw new PaseoToolInputError(
+                      "Could not determine your current model; specify provider as provider/model",
+                    );
+                  }
+                  return { provider: caller.provider, model: caller.model };
+                })();
+            const { provider, model } = resolvedProviderModel;
+            // Same-provider children inherit the caller's mode and thinking level, as they would locally.
             const modeId =
               parsed.settings?.modeId ??
               (caller?.provider === provider ? (caller.currentModeId ?? undefined) : undefined);
+            const thinkingOptionId =
+              parsed.settings?.thinkingOptionId ??
+              (caller?.provider === provider ? caller.thinkingOptionId : undefined);
             const workspace = await client.findWorkspace(parsed.workspaceId);
             if (!workspace) throw new Error(`Workspace ${parsed.workspaceId} not found`);
             const labels = {
@@ -249,7 +312,7 @@ export function createHostResolver(input: {
                 cwd: workspace.workspaceDirectory,
                 title: parsed.title,
                 modeId,
-                thinkingOptionId: parsed.settings?.thinkingOptionId,
+                thinkingOptionId,
                 featureValues: parsed.settings?.features,
               },
               workspaceId: parsed.workspaceId,
@@ -267,6 +330,25 @@ export function createHostResolver(input: {
               workspaceId: snapshot.workspaceId,
               currentModeId: snapshot.currentModeId,
               availableModes: snapshot.availableModes,
+            });
+          },
+          async createProject(args) {
+            const pathInput = z.string().trim().min(1).parse(args.path);
+            const initGit = z.boolean().optional().parse(args.initGit);
+            const { parentPath, name } = splitProjectPath(pathInput);
+            const response = await client.createProjectDirectory({
+              parentPath,
+              name,
+              initGit: initGit ?? true,
+            });
+            if (response.error || !response.project) {
+              throw new Error(response.error ?? "Project creation failed");
+            }
+            return result({
+              projectId: response.project.projectId,
+              path: response.directoryPath ?? response.project.projectRootPath,
+              kind: response.project.projectKind,
+              displayName: response.project.projectDisplayName,
             });
           },
           async sendPrompt(args) {
@@ -426,6 +508,34 @@ export function createHostResolver(input: {
             const updated = await client.findWorkspace(workspaceId);
             if (!updated) throw new PaseoToolInputError(`Workspace ${workspaceId} not found`);
             return result(workspaceSummary(updated));
+          },
+          async listProviders() {
+            const snapshot = await client.getProvidersSnapshot();
+            const providers = snapshot.entries.map((entry) => {
+              const summary: Record<string, unknown> = {
+                id: entry.provider,
+                label: entry.label ?? entry.provider,
+                description: entry.description ?? "",
+                enabled: entry.enabled ?? true,
+                modes: entry.modes ?? [],
+                status: entry.status === "ready" ? "available" : entry.status,
+              };
+              if (entry.error) summary.error = entry.error;
+              return summary;
+            });
+            return result({ providers });
+          },
+          async listModels(args) {
+            const provider = z.string().min(1).parse(args.provider);
+            const response = await client.listProviderModels(provider);
+            return result({
+              provider: response.provider,
+              models: response.models,
+            });
+          },
+          async listProfiles() {
+            const { config } = await client.getDaemonConfig();
+            return result({ profiles: config.agentProfiles ?? [] });
           },
         }),
       );

@@ -8387,7 +8387,7 @@ export class Session {
   ): Promise<void> {
     try {
       const result = await createProjectDirectory(
-        { parentPath: request.parentPath, name: request.name },
+        { parentPath: request.parentPath, name: request.name, initGit: request.initGit },
         {
           registerProject: (directoryPath) =>
             this.workspaceProvisioning.findOrCreateProjectForDirectory(directoryPath),

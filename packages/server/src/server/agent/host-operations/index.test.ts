@@ -1,7 +1,7 @@
 import { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { afterEach, expect, test } from "vitest";
 
-import { createHostResolver, type HostOperations } from "./index.js";
+import { createHostResolver, splitProjectPath, type HostOperations } from "./index.js";
 
 type Handler = ((event?: unknown) => void) | null;
 
@@ -61,6 +61,83 @@ class OlderHostSocket {
         },
       });
     }
+    if (message.type === "project.create_directory.request") {
+      this.reply({
+        type: "project.create_directory.response",
+        payload: {
+          requestId: message.requestId,
+          directoryPath: `${message.parentPath}/${message.name}`,
+          project: {
+            projectId: "prj_remote",
+            projectDisplayName: message.name,
+            projectCustomName: null,
+            projectCustomIconRevision: null,
+            projectIconRevision: "automatic:none:v1",
+            projectRootPath: `${message.parentPath}/${message.name}`,
+            projectKind: message.initGit === false ? "non_git" : "git",
+          },
+          error: null,
+          errorCode: null,
+        },
+      });
+    }
+    if (message.type === "get_providers_snapshot_request") {
+      this.reply({
+        type: "get_providers_snapshot_response",
+        payload: {
+          requestId: message.requestId,
+          generatedAt: "2026-11-25T00:00:00.000Z",
+          entries: [
+            {
+              provider: "antigravity",
+              label: "Antigravity",
+              description: "Gemini",
+              enabled: true,
+              status: "ready",
+              modes: [{ id: "full-access", label: "Full access" }],
+            },
+          ],
+        },
+      });
+    }
+    if (message.type === "list_provider_models_request") {
+      this.reply({
+        type: "list_provider_models_response",
+        payload: {
+          requestId: message.requestId,
+          provider: message.provider,
+          fetchedAt: "2026-11-25T00:00:00.000Z",
+          models: [
+            {
+              provider: message.provider,
+              id: "gemini-4-neon",
+              label: "Gemini 4 Neon",
+              isDefault: true,
+            },
+          ],
+        },
+      });
+    }
+    if (message.type === "get_daemon_config_request") {
+      this.reply({
+        type: "get_daemon_config_response",
+        payload: {
+          requestId: message.requestId,
+          config: {
+            mcp: { injectIntoAgents: true },
+            agentProfiles: [
+              {
+                id: "prof_1",
+                name: "Fast",
+                provider: "antigravity",
+                model: "gemini-4-neon",
+                notes: "Default fast profile",
+              },
+            ],
+          },
+        },
+      });
+    }
     if (message.type === "create_agent_request") this.createSent.resolve(message);
     if (message.type === "workspace.create.request") this.workspaceCreateSent.resolve(message);
   }
@@ -116,7 +193,9 @@ async function olderHost() {
 interface Caller {
   background: boolean;
   provider: string;
+  model?: string;
   currentModeId: string | null;
+  thinkingOptionId?: string;
 }
 
 function resolverFor(client: DaemonClient, caller: Caller | null) {
@@ -418,4 +497,83 @@ test("remote createWorkspace strips null metadata keys before forwarding", async
     metadata?: Record<string, unknown>;
   };
   expect(request.metadata).toEqual({ issues: ["#1"] });
+});
+
+test("splitProjectPath preserves tilde prefixes for remote expansion", () => {
+  expect(splitProjectPath("~/proj/my-app")).toEqual({ parentPath: "~/proj", name: "my-app" });
+  expect(splitProjectPath("~/my-app/")).toEqual({ parentPath: "~", name: "my-app" });
+  expect(splitProjectPath("/tmp/my-app")).toEqual({ parentPath: "/tmp", name: "my-app" });
+  expect(splitProjectPath("/my-app")).toEqual({ parentPath: "/", name: "my-app" });
+  expect(() => splitProjectPath("bare-name")).toThrow(/parent directory/i);
+  expect(() => splitProjectPath("/tmp/..")).toThrow(/valid directory name/i);
+});
+
+test("remote createAgent inherits caller provider, model, mode, and thinking when provider is omitted", async () => {
+  const { client, socket } = await olderHost();
+  const creating = resolverFor(client, {
+    ...visibleCodexCaller,
+    model: "gpt-5.4",
+    thinkingOptionId: "high",
+  }).use("srv_older", (host) =>
+    host.createAgent(
+      { workspaceId: workspace.id, title: "Inherited", initialPrompt: "Continue" },
+      {} as never,
+    ),
+  );
+  creating.catch(() => {});
+
+  const request = (await socket.createRequest()) as {
+    config: { provider: string; model: string; modeId?: string; thinkingOptionId?: string };
+  };
+  expect(request.config).toMatchObject({
+    provider: "codex",
+    model: "gpt-5.4",
+    modeId: "full-access",
+    thinkingOptionId: "high",
+  });
+});
+
+test("remote createProject, listProviders, listModels, and listProfiles forward cleanly", async () => {
+  const { client, socket } = await olderHost();
+  const resolver = resolverFor(client, visibleCodexCaller);
+
+  const project = await resolver.use("srv_older", (host) =>
+    host.createProject({ path: "~/proj/demo", initGit: true }, {} as never),
+  );
+  expect(project.structuredContent).toEqual({
+    projectId: "prj_remote",
+    path: "~/proj/demo",
+    kind: "git",
+    displayName: "demo",
+  });
+  expect(
+    socket.requests.find((request) => request.type === "project.create_directory.request"),
+  ).toMatchObject({ parentPath: "~/proj", name: "demo", initGit: true });
+
+  const providers = await resolver.use("srv_older", (host) => host.listProviders({}, {} as never));
+  expect(providers.structuredContent).toEqual({
+    providers: [
+      {
+        id: "antigravity",
+        label: "Antigravity",
+        description: "Gemini",
+        enabled: true,
+        status: "available",
+        modes: [{ id: "full-access", label: "Full access" }],
+      },
+    ],
+  });
+
+  const models = await resolver.use("srv_older", (host) =>
+    host.listModels({ provider: "antigravity" }, {} as never),
+  );
+  expect(models.structuredContent).toMatchObject({
+    provider: "antigravity",
+    models: [expect.objectContaining({ id: "gemini-4-neon" })],
+  });
+
+  const profiles = await resolver.use("srv_older", (host) => host.listProfiles({}, {} as never));
+  expect(profiles.structuredContent).toEqual({
+    profiles: [expect.objectContaining({ id: "prof_1", name: "Fast" })],
+  });
 });

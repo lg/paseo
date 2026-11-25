@@ -97,13 +97,13 @@ describe("project directory creation", () => {
     await expect(access(directoryPath)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it("returns the registered project and created path together", async () => {
+  it("returns the registered project and created path together, initializing git by default", async () => {
     const root = await createRoot();
     const directoryPath = join(root, "new-project");
     const project = {
       projectId: `directory:${directoryPath}`,
       rootPath: directoryPath,
-      kind: "non_git" as const,
+      kind: "git" as const,
       displayName: "new-project",
       customName: null,
       createdAt: "2026-07-15T10:00:00Z",
@@ -118,5 +118,54 @@ describe("project directory creation", () => {
       ),
     ).resolves.toEqual({ directoryPath, project });
     await expect(access(directoryPath)).resolves.toBeUndefined();
+    await expect(access(join(directoryPath, ".git"))).resolves.toBeUndefined();
+  });
+
+  it("skips git initialization when initGit is false", async () => {
+    const root = await createRoot();
+    const directoryPath = join(root, "plain-project");
+    const project = {
+      projectId: `directory:${directoryPath}`,
+      rootPath: directoryPath,
+      kind: "non_git" as const,
+      displayName: "plain-project",
+      customName: null,
+      createdAt: "2026-07-15T10:00:00Z",
+      updatedAt: "2026-07-15T10:00:00Z",
+      archivedAt: null,
+    };
+
+    await expect(
+      createProjectDirectory(
+        { parentPath: root, name: "plain-project", initGit: false },
+        { registerProject: async () => project },
+      ),
+    ).resolves.toEqual({ directoryPath, project });
+    await expect(access(directoryPath)).resolves.toBeUndefined();
+    await expect(access(join(directoryPath, ".git"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("rolls back the directory when git initialization fails", async () => {
+    const root = await createRoot();
+    const directoryPath = join(root, "git-failed");
+
+    await expect(
+      createProjectDirectory(
+        { parentPath: root, name: "git-failed" },
+        {
+          initGitRepository: async () => {
+            throw new Error("git missing");
+          },
+          registerProject: async () => {
+            throw new Error("registration should not be attempted");
+          },
+        },
+      ),
+    ).rejects.toMatchObject({
+      code: "filesystem_error",
+      directoryPath,
+      message: "Failed to initialize git repository: git missing",
+    });
+    await expect(access(directoryPath)).rejects.toMatchObject({ code: "ENOENT" });
   });
 });

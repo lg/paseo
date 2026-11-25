@@ -1693,6 +1693,48 @@ test(
       parentPrompts.findLast((prompt) => prompt.includes(`Agent ${remote.agentId}`)),
     ).toContain(`Server: ${serverId}`);
     expect((await aClient.fetchAgent(String(remote.agentId)))?.agent.lastUserMessageAt).toBeNull();
+
+    const remoteProject = await call("create_project", {
+      serverId,
+      path: `${b.staticDir}/remote-handoff-proj`,
+    });
+    expect(remoteProject).toMatchObject({
+      serverId,
+      kind: "git",
+      displayName: "remote-handoff-proj",
+    });
+    expect(await call("list_providers", { serverId })).toMatchObject({
+      serverId,
+      providers: expect.arrayContaining([expect.objectContaining({ id: "claude" })]),
+    });
+    expect(await call("list_models", { serverId, provider: "claude" })).toMatchObject({
+      serverId,
+      provider: "claude",
+      models: expect.any(Array),
+    });
+    expect(await call("list_profiles", { serverId })).toMatchObject({
+      serverId,
+      profiles: expect.any(Array),
+    });
+    const remoteProjectWorkspace = await call("create_workspace", {
+      serverId,
+      isolation: "local",
+      path: String(remoteProject.path),
+      projectId: String(remoteProject.projectId),
+      title: "Remote project handoff",
+    });
+    const inheritedRemote = await call("create_agent", {
+      serverId,
+      workspaceId: remoteProjectWorkspace.workspaceId,
+      title: "Inherited model remote child",
+      initialPrompt: "Continue in remote project",
+      notifyOnFinish: false,
+    });
+    expect(inheritedRemote).toMatchObject({
+      serverId,
+      type: "claude",
+      workspaceId: remoteProjectWorkspace.workspaceId,
+    });
     expect(JSON.stringify(await aClient.fetchAgentTimeline(String(remote.agentId)))).not.toContain(
       "REMOTE_FOLLOWUP_MARKER",
     );

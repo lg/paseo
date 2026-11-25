@@ -217,6 +217,15 @@ export const PASEO_TOOL_CATALOG = {
   },
 
   // Workspaces and scripts
+  create_project: {
+    label: "Create project",
+    completedLabel: "Created project",
+    context: (input) => baseName(input.path),
+    detail: {
+      inputOrder: ["path", "initGit"],
+      outputFields: ["projectId", "path", "kind"],
+    },
+  },
   create_workspace: {
     label: "Create workspace",
     completedLabel: "Created workspace",
@@ -243,7 +252,7 @@ export const PASEO_TOOL_CATALOG = {
     context: field("workspaceId"),
     detail: {
       inputOrder: ["workspaceId"],
-      outputFields: ["workspaceId", "archivedAgentIds", "removedDirectory"],
+      outputFields: ["workspaceId", "deferred", "archivedAgentIds", "removedDirectory"],
     },
   },
   list_workspace_scripts: {

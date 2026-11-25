@@ -1,8 +1,12 @@
-import { mkdir, rmdir, stat } from "node:fs/promises";
+import { execFile as execFileCallback } from "node:child_process";
+import { mkdir, rm, rmdir, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep, win32 } from "node:path";
+import { promisify } from "node:util";
 import type { ProjectCreateDirectoryErrorCode } from "@getpaseo/protocol/messages";
 import { expandTilde } from "../utils/path.js";
 import type { PersistedProjectRecord } from "./workspace-registry.js";
+
+const execFile = promisify(execFileCallback);
 
 export class ProjectDirectoryRequestError extends Error {
   constructor(
@@ -18,6 +22,8 @@ export class ProjectDirectoryRequestError extends Error {
 export interface CreateProjectDirectoryInput {
   parentPath: string;
   name: string;
+  /** Initialize a new git repository in the created directory. Defaults to true. */
+  initGit?: boolean;
 }
 
 export interface CreateProjectDirectoryResult {
@@ -29,10 +35,12 @@ interface ProjectDirectoryFileSystem {
   stat(path: string): Promise<{ isDirectory(): boolean }>;
   mkdir(path: string): Promise<void>;
   rmdir(path: string): Promise<void>;
+  rm?(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void>;
 }
 
 interface CreateProjectDirectoryDependencies {
   filesystem?: ProjectDirectoryFileSystem;
+  initGitRepository?: (directoryPath: string) => Promise<void>;
   registerProject(directoryPath: string): Promise<PersistedProjectRecord>;
 }
 
@@ -42,7 +50,35 @@ const nodeProjectDirectoryFileSystem: ProjectDirectoryFileSystem = {
     await mkdir(path);
   },
   rmdir,
+  rm,
 };
+
+async function defaultInitGitRepository(directoryPath: string): Promise<void> {
+  try {
+    await execFile("git", ["init", "-b", "main"], { cwd: directoryPath });
+  } catch (error) {
+    const stderr =
+      typeof error === "object" && error !== null && "stderr" in error
+        ? String((error as { stderr?: unknown }).stderr ?? "")
+        : "";
+    if (/unknown switch|usage: git init/i.test(stderr)) {
+      await execFile("git", ["init"], { cwd: directoryPath });
+      return;
+    }
+    throw error;
+  }
+}
+
+async function rollbackCreatedDirectory(
+  filesystem: ProjectDirectoryFileSystem,
+  directoryPath: string,
+): Promise<void> {
+  if (filesystem.rm) {
+    await filesystem.rm(directoryPath, { recursive: true, force: true });
+    return;
+  }
+  await filesystem.rmdir(directoryPath);
+}
 
 export async function createProjectDirectory(
   input: CreateProjectDirectoryInput,
@@ -75,12 +111,35 @@ export async function createProjectDirectory(
     throw mapCreateDirectoryError(error, directoryPath);
   }
 
+  const initGit = input.initGit !== false;
+  if (initGit) {
+    const initGitRepository = dependencies.initGitRepository ?? defaultInitGitRepository;
+    try {
+      await initGitRepository(directoryPath);
+    } catch (gitError) {
+      try {
+        await rollbackCreatedDirectory(filesystem, directoryPath);
+      } catch (rollbackError) {
+        throw new ProjectDirectoryRequestError(
+          "filesystem_error",
+          `Failed to initialize git repository and roll back directory: ${errorMessage(rollbackError)}`,
+          directoryPath,
+        );
+      }
+      throw new ProjectDirectoryRequestError(
+        "filesystem_error",
+        `Failed to initialize git repository: ${errorMessage(gitError)}`,
+        directoryPath,
+      );
+    }
+  }
+
   try {
     const project = await dependencies.registerProject(directoryPath);
     return { directoryPath, project };
   } catch (registrationError) {
     try {
-      await filesystem.rmdir(directoryPath);
+      await rollbackCreatedDirectory(filesystem, directoryPath);
     } catch (rollbackError) {
       throw new ProjectDirectoryRequestError(
         "registration_failed",
