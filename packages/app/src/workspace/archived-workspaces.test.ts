@@ -208,6 +208,28 @@ describe("markWorkspaceArchivedInCaches", () => {
     ]);
   });
 
+  it("leaves another host's per-host archived list untouched", () => {
+    const client = new QueryClient();
+    const ownKey = archivedWorkspacesQueryKey([SERVER_ID], 100);
+    const otherKey = archivedWorkspacesQueryKey(["other-host"], 100);
+    const combinedKey = archivedWorkspacesQueryKey([SERVER_ID, "other-host"], 100);
+    client.setQueryData<ArchivedWorkspaceList>(ownKey, { workspaces: [], hasMore: false });
+    client.setQueryData<ArchivedWorkspaceList>(otherKey, { workspaces: [], hasMore: false });
+    client.setQueryData<ArchivedWorkspaceList>(combinedKey, { workspaces: [], hasMore: false });
+
+    markWorkspaceArchivedInCaches(client, {
+      serverId: SERVER_ID,
+      workspaceId: "w1",
+      archivedAt: new Date("2026-10-10T10:00:00Z"),
+      placement: placement("w1"),
+      agentId: "a1",
+    });
+
+    expect(client.getQueryData<ArchivedWorkspaceList>(ownKey)?.workspaces).toHaveLength(1);
+    expect(client.getQueryData<ArchivedWorkspaceList>(otherKey)?.workspaces).toHaveLength(0);
+    expect(client.getQueryData<ArchivedWorkspaceList>(combinedKey)?.workspaces).toHaveLength(1);
+  });
+
   it("marks only that workspace's unarchived agents in History", () => {
     const client = new QueryClient();
     const key = [...allAgentHistoryQueryKey([SERVER_ID]), ""];

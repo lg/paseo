@@ -82,6 +82,8 @@ import {
   mountBrowserAutomationDaemonClientHandler,
 } from "@/desktop/browser/automation/handler";
 import { schedulesQueryBaseKey } from "@/schedules/aggregated-schedules";
+import { invalidateArchivedWorkspacesForServer } from "@/workspace/archived-workspaces";
+import { ARCHIVED_WORKSPACE_COUNT_QUERY_ROOT } from "@/workspace/use-archived-workspace-count";
 import { dispatchComposerAgentMessage, sendQueuedComposerMessageNow } from "@/composer/actions";
 import { createMessageSubmissionWriter } from "@/composer/submission/writer";
 import { resolveComposerAttachmentSubmitFormat } from "@/composer/attachments/submit";
@@ -2863,6 +2865,8 @@ export class HostRuntimeStore {
       void invalidateCheckoutGitQueriesForServer(queryClient, serverId);
       invalidateServerDataQueriesAfterReconnect({ queryClient, serverId });
       void queryClient.invalidateQueries({ queryKey: schedulesQueryBaseKey });
+      invalidateArchivedWorkspacesForServer(queryClient, serverId);
+      void queryClient.invalidateQueries({ queryKey: ARCHIVED_WORKSPACE_COUNT_QUERY_ROOT });
     }
   }
 

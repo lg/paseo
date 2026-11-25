@@ -100,7 +100,8 @@ function render(
     expanded = true,
     hasMore = false,
     total = null,
-  }: { expanded?: boolean; hasMore?: boolean; total?: number | null } = {},
+    loading = false,
+  }: { expanded?: boolean; hasMore?: boolean; total?: number | null; loading?: boolean } = {},
 ): void {
   useSidebarCollapsedSectionsStore.setState({ archivedExpanded: expanded });
   container = document.createElement("div");
@@ -112,6 +113,7 @@ function render(
         workspaces={workspaces}
         hasMore={hasMore}
         total={total}
+        loading={loading}
         projects={projects}
         projectIconTargets={[]}
         onEndVisibleChange={vi.fn()}
@@ -323,6 +325,12 @@ describe("SidebarArchivedWorkspaces group", () => {
   it("hides the group when nothing is archived", () => {
     render([]);
     expect(query("sidebar-status-group-archived")).toBeNull();
+  });
+
+  it("shows the Archived header with no count while hosts are connecting or loading", () => {
+    render([], [], { expanded: false, loading: true });
+    expect(requireElement("sidebar-status-group-archived").textContent).toBe("Archived");
+    expect(query("sidebar-archived-loading")).not.toBeNull();
   });
 });
 
