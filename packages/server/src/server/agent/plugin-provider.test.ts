@@ -3105,6 +3105,196 @@ test("preserves a deferred ACP background job on steer and cancels it on explici
   }
 });
 
+test("returns an idle deferred ACP agent to running when autonomous background work resumes", async () => {
+  const logger = createTestLogger();
+  const home = await mkdtemp(join(tmpdir(), "paseo-acp-autonomous-resume-"));
+  const storage = new AgentStorage(join(home, "agents"), logger);
+  let notifyAgent: ((message: AcpStreamMessage) => void) | null = null;
+  const registration = runAcpProvider({
+    id: "deferred-acp-autonomous",
+    label: "Deferred ACP Autonomous",
+    acpOptions: {
+      deferTurnOnRunningTools: { settleDelayMs: 25, quietLimitMs: 1_000 },
+    },
+    connector() {
+      let controller!: ReadableStreamDefaultController<AcpStreamMessage>;
+      const readable = new ReadableStream<AcpStreamMessage>({
+        start(ctrl) {
+          controller = ctrl;
+        },
+      });
+      const send = (message: AcpStreamMessage) => controller.enqueue(message);
+      notifyAgent = send;
+      const writable = new WritableStream<AcpStreamMessage>({
+        write(message) {
+          if (!("method" in message) || !("id" in message)) return;
+          if (message.method === "initialize") {
+            send({
+              jsonrpc: "2.0",
+              id: message.id,
+              result: { protocolVersion: 1, agentCapabilities: {} },
+            });
+            return;
+          }
+          if (message.method === "session/new") {
+            send({ jsonrpc: "2.0", id: message.id, result: { sessionId: "acp-auto-1" } });
+            return;
+          }
+          if (message.method === "session/prompt") {
+            send({
+              jsonrpc: "2.0",
+              method: "session/update",
+              params: {
+                sessionId: "acp-auto-1",
+                update: {
+                  sessionUpdate: "tool_call",
+                  toolCallId: "bg-first",
+                  name: "run_command",
+                  title: "First run",
+                  status: "in_progress",
+                },
+              },
+            });
+            send({ jsonrpc: "2.0", id: message.id, result: { stopReason: "end_turn" } });
+            return;
+          }
+          if (message.method === "session/close") {
+            send({ jsonrpc: "2.0", id: message.id, result: {} });
+          }
+        },
+      });
+      return { readable, writable };
+    },
+  });
+  const plugins = new PluginAgentClientRegistry(logger);
+  plugins.replace([registration]);
+  const manager = new AgentManager({ clients: plugins.clients(), registry: storage, logger });
+  try {
+    const agent = await manager.createAgent({ provider: registration.id, cwd: home }, undefined, {
+      workspaceId: undefined,
+    });
+    const first = await sendPreparedPromptToAgent({
+      agentManager: manager,
+      agentStorage: storage,
+      agentId: agent.id,
+      prompt: "run checks",
+      logger,
+    });
+    expect(first.disposition).toBe("turn_started");
+    if (first.disposition === "turn_started") await first.started;
+    await expect
+      .poll(() => manager.getAgent(agent.id)?.lifecycle, { timeout: 3_000 })
+      .toBe("running");
+
+    // First turn completes and agent becomes idle.
+    notifyAgent!({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: {
+        sessionId: "acp-auto-1",
+        update: { sessionUpdate: "tool_call_update", toolCallId: "bg-first", status: "completed" },
+      },
+    });
+    notifyAgent!({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: {
+        sessionId: "acp-auto-1",
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "Interim update." },
+        },
+      },
+    });
+    notifyAgent!({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: {
+        sessionId: "acp-auto-1",
+        update: { sessionUpdate: "usage_update", used: 100, size: 1000 },
+      },
+    });
+    await expect.poll(() => manager.getAgent(agent.id)?.lifecycle, { timeout: 3_000 }).toBe("idle");
+
+    // Agent wakes up autonomously and starts another background command.
+    notifyAgent!({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: {
+        sessionId: "acp-auto-1",
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: "bg-second",
+          name: "run_command",
+          title: "Restarted land",
+          status: "in_progress",
+        },
+      },
+    });
+    await expect
+      .poll(() => manager.getAgent(agent.id)?.lifecycle, { timeout: 3_000 })
+      .toBe("running");
+
+    // Interim message while bg-second is running must keep the agent running.
+    notifyAgent!({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: {
+        sessionId: "acp-auto-1",
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "Restarted land; will update when done." },
+        },
+      },
+    });
+    notifyAgent!({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: {
+        sessionId: "acp-auto-1",
+        update: { sessionUpdate: "usage_update", used: 140, size: 1000 },
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(manager.getAgent(agent.id)?.lifecycle).toBe("running");
+
+    // Completing bg-second + final reply + usage_update returns the agent to idle.
+    notifyAgent!({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: {
+        sessionId: "acp-auto-1",
+        update: { sessionUpdate: "tool_call_update", toolCallId: "bg-second", status: "completed" },
+      },
+    });
+    notifyAgent!({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: {
+        sessionId: "acp-auto-1",
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "Landed." },
+        },
+      },
+    });
+    notifyAgent!({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: {
+        sessionId: "acp-auto-1",
+        update: { sessionUpdate: "usage_update", used: 200, size: 1000 },
+      },
+    });
+    await expect.poll(() => manager.getAgent(agent.id)?.lifecycle, { timeout: 3_000 }).toBe("idle");
+  } finally {
+    await Promise.all(manager.listAgents().map((item) => manager.closeAgent(item.id)));
+    await plugins.shutdown();
+    await storage.flush();
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
 test("reopens cleanly for mode changes and follow-up sends initiated while Stop is closing a slow ACP process", async () => {
   const logger = createTestLogger();
   const home = await mkdtemp(join(tmpdir(), "paseo-acp-slow-stop-"));
