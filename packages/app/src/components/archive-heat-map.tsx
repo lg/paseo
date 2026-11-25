@@ -1,12 +1,14 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type PressableStateCallbackType, Text, View } from "react-native";
+import { Animated, Easing, type PressableStateCallbackType, Text, View } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { isNative } from "@/constants/platform";
 import { usePanelStore } from "@/stores/panel-store";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
+import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
 import {
   ARCHIVE_ACTIVITY_RANGES,
   type ArchiveActivity,
@@ -21,6 +23,12 @@ const MAX_CELL_SIZE = 18;
 const CELL_GAP = 3;
 const WEEKDAY_WIDTH = 30;
 const WEEKDAY_GAP = 6;
+const CELL_FADE_MS = 280;
+const SHEET_EXPAND_MS = 320;
+// Breathing room around the clipped grid viewport while expanding so hover rings and the rightmost
+// month label never clip while earlier columns slide out from the left edge.
+const EXPAND_CLIP_RIGHT_PAD = 24;
+const EXPAND_CLIP_VERTICAL_PAD = 4;
 // One color in six strengths with light mid-tones and a higher multi-host ceiling so fixed count
 // buckets (0, 1–3, 4–8, 9–15, 16–24, 25+) stay airy at low volume and darken as totals grow.
 const LEVEL_OPACITY: Record<ArchiveActivityLevel, number> = {
@@ -35,9 +43,14 @@ const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
 // GitHub labels every other row, starting at Monday.
 const LABELED_WEEKDAYS = new Set([1, 3, 5]);
 
+/** The cells' width at full size. */
+function gridWidth(columns: number): number {
+  return columns * (MAX_CELL_SIZE + CELL_GAP) - CELL_GAP;
+}
+
 /** The chart's width with its cells at full size. */
 function fullWidth(columns: number): number {
-  return WEEKDAY_WIDTH + WEEKDAY_GAP + columns * (MAX_CELL_SIZE + CELL_GAP) - CELL_GAP;
+  return WEEKDAY_WIDTH + WEEKDAY_GAP + gridWidth(columns);
 }
 
 /**
@@ -63,10 +76,50 @@ export function archiveHeatMapDays(width: number): number {
 export function ArchiveHeatMap({ activity }: { activity: ArchiveActivity }) {
   const { weeks } = activity;
   const isCompact = useIsCompactFormFactor();
+  const reduceMotion = useReducedMotion();
   const opensOnSecondPress = isNative || isCompact;
   const [pressedKey, setPressedKey] = useState<string | null>(null);
   const revealArchivedDay = useSidebarCollapsedSectionsStore((state) => state.revealArchivedDay);
   const openAgentListForLayout = usePanelStore((state) => state.openAgentListForLayout);
+  // Newly mounted cells and month labels only fade in after the chart's initial render, so the
+  // empty sheet (or a warm cached sheet) appears immediately on mount without flashing blank.
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+  }, []);
+
+  const targetMaxWidth = fullWidth(weeks.length);
+  const [animatedMaxWidth] = useState(() => new Animated.Value(targetMaxWidth));
+  const [prevColumns, setPrevColumns] = useState(weeks.length);
+  const [expanding, setExpanding] = useState(false);
+  // Flip `expanding` synchronously before paint when columns are prepended on the left, so the
+  // existing columns stay at full cell size instead of squishing for one frame.
+  if (weeks.length !== prevColumns) {
+    setPrevColumns(weeks.length);
+    setExpanding(weeks.length > prevColumns && !reduceMotion);
+  }
+  const previousAnimatedColumnsRef = useRef(weeks.length);
+  useEffect(() => {
+    const previousColumns = previousAnimatedColumnsRef.current;
+    previousAnimatedColumnsRef.current = weeks.length;
+    if (reduceMotion || weeks.length <= previousColumns) {
+      animatedMaxWidth.stopAnimation();
+      animatedMaxWidth.setValue(targetMaxWidth);
+      setExpanding(false);
+      return;
+    }
+    const animation = Animated.timing(animatedMaxWidth, {
+      toValue: targetMaxWidth,
+      duration: SHEET_EXPAND_MS,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    });
+    animation.start(({ finished }) => {
+      if (finished) setExpanding(false);
+    });
+    return () => animation.stop();
+  }, [animatedMaxWidth, reduceMotion, targetMaxWidth, weeks.length]);
+
   // Touch starts on today, the chart's last day, and returns to it once a pressed day has opened,
   // or when less room shortens the chart to after that day.
   const selectedDay = opensOnSecondPress
@@ -86,56 +139,118 @@ export function ArchiveHeatMap({ activity }: { activity: ArchiveActivity }) {
     },
     [isCompact, openAgentListForLayout, opensOnSecondPress, revealArchivedDay, selectedKey],
   );
-  const maxWidth = fullWidth(weeks.length);
+  const fadeInNewItems = mountedRef.current;
 
   return (
-    <View style={[styles.root, { maxWidth }]} testID="archive-heat-map">
-      <View style={styles.row}>
-        <View style={styles.weekday} />
-        <View style={styles.months}>
-          {activity.months.map(({ column, date }) => (
-            <Text
-              key={column}
-              numberOfLines={1}
-              style={[styles.month, { left: `${(column / weeks.length) * 100}%` }]}
-            >
-              {date.toLocaleDateString(undefined, { month: "short" })}
-            </Text>
-          ))}
-        </View>
-      </View>
-      {WEEKDAYS.map((weekday) => (
-        <View key={weekday} style={styles.row}>
-          <Text numberOfLines={1} style={styles.weekday}>
-            {LABELED_WEEKDAYS.has(weekday)
-              ? weeks[0]?.[weekday]?.date.toLocaleDateString(undefined, { weekday: "short" })
-              : ""}
-          </Text>
-          <View style={styles.cells}>
-            {weeks.map((week) => {
-              // The current week stops at today, so its later rows hold a gap.
-              const day = week[weekday];
-              return day ? (
-                <HeatMapDay
-                  key={day.key}
-                  day={day}
-                  selected={day.key === selectedKey}
-                  // A day without archives has nothing to open, but a touch can still ask about it.
-                  onPress={opensOnSecondPress || day.count > 0 ? handleDayPress : undefined}
-                />
-              ) : (
-                <View key={week[0]?.key} style={styles.cell} />
-              );
-            })}
+    <Animated.View style={[styles.root, { maxWidth: animatedMaxWidth }]} testID="archive-heat-map">
+      <View style={styles.body}>
+        <View style={styles.weekdayRail}>
+          <View style={styles.months} />
+          <View style={styles.weekdayRows}>
+            {WEEKDAYS.map((weekday) => (
+              <View key={weekday} style={styles.weekdaySlot}>
+                <Text numberOfLines={1} style={styles.weekday}>
+                  {LABELED_WEEKDAYS.has(weekday)
+                    ? weeks[0]?.[weekday]?.date.toLocaleDateString(undefined, { weekday: "short" })
+                    : ""}
+                </Text>
+              </View>
+            ))}
           </View>
         </View>
-      ))}
+        <View style={[styles.gridViewport, expanding && styles.gridViewportExpanding]}>
+          <View
+            style={[
+              styles.gridTrack,
+              expanding && inlineUnistylesStyle({ width: gridWidth(weeks.length) }),
+            ]}
+          >
+            <View style={styles.months}>
+              {activity.months.map(({ column, date }) => (
+                <HeatMapMonth
+                  key={`${date.getFullYear()}-${date.getMonth()}`}
+                  label={date.toLocaleDateString(undefined, { month: "short" })}
+                  leftPercent={(column / weeks.length) * 100}
+                  fadeInOnMount={fadeInNewItems}
+                  reduceMotion={reduceMotion}
+                />
+              ))}
+            </View>
+            {WEEKDAYS.map((weekday) => (
+              <View key={weekday} style={styles.cells}>
+                {weeks.map((week) => {
+                  // The current week stops at today, so its later rows hold a gap.
+                  const day = week[weekday];
+                  return day ? (
+                    <HeatMapDay
+                      key={day.key}
+                      day={day}
+                      selected={day.key === selectedKey}
+                      fadeInOnMount={fadeInNewItems}
+                      reduceMotion={reduceMotion}
+                      // A day without archives has nothing to open, but a touch can still ask about it.
+                      onPress={opensOnSecondPress || day.count > 0 ? handleDayPress : undefined}
+                    />
+                  ) : (
+                    <View key={week[0]?.key} style={styles.cell} />
+                  );
+                })}
+              </View>
+            ))}
+          </View>
+        </View>
+      </View>
       {opensOnSecondPress ? (
         <View style={styles.caption} testID="archive-heat-map-caption">
           {selectedDay ? <DayLabel day={selectedDay} /> : null}
         </View>
       ) : null}
-    </View>
+    </Animated.View>
+  );
+}
+
+function HeatMapMonth({
+  label,
+  leftPercent,
+  fadeInOnMount,
+  reduceMotion,
+}: {
+  label: string;
+  leftPercent: number;
+  fadeInOnMount: boolean;
+  reduceMotion: boolean;
+}) {
+  const [shouldFadeIn] = useState(() => fadeInOnMount && !reduceMotion);
+  const [opacity] = useState(() => new Animated.Value(shouldFadeIn ? 0 : 1));
+
+  useEffect(() => {
+    if (!shouldFadeIn) return;
+    if (reduceMotion) {
+      opacity.stopAnimation();
+      opacity.setValue(1);
+      return;
+    }
+    const animation = Animated.timing(opacity, {
+      toValue: 1,
+      duration: CELL_FADE_MS,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [opacity, reduceMotion, shouldFadeIn]);
+
+  return (
+    <Animated.Text
+      numberOfLines={1}
+      style={[
+        styles.month,
+        inlineUnistylesStyle({ left: `${leftPercent}%` as `${number}%` }),
+        { opacity },
+      ]}
+    >
+      {label}
+    </Animated.Text>
   );
 }
 
@@ -166,15 +281,42 @@ function DayLabel({ day, inTooltip = false }: { day: ArchiveActivityDay; inToolt
 function HeatMapDay({
   day,
   selected,
+  fadeInOnMount,
+  reduceMotion,
   onPress,
 }: {
   day: ArchiveActivityDay;
   selected: boolean;
+  fadeInOnMount: boolean;
+  reduceMotion: boolean;
   onPress: ((day: ArchiveActivityDay) => void) | undefined;
 }) {
   const labels = useDayLabels(day);
   const handlePress = useCallback(() => onPress?.(day), [day, onPress]);
   const pressable = onPress !== undefined;
+  const targetOpacity = LEVEL_OPACITY[day.level];
+  const initialOpacity = fadeInOnMount && !reduceMotion ? 0 : targetOpacity;
+  const [opacity] = useState(() => new Animated.Value(initialOpacity));
+  const lastTargetRef = useRef(initialOpacity);
+
+  useEffect(() => {
+    if (lastTargetRef.current === targetOpacity) return;
+    lastTargetRef.current = targetOpacity;
+    if (reduceMotion) {
+      opacity.stopAnimation();
+      opacity.setValue(targetOpacity);
+      return;
+    }
+    const animation = Animated.timing(opacity, {
+      toValue: targetOpacity,
+      duration: CELL_FADE_MS,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [opacity, reduceMotion, targetOpacity]);
+
   const cellStyle = useCallback(
     ({ hovered }: PressableStateCallbackType & { hovered?: boolean }) => [
       styles.cell,
@@ -194,7 +336,7 @@ function HeatMapDay({
         accessibilityLabel={`${labels.count}, ${labels.date}`}
         testID={`archive-heat-map-day-${day.key}`}
       >
-        <View style={[styles.fill, { opacity: LEVEL_OPACITY[day.level] }]} />
+        <Animated.View style={[styles.fill, { opacity }]} />
       </TooltipTrigger>
       <TooltipContent>
         <View style={styles.label}>
@@ -208,12 +350,23 @@ function HeatMapDay({
 const styles = StyleSheet.create((theme) => ({
   root: {
     width: "100%",
+  },
+  body: {
+    flexDirection: "row",
+    gap: WEEKDAY_GAP,
+  },
+  weekdayRail: {
+    width: WEEKDAY_WIDTH,
+    flexShrink: 0,
     gap: CELL_GAP,
   },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: WEEKDAY_GAP,
+  weekdayRows: {
+    flex: 1,
+    gap: CELL_GAP,
+  },
+  weekdaySlot: {
+    flex: 1,
+    justifyContent: "center",
   },
   weekday: {
     width: WEEKDAY_WIDTH,
@@ -221,8 +374,23 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.sm,
     textAlign: "right",
   },
-  months: {
+  gridViewport: {
     flex: 1,
+    minWidth: 0,
+    alignItems: "flex-end",
+  },
+  gridViewportExpanding: {
+    overflow: "hidden",
+    paddingRight: EXPAND_CLIP_RIGHT_PAD,
+    marginRight: -EXPAND_CLIP_RIGHT_PAD,
+    paddingVertical: EXPAND_CLIP_VERTICAL_PAD,
+    marginVertical: -EXPAND_CLIP_VERTICAL_PAD,
+  },
+  gridTrack: {
+    width: "100%",
+    gap: CELL_GAP,
+  },
+  months: {
     height: theme.fontSize.sm,
     marginBottom: theme.spacing[1],
   },
@@ -234,7 +402,7 @@ const styles = StyleSheet.create((theme) => ({
     lineHeight: theme.fontSize.sm,
   },
   cells: {
-    flex: 1,
+    width: "100%",
     flexDirection: "row",
     gap: CELL_GAP,
   },
