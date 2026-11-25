@@ -23,7 +23,13 @@ import {
 } from "@/plugins/workspace-row-badge-items";
 import { CheckIndicator } from "./check-indicator";
 import type { CheckSummary, CheckSummaryState } from "./check-summary";
-import { isMetaItemCapped, selectMetaRowItems, type MetaRowItem } from "./meta-items";
+import {
+  isMetaItemCapped,
+  selectMetaRowItems,
+  selectMetaRowTrailingItems,
+  type MetaRowItem,
+  type TrailingMetaRowItem,
+} from "./meta-items";
 import { workspaceServiceLabelKey, type WorkspaceServiceSummary } from "./service-summary";
 
 export {
@@ -131,22 +137,47 @@ export function WorkspaceMetaRow({
           ) : null}
         </View>
       ) : null}
-      {hasTrailing ? (
-        <View style={styles.trailingGroup}>
-          {trailing.map((item, index) => (
-            <Fragment key={item.kind}>
-              {index > 0 ? <Text style={separatorStyle}>·</Text> : null}
-              <MetaItemNode
-                item={item}
-                hostBadge={hostBadge}
-                leading={false}
-                capped={false}
-                last={false}
-              />
-            </Fragment>
-          ))}
-        </View>
-      ) : null}
+      {hasTrailing ? <MetaTrailingGroup trailing={trailing} backdrop={backdrop} /> : null}
+    </View>
+  );
+}
+
+/**
+ * Right-aligned PR badge and CI status, shared between live workspace rows and snoozed rows in
+ * the Scheduled drawer so snoozing a PR workspace does not drop its PR icon or check status.
+ */
+export function WorkspaceMetaPrTrailing({
+  prHint,
+  backdrop,
+}: {
+  prHint: PrHint | null;
+  backdrop: SidebarSurfaceBackdrop;
+}) {
+  const trailing = selectMetaRowTrailingItems(prHint);
+  if (trailing.length === 0) return null;
+  return <MetaTrailingGroup trailing={trailing} backdrop={backdrop} />;
+}
+
+function MetaTrailingGroup({
+  trailing,
+  backdrop,
+}: {
+  trailing: readonly TrailingMetaRowItem[];
+  backdrop: SidebarSurfaceBackdrop;
+}) {
+  const separatorStyle = [
+    styles.separator,
+    backdrop === "surfaceSidebarHover" && styles.separatorHovered,
+    backdrop === "surfaceSidebarSelected" && styles.separatorSelected,
+  ];
+  return (
+    <View style={styles.trailingGroup}>
+      {trailing.map((item, index) => (
+        <Fragment key={item.kind}>
+          {index > 0 ? <Text style={separatorStyle}>·</Text> : null}
+          <MetaItemNode item={item} hostBadge={null} leading={false} capped={false} last={false} />
+        </Fragment>
+      ))}
     </View>
   );
 }
