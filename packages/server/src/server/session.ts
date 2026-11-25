@@ -6598,7 +6598,7 @@ export class Session {
       activityAt: null,
       createdAt: result.workspace.createdAt,
       lastUserMessageAt: null,
-      diffStat: { additions: 0, deletions: 0 },
+      diffStat: null,
       scripts: [],
       gitRuntime: {
         currentBranch: result.worktree.branchName || null,
