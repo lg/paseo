@@ -81,6 +81,12 @@ import { resolveStreamRenderStrategy } from "./strategy-resolver";
 import { type StreamSegmentRenderers, type StreamViewportHandle } from "./strategy";
 import { renderStreamRow, type RenderStreamItem } from "./stream-row";
 import { type NearBottom, useIsNearBottom, useNearBottom } from "./near-bottom";
+import {
+  findLastUserMessageInItems,
+  resolveStickyLastMessage,
+  useStickyLastMessageVisibility,
+} from "./sticky-last-message/model";
+import { StickyLastMessageBanner } from "./sticky-last-message/view";
 import { ChatOutlineRail } from "@/agent-stream/chat-outline/rail";
 import { useChatOutline } from "@/agent-stream/chat-outline/use-chat-outline";
 import { CHAT_COLUMN_RAIL_DATASET, useChatOutlineRail } from "@/chat-rail";
@@ -384,6 +390,10 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       [isMobile],
     );
     const nearBottom = useNearBottom(agentId);
+    const stickyLastMessageVisibility = useStickyLastMessageVisibility(agentId);
+    const [pendingStickyJumpMessageId, setPendingStickyJumpMessageId] = useState<string | null>(
+      null,
+    );
     const [expandedInlineToolCallIds, setExpandedInlineToolCallIds] = useState<Set<string>>(
       new Set(),
     );
@@ -621,6 +631,49 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
           mountedHistoryMessageIds.has(messageId) || liveHeadMessageIds.has(messageId),
       };
     }, [baseRenderModel.segments.liveHead, mountedHistoryMessageIds]);
+    const tailLastUserMessage = useMemo(
+      () => findLastUserMessageInItems(presentation.tail),
+      [presentation.tail],
+    );
+    const lastUserMessage = useMemo(
+      () =>
+        resolveStickyLastMessage({
+          tailLastUserMessage,
+          head: presentation.head,
+          isTimelineDetached,
+        }),
+      [isTimelineDetached, presentation.head, tailLastUserMessage],
+    );
+    const isStickyTargetAboveWindow = useMemo(() => {
+      if (!lastUserMessage || historyWindowStart === 0) {
+        return false;
+      }
+      const indexInTail = presentation.tail.findIndex((item) => item.id === lastUserMessage.id);
+      return indexInTail >= 0 && indexInTail < historyWindowStart;
+    }, [historyWindowStart, lastUserMessage, presentation.tail]);
+
+    const jumpToLastUserMessage = useCallback(
+      (messageId: string) => {
+        if (revealLoadedHistory(messageId)) {
+          setPendingStickyJumpMessageId(messageId);
+          return;
+        }
+        viewportRef.current?.scrollToMessage?.(messageId);
+      },
+      [revealLoadedHistory],
+    );
+
+    useEffect(() => {
+      setPendingStickyJumpMessageId(null);
+    }, [agentId]);
+
+    useEffect(() => {
+      if (!pendingStickyJumpMessageId) return;
+      if (!mountedMessageIds.has(pendingStickyJumpMessageId)) return;
+      viewportRef.current?.scrollToMessage?.(pendingStickyJumpMessageId);
+      setPendingStickyJumpMessageId(null);
+    }, [mountedMessageIds, pendingStickyJumpMessageId]);
+
     const outlineRail = useChatOutlineRail();
     const outlineInset = outlineRail.inset;
     const chatOutline = useChatOutline({
@@ -1208,6 +1261,9 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
                     isInitialHistoryLoading,
                     revealInitialHistory,
                     onNearBottomChange: nearBottom.set,
+                    stickyTargetRowId: lastUserMessage?.id ?? null,
+                    isStickyTargetAboveWindow,
+                    onStickyTargetPastTopChange: stickyLastMessageVisibility.set,
                     onReadingPositionChange: handleReadingPositionChange,
                     onNearHistoryStart: loadOlder,
                     isLoadingOlderHistory: isLoadingOlder,
@@ -1230,6 +1286,11 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
                 onJumpToPrompt={chatOutline.jumpToPrompt}
               />
             ) : null}
+            <StickyLastMessageBanner
+              message={lastUserMessage}
+              visibility={stickyLastMessageVisibility}
+              onJumpToMessage={jumpToLastUserMessage}
+            />
             <ScrollToBottomButton
               nearBottom={nearBottom}
               isTimelineDetached={isTimelineDetached}

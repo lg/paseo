@@ -100,6 +100,14 @@ const testTheme = {
     ...pinnedTheme.colors,
     palette: { ...lightTheme.colors.palette, ...pinnedTheme.colors.palette },
   },
+  fontSize: {
+    ...lightTheme.fontSize,
+    ...pinnedTheme.fontSize,
+  },
+  borderRadius: {
+    ...lightTheme.borderRadius,
+    ...pinnedTheme.borderRadius,
+  },
 };
 
 type StyleFactory<T> = (theme: typeof testTheme) => T;

@@ -57,11 +57,20 @@ type OlderHistoryInput = Pick<
 interface MountTimelineOptions {
   olderHistory?: OlderHistoryInput;
   isMobileBreakpoint?: boolean;
+  stickyTargetRowId?: string | null;
+  isStickyTargetAboveWindow?: boolean;
+  onStickyTargetPastTopChange?: (pastTop: boolean) => void;
 }
 
 function mountTimeline(
   historyMounted: StreamItem[],
-  { olderHistory, isMobileBreakpoint = true }: MountTimelineOptions = {},
+  {
+    olderHistory,
+    isMobileBreakpoint = true,
+    stickyTargetRowId = null,
+    isStickyTargetAboveWindow = false,
+    onStickyTargetPastTopChange,
+  }: MountTimelineOptions = {},
 ) {
   const strategy = createWebStreamStrategy({ isMobileBreakpoint });
   const viewportRef = React.createRef<StreamViewportHandle>();
@@ -80,6 +89,9 @@ function mountTimeline(
     routeBottomAnchorRequest: null,
     isAuthoritativeHistoryReady: true,
     onNearBottomChange: () => {},
+    stickyTargetRowId,
+    isStickyTargetAboveWindow,
+    onStickyTargetPastTopChange,
     onNearHistoryStart: async () => true,
     isLoadingOlderHistory: false,
     hasOlderHistory: false,
@@ -308,5 +320,48 @@ describe("web history start", () => {
     await timeline.settle();
 
     expect(olderHistoryLoads).toBe(1);
+  });
+});
+
+describe("web sticky last message visibility", () => {
+  it("reports true only when the tracked user message has scrolled past the top of the viewport", async () => {
+    let pastTop = false;
+    const history = [1, 2, 3, 4, 5, 6, 7, 8].map((index) => row(index));
+    // Track message-4 as the last user message; messages 5..8 are the assistant response below it.
+    const timeline = mountTimeline(history, {
+      stickyTargetRowId: "message-4",
+      onStickyTargetPastTopChange: (value) => {
+        pastTop = value;
+      },
+    });
+    await timeline.settle();
+
+    // Initially at the bottom (messages 6..8 visible), so message-4 is scrolled past the top.
+    expect(pastTop).toBe(true);
+
+    // Scroll up so message-4 is visible in the viewport.
+    timeline.wheelUpTo(120);
+    await timeline.settle();
+    expect(pastTop).toBe(false);
+
+    // Scroll all the way to the top so message-4 is below the viewport.
+    timeline.wheelUpTo(0);
+    await timeline.settle();
+    expect(pastTop).toBe(false);
+  });
+
+  it("reports true immediately when the tracked user message sits above the local history window", async () => {
+    let pastTop = false;
+    const history = [1, 2, 3, 4].map((index) => row(index));
+    const timeline = mountTimeline(history, {
+      stickyTargetRowId: "earlier-prompt",
+      isStickyTargetAboveWindow: true,
+      onStickyTargetPastTopChange: (value) => {
+        pastTop = value;
+      },
+    });
+    await timeline.settle();
+
+    expect(pastTop).toBe(true);
   });
 });

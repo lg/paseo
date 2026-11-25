@@ -277,6 +277,51 @@ function isScrollContainerOverscrolledPastBottom(
   return getScrollContainerDistanceFromBottom(scrollContainer) < -BOTTOM_OVERSCROLL_TOLERANCE_PX;
 }
 
+function isWebStickyTargetPastTop(input: {
+  stickyTargetRowId: string | null | undefined;
+  isStickyTargetAboveWindow: boolean | undefined;
+  isViewportVisible: boolean;
+  scrollContainer: HTMLElement | null;
+  historyVirtualized: readonly StreamItem[];
+  rowVirtualizer: Virtualizer<HTMLElement, Element>;
+}): boolean {
+  const {
+    stickyTargetRowId,
+    isStickyTargetAboveWindow,
+    isViewportVisible,
+    scrollContainer,
+    historyVirtualized,
+    rowVirtualizer,
+  } = input;
+  if (!stickyTargetRowId || !isViewportVisible) {
+    return false;
+  }
+  if (isStickyTargetAboveWindow) {
+    return true;
+  }
+  if (!scrollContainer || !isScrollContainerMeasurable(scrollContainer)) {
+    return false;
+  }
+  const rowEl = scrollContainer.querySelector<HTMLElement>(
+    `[data-history-row-id="${CSS.escape(stickyTargetRowId)}"]`,
+  );
+  if (rowEl) {
+    const targetEl =
+      rowEl.querySelector<HTMLElement>('[data-testid="user-message-bubble"]') ?? rowEl;
+    return targetEl.getBoundingClientRect().bottom <= scrollContainer.getBoundingClientRect().top;
+  }
+  const virtualIndex = historyVirtualized.findIndex((item) => item.id === stickyTargetRowId);
+  if (virtualIndex < 0) {
+    return false;
+  }
+  const measurement = rowVirtualizer.measurementsCache[virtualIndex];
+  if (measurement) {
+    return measurement.end <= scrollContainer.scrollTop;
+  }
+  const firstVirtual = rowVirtualizer.getVirtualItems()[0];
+  return firstVirtual !== undefined && virtualIndex < firstVirtual.index;
+}
+
 // Position updates do not change a row's content. Keep renderer work separate
 // from virtual measurements while retaining the same component across lanes.
 const StreamRowContent = React.memo(function StreamRowContent({
@@ -308,6 +353,9 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     isInitialHistoryLoading,
     revealInitialHistory,
     onNearBottomChange,
+    stickyTargetRowId,
+    isStickyTargetAboveWindow,
+    onStickyTargetPastTopChange,
     onReadingPositionChange,
     onNearHistoryStart,
     isLoadingOlderHistory,
@@ -644,6 +692,22 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     lastTouchClientYRef.current = null;
   }, [cancelPendingStickToBottom, clearMouseScrollGesture, clearUpwardInputEvidence, isActive]);
 
+  const publishStickyTargetPastTop = useStableEvent(() => {
+    if (!onStickyTargetPastTopChange || !isActiveRef.current) {
+      return;
+    }
+    onStickyTargetPastTopChange(
+      isWebStickyTargetPastTop({
+        stickyTargetRowId,
+        isStickyTargetAboveWindow,
+        isViewportVisible: historyStartPaginationState.visible,
+        scrollContainer: scrollContainerRef.current,
+        historyVirtualized: segments.historyVirtualized,
+        rowVirtualizer,
+      }),
+    );
+  });
+
   const scrollMessagesToBottom = useCallback(
     (behavior: ScrollBehaviorLike = "auto") => {
       const scrollContainer = scrollContainerRef.current;
@@ -660,9 +724,10 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
       scrollElementToBottom(scrollContainer, behavior);
       lastKnownScrollTopRef.current = scrollContainer.scrollTop;
       syncNearBottom(scrollContainer, onNearBottomChange);
+      publishStickyTargetPastTop();
       evaluateHistoryStart();
     },
-    [evaluateHistoryStart, onNearBottomChange],
+    [evaluateHistoryStart, onNearBottomChange, publishStickyTargetPastTop],
   );
 
   const scheduleStickToBottom = useCallback(() => {
@@ -716,11 +781,13 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     const scrollContainer = scrollContainerRef.current;
     if (!scrollContainer) {
       onNearBottomChange(true);
+      publishStickyTargetPastTop();
       return;
     }
     syncNearBottom(scrollContainer, onNearBottomChange);
+    publishStickyTargetPastTop();
     reportReadingPosition();
-  }, [onNearBottomChange, reportReadingPosition]);
+  }, [onNearBottomChange, publishStickyTargetPastTop, reportReadingPosition]);
 
   const { isJumpSettling, scrollToMessage } = useScrollToMessage({
     active: isActive,
@@ -786,12 +853,17 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     // Child layout can change during this commit, ahead of ResizeObserver delivery.
     if (!isActive || measureVirtualizedRows()) return;
     reconcileReadingPosition();
+    publishStickyTargetPastTop();
   }, [
     contentWidth,
     isActive,
+    isStickyTargetAboveWindow,
+    historyStartPaginationState.visible,
     segments,
+    stickyTargetRowId,
     virtualRows,
     measureVirtualizedRows,
+    publishStickyTargetPastTop,
     reconcileReadingPosition,
   ]);
 
