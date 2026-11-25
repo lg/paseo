@@ -6,6 +6,7 @@ import type { AgentMessageDelivery } from "../agent-messages/index.js";
 import {
   createHostResolver,
   HostOperationRejectedError,
+  splitProjectPath,
   type HostOperation,
   type HostOperations,
   type ToolHosts,
@@ -100,6 +101,7 @@ import {
 import type { ForgeService } from "../../../services/forge-service.js";
 import type { WorkspaceGitService } from "../../workspace-git-service.js";
 import type {
+  PersistedProjectRecord,
   PersistedWorkspaceRecord,
   ProjectRegistry,
   WorkspaceRegistry,
@@ -152,6 +154,17 @@ export interface PaseoToolHostDependencies {
   emitWorkspaceUpdatesForWorkspaceIds?: ArchiveDependencies["emitWorkspaceUpdatesForWorkspaceIds"];
   workspaceRegistry?: Pick<WorkspaceRegistry, "get" | "listActive" | "upsert">;
   projectRegistry?: Pick<ProjectRegistry, "get" | "list">;
+  createProjectDirectory?: (input: {
+    parentPath: string;
+    name: string;
+    initGit?: boolean;
+  }) => Promise<{ directoryPath: string; project: PersistedProjectRecord }>;
+  scheduleWorkspaceAutoName?: (input: {
+    workspaceId: string;
+    cwd: string;
+    firstAgentContext: FirstAgentContext;
+  }) => void;
+  deferredWorkspaceArchives?: Set<string>;
   createDirectoryWorkspace?: (
     cwd: string,
     title?: string | null,
@@ -722,22 +735,37 @@ function createToolCatalog(
       requireParentOwnership: true,
     });
   }
+  const deferredWorkspaceArchives = options.deferredWorkspaceArchives ?? new Set<string>();
   const localHostOperations = new Map<string, HostOperation>();
   const tools = new Map<string, PaseoToolDefinition>();
   const builtinNames = new Set<string>();
   const hostTools = new Map([
     ["create_agent", "createAgent"],
+    ["create_project", "createProject"],
     ["create_workspace", "createWorkspace"],
     ["list_workspaces", "listWorkspaces"],
     ["send_agent_prompt", "sendPrompt"],
     ["get_agent_status", "getStatus"],
     ["get_agent_activity", "getActivity"],
     ["list_agents", "listAgents"],
+    ["list_providers", "listProviders"],
+    ["list_models", "listModels"],
+    ["list_profiles", "listProfiles"],
   ] as const satisfies ReadonlyArray<readonly [string, keyof HostOperations]>);
   const hostResolver = createHostResolver({
     serverId: options.serverId ?? "self",
     callerAgentId,
-    caller: () => resolveCallerAgent(),
+    caller: () => {
+      const agent = resolveCallerAgent();
+      if (!agent) return null;
+      return {
+        background: agent.background,
+        provider: agent.provider,
+        model: agent.config.model ?? agent.runtimeInfo?.model ?? undefined,
+        currentModeId: agent.currentModeId,
+        thinkingOptionId: agent.config.thinkingOptionId ?? undefined,
+      };
+    },
     lockedCwd: callerContext?.lockedCwd,
     hosts: () => {
       if (!options.hosts) throw new Error("Connected hosts are not configured");
@@ -745,6 +773,7 @@ function createToolCatalog(
     },
     local: {
       createAgent: (args, context) => localHostOperations.get("create_agent")!(args, context),
+      createProject: (args, context) => localHostOperations.get("create_project")!(args, context),
       createWorkspace: (args, context) =>
         localHostOperations.get("create_workspace")!(args, context),
       listWorkspaces: (args, context) => localHostOperations.get("list_workspaces")!(args, context),
@@ -752,6 +781,9 @@ function createToolCatalog(
       getStatus: (args, context) => localHostOperations.get("get_agent_status")!(args, context),
       getActivity: (args, context) => localHostOperations.get("get_agent_activity")!(args, context),
       listAgents: (args, context) => localHostOperations.get("list_agents")!(args, context),
+      listProviders: (args, context) => localHostOperations.get("list_providers")!(args, context),
+      listModels: (args, context) => localHostOperations.get("list_models")!(args, context),
+      listProfiles: (args, context) => localHostOperations.get("list_profiles")!(args, context),
     },
   });
   const registerTool = (
@@ -1267,6 +1299,9 @@ function createToolCatalog(
   };
   const agentToAgentInputSchema = {
     ...canonicalCreateAgentFields,
+    provider: ProviderModelInputSchema.optional().describe(
+      "Optional provider/model pair, for example codex/gpt-5.4. Omit to inherit your current provider, model, mode, and thinking level.",
+    ),
     notifyOnFinish: z
       .boolean()
       .optional()
@@ -1436,6 +1471,49 @@ function createToolCatalog(
   );
 
   registerTool(
+    "create_project",
+    {
+      title: "Create project",
+      description:
+        "Create a new project directory, initialize a git repository by default, and register it as a Paseo project. Its parent directory must already exist.",
+      inputSchema: {
+        path: z
+          .string()
+          .trim()
+          .min(1, "path is required")
+          .describe("Path for the new project directory, for example ~/proj/my-app."),
+        initGit: z
+          .boolean()
+          .optional()
+          .default(true)
+          .describe("Initialize a new git repository in the created directory. Defaults to true."),
+      },
+      outputSchema: {
+        projectId: z.string(),
+        path: z.string(),
+        kind: z.enum(["git", "non_git"]),
+        displayName: z.string(),
+      },
+    },
+    async ({ path: requestedPath, initGit = true }) => {
+      if (!options.createProjectDirectory) {
+        throw new Error("Project creation is not configured");
+      }
+      const { parentPath, name } = splitProjectPath(requestedPath);
+      const created = await options.createProjectDirectory({ parentPath, name, initGit });
+      return {
+        content: [],
+        structuredContent: ensureValidJson({
+          projectId: created.project.projectId,
+          path: created.directoryPath,
+          kind: created.project.kind,
+          displayName: created.project.displayName,
+        }),
+      };
+    },
+  );
+
+  registerTool(
     "create_workspace",
     {
       title: "Create workspace",
@@ -1450,7 +1528,14 @@ function createToolCatalog(
             "Local directory or source checkout. Defaults to your current workspace. Local isolation adopts an existing directory and never creates one.",
           ),
         projectId: z.string().optional().describe("Existing project id to own the workspace."),
-        title: z.string().trim().min(1).optional(),
+        title: z
+          .string()
+          .trim()
+          .min(1)
+          .optional()
+          .describe(
+            "Short task-oriented title for the workspace (for example 'Build keep-awake menu bar app'), distinct from the project name. Omit to auto-generate from the first agent prompt.",
+          ),
         background: z
           .boolean()
           .optional()
@@ -1606,12 +1691,14 @@ function createToolCatalog(
     {
       title: "Archive workspace",
       description:
-        "Archive a workspace and everything it owns: its agents, its terminals, and its worktree if Paseo created it. This is what Archive does on the workspace's sidebar row, so use it when the user asks to archive a thread or a workspace.",
+        "Archive a workspace and everything it owns: its agents, its terminals, and its worktree if Paseo created it. This is what Archive does on the workspace's sidebar row, so use it when the user asks to archive a thread or a workspace. When called on your own workspace while running, archival is deferred until your current turn completes so you can finish replying.",
       inputSchema: { workspaceId: z.string().min(1) },
       outputSchema: {
         workspaceId: z.string(),
         archivedAgentIds: z.array(z.string()),
         removedDirectory: z.boolean(),
+        deferred: z.boolean().optional(),
+        guidance: z.string().optional(),
       },
     },
     async ({ workspaceId }) => {
@@ -1622,18 +1709,75 @@ function createToolCatalog(
         { listActiveWorkspaces: options.listActiveWorkspaces },
         workspaceId,
       );
-      const result = await archiveByScope(
-        archiveWorktreeDependencies(options, {
-          agentManager,
-          agentStorage,
-          terminalManager: terminalManager ?? null,
-          logger: childLogger,
-        }),
-        {
-          requestId: "mcp:archive_workspace",
-          scope: { kind: "workspace", workspaceId: workspace.workspaceId },
-        },
-      );
+      const archiveDeps = archiveWorktreeDependencies(options, {
+        agentManager,
+        agentStorage,
+        terminalManager: terminalManager ?? null,
+        logger: childLogger,
+      });
+      const caller = callerAgentId ? resolveCallerAgent() : null;
+      if (
+        callerAgentId &&
+        caller?.workspaceId === workspace.workspaceId &&
+        caller.lifecycle === "running"
+      ) {
+        if (!deferredWorkspaceArchives.has(workspace.workspaceId)) {
+          deferredWorkspaceArchives.add(workspace.workspaceId);
+          let unsubscribe: (() => void) | null = null;
+          const release = () => {
+            if (!unsubscribe) return;
+            const unsub = unsubscribe;
+            unsubscribe = null;
+            unsub();
+          };
+          unsubscribe = agentManager.subscribe(
+            (event) => {
+              if (event.type !== "agent_stream") return;
+              if (
+                event.event.type !== "turn_completed" &&
+                event.event.type !== "turn_failed" &&
+                event.event.type !== "turn_canceled"
+              ) {
+                return;
+              }
+              release();
+              if (event.event.type !== "turn_completed") {
+                deferredWorkspaceArchives.delete(workspace.workspaceId);
+                return;
+              }
+              void archiveByScope(archiveDeps, {
+                requestId: "mcp:archive_workspace:deferred",
+                scope: { kind: "workspace", workspaceId: workspace.workspaceId },
+              })
+                .catch((error) => {
+                  childLogger.warn(
+                    { err: error, workspaceId: workspace.workspaceId, callerAgentId },
+                    "Failed to run deferred self workspace archive",
+                  );
+                })
+                .finally(() => {
+                  deferredWorkspaceArchives.delete(workspace.workspaceId);
+                });
+            },
+            { agentId: callerAgentId, replayState: false },
+          );
+        }
+        return {
+          content: [],
+          structuredContent: ensureValidJson({
+            workspaceId,
+            archivedAgentIds: [],
+            removedDirectory: false,
+            deferred: true,
+            guidance:
+              "Scheduled to archive this workspace as soon as your current turn completes. Finish your reply now.",
+          }),
+        };
+      }
+      const result = await archiveByScope(archiveDeps, {
+        requestId: "mcp:archive_workspace",
+        scope: { kind: "workspace", workspaceId: workspace.workspaceId },
+      });
       return {
         content: [],
         structuredContent: ensureValidJson({
@@ -1645,12 +1789,86 @@ function createToolCatalog(
     },
   );
 
+  function resolveCreateAgentProviderSpec(
+    requestedProvider: string | undefined,
+    caller: ManagedAgent | null,
+  ): string {
+    if (requestedProvider) return requestedProvider;
+    const callerModel = caller?.config.model ?? caller?.runtimeInfo?.model;
+    if (!caller || !callerModel) {
+      throw new PaseoToolInputError(
+        "Could not determine your current model; specify provider as provider/model, for example codex/gpt-5.4.",
+      );
+    }
+    return `${caller.provider}/${callerModel}`;
+  }
+
+  async function maybeScheduleUntitledWorkspaceAutoName(
+    workspaceId: string | undefined,
+    createdAgentId: string,
+    initialPrompt: string | undefined,
+  ): Promise<void> {
+    if (
+      !options.scheduleWorkspaceAutoName ||
+      !options.workspaceRegistry ||
+      !workspaceId ||
+      !initialPrompt
+    ) {
+      return;
+    }
+    const targetWorkspace = await options.workspaceRegistry.get(workspaceId);
+    if (!targetWorkspace || targetWorkspace.title || targetWorkspace.kind === "worktree") {
+      return;
+    }
+    const hasOtherLiveAgent = agentManager
+      .listAgents()
+      .some((agent) => agent.workspaceId === workspaceId && agent.id !== createdAgentId);
+    if (hasOtherLiveAgent) {
+      return;
+    }
+    const storedAgents =
+      typeof agentStorage.listByWorkspace === "function"
+        ? await agentStorage.listByWorkspace(workspaceId)
+        : [];
+    const hasOtherStoredAgent = storedAgents.some(
+      (record) => !record.archivedAt && !record.internal && record.id !== createdAgentId,
+    );
+    if (hasOtherStoredAgent) {
+      return;
+    }
+    options.scheduleWorkspaceAutoName({
+      workspaceId: targetWorkspace.workspaceId,
+      cwd: targetWorkspace.cwd,
+      firstAgentContext: { prompt: initialPrompt },
+    });
+  }
+
+  function resolveCreateAgentInheritedSettings(params: {
+    requestedProvider: string | undefined;
+    requestedThinking: string | undefined;
+  }): {
+    providerSpec: string;
+    inheritedConfig: Pick<AgentSessionConfig, "providerOptions"> | undefined;
+    inheritedThinking: string | undefined;
+  } {
+    const caller = callerAgentId ? resolveCallerAgent() : null;
+    const providerSpec = resolveCreateAgentProviderSpec(params.requestedProvider, caller);
+    const selectedProvider = resolveRequiredProviderModel(providerSpec).provider;
+    return {
+      providerSpec,
+      inheritedConfig: resolveInheritedProviderConfig(selectedProvider),
+      inheritedThinking:
+        params.requestedThinking ??
+        (caller?.provider === selectedProvider ? caller.config.thinkingOptionId : undefined),
+    };
+  }
+
   registerTool(
     "create_agent",
     {
       title: "Create agent",
       description:
-        "Create an agent. Agent-scoped creation defaults to your workspace and creates your subagent. Top-level creation without workspaceId creates a new local workspace. Requires provider/model (for example codex/gpt-5.4) and an initial prompt. For a different provider, set settings.modeId from inspect_provider; omission is accepted for targets with no modes and for unattended execution supported by the target. Do not guess; call list_providers and list_models first if uncertain.",
+        "Create an agent. Agent-scoped creation defaults to your workspace and creates your subagent; omit provider to inherit your current provider, model, mode, and thinking level. Top-level creation without workspaceId creates a new local workspace and requires provider/model (for example codex/gpt-5.4). For a different provider, set settings.modeId from inspect_provider; omission is accepted for targets with no modes and for unattended execution supported by the target. Do not guess; call list_providers and list_models first if uncertain.",
       inputSchema: createAgentInputSchema,
       outputSchema: {
         agentId: z.string(),
@@ -1666,13 +1884,15 @@ function createToolCatalog(
     async (args: unknown) => {
       const resolvedArgs = await resolveCreateAgentToolArgs(args);
       const { parsedArgs } = resolvedArgs;
-      let notifyOnFinish: boolean;
-      if (resolvedArgs.kind === "agent-scoped") {
-        notifyOnFinish = parsedArgs.notifyOnFinish;
-      } else {
-        notifyOnFinish = resolvedArgs.parsedArgs.notifyOnFinish ?? false;
-      }
-      const selectedProvider = resolveRequiredProviderModel(parsedArgs.provider).provider;
+      const notifyOnFinish =
+        resolvedArgs.kind === "agent-scoped"
+          ? parsedArgs.notifyOnFinish
+          : (resolvedArgs.parsedArgs.notifyOnFinish ?? false);
+      const { providerSpec, inheritedThinking } = resolveCreateAgentInheritedSettings({
+        requestedProvider: parsedArgs.provider,
+        requestedThinking: parsedArgs.settings?.thinkingOptionId,
+      });
+      const selectedProvider = resolveRequiredProviderModel(providerSpec).provider;
       const createConfig = resolveCreateAgentConfig(
         selectedProvider,
         parsedArgs.settings?.systemPrompt,
@@ -1694,13 +1914,13 @@ function createToolCatalog(
         },
         {
           kind: "mcp",
-          provider: parsedArgs.provider,
+          provider: providerSpec,
           title: parsedArgs.title,
           initialPrompt: parsedArgs.initialPrompt,
           config: createConfig,
           cwd: resolvedArgs.cwd,
           workspaceId: resolvedArgs.workspaceId,
-          thinking: parsedArgs.settings?.thinkingOptionId,
+          thinking: inheritedThinking,
           providerOptions: parsedArgs.settings?.features,
           labels: {
             ...parsedArgs.labels,
@@ -1720,6 +1940,11 @@ function createToolCatalog(
 
       // Return immediately for async creation.
       const currentSnapshot = agentManager.getAgent(snapshot.id) ?? snapshot;
+      await maybeScheduleUntitledWorkspaceAutoName(
+        currentSnapshot.workspaceId,
+        currentSnapshot.id,
+        parsedArgs.initialPrompt,
+      );
       const guidance =
         callerAgentId && notifyOnFinish && initialPromptStarted
           ? "You will get notified when the created agent finishes, errors, or needs permission. Do not poll for status; continue with other work until the notification arrives."
@@ -2317,7 +2542,10 @@ function createToolCatalog(
     const hasLiveAgent = agentManager
       .listAgents()
       .some((agent) => agent.workspaceId === workspaceId);
-    const storedAgents = await agentStorage.listByWorkspace(workspaceId);
+    const storedAgents =
+      typeof agentStorage.listByWorkspace === "function"
+        ? await agentStorage.listByWorkspace(workspaceId)
+        : [];
     if (hasLiveAgent || storedAgents.some((record) => !record.archivedAt)) {
       return;
     }
