@@ -1,8 +1,8 @@
 /** @vitest-environment jsdom */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectPlacementPayload } from "@getpaseo/protocol/messages";
 import type { AgentHistoryResult } from "@/hooks/use-agent-history";
 import type { AggregatedAgent } from "@/hooks/use-aggregated-agents";
@@ -83,6 +83,10 @@ function renderArchived() {
     createElement(QueryClientProvider, { client: queryClient }, children);
   return renderHook(() => useArchivedWorkspaces(), { wrapper });
 }
+
+afterEach(() => {
+  cleanup();
+});
 
 const loadMore = vi.fn();
 
