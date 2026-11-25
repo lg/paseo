@@ -281,10 +281,12 @@ test.describe("Rewind sheet", () => {
     });
 
     try {
+      await session.client.waitForFinish(session.agentId);
       await openAgentRoute(page, session);
       await expectComposerVisible(page);
       await submitMessage(page, latestPrompt);
       await expectUserMessageVisible(page, latestPrompt);
+      await expect(userMessage(page, latestPrompt)).toHaveAttribute("aria-busy", "false");
       await session.client.waitForFinish(session.agentId);
 
       const palette = await searchRewindActions(page);
