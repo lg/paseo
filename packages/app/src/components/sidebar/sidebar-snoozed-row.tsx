@@ -2,14 +2,7 @@ import { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import {
-  AlarmClock,
-  AlarmClockOff,
-  GitBranch,
-  GitPullRequest,
-  MoreVertical,
-  Server,
-} from "lucide-react-native";
+import { AlarmClock, AlarmClockOff, GitBranch, MoreVertical, Server } from "lucide-react-native";
 import { ProjectIconView } from "@/components/project-icon-view";
 import {
   sidebarDrawerRowActionStyle,
@@ -18,6 +11,7 @@ import {
   SidebarDrawerRowAction,
   SidebarDrawerRowTime,
 } from "@/components/sidebar/sidebar-drawer-group";
+import { WorkspaceMetaPrTrailing } from "@/components/sidebar/workspace-meta-row";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -35,6 +29,7 @@ import {
   navigateToWorkspace,
   useActiveWorkspaceSelection,
 } from "@/stores/navigation-active-workspace-store";
+import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { projectIconPlaceholderLabelFromDisplayName } from "@/utils/project-display-name";
 import { getForgePresentation, normalizeForge } from "@/git/forge";
@@ -52,7 +47,6 @@ const HOST_BADGE_SIZE = 10;
 const ThemedAlarmClock = withUnistyles(AlarmClock);
 const ThemedAlarmClockOff = withUnistyles(AlarmClockOff);
 const ThemedGitBranch = withUnistyles(GitBranch);
-const ThemedGitPullRequest = withUnistyles(GitPullRequest);
 const ThemedServer = withUnistyles(Server);
 const ThemedMoreVertical = withUnistyles(MoreVertical);
 const foregroundColorMapping = (theme: Theme) => ({ color: theme.colors.foreground });
@@ -118,24 +112,18 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
 
   const detail = useMemo<SidebarDrawerDetailItem[]>(
     () => [
-      isWaitingOnChangeRequest
-        ? {
-            key: "snoozed",
-            Icon: ThemedGitPullRequest,
-            text: t("workspaceSnooze.waitingOnPr", {
-              context: forgePresentation.changeRequestContext,
-            }),
-          }
-        : { key: "snoozed", Icon: ThemedAlarmClock, text: t("workspaceSnooze.snoozed") },
+      ...(isWaitingOnChangeRequest
+        ? []
+        : [{ key: "snoozed", Icon: ThemedAlarmClock, text: t("workspaceSnooze.snoozed") }]),
+      ...(showHost ? [{ key: "host", Icon: ThemedServer, text: serverName }] : []),
       {
         key: "branch",
         Icon: ThemedGitBranch,
         text: workspace.currentBranch ?? workspace.workspaceDirectoryLabel,
+        fill: true,
       },
-      ...(showHost ? [{ key: "host", Icon: ThemedServer, text: serverName }] : []),
     ],
     [
-      forgePresentation.changeRequestContext,
       isWaitingOnChangeRequest,
       serverName,
       showHost,
@@ -143,6 +131,14 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
       workspace.currentBranch,
       workspace.workspaceDirectoryLabel,
     ],
+  );
+
+  const renderDetailTrailing = useCallback(
+    (backdrop: SidebarSurfaceBackdrop) =>
+      workspace.prHint ? (
+        <WorkspaceMetaPrTrailing prHint={workspace.prHint} backdrop={backdrop} />
+      ) : null,
+    [workspace.prHint],
   );
 
   const renderIcon = useCallback(
@@ -201,7 +197,6 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
   );
   const wakeTime = formatSnoozedRowWakeLabel({
     isWaitingOnChangeRequest,
-    prHint: workspace.prHint,
     snoozedUntil: workspace.snoozedUntil,
     forgePresentation,
     now,
@@ -241,6 +236,7 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
         renderIcon={renderIcon}
         label={workspace.name}
         detail={detail}
+        renderDetailTrailing={workspace.prHint ? renderDetailTrailing : undefined}
         trailingLabel={wakeTime}
         renderTrailing={isTouch ? renderTouchTrailing : undefined}
         renderActions={renderActions}
@@ -303,7 +299,6 @@ function SnoozedRowMenu({
 
 function formatSnoozedRowWakeLabel(input: {
   isWaitingOnChangeRequest: boolean;
-  prHint: SidebarWorkspaceEntry["prHint"];
   snoozedUntil: string | null;
   forgePresentation: ReturnType<typeof getForgePresentation>;
   now: Date;
@@ -312,10 +307,7 @@ function formatSnoozedRowWakeLabel(input: {
   if (!input.isWaitingOnChangeRequest) {
     return formatScheduledRunTime(input.snoozedUntil, input.now);
   }
-  if (input.prHint) {
-    return `${input.forgePresentation.changeRequestAbbrev} ${input.forgePresentation.numberPrefix}${input.prHint.number}`;
-  }
-  return input.t("workspaceSnooze.onPrUpdate", {
+  return input.t("workspaceSnooze.waitingOnPr", {
     context: input.forgePresentation.changeRequestContext,
   });
 }

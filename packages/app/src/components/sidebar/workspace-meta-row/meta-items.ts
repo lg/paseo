@@ -43,6 +43,19 @@ export function isMetaItemCapped(items: readonly MetaRowItem[], index: number): 
   return index < items.length - 1 && OPEN_ENDED_KINDS.has(items[index].kind);
 }
 
+/** The right-aligned PR badge and CI status for a workspace row, shared with snoozed rows. */
+export function selectMetaRowTrailingItems(prHint: PrHint | null): TrailingMetaRowItem[] {
+  const trailing: TrailingMetaRowItem[] = [];
+  if (prHint) {
+    trailing.push({ kind: "changeRequest", hint: prHint });
+  }
+  const summary = selectCheckSummary(prHint);
+  if (summary) {
+    trailing.push({ kind: "checks", summary });
+  }
+  return trailing;
+}
+
 /**
  * Which peers a row should draw, given what it knows.
  *
@@ -58,7 +71,6 @@ export function selectMetaRowItems(input: {
 }): MetaRowGroups {
   const { currentBranch, hasHostBadge, prHint, serviceSummary, labels } = input;
   const leading: LeadingMetaRowItem[] = [];
-  const trailing: TrailingMetaRowItem[] = [];
 
   if (hasHostBadge) {
     leading.push({ kind: "host" });
@@ -73,13 +85,5 @@ export function selectMetaRowItems(input: {
     leading.push({ kind: "labels", labels });
   }
 
-  if (prHint) {
-    trailing.push({ kind: "changeRequest", hint: prHint });
-  }
-  const summary = selectCheckSummary(prHint);
-  if (summary) {
-    trailing.push({ kind: "checks", summary });
-  }
-
-  return { leading, trailing };
+  return { leading, trailing: selectMetaRowTrailingItems(prHint) };
 }

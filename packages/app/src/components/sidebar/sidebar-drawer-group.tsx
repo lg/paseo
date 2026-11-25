@@ -29,6 +29,7 @@ import { useSidebarDrawerSlide } from "@/components/sidebar/use-sidebar-drawer-s
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { HOST_BADGE_ICON_SIZE } from "@/hosts/host-badge";
 import { density } from "@/styles/density";
+import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import { ICON_SIZE, SPACING, type Theme } from "@/styles/theme";
 
 /** Rows an open group keeps when the sidebar is too short for all of them. */
@@ -70,7 +71,10 @@ export interface SidebarDrawerDetailItem {
   text: string;
   /** Keeps its width, up to most of the line, while the other items truncate. */
   keepWidth?: boolean;
+  /** Gives up its space before sibling detail items so a long branch does not crush a short host. */
+  fill?: boolean;
 }
+const EMPTY_DETAIL_ITEMS: readonly SidebarDrawerDetailItem[] = [];
 const foregroundMutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
 /**
@@ -289,6 +293,7 @@ export function SidebarDrawerRow({
   renderIcon,
   label,
   detail,
+  renderDetailTrailing,
   trailingLabel = "",
   renderTrailing,
   renderActions,
@@ -305,6 +310,8 @@ export function SidebarDrawerRow({
   label: string;
   /** A smaller second line under the label. */
   detail?: readonly SidebarDrawerDetailItem[];
+  /** Right-aligned peer items on the detail line (e.g. PR badge and CI checks). */
+  renderDetailTrailing?: (backdrop: SidebarSurfaceBackdrop) => ReactNode;
   trailingLabel?: string;
   renderTrailing?: () => ReactNode;
   renderActions: () => ReactNode;
@@ -326,6 +333,11 @@ export function SidebarDrawerRow({
   const handlePointerEnter = useCallback(() => setIsHovered(true), []);
   const handlePointerLeave = useCallback(() => setIsHovered(false), []);
   const showActions = (showActionsOnHover && isHovered) || actionsPending;
+  let detailBackdrop: SidebarSurfaceBackdrop = "surfaceSidebar";
+  if (selected) detailBackdrop = "surfaceSidebarSelected";
+  else if (isHovered) detailBackdrop = "surfaceSidebarHover";
+  const detailTrailing = renderDetailTrailing?.(detailBackdrop);
+  const hasDetail = (detail !== undefined && detail.length > 0) || Boolean(detailTrailing);
   const rowStyle = useCallback(
     ({ pressed }: PressableStateCallbackType) => [
       styles.row,
@@ -365,7 +377,9 @@ export function SidebarDrawerRow({
               {showActions ? <View style={styles.actions}>{renderActions()}</View> : null}
             </View>
           </View>
-          {detail && detail.length > 0 ? <SidebarDrawerDetail items={detail} /> : null}
+          {hasDetail ? (
+            <SidebarDrawerDetail items={detail ?? EMPTY_DETAIL_ITEMS} trailing={detailTrailing} />
+          ) : null}
         </View>
       </Pressable>
     </View>
@@ -373,20 +387,37 @@ export function SidebarDrawerRow({
 }
 
 /** Matches the meta line under live workspace rows: muted icons and text, dot separated. */
-function SidebarDrawerDetail({ items }: { items: readonly SidebarDrawerDetailItem[] }) {
+function SidebarDrawerDetail({
+  items,
+  trailing,
+}: {
+  items: readonly SidebarDrawerDetailItem[];
+  trailing?: ReactNode;
+}) {
   return (
     <View style={styles.detail}>
-      {items.map(({ key, Icon, text, keepWidth }, index) => (
-        <Fragment key={key}>
-          {index > 0 ? <Text style={styles.detailSeparator}>·</Text> : null}
-          <View style={[styles.detailItem, keepWidth && styles.detailItemKept]}>
-            <Icon size={HOST_BADGE_ICON_SIZE} uniProps={foregroundMutedColorMapping} />
-            <Text style={styles.detailText} numberOfLines={1}>
-              {text}
-            </Text>
-          </View>
-        </Fragment>
-      ))}
+      {items.length > 0 ? (
+        <View style={styles.detailLeading}>
+          {items.map(({ key, Icon, text, keepWidth, fill }, index) => (
+            <Fragment key={key}>
+              {index > 0 ? <Text style={styles.detailSeparator}>·</Text> : null}
+              <View
+                style={[
+                  styles.detailItem,
+                  keepWidth && styles.detailItemKept,
+                  fill && styles.detailItemFill,
+                ]}
+              >
+                <Icon size={HOST_BADGE_ICON_SIZE} uniProps={foregroundMutedColorMapping} />
+                <Text style={styles.detailText} numberOfLines={1}>
+                  {text}
+                </Text>
+              </View>
+            </Fragment>
+          ))}
+        </View>
+      ) : null}
+      {trailing}
     </View>
   );
 }
@@ -546,7 +577,15 @@ const styles = StyleSheet.create((theme) => ({
     height: DETAIL_LINE_HEIGHT,
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
+    gap: theme.spacing[2],
+    minWidth: 0,
+  },
+  detailLeading: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: theme.spacing[1.5],
+    flex: 1,
     minWidth: 0,
   },
   detailItem: {
@@ -559,6 +598,11 @@ const styles = StyleSheet.create((theme) => ({
   detailItemKept: {
     flexShrink: 0,
     maxWidth: "60%",
+  },
+  // Matches `fill` in `WorkspaceMetaRow` so a long branch gives way before a short host label.
+  detailItemFill: {
+    flexShrink: 100000,
+    minWidth: HOST_BADGE_ICON_SIZE,
   },
   detailText: {
     color: theme.colors.foregroundMuted,

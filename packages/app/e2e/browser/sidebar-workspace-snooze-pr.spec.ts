@@ -63,7 +63,12 @@ test.describe("Sidebar PR snooze", () => {
       const snoozedRow = page.getByTestId(`sidebar-snoozed-row-${key}`);
       await expect(snoozedRow).toBeVisible({ timeout: 10_000 });
       await expect(snoozedRow).toContainText("Waiting on PR");
-      await expect(snoozedRow).toContainText(`PR #${pr.number}`);
+      await expect(
+        snoozedRow.getByRole("link", { name: new RegExp(`#${pr.number}`) }),
+      ).toContainText(String(pr.number));
+      await expect(snoozedRow.getByTestId("sidebar-workspace-checks-passed")).toContainText(
+        "passed",
+      );
 
       // Merge the PR in the local GitHub emulator.
       execFileSync("gh", ["pr", "merge", String(pr.number), "--merge"], {
