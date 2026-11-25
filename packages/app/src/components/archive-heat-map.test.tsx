@@ -4,6 +4,7 @@
 import { i18n as testI18n } from "@/i18n/i18next";
 import React from "react";
 import { act, fireEvent } from "@testing-library/react";
+import { Animated } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { ArchiveHeatMap, archiveHeatMapDays } from "@/components/archive-heat-map";
@@ -26,12 +27,13 @@ vi.mock("react-native-unistyles", async () => {
     },
   };
 });
-const layout = vi.hoisted(() => ({ compact: false }));
+const layout = vi.hoisted(() => ({ compact: false, reduceMotion: false }));
 vi.mock("@/constants/layout", () => ({ useIsCompactFormFactor: () => layout.compact }));
 vi.mock("react-native-reanimated", () => ({
   default: { View: "div" },
   FadeIn: { duration: () => ({}) },
   FadeOut: { duration: () => ({}) },
+  useReducedMotion: () => layout.reduceMotion,
 }));
 
 function at(month: number, date: number): Date {
@@ -93,6 +95,7 @@ describe("archiveHeatMapDays", () => {
 
 describe("ArchiveHeatMap", () => {
   beforeEach(() => {
+    layout.reduceMotion = false;
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     vi.useFakeTimers({ now: at(11, 9) });
     document.body.innerHTML = "";
@@ -251,5 +254,119 @@ describe("ArchiveHeatMap", () => {
     expect(opacityOf("2026-11-5")).toBe(0.38);
     expect(opacityOf("2026-11-6")).toBe(0.62);
     expect(opacityOf("2026-11-7")).toBe(0.95);
+  });
+
+  it("fades cell opacity via Animated.timing as days darken from an empty sheet", () => {
+    const timingSpy = vi.spyOn(Animated, "timing");
+    const empty = buildArchiveActivity([], at(11, 9), 182);
+    const repeat = (date: number, count: number) =>
+      Array.from({ length: count }, () => at(11, date));
+    const darkened = buildArchiveActivity([...repeat(3, 16), ...repeat(7, 25)], at(11, 9), 182);
+
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(<ArchiveHeatMap activity={empty} />);
+    });
+
+    const opacityOf = (key: string) => {
+      const fill = day(key).firstElementChild as HTMLElement | null;
+      return Number(fill?.style.opacity);
+    };
+
+    // Initial mount draws the empty sheet directly without running fade animations.
+    expect(timingSpy).not.toHaveBeenCalled();
+    expect(opacityOf("2026-11-3")).toBe(0.04);
+    expect(opacityOf("2026-11-7")).toBe(0.04);
+
+    act(() => {
+      root?.render(<ArchiveHeatMap activity={darkened} />);
+    });
+
+    // Only the two darkened days animate to their new opacity levels.
+    const targets = timingSpy.mock.calls.map(([, config]) => config.toValue);
+    expect(targets).toEqual(expect.arrayContaining([0.62, 0.95]));
+    expect(timingSpy).toHaveBeenCalledTimes(2);
+    expect(opacityOf("2026-11-3")).toBe(0.62);
+    expect(opacityOf("2026-11-7")).toBe(0.95);
+    timingSpy.mockRestore();
+  });
+
+  it("animates sheet expansion horizontally and fades in newly revealed weeks", () => {
+    const timingSpy = vi.spyOn(Animated, "timing");
+    const empty = buildArchiveActivity([], at(11, 9), 182);
+    const expanded = buildArchiveActivity([at(6, 2), at(6, 2), at(6, 2), at(6, 2)], at(11, 9), 182);
+    expect(expanded.weeks.length).toBeGreaterThan(empty.weeks.length);
+
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(<ArchiveHeatMap activity={empty} />);
+    });
+
+    const chart = () => document.querySelector<HTMLElement>('[data-testid="archive-heat-map"]');
+    const initialMaxWidth = parseFloat(chart()?.style.maxWidth ?? "0");
+    expect(initialMaxWidth).toBeGreaterThan(0);
+    expect(timingSpy).not.toHaveBeenCalled();
+
+    act(() => {
+      root?.render(<ArchiveHeatMap activity={expanded} />);
+    });
+
+    const finalMaxWidth = parseFloat(chart()?.style.maxWidth ?? "0");
+    expect(finalMaxWidth).toBeGreaterThan(initialMaxWidth);
+    // Sheet maxWidth expanded via timing, and newly revealed cells faded in to their target shade.
+    expect(
+      timingSpy.mock.calls.some(
+        ([, config]) => config.toValue === finalMaxWidth && config.useNativeDriver === false,
+      ),
+    ).toBe(true);
+    expect(
+      timingSpy.mock.calls.some(
+        ([, config]) => config.toValue === 0.22 && config.useNativeDriver === true,
+      ),
+    ).toBe(true);
+    const newFill = day("2026-6-2").firstElementChild as HTMLElement | null;
+    expect(Number(newFill?.style.opacity)).toBe(0.22);
+
+    // Shrinking back snaps immediately without animating width.
+    timingSpy.mockClear();
+    act(() => {
+      root?.render(<ArchiveHeatMap activity={empty} />);
+    });
+    expect(parseFloat(chart()?.style.maxWidth ?? "0")).toBe(initialMaxWidth);
+    expect(timingSpy.mock.calls.some(([, config]) => config.toValue === initialMaxWidth)).toBe(
+      false,
+    );
+    timingSpy.mockRestore();
+  });
+
+  it("snaps width and shades immediately when reduced motion is enabled", () => {
+    const timingSpy = vi.spyOn(Animated, "timing");
+    layout.reduceMotion = true;
+    const empty = buildArchiveActivity([], at(11, 9), 182);
+    const expanded = buildArchiveActivity([at(6, 2), at(6, 2), at(6, 2), at(6, 2)], at(11, 9), 182);
+
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(<ArchiveHeatMap activity={empty} />);
+    });
+
+    const chart = () => document.querySelector<HTMLElement>('[data-testid="archive-heat-map"]');
+    const initialMaxWidth = parseFloat(chart()?.style.maxWidth ?? "0");
+
+    act(() => {
+      root?.render(<ArchiveHeatMap activity={expanded} />);
+    });
+
+    expect(timingSpy).not.toHaveBeenCalled();
+    expect(parseFloat(chart()?.style.maxWidth ?? "0")).toBeGreaterThan(initialMaxWidth);
+    const newFill = day("2026-6-2").firstElementChild as HTMLElement | null;
+    expect(Number(newFill?.style.opacity)).toBe(0.22);
+    timingSpy.mockRestore();
   });
 });
