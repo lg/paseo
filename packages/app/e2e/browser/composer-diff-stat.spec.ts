@@ -12,6 +12,11 @@ import {
   attachFileFromMenu,
 } from "../support/helpers/composer";
 import { ensureExplorerSidebar, openFilesPanel } from "../support/helpers/workspace-tabs";
+import { getServerId } from "../support/helpers/server-id";
+import {
+  waitForSidebarHydration,
+  waitForWorkspaceInSidebar,
+} from "../support/helpers/workspace-ui";
 
 const APP_SETTINGS_KEY = "@paseo:app-settings";
 
@@ -167,6 +172,60 @@ test("composer diff stat reveals Changes, then opens the diff in the focused pan
     await expect(
       page.locator('[data-testid^="workspace-pane-"]').filter({ visible: true }),
     ).toHaveCount(1);
+  } finally {
+    await workspace.cleanup();
+  }
+});
+
+test("untracked binary files show a zero-line diff stat in the sidebar and composer", async ({
+  page,
+}) => {
+  const workspace = await seedMockAgentWorkspace({
+    repoPrefix: "composer-diff-stat-binary-",
+    title: "Binary change",
+    repo: {
+      withRemote: true,
+      files: [{ path: ".gitignore", content: "/remote.git/\n" }],
+    },
+  });
+
+  try {
+    await writeFile(
+      path.join(workspace.cwd, "evidence.png"),
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]),
+    );
+    await workspace.client.checkoutRefresh(workspace.cwd);
+    await expect
+      .poll(async () => {
+        const workspaces = await workspace.client.fetchWorkspaces();
+        return (
+          workspaces.entries.find((entry) => entry.id === workspace.workspaceId)?.diffStat ?? null
+        );
+      })
+      .toEqual({ additions: 0, deletions: 0 });
+
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await openAgentRoute(page, {
+      workspaceId: workspace.workspaceId,
+      agentId: workspace.agentId,
+    });
+    await waitForSidebarHydration(page);
+    const serverId = getServerId();
+    await waitForWorkspaceInSidebar(page, {
+      serverId,
+      workspaceId: workspace.workspaceId,
+    });
+    const sidebarRow = page.getByTestId(
+      `sidebar-workspace-row-${serverId}:${workspace.workspaceId}`,
+    );
+
+    await expect(sidebarRow).toContainText("+0");
+    await expect(sidebarRow).toContainText("-0");
+
+    const pill = composerChangesPill(page);
+    await expect(pill).toBeVisible({ timeout: 30_000 });
+    await expect(pill).toContainText("+0");
+    await expect(pill).toContainText("-0");
   } finally {
     await workspace.cleanup();
   }

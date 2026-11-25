@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll } from "vitest";
 import { execFileSync, execSync, spawnSync } from "child_process";
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdtempSync,
@@ -1886,6 +1887,48 @@ const x = 1;
 
     expect(shortstat).toEqual({ additions: 1, deletions: 0 });
   });
+
+  it("reports zero-line shortstat when only an untracked binary file exists", async () => {
+    setupRemoteTrackingMain(repoDir, tempDir);
+    writeFileSync(join(repoDir, "screenshot.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00]));
+
+    const shortstat = await getCheckoutShortstat(repoDir);
+
+    expect(shortstat).toEqual({ additions: 0, deletions: 0 });
+  });
+
+  it("reports zero-line shortstat when only an empty untracked file exists", async () => {
+    setupRemoteTrackingMain(repoDir, tempDir);
+    writeFileSync(join(repoDir, "empty.txt"), "");
+
+    const shortstat = await getCheckoutShortstat(repoDir);
+
+    expect(shortstat).toEqual({ additions: 0, deletions: 0 });
+  });
+
+  it("reports zero-line shortstat for tracked binary-only modifications", async () => {
+    writeFileSync(join(repoDir, "icon.bin"), Buffer.from([0x00, 0x01, 0x02]));
+    execFileSync("git", ["add", "icon.bin"], { cwd: repoDir });
+    execFileSync("git", ["commit", "-m", "add binary"], { cwd: repoDir });
+    setupRemoteTrackingMain(repoDir, tempDir);
+    writeFileSync(join(repoDir, "icon.bin"), Buffer.from([0x00, 0x01, 0x03]));
+
+    const shortstat = await getCheckoutShortstat(repoDir);
+
+    expect(shortstat).toEqual({ additions: 0, deletions: 0 });
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "reports zero-line shortstat for tracked file mode changes",
+    async () => {
+      setupRemoteTrackingMain(repoDir, tempDir);
+      chmodSync(join(repoDir, "file.txt"), 0o755);
+
+      const shortstat = await getCheckoutShortstat(repoDir);
+
+      expect(shortstat).toEqual({ additions: 0, deletions: 0 });
+    },
+  );
 
   it("uses the merge-base for shortstat when a feature branch diverged from its tracked remote", async () => {
     setupRemoteTrackingMain(repoDir, tempDir);

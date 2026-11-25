@@ -5,7 +5,7 @@ import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useSessionStore, type WorkspaceDescriptor } from "@/stores/session-store";
 import { seedSessionWorkspaces } from "@/test/seed-session";
-import { useWorkspaceHasDiffStat } from "./workspace-diff-stat";
+import { useVisibleWorkspaceDiffStat, useWorkspaceHasDiffStat } from "./workspace-diff-stat";
 
 const SERVER_ID = "diff-stat-pill";
 const WORKSPACE_ID = "workspace";
@@ -28,12 +28,16 @@ const workspace: WorkspaceDescriptor = {
   scripts: [],
 };
 
-function setDiffStat(diffStat: WorkspaceDescriptor["diffStat"]): void {
+function setWorkspacePatch(patch: Partial<WorkspaceDescriptor>): void {
   useSessionStore.getState().setWorkspaces(SERVER_ID, (workspaces) => {
     const next = new Map(workspaces);
-    next.set(WORKSPACE_ID, { ...workspace, diffStat });
+    next.set(WORKSPACE_ID, { ...workspace, ...patch });
     return next;
   });
+}
+
+function setDiffStat(diffStat: WorkspaceDescriptor["diffStat"]): void {
+  setWorkspacePatch({ diffStat });
 }
 
 describe("useWorkspaceHasDiffStat", () => {
@@ -67,5 +71,55 @@ describe("useWorkspaceHasDiffStat", () => {
     act(() => setDiffStat(null));
     expect(result.current).toBe(false);
     expect(renderCount).toBe(3);
+  });
+
+  it("shows zero-line diff stats for binary or dirty workspaces without text line changes", () => {
+    const { result } = renderHook(() => ({
+      hasDiffStat: useWorkspaceHasDiffStat(SERVER_ID, WORKSPACE_ID),
+      visibleDiffStat: useVisibleWorkspaceDiffStat(SERVER_ID, WORKSPACE_ID),
+    }));
+
+    expect(result.current).toEqual({ hasDiffStat: false, visibleDiffStat: null });
+
+    act(() => setDiffStat({ additions: 0, deletions: 0 }));
+    expect(result.current).toEqual({
+      hasDiffStat: true,
+      visibleDiffStat: { additions: 0, deletions: 0 },
+    });
+
+    act(() =>
+      setWorkspacePatch({
+        diffStat: null,
+        gitRuntime: {
+          currentBranch: "main",
+          remoteUrl: null,
+          isPaseoOwnedWorktree: false,
+          isDirty: true,
+          aheadBehind: null,
+          aheadOfOrigin: null,
+          behindOfOrigin: null,
+        },
+      }),
+    );
+    expect(result.current).toEqual({
+      hasDiffStat: true,
+      visibleDiffStat: { additions: 0, deletions: 0 },
+    });
+
+    act(() =>
+      setWorkspacePatch({
+        diffStat: null,
+        gitRuntime: {
+          currentBranch: "main",
+          remoteUrl: null,
+          isPaseoOwnedWorktree: false,
+          isDirty: false,
+          aheadBehind: null,
+          aheadOfOrigin: null,
+          behindOfOrigin: null,
+        },
+      }),
+    );
+    expect(result.current).toEqual({ hasDiffStat: false, visibleDiffStat: null });
   });
 });
