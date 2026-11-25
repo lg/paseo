@@ -4,8 +4,16 @@ import { Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { ChevronDown, ChevronRight } from "lucide-react-native";
 import { PressHighlight as Pressable } from "@/components/ui/press-highlight";
+import { CONTROL_HEIGHTS } from "@/components/ui/control-geometry";
 import { isNative, isWeb as platformIsWeb } from "@/constants/platform";
-import { density, densityIconBox, densityIconProps } from "@/styles/density";
+import { densityIconBox, densityIconProps } from "@/styles/density";
+
+/**
+ * Status and drawer group headers (Ready to review, Done, Working, Scheduled, Archived) use the
+ * small control height rather than a full 44pt touch row, so stacked headers like Scheduled and
+ * Archived keep the same compact visual rhythm on touch screens as on desktop.
+ */
+export const SIDEBAR_STATUS_GROUP_HEADER_HEIGHT = CONTROL_HEIGHTS.sm;
 
 const mutedIconProps = densityIconProps("sm", (theme) => ({
   color: theme.colors.foregroundMuted,
@@ -84,7 +92,7 @@ function readRowPressedStyle() {
 
 const styles = StyleSheet.create((theme) => ({
   row: {
-    minHeight: density.tightRowHeight,
+    minHeight: SIDEBAR_STATUS_GROUP_HEADER_HEIGHT,
     paddingVertical: theme.spacing[1],
     paddingHorizontal: theme.spacing[2],
     borderRadius: theme.borderRadius.lg,

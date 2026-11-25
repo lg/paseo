@@ -24,11 +24,13 @@ import { useIsCompactFormFactor } from "@/constants/layout";
 import { isWeb } from "@/constants/platform";
 import { useKeyboardShift } from "@/keyboard/shift";
 import { SidebarDrawerRows } from "@/components/sidebar/sidebar-row-flipper";
-import { SidebarStatusGroupHeader } from "@/components/sidebar/sidebar-status-group-header";
+import {
+  SIDEBAR_STATUS_GROUP_HEADER_HEIGHT,
+  SidebarStatusGroupHeader,
+} from "@/components/sidebar/sidebar-status-group-header";
 import { useSidebarDrawerSlide } from "@/components/sidebar/use-sidebar-drawer-slide";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { HOST_BADGE_ICON_SIZE } from "@/hosts/host-badge";
-import { density } from "@/styles/density";
 import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import { ICON_SIZE, SPACING, type Theme } from "@/styles/theme";
 
@@ -243,7 +245,7 @@ export function SidebarDrawerGroup({
     expanded && {
       flexShrink: expandedFlexShrink(exclusive),
       minHeight: expandedMinHeight(
-        isCompact ? density.tightRowHeight.xs : density.tightRowHeight.md,
+        isCompact ? SIDEBAR_STATUS_GROUP_HEADER_HEIGHT.xs : SIDEBAR_STATUS_GROUP_HEADER_HEIGHT.md,
         minRows,
       ),
     },
@@ -497,8 +499,8 @@ const styles = StyleSheet.create((theme) => ({
   sectionExpanded: (minRows: number, exclusive: boolean) => ({
     flexShrink: expandedFlexShrink(exclusive),
     minHeight: {
-      xs: expandedMinHeight(density.tightRowHeight.xs, minRows),
-      md: expandedMinHeight(density.tightRowHeight.md, minRows),
+      xs: expandedMinHeight(SIDEBAR_STATUS_GROUP_HEADER_HEIGHT.xs, minRows),
+      md: expandedMinHeight(SIDEBAR_STATUS_GROUP_HEADER_HEIGHT.md, minRows),
     },
   }),
   // The header and rows carry the background, since they are what slides.
