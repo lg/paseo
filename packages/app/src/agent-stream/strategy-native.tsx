@@ -31,10 +31,11 @@ import { Button } from "@/components/ui/button";
 import { useRetainedPanelActive } from "@/components/retained-panel";
 import { useNativeSplashHold } from "@/native-splash";
 import { useTranslation } from "react-i18next";
-import type { StreamItem } from "@/types/stream";
+import { getStreamItemMessageId, type StreamItem } from "@/types/stream";
 import type { Theme } from "@/styles/theme";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { useIsMobilePanelActive } from "@/mobile-panels/provider";
+import { isStickyRowScrolledPastTopNative } from "./sticky-last-message/model";
 import { shouldAnimateNativeScrollToBottom } from "./native-scroll-animation";
 import { useRevisedHistoryRows } from "./history-row-revision";
 import { useBottomAnchorController } from "./bottom-anchor-controller";
@@ -74,10 +75,12 @@ const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
 const foregroundMutedColorMapping = (theme: Theme) => ({
   color: theme.colors.foregroundMuted,
 });
+const HISTORY_START_SLOT_HEIGHT = 32;
+const USER_MESSAGE_TRAILING_ALLOWANCE = 32;
 const historyStartSlotStyle: ViewStyle = {
   alignItems: "center",
   justifyContent: "center",
-  height: 32,
+  height: HISTORY_START_SLOT_HEIGHT,
   flexShrink: 0,
 };
 const HISTORY_START_SETTLE_FRAMES = 2;
@@ -163,6 +166,9 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
     isInitialHistoryLoading,
     revealInitialHistory,
     onNearBottomChange,
+    stickyTargetRowId = null,
+    isStickyTargetAboveWindow = false,
+    onStickyTargetPastTopChange,
     onNearHistoryStart,
     isLoadingOlderHistory,
     hasOlderHistory,
@@ -297,6 +303,36 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
 
   const getBottomAnchorTransportBehavior = useCallback(() => BOTTOM_ANCHOR_TRANSPORT_BEHAVIOR, []);
 
+  const publishStickyTargetPastTop = useStableEvent(() => {
+    if (!onStickyTargetPastTopChange || !isActive) {
+      return;
+    }
+    if (!stickyTargetRowId || !historyStartPaginationState.visible || !isListPlacedRef.current) {
+      onStickyTargetPastTopChange(false);
+      return;
+    }
+    if (isStickyTargetAboveWindow) {
+      onStickyTargetPastTopChange(true);
+      return;
+    }
+    const state = listRef.current?.getState();
+    if (!state) {
+      onStickyTargetPastTopChange(false);
+      return;
+    }
+    const index = state.indexByKey(stickyTargetRowId);
+    const pastTop = isStickyRowScrolledPastTopNative({
+      index,
+      position: index === undefined ? undefined : state.positionAtIndex(index),
+      size: index === undefined ? undefined : state.sizeAtIndex(index),
+      startIndex: state.start,
+      offsetY: streamViewportMetricsRef.current.offsetY,
+      headerHeight: HISTORY_START_SLOT_HEIGHT,
+      trailingAllowance: USER_MESSAGE_TRAILING_ALLOWANCE,
+    });
+    onStickyTargetPastTopChange(pastTop);
+  });
+
   const scrollToBottom = useCallback(
     (animated: boolean) => {
       programmaticScrollEventBudgetRef.current = 3;
@@ -320,8 +356,9 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
       scrollOffsetYRef.current = endOffsetY;
       streamViewportMetricsRef.current = { ...metrics, offsetY: endOffsetY };
       onNearBottomChange(true);
+      publishStickyTargetPastTop();
     },
-    [onNearBottomChange],
+    [onNearBottomChange, publishStickyTargetPastTop],
   );
 
   const bottomAnchorController = useBottomAnchorController({
@@ -480,6 +517,19 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
     };
   }, [clearPendingUserScrollEnd, disposeHistoryStart, evaluateHistoryStart]);
 
+  const scrollToMessage = useStableEvent((messageId: string) => {
+    const row = rows.find((item) => getStreamItemMessageId(item) === messageId);
+    if (!row) return;
+    cancelDisclosureHold();
+    bottomAnchorController.detachByUser();
+    void listRef.current?.scrollToKey({
+      key: row.id,
+      animated: true,
+      viewPosition: 0,
+      viewOffset: topOverlayInset + 12,
+    });
+  });
+
   useEffect(() => {
     const handle: StreamViewportHandle = {
       scrollToBottom: (reason = "jump-to-bottom") => {
@@ -492,6 +542,7 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
         bottomAnchorController.prepareForStickyViewportChange();
       },
       holdRow,
+      scrollToMessage,
     };
     viewportRef.current = handle;
     return () => {
@@ -499,7 +550,7 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
         viewportRef.current = null;
       }
     };
-  }, [agentId, bottomAnchorController, holdRow, viewportRef]);
+  }, [agentId, bottomAnchorController, holdRow, scrollToMessage, viewportRef]);
 
   // The scroll-to-bottom button shows whenever following would not resume on its own. A detached
   // list resumes only from the end, so the button shows anywhere short of it. While following, the
@@ -568,6 +619,7 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
 
     const nearBottom = isScrollEventNearBottom(event);
     publishNearBottom();
+    publishStickyTargetPastTop();
 
     evaluateHistoryStart();
 
@@ -668,6 +720,7 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
       previousViewportHeight,
       viewportHeight,
     });
+    publishStickyTargetPastTop();
     evaluateHistoryStart();
   });
 
@@ -688,6 +741,7 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
     ) {
       publishNearBottom();
     }
+    publishStickyTargetPastTop();
     evaluateHistoryStart();
     if (isHistoryStartSettling()) {
       scheduleHistoryStartSettle();
@@ -702,8 +756,21 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
       contentMeasuredForKey: "native-virtualized",
     };
     bottomAnchorController.handleContentSizeChange();
+    publishStickyTargetPastTop();
     evaluateHistoryStart();
   });
+
+  useEffect(() => {
+    publishStickyTargetPastTop();
+  }, [
+    historyStartPaginationState.visible,
+    isActive,
+    isListPlaced,
+    isStickyTargetAboveWindow,
+    publishStickyTargetPastTop,
+    rows,
+    stickyTargetRowId,
+  ]);
 
   useEffect(() => {
     evaluateHistoryStart();
