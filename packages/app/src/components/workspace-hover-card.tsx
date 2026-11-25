@@ -21,6 +21,7 @@ import { getForgePresentation, normalizeForge } from "@/git/forge";
 import { ForgeBrandIcon } from "@/git/forge-icon";
 import type { Theme } from "@/styles/theme";
 import { DiffStat } from "@/components/diff-stat";
+import { resolveSidebarWorkspaceDiffStat } from "@/components/sidebar/workspace-trailing";
 import { Pressable } from "react-native";
 import type { GestureResponderEvent } from "react-native";
 import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
@@ -87,6 +88,7 @@ function WorkspaceHoverCardContent({
   prHint: PrHint | null;
 }): ReactElement {
   const { t } = useTranslation();
+  const diffStat = resolveSidebarWorkspaceDiffStat(workspace);
   return (
     <>
       <View style={styles.cardHeader}>
@@ -95,13 +97,10 @@ function WorkspaceHoverCardContent({
         </Text>
       </View>
       {prHint ? <PrBadge hint={prHint} style={styles.cardInfoRow} /> : null}
-      {workspace.diffStat ? (
+      {diffStat ? (
         <View style={styles.cardInfoRow}>
           <ThemedFileDiff size={12} uniProps={foregroundMutedColorMapping} />
-          <DiffStat
-            additions={workspace.diffStat.additions}
-            deletions={workspace.diffStat.deletions}
-          />
+          <DiffStat additions={diffStat.additions} deletions={diffStat.deletions} />
         </View>
       ) : null}
       <HostRow serverId={workspace.serverId} />

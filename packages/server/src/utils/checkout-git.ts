@@ -3297,7 +3297,11 @@ function parseCheckoutShortstat(text: string): CheckoutShortstat | null {
     deletions = Number.parseInt(delMatch[1], 10);
   }
 
-  if (additions === 0 && deletions === 0) {
+  // Binary, empty-file, rename-only, and mode-only changes still report
+  // "N file(s) changed" with zero line insertions/deletions.
+  const filesChangedMatch = trimmed.match(/(\d+)\s+files?\s+changed/);
+  const hasChangedFiles = filesChangedMatch ? Number.parseInt(filesChangedMatch[1], 10) > 0 : false;
+  if (additions === 0 && deletions === 0 && !hasChangedFiles) {
     return null;
   }
 
@@ -3306,11 +3310,11 @@ function parseCheckoutShortstat(text: string): CheckoutShortstat | null {
 
 const UNTRACKED_SHORTSTAT_MAX_FILES = 500;
 
-async function countUntrackedAdditions(
+async function countUntrackedShortstat(
   cwd: string,
   context?: CheckoutContext,
   throwOnGitError = false,
-): Promise<number> {
+): Promise<{ additions: number; hasFiles: boolean }> {
   try {
     const { stdout } = await getRunGitCommand(context)(
       ["ls-files", "-z", "--others", "--exclude-standard"],
@@ -3337,12 +3341,12 @@ async function countUntrackedAdditions(
         // Skip unreadable files.
       }
     }
-    return additions;
+    return { additions, hasFiles: files.length > 0 };
   } catch (error) {
     if (throwOnGitError) {
       throw error;
     }
-    return 0;
+    return { additions: 0, hasFiles: false };
   }
 }
 
@@ -3398,21 +3402,24 @@ async function getCheckoutShortstatUncached(
       return null;
     }
 
-    const [{ stdout }, untrackedAdditions] = await Promise.all([
+    const [{ stdout }, untracked] = await Promise.all([
       getRunGitCommand(context)(["diff", "--shortstat", mergeBase], {
         cwd,
         envOverlay: READ_ONLY_GIT_ENV,
       }),
-      countUntrackedAdditions(cwd, context, options?.throwOnGitError),
+      countUntrackedShortstat(cwd, context, options?.throwOnGitError),
     ]);
 
     const tracked = parseCheckoutShortstat(stdout);
 
     if (tracked) {
-      return { additions: tracked.additions + untrackedAdditions, deletions: tracked.deletions };
+      return {
+        additions: tracked.additions + untracked.additions,
+        deletions: tracked.deletions,
+      };
     }
-    if (untrackedAdditions > 0) {
-      return { additions: untrackedAdditions, deletions: 0 };
+    if (untracked.hasFiles) {
+      return { additions: untracked.additions, deletions: 0 };
     }
     return null;
   } catch (error) {
