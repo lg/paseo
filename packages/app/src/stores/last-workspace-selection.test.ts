@@ -70,4 +70,20 @@ describe("last workspace selection", () => {
       workspaceId: "workspace-new",
     });
   });
+
+  it("clears the remembered workspace only when expected matches", async () => {
+    const storage = new DelayedWorkspaceSelectionStorage();
+    const store = createLastWorkspaceSelectionStore(storage);
+    const hydration = store.hydrate();
+
+    storage.finishHydrationWith({ serverId: "server-1", workspaceId: "workspace-a" });
+    await hydration;
+
+    store.clear({ serverId: "server-1", workspaceId: "workspace-b" });
+    expect(store.getSelection()).toEqual({ serverId: "server-1", workspaceId: "workspace-a" });
+
+    store.clear({ serverId: "server-1", workspaceId: "workspace-a" });
+    expect(store.getSelection()).toBeNull();
+    expect(storage.getSavedSelection()).toBeNull();
+  });
 });
