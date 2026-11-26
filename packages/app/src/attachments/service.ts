@@ -1,6 +1,19 @@
+import { resolveRasterImageMimeType } from "@/attachments/file-types";
 import { collectRetainedAttachmentIds } from "@/attachments/gc-retention";
+import {
+  MAX_ATTACHMENT_IMAGE_BYTES,
+  MAX_MESSAGE_IMAGES_BYTES,
+  computePerImageByteBudgets,
+  estimateBase64DecodedBytes,
+  isPassthroughImageMimeType,
+  shouldCompressImage,
+  type CompressedAttachmentSource,
+  type ImageCompressor,
+} from "@/attachments/image-compression";
+import { getImageCompressor } from "@/attachments/image-compressor";
 import { getAttachmentStore } from "@/attachments/store";
 import type { AttachmentMetadata, SaveAttachmentInput } from "@/attachments/types";
+import { parseDataUrl } from "@/attachments/utils";
 
 const activePersistence = new Set<Promise<AttachmentMetadata>>();
 const persistedDuringGarbageCollection = new Set<string>();
@@ -8,6 +21,33 @@ let pendingGarbageCollections = 0;
 let garbageCollectionTail: Promise<void> = Promise.resolve();
 let persistenceBarrier: Promise<void> | null = null;
 let releasePersistenceBarrier: (() => void) | null = null;
+let testImageCompressor: ImageCompressor | null = null;
+
+/** Test-only hook to inject a deterministic image compressor implementation. */
+export function __setImageCompressorForTests(compressor: ImageCompressor | null): void {
+  testImageCompressor = compressor;
+}
+
+function resolveImageCompressor(): ImageCompressor {
+  return testImageCompressor ?? getImageCompressor();
+}
+
+function inferRasterMimeTypeForInput(input: SaveAttachmentInput): string | null {
+  let sourceMimeType: string | null | undefined;
+  if (input.source.kind === "blob") {
+    sourceMimeType = input.source.blob.type;
+  } else if (input.source.kind === "data_url") {
+    try {
+      sourceMimeType = parseDataUrl(input.source.dataUrl).mimeType;
+    } catch {
+      sourceMimeType = undefined;
+    }
+  }
+  return resolveRasterImageMimeType({
+    mimeType: input.mimeType ?? sourceMimeType,
+    path: input.fileName ?? (input.source.kind === "file_uri" ? input.source.uri : null),
+  });
+}
 
 async function waitForPersistenceBarrier(): Promise<void> {
   const barrier = persistenceBarrier;
@@ -18,15 +58,59 @@ async function waitForPersistenceBarrier(): Promise<void> {
   await waitForPersistenceBarrier();
 }
 
-async function persistAttachment(input: SaveAttachmentInput): Promise<AttachmentMetadata> {
+async function persistAttachment(
+  input: SaveAttachmentInput,
+  options: { compress?: boolean } = {},
+): Promise<AttachmentMetadata> {
   await waitForPersistenceBarrier();
   const pending = (async () => {
-    const store = await getAttachmentStore();
-    const attachment = await store.save(input);
-    if (pendingGarbageCollections > 0) {
-      persistedDuringGarbageCollection.add(attachment.id);
+    let saveInput = input;
+    let compressed: CompressedAttachmentSource | null = null;
+
+    if (options.compress) {
+      const rasterMimeType = inferRasterMimeTypeForInput(input);
+      if (rasterMimeType) {
+        try {
+          compressed = await resolveImageCompressor().compressSource({
+            source: input.source,
+            mimeType: rasterMimeType,
+            fileName: input.fileName,
+            maxBytes: MAX_ATTACHMENT_IMAGE_BYTES,
+          });
+          if (compressed) {
+            saveInput = {
+              ...input,
+              source: compressed.source,
+              mimeType: compressed.mimeType,
+              fileName: compressed.fileName ?? input.fileName,
+            };
+          }
+        } catch (error) {
+          console.warn("[attachments] Image compression failed; keeping original attachment", {
+            fileName: input.fileName,
+            mimeType: rasterMimeType,
+            error,
+          });
+        }
+      }
     }
-    return attachment;
+
+    try {
+      const store = await getAttachmentStore();
+      const attachment = await store.save(saveInput);
+      if (pendingGarbageCollections > 0) {
+        persistedDuringGarbageCollection.add(attachment.id);
+      }
+      return attachment;
+    } finally {
+      if (compressed?.cleanup) {
+        try {
+          await compressed.cleanup();
+        } catch {
+          // Best-effort temp cleanup.
+        }
+      }
+    }
   })();
   activePersistence.add(pending);
   try {
@@ -42,12 +126,15 @@ export async function persistAttachmentFromBlob(input: {
   fileName?: string | null;
   id?: string;
 }): Promise<AttachmentMetadata> {
-  return await persistAttachment({
-    id: input.id,
-    mimeType: input.mimeType,
-    fileName: input.fileName,
-    source: { kind: "blob", blob: input.blob },
-  });
+  return await persistAttachment(
+    {
+      id: input.id,
+      mimeType: input.mimeType,
+      fileName: input.fileName,
+      source: { kind: "blob", blob: input.blob },
+    },
+    { compress: true },
+  );
 }
 
 export async function persistAttachmentFromDataUrl(input: {
@@ -56,12 +143,15 @@ export async function persistAttachmentFromDataUrl(input: {
   fileName?: string | null;
   id?: string;
 }): Promise<AttachmentMetadata> {
-  return await persistAttachment({
-    id: input.id,
-    mimeType: input.mimeType,
-    fileName: input.fileName,
-    source: { kind: "data_url", dataUrl: input.dataUrl },
-  });
+  return await persistAttachment(
+    {
+      id: input.id,
+      mimeType: input.mimeType,
+      fileName: input.fileName,
+      source: { kind: "data_url", dataUrl: input.dataUrl },
+    },
+    { compress: true },
+  );
 }
 
 export async function persistAttachmentFromBytes(input: {
@@ -84,16 +174,25 @@ export async function persistAttachmentFromFileUri(input: {
   fileName?: string | null;
   id?: string;
 }): Promise<AttachmentMetadata> {
-  return await persistAttachment({
-    id: input.id,
-    mimeType: input.mimeType,
-    fileName: input.fileName,
-    source: { kind: "file_uri", uri: input.uri },
-  });
+  return await persistAttachment(
+    {
+      id: input.id,
+      mimeType: input.mimeType,
+      fileName: input.fileName,
+      source: { kind: "file_uri", uri: input.uri },
+    },
+    { compress: true },
+  );
+}
+
+export interface EncodeAttachmentsForSendOptions {
+  maxPerImageBytes?: number;
+  maxTotalBytes?: number;
 }
 
 export async function encodeAttachmentsForSend(
   attachments: readonly AttachmentMetadata[] | undefined,
+  options?: EncodeAttachmentsForSendOptions,
 ): Promise<Array<{ data: string; mimeType: string }> | undefined> {
   if (!attachments || attachments.length === 0) {
     return undefined;
@@ -107,6 +206,7 @@ export async function encodeAttachmentsForSend(
         return {
           data,
           mimeType: attachment.mimeType,
+          byteSize: estimateBase64DecodedBytes(data),
         };
       } catch (error) {
         console.error("[attachments] Failed to encode attachment for send", {
@@ -119,9 +219,91 @@ export async function encodeAttachmentsForSend(
   );
 
   const valid = encoded.filter(
-    (entry): entry is { data: string; mimeType: string } => entry !== null,
+    (entry): entry is { data: string; mimeType: string; byteSize: number } => entry !== null,
   );
-  return valid.length > 0 ? valid : undefined;
+  if (valid.length === 0) {
+    return undefined;
+  }
+
+  const maxPerImageBytes = options?.maxPerImageBytes ?? MAX_ATTACHMENT_IMAGE_BYTES;
+  const maxTotalBytes = options?.maxTotalBytes ?? MAX_MESSAGE_IMAGES_BYTES;
+  const compressor = resolveImageCompressor();
+
+  // Pass 1: enforce per-image size and wire-format compatibility (covers desktop file_uri
+  // picks and pre-existing uncompressed drafts).
+  await Promise.all(
+    valid.map(async (entry) => {
+      if (
+        !shouldCompressImage({
+          mimeType: entry.mimeType,
+          byteSize: entry.byteSize,
+          maxBytes: maxPerImageBytes,
+        })
+      ) {
+        return;
+      }
+      try {
+        const compressed = await compressor.compressBase64({
+          base64: entry.data,
+          mimeType: entry.mimeType,
+          maxBytes: maxPerImageBytes,
+        });
+        if (
+          compressed &&
+          (!isPassthroughImageMimeType(entry.mimeType) || compressed.byteSize < entry.byteSize)
+        ) {
+          entry.data = compressed.base64;
+          entry.mimeType = compressed.mimeType;
+          entry.byteSize = compressed.byteSize;
+        }
+      } catch (error) {
+        console.warn("[attachments] Failed to compress outgoing image", {
+          mimeType: entry.mimeType,
+          byteSize: entry.byteSize,
+          error,
+        });
+      }
+    }),
+  );
+
+  // Pass 2: enforce combined payload budget across all images in the message so multi-image
+  // messages stay comfortably under the relay WebSocket limit.
+  const totalBytes = valid.reduce((sum, entry) => sum + entry.byteSize, 0);
+  if (totalBytes > maxTotalBytes) {
+    const budgets = computePerImageByteBudgets(
+      valid.map((entry) => entry.byteSize),
+      maxTotalBytes,
+    );
+    await Promise.all(
+      valid.map(async (entry, index) => {
+        const budget = budgets[index]!;
+        if (entry.byteSize <= budget || !resolveRasterImageMimeType({ mimeType: entry.mimeType })) {
+          return;
+        }
+        try {
+          const compressed = await compressor.compressBase64({
+            base64: entry.data,
+            mimeType: entry.mimeType,
+            maxBytes: budget,
+          });
+          if (compressed && compressed.byteSize < entry.byteSize) {
+            entry.data = compressed.base64;
+            entry.mimeType = compressed.mimeType;
+            entry.byteSize = compressed.byteSize;
+          }
+        } catch (error) {
+          console.warn("[attachments] Failed to compress outgoing image to message budget", {
+            mimeType: entry.mimeType,
+            byteSize: entry.byteSize,
+            budget,
+            error,
+          });
+        }
+      }),
+    );
+  }
+
+  return valid.map(({ data, mimeType }) => ({ data, mimeType }));
 }
 
 export async function resolveAttachmentPreviewUrl(attachment: AttachmentMetadata): Promise<string> {

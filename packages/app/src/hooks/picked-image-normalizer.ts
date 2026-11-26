@@ -11,9 +11,26 @@ export interface ExpoImagePickerAssetLike {
   mimeType?: string | null;
   fileName?: string | null;
   file?: File | null;
+  width?: number | null;
+  height?: number | null;
+  fileSize?: number | null;
 }
 
-export type ExportPickedImageAsPng = (uri: string) => Promise<string>;
+export interface CompressedPickedImage {
+  uri: string;
+  mimeType: "image/jpeg" | "image/png";
+  extension: "jpg" | "png";
+}
+
+export type CompressPickedImage = (input: {
+  uri: string;
+  mimeType: string;
+  fileName?: string | null;
+  width?: number | null;
+  height?: number | null;
+  fileSize?: number | null;
+  forceTranscode: boolean;
+}) => Promise<CompressedPickedImage | null>;
 
 interface SupportedPickedImageFormat {
   mimeType: "image/jpeg" | "image/png";
@@ -87,11 +104,30 @@ function replaceFileExtension(
 
 export async function normalizePickedImageAssetsWith(
   assets: readonly ExpoImagePickerAssetLike[],
-  exportAsPng: ExportPickedImageAsPng,
+  compressPickedImage: CompressPickedImage,
 ): Promise<PickedImageAttachmentInput[]> {
   return await Promise.all(
     assets.map(async (asset) => {
       const supportedFormat = pickedAssetSupportedFormat(asset);
+      const forceTranscode = supportedFormat === null;
+      const compressed = await compressPickedImage({
+        uri: asset.uri,
+        mimeType: supportedFormat?.mimeType ?? "image/heic",
+        fileName: asset.fileName,
+        width: asset.width,
+        height: asset.height,
+        fileSize: asset.fileSize,
+        forceTranscode,
+      });
+
+      if (compressed) {
+        return {
+          source: { kind: "file_uri", uri: compressed.uri },
+          mimeType: compressed.mimeType,
+          fileName: replaceFileExtension(asset.fileName, compressed.extension),
+        };
+      }
+
       if (supportedFormat) {
         return {
           source: { kind: "file_uri", uri: asset.uri },
@@ -100,13 +136,7 @@ export async function normalizePickedImageAssetsWith(
         };
       }
 
-      const convertedUri = await exportAsPng(asset.uri);
-
-      return {
-        source: { kind: "file_uri", uri: convertedUri },
-        mimeType: PNG_FORMAT.mimeType,
-        fileName: replaceFileExtension(asset.fileName, PNG_FORMAT.extension),
-      };
+      throw new Error(`Failed to convert picked image '${asset.fileName ?? asset.uri}'.`);
     }),
   );
 }
