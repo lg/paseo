@@ -5,6 +5,11 @@ import { DEFAULT_CONTENT_MAX_WIDTH } from "@/styles/theme";
 import type { StreamItem } from "@/types/stream";
 import type { DisclosureTriggerEdge, StreamRenderInput, StreamViewportHandle } from "./strategy";
 import { createWebStreamStrategy } from "./strategy-web";
+import {
+  createStickyLastMessageStore,
+  type StickyLastMessageStore,
+  type StickyUserMessageAnchor,
+} from "./sticky-last-message/model";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -84,9 +89,8 @@ interface MountTimelineOptions {
   isMobileBreakpoint?: boolean;
   historyVirtualized?: StreamItem[];
   viewportHeight?: number;
-  stickyTargetRowId?: string | null;
-  isStickyTargetAboveWindow?: boolean;
-  onStickyTargetPastTopChange?: (pastTop: boolean) => void;
+  stickyAnchors?: readonly StickyUserMessageAnchor[];
+  stickyStore?: StickyLastMessageStore;
 }
 
 function mountTimeline(
@@ -96,9 +100,8 @@ function mountTimeline(
     isMobileBreakpoint = true,
     historyVirtualized = [],
     viewportHeight = VIEWPORT_HEIGHT,
-    stickyTargetRowId = null,
-    isStickyTargetAboveWindow = false,
-    onStickyTargetPastTopChange,
+    stickyAnchors,
+    stickyStore,
   }: MountTimelineOptions = {},
 ) {
   host.style.height = `${viewportHeight}px`;
@@ -123,9 +126,8 @@ function mountTimeline(
     routeBottomAnchorRequest: null,
     isAuthoritativeHistoryReady: true,
     onNearBottomChange: () => {},
-    stickyTargetRowId,
-    isStickyTargetAboveWindow,
-    onStickyTargetPastTopChange,
+    stickyAnchors,
+    stickyStore,
     onNearHistoryStart: async () => true,
     isLoadingOlderHistory: false,
     hasOlderHistory: false,
@@ -520,45 +522,57 @@ describe("web virtualizer reconcile stability", () => {
   });
 });
 
-describe("web sticky last message visibility", () => {
-  it("reports true only when the tracked user message has scrolled past the top of the viewport", async () => {
-    let pastTop = false;
+describe("web sticky prompt tracking", () => {
+  it("tracks the prompt owning the viewport top, pushes it up as the next arrives, and hands off", async () => {
+    const stickyStore = createStickyLastMessageStore();
+    stickyStore.setHeight("message-1", 40);
+    stickyStore.setHeight("message-5", 40);
     const history = [1, 2, 3, 4, 5, 6, 7, 8].map((index) => row(index));
-    // Track message-4 as the last user message; messages 5..8 are the assistant response below it.
-    const timeline = mountTimeline(history, {
-      stickyTargetRowId: "message-4",
-      onStickyTargetPastTopChange: (value) => {
-        pastTop = value;
-      },
-    });
+    const stickyAnchors: StickyUserMessageAnchor[] = [
+      { id: "message-1", messageId: "message-1", text: "First prompt", aboveWindow: false },
+      { id: "message-5", messageId: "message-5", text: "Second prompt", aboveWindow: false },
+    ];
+    const timeline = mountTimeline(history, { stickyAnchors, stickyStore });
     await timeline.settle();
 
-    // Initially at the bottom (messages 6..8 visible), so message-4 is scrolled past the top.
-    expect(pastTop).toBe(true);
+    // At the bottom of the transcript, message-5 is above the viewport top.
+    expect(stickyStore.getMessage()?.id).toBe("message-5");
+    expect(stickyStore.getMotion().translateY).toBe(0);
 
-    // Scroll up so message-4 is visible in the viewport.
-    timeline.wheelUpTo(120);
+    // Scroll up so message-5 is approaching message-1's sticky slot (top around 20..50px).
+    // Rows are 40px tall after 48px top inset: message-5 sits at 48 + 4*40 = 208px.
+    // At scrollTop = 178, message-5 top is 30px (< 4 + 40 + 16 = 60px), pushing message-1 up.
+    timeline.wheelUpTo(178);
     await timeline.settle();
-    expect(pastTop).toBe(false);
+    expect(stickyStore.getMessage()?.id).toBe("message-1");
+    expect(stickyStore.getMotion().translateY).toBeLessThan(0);
 
-    // Scroll all the way to the top so message-4 is below the viewport.
+    // Scroll further up into turn 1 so message-1 rests unpushed at top.
+    timeline.wheelUpTo(80);
+    await timeline.settle();
+    expect(stickyStore.getMessage()?.id).toBe("message-1");
+    expect(stickyStore.getMotion().translateY).toBe(0);
+
+    // At the very top (message-1 top = 48px > 4px), nothing floats.
     timeline.wheelUpTo(0);
     await timeline.settle();
-    expect(pastTop).toBe(false);
+    expect(stickyStore.getMessage()).toBeNull();
   });
 
-  it("reports true immediately when the tracked user message sits above the local history window", async () => {
-    let pastTop = false;
+  it("floats an anchor immediately when it sits above the local history window", async () => {
+    const stickyStore = createStickyLastMessageStore();
     const history = [1, 2, 3, 4].map((index) => row(index));
-    const timeline = mountTimeline(history, {
-      stickyTargetRowId: "earlier-prompt",
-      isStickyTargetAboveWindow: true,
-      onStickyTargetPastTopChange: (value) => {
-        pastTop = value;
+    const stickyAnchors: StickyUserMessageAnchor[] = [
+      {
+        id: "earlier-prompt",
+        messageId: "earlier-prompt",
+        text: "Earlier prompt",
+        aboveWindow: true,
       },
-    });
+    ];
+    const timeline = mountTimeline(history, { stickyAnchors, stickyStore });
     await timeline.settle();
 
-    expect(pastTop).toBe(true);
+    expect(stickyStore.getMessage()?.id).toBe("earlier-prompt");
   });
 });

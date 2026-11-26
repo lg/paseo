@@ -1,10 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import type { StreamItem, UserMessageItem } from "@/types/stream";
 import {
-  createStickyLastMessageVisibility,
-  findLastUserMessageInItems,
-  isStickyRowScrolledPastTopNative,
-  resolveStickyLastMessage,
+  collectUserMessageAnchorsFromItems,
+  combineStickyUserMessageAnchors,
+  createStickyLastMessageStore,
+  DEFAULT_STICKY_MOTION,
+  EMPTY_STICKY_STATE,
+  resolveStickyPromptFrame,
+  STICKY_PUSH_GAP_PX,
+  STICKY_REST_TOP_PX,
+  type StickyAnchorBounds,
+  type StickyUserMessageAnchor,
 } from "./model";
 
 function userMessage(
@@ -30,166 +36,277 @@ function assistantMessage(id: string, text: string): StreamItem {
   };
 }
 
-describe("findLastUserMessageInItems", () => {
-  it("returns the last human-authored user message and skips agent-to-agent messages", () => {
-    const first = userMessage("u1", "First prompt");
-    const second = userMessage("u2", "Follow-up prompt");
-    const fromAgent = userMessage("u3", "Peer update", {
-      sender: { id: "peer-1", title: "Peer" },
-    });
+function boundsMap(entries: Record<string, StickyAnchorBounds>) {
+  return (anchor: StickyUserMessageAnchor) => entries[anchor.id] ?? null;
+}
 
-    expect(
-      findLastUserMessageInItems([
-        first,
-        assistantMessage("a1", "reply"),
-        second,
-        fromAgent,
-        assistantMessage("a2", "reply 2"),
-      ]),
-    ).toBe(second);
-  });
+describe("collectUserMessageAnchorsFromItems", () => {
+  it("collects human user messages in order, flags aboveWindow, and skips peer agent messages", () => {
+    const items: StreamItem[] = [
+      userMessage("u1", "First prompt"),
+      assistantMessage("a1", "reply 1"),
+      userMessage("u2", "Peer update", { sender: { id: "peer-1", title: "Peer" } }),
+      userMessage("u3", "  Second prompt \n "),
+      assistantMessage("a2", "reply 2"),
+    ];
 
-  it("returns null when no human user messages exist", () => {
-    expect(
-      findLastUserMessageInItems([
-        assistantMessage("a1", "hello"),
-        userMessage("u1", "from peer", { sender: { id: "peer-1", title: "Peer" } }),
-      ]),
-    ).toBeNull();
+    const tailAnchors = collectUserMessageAnchorsFromItems(items, 2);
+    expect(tailAnchors).toEqual([
+      { id: "u1", messageId: "u1", text: "First prompt", aboveWindow: true },
+      { id: "u3", messageId: "u3", text: "Second prompt", aboveWindow: false },
+    ]);
+
+    const combined = combineStickyUserMessageAnchors(tailAnchors, [
+      userMessage("u4", "Live head prompt"),
+    ]);
+    expect(combined).toEqual([
+      { id: "u1", messageId: "u1", text: "First prompt", aboveWindow: true },
+      { id: "u3", messageId: "u3", text: "Second prompt", aboveWindow: false },
+      { id: "u4", messageId: "u4", text: "Live head prompt", aboveWindow: false },
+    ]);
   });
 });
 
-describe("resolveStickyLastMessage", () => {
-  it("prefers the latest user message from live head over tail", () => {
-    const tailMessage = userMessage("u1", "Earlier prompt");
-    const headMessage = userMessage("u2", "  Newest prompt \n ");
+describe("resolveStickyPromptFrame", () => {
+  const anchors: StickyUserMessageAnchor[] = [
+    { id: "u1", messageId: "u1", text: "First prompt", aboveWindow: false },
+    { id: "u2", messageId: "u2", text: "Second prompt", aboveWindow: false },
+    { id: "u3", messageId: "u3", text: "Third prompt", aboveWindow: false },
+  ];
 
+  it("returns empty when the entire conversation fits inside the viewport", () => {
     expect(
-      resolveStickyLastMessage({
-        tailLastUserMessage: tailMessage,
-        head: [headMessage, assistantMessage("a2", "working...")],
-        isTimelineDetached: false,
+      resolveStickyPromptFrame({
+        anchors,
+        canScroll: false,
+        measureAnchorBounds: () => ({ top: -10, bottom: 43 }),
+        getStickyHeight: () => 53,
+      }),
+    ).toEqual(EMPTY_STICKY_STATE);
+  });
+
+  it("returns empty while the first user message is still below the sticky rest position", () => {
+    expect(
+      resolveStickyPromptFrame({
+        anchors,
+        canScroll: true,
+        measureAnchorBounds: boundsMap({
+          u1: { top: 48, bottom: 101 },
+          u2: { top: 500, bottom: 553 },
+          u3: { top: 1000, bottom: 1053 },
+        }),
+        getStickyHeight: () => 53,
+      }),
+    ).toEqual(EMPTY_STICKY_STATE);
+  });
+
+  it("unfolds a taller prompt flush to its inline bottom edge at restTop with zero fade and shadow", () => {
+    // 3-line bubble (95px) vs collapsed 2-line sticky height (74px) -> 21px extra height at top=4.
+    const frame = resolveStickyPromptFrame({
+      anchors,
+      canScroll: true,
+      measureAnchorBounds: boundsMap({
+        u1: { top: STICKY_REST_TOP_PX, bottom: STICKY_REST_TOP_PX + 95 },
+        u2: { top: 400, bottom: 453 },
+      }),
+      getStickyHeight: () => 74,
+    });
+
+    expect(frame.message).toEqual({ id: "u1", messageId: "u1", text: "First prompt" });
+    expect(frame.motion).toEqual({
+      translateY: 0,
+      extraHeight: 21,
+      fadeOpacity: 0,
+      shadowOpacity: 0,
+      scrimOpacity: 0,
+    });
+
+    // Halfway collapsed (top = -6, bottom = 89): 11px extra height, fade halfway in, still no shadow.
+    const midFrame = resolveStickyPromptFrame({
+      anchors,
+      canScroll: true,
+      measureAnchorBounds: boundsMap({
+        u1: { top: -6, bottom: 89 },
+        u2: { top: 390, bottom: 443 },
+      }),
+      getStickyHeight: () => 74,
+    });
+    expect(midFrame.motion.extraHeight).toBe(11);
+    expect(midFrame.motion.fadeOpacity).toBeCloseTo(10 / 21, 3);
+    expect(midFrame.motion.shadowOpacity).toBe(0);
+
+    // Past the bottom edge (top = -40, bottom = 55): collapsed to 2 lines with full fade, shadow, and scrim.
+    const floatingFrame = resolveStickyPromptFrame({
+      anchors,
+      canScroll: true,
+      measureAnchorBounds: boundsMap({
+        u1: { top: -40, bottom: 55 },
+        u2: { top: 356, bottom: 409 },
+      }),
+      getStickyHeight: () => 74,
+    });
+    expect(floatingFrame.motion).toEqual({
+      translateY: 0,
+      extraHeight: 0,
+      fadeOpacity: 1,
+      shadowOpacity: 1,
+      scrimOpacity: 1,
+    });
+  });
+
+  it("pushes the stuck prompt upward pixel-for-pixel and fades out the top scrim as the next prompt approaches", () => {
+    const stickyHeight = 53;
+    // pushStart = 4 + 53 + 16 = 73. At u2.top = 50, translateY = 50 - 73 = -23.
+    const frame = resolveStickyPromptFrame({
+      anchors,
+      canScroll: true,
+      measureAnchorBounds: boundsMap({
+        u1: { top: -400, bottom: -347 },
+        u2: { top: 50, bottom: 103 },
+        u3: { top: 600, bottom: 653 },
+      }),
+      getStickyHeight: () => stickyHeight,
+    });
+
+    expect(frame.message).toEqual({ id: "u1", messageId: "u1", text: "First prompt" });
+    expect(frame.motion.translateY).toBe(
+      50 - (STICKY_REST_TOP_PX + stickyHeight + STICKY_PUSH_GAP_PX),
+    );
+    expect(frame.motion.scrimOpacity).toBe(0);
+  });
+
+  it("unmounts the outgoing bubble once pushed completely offscreen so no scrim paints over the incoming bubble", () => {
+    // When u2.top = 8, visibleBottom = 8 - pushGap(16) = -8 -> hidden completely.
+    expect(
+      resolveStickyPromptFrame({
+        anchors,
+        canScroll: true,
+        measureAnchorBounds: boundsMap({
+          u1: { top: -440, bottom: -387 },
+          u2: { top: 8, bottom: 61 },
+        }),
+        getStickyHeight: () => 53,
+      }),
+    ).toEqual(EMPTY_STICKY_STATE);
+  });
+
+  it("hands off seamlessly to the next prompt when it reaches the sticky rest top", () => {
+    const frame = resolveStickyPromptFrame({
+      anchors,
+      canScroll: true,
+      measureAnchorBounds: boundsMap({
+        u1: { top: -446, bottom: -393 },
+        u2: { top: STICKY_REST_TOP_PX, bottom: STICKY_REST_TOP_PX + 53 },
+        u3: { top: 550, bottom: 603 },
+      }),
+      getStickyHeight: () => 53,
+    });
+    expect(frame.message).toEqual({ id: "u2", messageId: "u2", text: "Second prompt" });
+    expect(frame.motion.translateY).toBe(0);
+    expect(frame.motion.extraHeight).toBe(0);
+    expect(frame.motion.shadowOpacity).toBe(0);
+    expect(frame.motion.scrimOpacity).toBe(0);
+  });
+
+  it("clears the sticky bubble when an empty-text turn takes ownership", () => {
+    const withEmpty: StickyUserMessageAnchor[] = [
+      { id: "u1", messageId: "u1", text: "First prompt", aboveWindow: false },
+      { id: "u2", messageId: "u2", text: "", aboveWindow: false },
+    ];
+    expect(
+      resolveStickyPromptFrame({
+        anchors: withEmpty,
+        canScroll: true,
+        measureAnchorBounds: boundsMap({
+          u1: { top: -400, bottom: -347 },
+          u2: { top: -20, bottom: 80 },
+        }),
+        getStickyHeight: () => 53,
+      }),
+    ).toEqual(EMPTY_STICKY_STATE);
+  });
+
+  it("treats aboveWindow anchors as scrolled above the viewport", () => {
+    const aboveAnchors: StickyUserMessageAnchor[] = [
+      { id: "u1", messageId: "u1", text: "Older prompt", aboveWindow: true },
+    ];
+    expect(
+      resolveStickyPromptFrame({
+        anchors: aboveAnchors,
+        canScroll: true,
+        measureAnchorBounds: () => null,
+        getStickyHeight: () => 53,
       }),
     ).toEqual({
-      id: "u2",
-      messageId: "u2",
-      text: "Newest prompt",
+      message: { id: "u1", messageId: "u1", text: "Older prompt" },
+      motion: DEFAULT_STICKY_MOTION,
     });
   });
-
-  it("returns null when the timeline is detached from the live tail", () => {
-    expect(
-      resolveStickyLastMessage({
-        tailLastUserMessage: userMessage("u1", "Old prompt"),
-        head: [],
-        isTimelineDetached: true,
-      }),
-    ).toBeNull();
-  });
-
-  it("returns null when the latest user message has no text instead of falling back to an older turn", () => {
-    const tailMessage = userMessage("u1", "Earlier prompt");
-    const imageOnlyHeadMessage = userMessage("u2", "   ");
-
-    expect(
-      resolveStickyLastMessage({
-        tailLastUserMessage: tailMessage,
-        head: [imageOnlyHeadMessage],
-        isTimelineDetached: false,
-      }),
-    ).toBeNull();
-  });
 });
 
-describe("createStickyLastMessageVisibility", () => {
-  it("notifies subscribers only when visibility actually changes", () => {
-    const visibility = createStickyLastMessageVisibility();
-    const listener = vi.fn();
-    const unsubscribe = visibility.subscribe(listener);
+describe("createStickyLastMessageStore", () => {
+  it("notifies motion listeners without notifying message subscribers when only motion changes", () => {
+    const store = createStickyLastMessageStore();
+    const onMessage = vi.fn();
+    const onMotion = vi.fn();
+    store.subscribeMessage(onMessage);
+    store.subscribeMotion(onMotion);
 
-    expect(visibility.get()).toBe(false);
-    visibility.set(false);
-    expect(listener).not.toHaveBeenCalled();
+    store.setFrame({
+      message: { id: "u1", messageId: "u1", text: "First prompt" },
+      motion: DEFAULT_STICKY_MOTION,
+    });
+    expect(onMessage).toHaveBeenCalledTimes(1);
+    expect(onMotion).toHaveBeenLastCalledWith(DEFAULT_STICKY_MOTION);
 
-    visibility.set(true);
-    expect(visibility.get()).toBe(true);
-    expect(listener).toHaveBeenCalledTimes(1);
-
-    visibility.set(true);
-    expect(listener).toHaveBeenCalledTimes(1);
-
-    unsubscribe();
-    visibility.set(false);
-    expect(listener).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("isStickyRowScrolledPastTopNative", () => {
-  it("returns false while the bubble is still visible or below the viewport", () => {
-    expect(
-      isStickyRowScrolledPastTopNative({
-        index: 2,
-        position: 200,
-        size: 100,
-        startIndex: 0,
-        offsetY: 250,
-        headerHeight: 32,
-        trailingAllowance: 32,
-      }),
-    ).toBe(false);
-
-    // Scrolled above the message (message is below the viewport).
-    expect(
-      isStickyRowScrolledPastTopNative({
-        index: 5,
-        position: 800,
-        size: 100,
-        startIndex: 0,
-        offsetY: 100,
-        headerHeight: 32,
-        trailingAllowance: 32,
-      }),
-    ).toBe(false);
+    const pushedMotion = {
+      translateY: -18,
+      extraHeight: 12,
+      fadeOpacity: 0.5,
+      shadowOpacity: 0,
+      scrimOpacity: 0,
+    };
+    store.setFrame({
+      message: { id: "u1", messageId: "u1", text: "First prompt" },
+      motion: pushedMotion,
+    });
+    expect(onMessage).toHaveBeenCalledTimes(1);
+    expect(onMotion).toHaveBeenLastCalledWith(pushedMotion);
   });
 
-  it("returns true once the bubble bottom crosses the top edge", () => {
-    // 32 (header) + 200 (position) + (100 - 32) (effectiveSize) = 300
-    expect(
-      isStickyRowScrolledPastTopNative({
-        index: 2,
-        position: 200,
-        size: 100,
-        startIndex: 3,
-        offsetY: 300,
-        headerHeight: 32,
-        trailingAllowance: 32,
-      }),
-    ).toBe(true);
+  it("caches measured bubble heights per message id and notifies height listeners", () => {
+    const store = createStickyLastMessageStore();
+    const onHeight = vi.fn();
+    store.subscribeHeight(onHeight);
+
+    store.setHeight("u1", 53.4);
+    expect(store.getHeight("u1")).toBe(53);
+    expect(onHeight).toHaveBeenCalledTimes(1);
+
+    // Same rounded height does not re-notify.
+    store.setHeight("u1", 53.2);
+    expect(onHeight).toHaveBeenCalledTimes(1);
+
+    // Unknown id falls back to the last measured height.
+    expect(store.getHeight("u2")).toBe(53);
   });
 
-  it("falls back to comparing against startIndex when layout metrics are missing", () => {
-    expect(
-      isStickyRowScrolledPastTopNative({
-        index: 2,
-        position: undefined,
-        size: undefined,
-        startIndex: 4,
-        offsetY: 400,
-        headerHeight: 32,
-        trailingAllowance: 32,
-      }),
-    ).toBe(true);
+  it("tracks mounted sticky id so inline bubbles hide and reveal atomically", () => {
+    const store = createStickyLastMessageStore();
+    const onMounted = vi.fn();
+    store.subscribeMountedId(onMounted);
 
-    expect(
-      isStickyRowScrolledPastTopNative({
-        index: 5,
-        position: undefined,
-        size: undefined,
-        startIndex: 4,
-        offsetY: 400,
-        headerHeight: 32,
-        trailingAllowance: 32,
-      }),
-    ).toBe(false);
+    store.setMountedId("u1");
+    expect(store.getMountedId()).toBe("u1");
+    expect(onMounted).toHaveBeenLastCalledWith("u1");
+
+    // Switching directly to u2 before u1's cleanup runs never lets u1 clear u2.
+    store.setMountedId("u2");
+    store.clearMountedId("u1");
+    expect(store.getMountedId()).toBe("u2");
+
+    store.clearMountedId("u2");
+    expect(store.getMountedId()).toBeNull();
+    expect(onMounted).toHaveBeenLastCalledWith(null);
   });
 });
