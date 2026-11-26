@@ -220,7 +220,17 @@ import {
 import { findAdjacentPane } from "@/utils/split-navigation";
 import { supportsDesktopPaneSplits, useIsCompactFormFactor } from "@/constants/layout";
 import { getIsElectron, isNative, isWeb } from "@/constants/platform";
-import { buildHostRootRoute, buildSettingsHostRoute } from "@/utils/host-routes";
+import {
+  buildHostRootRoute,
+  buildOpenProjectRoute,
+  buildSettingsHostRoute,
+} from "@/utils/host-routes";
+import {
+  clearPendingStartupWorkspaceRestore,
+  resolveStartupWorkspaceRestoreOutcome,
+  useIsPendingStartupWorkspaceRestore,
+} from "@/navigation/startup-workspace-restore";
+import { clearLastWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
 import { useWorkspaceTerminals } from "@/screens/workspace/terminals/use-workspace-terminals";
 import type { TerminalProfile } from "@getpaseo/protocol/messages";
 import {
@@ -722,10 +732,14 @@ function getHostDisplayName(host: { label?: string | null } | null, fallback: st
   return trimmed ? trimmed : fallback;
 }
 
-function useWorkspaceRouteActions(normalizedServerId: string): {
+function useWorkspaceRouteActions(
+  normalizedServerId: string,
+  normalizedWorkspaceId: string,
+): {
   handleRetryHost: () => void;
   handleManageHost: () => void;
   handleDismissMissingWorkspace: () => void;
+  handleRedirectMissingStartupWorkspace: () => void;
 } {
   const router = useRouter();
   const handleRetryHost = useCallback(() => {
@@ -741,6 +755,12 @@ function useWorkspaceRouteActions(normalizedServerId: string): {
     router.push(buildSettingsHostRoute(normalizedServerId) as Href);
   }, [normalizedServerId, router]);
   const handleDismissMissingWorkspace = useCallback(() => {
+    if (normalizedServerId && normalizedWorkspaceId) {
+      clearLastWorkspaceSelection({
+        serverId: normalizedServerId,
+        workspaceId: normalizedWorkspaceId,
+      });
+    }
     if (router.canGoBack()) {
       router.back();
       return;
@@ -750,12 +770,16 @@ function useWorkspaceRouteActions(normalizedServerId: string): {
       return;
     }
     router.replace("/" as Href);
-  }, [normalizedServerId, router]);
+  }, [normalizedServerId, normalizedWorkspaceId, router]);
+  const handleRedirectMissingStartupWorkspace = useCallback(() => {
+    router.replace(buildOpenProjectRoute());
+  }, [router]);
 
   return {
     handleRetryHost,
     handleManageHost,
     handleDismissMissingWorkspace,
+    handleRedirectMissingStartupWorkspace,
   };
 }
 
@@ -882,10 +906,59 @@ function renderWorkspaceScreenGate(input: {
   );
 }
 
+function useStartupWorkspaceRestoreFallback({
+  serverId,
+  workspaceId,
+  persistenceKey,
+  isRouteFocused,
+  hasHydratedWorkspaces,
+  workspaceExists,
+  routeStateKind,
+  onRedirect,
+}: {
+  serverId: string;
+  workspaceId: string;
+  persistenceKey: string | null;
+  isRouteFocused: boolean;
+  hasHydratedWorkspaces: boolean;
+  workspaceExists: boolean;
+  routeStateKind: WorkspaceRouteState["kind"];
+  onRedirect: () => void;
+}): boolean {
+  const isPendingStartupRestore = useIsPendingStartupWorkspaceRestore(serverId, workspaceId);
+  const outcome = resolveStartupWorkspaceRestoreOutcome({
+    isPendingStartupRestore,
+    hasHydratedWorkspaces,
+    workspaceExists,
+    routeStateKind,
+  });
+  const [redirectingKey, setRedirectingKey] = useState<string | null>(null);
+  const isRedirecting = redirectingKey !== null && redirectingKey === persistenceKey;
+
+  useEffect(() => {
+    if (outcome === "confirm") {
+      clearPendingStartupWorkspaceRestore({ serverId, workspaceId });
+      return;
+    }
+    if (outcome === "redirect" && isRouteFocused) {
+      setRedirectingKey(persistenceKey);
+      clearPendingStartupWorkspaceRestore({ serverId, workspaceId });
+      clearLastWorkspaceSelection({ serverId, workspaceId });
+      onRedirect();
+    }
+  }, [isRouteFocused, onRedirect, outcome, persistenceKey, serverId, workspaceId]);
+
+  return isRouteFocused && (outcome === "redirect" || isRedirecting);
+}
+
 function renderWorkspaceScreenGateShell(input: {
   gate: ReactNode;
   workspaceKey: string | null;
+  suppressForStartupRedirect?: boolean;
 }): ReactElement | null {
+  if (input.suppressForStartupRedirect) {
+    return <View style={styles.container} />;
+  }
   if (!input.gate) {
     return null;
   }
@@ -1179,8 +1252,12 @@ function WorkspaceScreenContent({
     );
   }, [isRouteFocused, normalizedServerId, normalizedWorkspaceId]);
   const workspaceScripts = getWorkspaceScripts(workspaceDescriptor);
-  const { handleRetryHost, handleManageHost, handleDismissMissingWorkspace } =
-    useWorkspaceRouteActions(normalizedServerId);
+  const {
+    handleRetryHost,
+    handleManageHost,
+    handleDismissMissingWorkspace,
+    handleRedirectMissingStartupWorkspace,
+  } = useWorkspaceRouteActions(normalizedServerId, normalizedWorkspaceId);
 
   const client = useHostRuntimeClient(normalizedServerId);
   const isConnected = useHostRuntimeIsConnected(normalizedServerId);
@@ -1367,6 +1444,16 @@ function WorkspaceScreenContent({
     workspace: workspaceDescriptor,
     hasHydratedWorkspaces,
     recovery: workspaceRecovery.state,
+  });
+  const shouldRedirectMissingStartupWorkspace = useStartupWorkspaceRestoreFallback({
+    serverId: normalizedServerId,
+    workspaceId: normalizedWorkspaceId,
+    persistenceKey,
+    isRouteFocused,
+    hasHydratedWorkspaces,
+    workspaceExists: workspaceDescriptor !== null,
+    routeStateKind: workspaceRouteState.kind,
+    onRedirect: handleRedirectMissingStartupWorkspace,
   });
   const workspaceHeaderCheckoutState = buildWorkspaceHeaderCheckoutState({
     isCheckoutStatusLoading,
@@ -3290,6 +3377,7 @@ function WorkspaceScreenContent({
   const gatedWorkspaceScreen = renderWorkspaceScreenGateShell({
     gate: workspaceScreenGate,
     workspaceKey: persistenceKey,
+    suppressForStartupRedirect: shouldRedirectMissingStartupWorkspace,
   });
 
   const explorerControls = useWorkspaceExplorerControls({

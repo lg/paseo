@@ -65,6 +65,25 @@ export function createLastWorkspaceSelectionStore(storage: LastWorkspaceSelectio
     void storage.write(JSON.stringify(normalized)).catch(() => {});
   }
 
+  function clear(expected?: ActiveWorkspaceSelection) {
+    if (expected) {
+      const normalized = normalizeWorkspaceSelection(expected);
+      if (
+        !normalized ||
+        selection?.serverId !== normalized.serverId ||
+        selection.workspaceId !== normalized.workspaceId
+      ) {
+        return;
+      }
+    } else if (selection === null) {
+      return;
+    }
+    selection = null;
+    revision += 1;
+    notifyListeners();
+    void storage.clear().catch(() => {});
+  }
+
   function hydrate(): Promise<void> {
     if (hydrationPromise) {
       return hydrationPromise;
@@ -94,6 +113,7 @@ export function createLastWorkspaceSelectionStore(storage: LastWorkspaceSelectio
   }
 
   return {
+    clear,
     getSelection: () => selection,
     hydrate,
     isHydrated: () => hydrated,
