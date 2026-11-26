@@ -42,6 +42,13 @@ import {
 import { useChatFindSelectedMessageId } from "@/agent-stream/chat-find";
 import { CHAT_COLUMN_BASE_GUTTER, resolveChatColumnGutters } from "@/chat-rail/gutters";
 import { useScrollToMessage } from "./use-scroll-to-message.web";
+import {
+  EMPTY_STICKY_STATE,
+  resolveStickyPromptFrame,
+  type StickyLastMessageState,
+  type StickyLastMessageStore,
+  type StickyUserMessageAnchor,
+} from "./sticky-last-message/model";
 
 interface CreateWebStreamStrategyInput {
   isMobileBreakpoint: boolean;
@@ -277,49 +284,74 @@ function isScrollContainerOverscrolledPastBottom(
   return getScrollContainerDistanceFromBottom(scrollContainer) < -BOTTOM_OVERSCROLL_TOLERANCE_PX;
 }
 
-function isWebStickyTargetPastTop(input: {
-  stickyTargetRowId: string | null | undefined;
-  isStickyTargetAboveWindow: boolean | undefined;
+function resolveWebStickyPromptFrame(input: {
+  anchors: readonly StickyUserMessageAnchor[] | undefined;
+  stickyStore: StickyLastMessageStore;
   isViewportVisible: boolean;
   scrollContainer: HTMLElement | null;
-  historyVirtualized: readonly StreamItem[];
+  virtualIndexById: ReadonlyMap<string, number>;
   rowVirtualizer: Virtualizer<HTMLElement, Element>;
-}): boolean {
+}): StickyLastMessageState {
   const {
-    stickyTargetRowId,
-    isStickyTargetAboveWindow,
+    anchors,
+    stickyStore,
     isViewportVisible,
     scrollContainer,
-    historyVirtualized,
+    virtualIndexById,
     rowVirtualizer,
   } = input;
-  if (!stickyTargetRowId || !isViewportVisible) {
-    return false;
-  }
-  if (isStickyTargetAboveWindow) {
-    return true;
+  if (!anchors || anchors.length === 0 || !isViewportVisible) {
+    return EMPTY_STICKY_STATE;
   }
   if (!scrollContainer || !isScrollContainerMeasurable(scrollContainer)) {
-    return false;
+    return EMPTY_STICKY_STATE;
   }
-  const rowEl = scrollContainer.querySelector<HTMLElement>(
-    `[data-history-row-id="${CSS.escape(stickyTargetRowId)}"]`,
-  );
-  if (rowEl) {
-    const targetEl =
-      rowEl.querySelector<HTMLElement>('[data-testid="user-message-bubble"]') ?? rowEl;
-    return targetEl.getBoundingClientRect().bottom <= scrollContainer.getBoundingClientRect().top;
+  const canScroll =
+    scrollContainer.scrollHeight > scrollContainer.clientHeight + 1 ||
+    anchors.some((anchor) => anchor.aboveWindow);
+  if (!canScroll) {
+    return EMPTY_STICKY_STATE;
   }
-  const virtualIndex = historyVirtualized.findIndex((item) => item.id === stickyTargetRowId);
-  if (virtualIndex < 0) {
-    return false;
-  }
-  const measurement = rowVirtualizer.measurementsCache[virtualIndex];
-  if (measurement) {
-    return measurement.end <= scrollContainer.scrollTop;
-  }
-  const firstVirtual = rowVirtualizer.getVirtualItems()[0];
-  return firstVirtual !== undefined && virtualIndex < firstVirtual.index;
+  const containerTop = scrollContainer.getBoundingClientRect().top;
+  return resolveStickyPromptFrame({
+    anchors,
+    canScroll: true,
+    getStickyHeight: stickyStore.getHeight,
+    measureAnchorBounds: (anchor) => {
+      const rowEl = scrollContainer.querySelector<HTMLElement>(
+        `[data-history-row-id="${CSS.escape(anchor.id)}"]`,
+      );
+      if (rowEl) {
+        const targetEl =
+          rowEl.querySelector<HTMLElement>('[data-testid="user-message-bubble"]') ?? rowEl;
+        const rect = targetEl.getBoundingClientRect();
+        return {
+          top: rect.top - containerTop,
+          bottom: rect.bottom - containerTop,
+        };
+      }
+      const virtualIndex = virtualIndexById.get(anchor.id);
+      if (virtualIndex === undefined) {
+        return null;
+      }
+      const measurement = rowVirtualizer.measurementsCache[virtualIndex];
+      if (measurement) {
+        return {
+          top: measurement.start - scrollContainer.scrollTop,
+          bottom: null,
+        };
+      }
+      const firstVirtual = rowVirtualizer.getVirtualItems()[0];
+      if (firstVirtual === undefined) {
+        return null;
+      }
+      return {
+        top:
+          virtualIndex < firstVirtual.index ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY,
+        bottom: null,
+      };
+    },
+  });
 }
 
 // Position updates do not change a row's content. Keep renderer work separate
@@ -353,9 +385,8 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     isInitialHistoryLoading,
     revealInitialHistory,
     onNearBottomChange,
-    stickyTargetRowId,
-    isStickyTargetAboveWindow,
-    onStickyTargetPastTopChange,
+    stickyAnchors,
+    stickyStore,
     onReadingPositionChange,
     onNearHistoryStart,
     isLoadingOlderHistory,
@@ -692,21 +723,72 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     lastTouchClientYRef.current = null;
   }, [cancelPendingStickToBottom, clearMouseScrollGesture, clearUpwardInputEvidence, isActive]);
 
-  const publishStickyTargetPastTop = useStableEvent(() => {
-    if (!onStickyTargetPastTopChange || !isActiveRef.current) {
+  const virtualIndexById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (let index = 0; index < segments.historyVirtualized.length; index += 1) {
+      map.set(segments.historyVirtualized[index]!.id, index);
+    }
+    return map;
+  }, [segments.historyVirtualized]);
+
+  const hiddenStickyBubbleElRef = useRef<HTMLElement | null>(null);
+
+  const syncHiddenStickyBubble = useStableEvent((mountedId: string | null) => {
+    const scrollContainer = scrollContainerRef.current;
+    const nextEl =
+      mountedId && isActiveRef.current && scrollContainer
+        ? scrollContainer.querySelector<HTMLElement>(
+            `[data-history-row-id="${CSS.escape(mountedId)}"] [data-testid="user-message-bubble"]`,
+          )
+        : null;
+    const previousEl = hiddenStickyBubbleElRef.current;
+    if (previousEl === nextEl) {
       return;
     }
-    onStickyTargetPastTopChange(
-      isWebStickyTargetPastTop({
-        stickyTargetRowId,
-        isStickyTargetAboveWindow,
-        isViewportVisible: historyStartPaginationState.visible,
-        scrollContainer: scrollContainerRef.current,
-        historyVirtualized: segments.historyVirtualized,
-        rowVirtualizer,
-      }),
-    );
+    if (previousEl) {
+      previousEl.style.opacity = "";
+    }
+    if (nextEl) {
+      nextEl.style.opacity = "0";
+    }
+    hiddenStickyBubbleElRef.current = nextEl;
   });
+
+  const publishStickyPromptFrame = useStableEvent((options?: { sync?: boolean }) => {
+    if (!stickyStore || !isActiveRef.current) {
+      return;
+    }
+    const next = resolveWebStickyPromptFrame({
+      anchors: stickyAnchors,
+      stickyStore,
+      isViewportVisible: historyStartPaginationState.visible,
+      scrollContainer: scrollContainerRef.current,
+      virtualIndexById,
+      rowVirtualizer,
+    });
+    const messageChanged = stickyStore.getMessage()?.id !== next.message?.id;
+    if (options?.sync && messageChanged) {
+      flushSync(() => {
+        stickyStore.setFrame(next);
+      });
+      return;
+    }
+    stickyStore.setFrame(next);
+  });
+
+  useLayoutEffect(() => {
+    if (!stickyStore) {
+      return;
+    }
+    syncHiddenStickyBubble(stickyStore.getMountedId());
+    const unsubscribeHeight = stickyStore.subscribeHeight(publishStickyPromptFrame);
+    const unsubscribeMounted = stickyStore.subscribeMountedId(syncHiddenStickyBubble);
+    return () => {
+      unsubscribeHeight();
+      unsubscribeMounted();
+      syncHiddenStickyBubble(null);
+    };
+  }, [publishStickyPromptFrame, stickyStore, syncHiddenStickyBubble]);
 
   const scrollMessagesToBottom = useCallback(
     (behavior: ScrollBehaviorLike = "auto") => {
@@ -724,10 +806,10 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
       scrollElementToBottom(scrollContainer, behavior);
       lastKnownScrollTopRef.current = scrollContainer.scrollTop;
       syncNearBottom(scrollContainer, onNearBottomChange);
-      publishStickyTargetPastTop();
+      publishStickyPromptFrame();
       evaluateHistoryStart();
     },
-    [evaluateHistoryStart, onNearBottomChange, publishStickyTargetPastTop],
+    [evaluateHistoryStart, onNearBottomChange, publishStickyPromptFrame],
   );
 
   const scheduleStickToBottom = useCallback(() => {
@@ -774,20 +856,23 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     onReadingPositionChange(readingAnchor.getReadingRowId(scrollContainer.scrollTop));
   });
 
-  const updateScrollMetrics = useCallback(() => {
-    if (!isActiveRef.current) {
-      return;
-    }
-    const scrollContainer = scrollContainerRef.current;
-    if (!scrollContainer) {
-      onNearBottomChange(true);
-      publishStickyTargetPastTop();
-      return;
-    }
-    syncNearBottom(scrollContainer, onNearBottomChange);
-    publishStickyTargetPastTop();
-    reportReadingPosition();
-  }, [onNearBottomChange, publishStickyTargetPastTop, reportReadingPosition]);
+  const updateScrollMetrics = useCallback(
+    (options?: { syncSticky?: boolean }) => {
+      if (!isActiveRef.current) {
+        return;
+      }
+      const scrollContainer = scrollContainerRef.current;
+      if (!scrollContainer) {
+        onNearBottomChange(true);
+        publishStickyPromptFrame({ sync: options?.syncSticky });
+        return;
+      }
+      syncNearBottom(scrollContainer, onNearBottomChange);
+      publishStickyPromptFrame({ sync: options?.syncSticky });
+      reportReadingPosition();
+    },
+    [onNearBottomChange, publishStickyPromptFrame, reportReadingPosition],
+  );
 
   const { isJumpSettling, scrollToMessage } = useScrollToMessage({
     active: isActive,
@@ -853,18 +938,20 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     // Child layout can change during this commit, ahead of ResizeObserver delivery.
     if (!isActive || measureVirtualizedRows()) return;
     reconcileReadingPosition();
-    publishStickyTargetPastTop();
+    publishStickyPromptFrame();
+    syncHiddenStickyBubble(stickyStore?.getMountedId() ?? null);
   }, [
     contentWidth,
     isActive,
-    isStickyTargetAboveWindow,
     historyStartPaginationState.visible,
     segments,
-    stickyTargetRowId,
+    stickyAnchors,
+    stickyStore,
     virtualRows,
     measureVirtualizedRows,
-    publishStickyTargetPastTop,
+    publishStickyPromptFrame,
     reconcileReadingPosition,
+    syncHiddenStickyBubble,
   ]);
 
   const stopFollowingOutputFromUserIntent = useStableEvent(() => {
@@ -907,7 +994,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     if (!followOutputRef.current && !isJumpSettling() && (scrolledUp || scrolledDown)) {
       readingAnchor.scroll(currentScrollTop);
     }
-    updateScrollMetrics();
+    updateScrollMetrics({ syncSticky: true });
     evaluateHistoryStart();
   }, [
     evaluateHistoryStart,
