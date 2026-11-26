@@ -1,4 +1,5 @@
 import { router } from "expo-router";
+import { clearLastWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
 import { usePanelStore } from "@/stores/panel-store";
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import {
@@ -9,7 +10,7 @@ import {
 export function redirectIfArchivingActiveWorkspace(
   input: RedirectIfArchivingActiveWorkspaceInput,
 ): boolean {
-  return redirectIfArchivingActiveWorkspacePure(input, {
+  const redirected = redirectIfArchivingActiveWorkspacePure(input, {
     navigateToRoute: (route) => router.replace(route),
     revealSidebar: () => {
       if (useWorkspaceLayoutStore.getState().layoutMode === "compact") {
@@ -17,4 +18,11 @@ export function redirectIfArchivingActiveWorkspace(
       }
     },
   });
+  if (redirected) {
+    clearLastWorkspaceSelection({
+      serverId: input.serverId,
+      workspaceId: input.workspaceId,
+    });
+  }
+  return redirected;
 }

@@ -20,6 +20,10 @@ import { useSessionStore } from "@/stores/session-store";
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { stripHostWorkspaceRouteEchoSearchFromBrowserUrlAfterCommit } from "@/utils/host-route-browser";
 import { navigateToHostWorkspaceRoute } from "@/navigation/workspace-route-navigation";
+import {
+  clearPendingStartupWorkspaceRestore,
+  isPendingStartupWorkspaceRestore,
+} from "@/navigation/startup-workspace-restore";
 
 export type { ActiveWorkspaceSelection } from "@/stores/last-workspace-selection";
 export type { NavigateToWorkspaceInput } from "./navigation";
@@ -67,7 +71,12 @@ export function getIsLastWorkspaceSelectionHydrated(): boolean {
   return lastWorkspaceSelectionStore.isHydrated();
 }
 
+export function clearLastWorkspaceSelection(expected?: ActiveWorkspaceSelection): void {
+  lastWorkspaceSelectionStore.clear(expected);
+}
+
 export function navigateToWorkspace(input: NavigateToWorkspaceInput): string {
+  clearPendingStartupWorkspaceRestore();
   return navigateToWorkspacePure(input, navigateDeps());
 }
 
@@ -88,6 +97,9 @@ export function useActiveWorkspaceSelection(): ActiveWorkspaceSelection | null {
   const workspaceId = selection?.workspaceId ?? null;
   useEffect(() => {
     if (!serverId || !workspaceId) {
+      return;
+    }
+    if (isPendingStartupWorkspaceRestore(serverId, workspaceId)) {
       return;
     }
     lastWorkspaceSelectionStore.remember({ serverId, workspaceId });

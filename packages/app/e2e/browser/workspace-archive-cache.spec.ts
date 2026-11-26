@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import { waitForWorkspaceInReplicaCache } from "../support/helpers/replica-cache-storage";
@@ -11,6 +12,10 @@ import { waitForSidebarHydration } from "../support/helpers/workspace-ui";
 async function archiveWorkspaceOutsideTheApp(workspace: SeededWorkspace): Promise<void> {
   const result = await workspace.client.archiveWorkspace(workspace.workspaceId);
   expect(result.error).toBeNull();
+}
+
+function readLastWorkspaceSelection(page: Page): Promise<string | null> {
+  return page.evaluate(() => localStorage.getItem("paseo:last-workspace-route-selection"));
 }
 
 test.describe("Workspace archive cache coherence", () => {
@@ -29,6 +34,33 @@ test.describe("Workspace archive cache coherence", () => {
       await expect(page.getByText("Workspace unavailable", { exact: true })).toBeVisible({
         timeout: 30_000,
       });
+    } finally {
+      await workspace.cleanup();
+    }
+  });
+
+  test("cold launch redirects home when the cached last workspace was archived while closed", async ({
+    page,
+  }) => {
+    const workspace = await seedWorkspace({ repoPrefix: "archive-launch-" });
+
+    try {
+      await gotoAppShell(page);
+      await waitForSidebarHydration(page);
+      await selectWorkspaceInSidebar(page, workspace.workspaceId);
+      await waitForWorkspaceInReplicaCache(page, workspace.workspaceId);
+      await expect.poll(() => readLastWorkspaceSelection(page)).toContain(workspace.workspaceId);
+
+      // Leave the app before archiving so the durable cache keeps the stale workspace row.
+      await page.goto("about:blank");
+      await archiveWorkspaceOutsideTheApp(workspace);
+
+      await gotoAppShell(page);
+
+      await expect(page).toHaveURL(/\/open-project$/, { timeout: 30_000 });
+      await expect(page.getByTestId("open-project-home")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText("Workspace unavailable", { exact: true })).toHaveCount(0);
+      await expect.poll(() => readLastWorkspaceSelection(page)).toBeNull();
     } finally {
       await workspace.cleanup();
     }
