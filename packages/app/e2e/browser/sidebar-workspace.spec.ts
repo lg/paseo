@@ -14,7 +14,6 @@ import {
   movePointerAwayFromWorkspaceHoverCard,
   openMobileAgentSidebar,
   pinWorkspaceFromSidebar,
-  revealSidebarStatusGroup,
   scrollWorkspaceList,
   sweepPointerAcrossWorkspaceRows,
 } from "../support/helpers/sidebar";
@@ -615,7 +614,6 @@ test.describe("Half-screen desktop layout", () => {
       }
 
       await gotoAppShell(page);
-      await revealSidebarStatusGroup(page);
       await waitForSidebarWorkspace(page, lastWorkspaceId);
 
       const sidebarScroll = page

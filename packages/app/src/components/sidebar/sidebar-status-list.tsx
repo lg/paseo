@@ -511,11 +511,6 @@ function StatusGroupList({
   );
 }
 
-const STATUS_GROUP_VISIBILITY = {
-  kind: "workspaces" as const,
-  getStatusBucket: (workspace: SidebarWorkspaceEntry) => workspace.statusBucket,
-};
-
 function StatusGroupRows({
   group,
   collapsed,
@@ -538,21 +533,6 @@ function StatusGroupRows({
   onToggleWorkspacePin: ToggleSidebarWorkspacePin;
 }) {
   const activeWorkspaceSelection = useActiveWorkspaceSelection();
-  const [workspacesExpanded, setWorkspacesExpanded] = useState(false);
-  const toggleWorkspacesExpanded = useCallback(
-    () => setWorkspacesExpanded((current) => !current),
-    [],
-  );
-  const {
-    leadingItem: leadingWorkspace,
-    visibleItems: visibleWorkspaces,
-    canToggle: canToggleWorkspaces,
-  } = useLimitedSidebarGroup({
-    items: group.rows,
-    selection: activeWorkspaceSelection,
-    expanded: workspacesExpanded,
-    policy: STATUS_GROUP_VISIBILITY,
-  });
 
   function renderWorkspaceRow(workspace: SidebarWorkspaceEntry) {
     return (
@@ -572,12 +552,9 @@ function StatusGroupRows({
       />
     );
   }
-  const expandedRows = leadingWorkspace
-    ? [leadingWorkspace, ...visibleWorkspaces]
-    : visibleWorkspaces;
   const rows = collapsed
     ? selectCollapsedSidebarGroupRows(group.rows, activeWorkspaceSelection)
-    : expandedRows;
+    : group.rows;
 
   return (
     <View style={rows.length > 0 ? styles.statusGroupBlockExpanded : undefined}>
@@ -590,16 +567,6 @@ function StatusGroupRows({
           testID={`sidebar-status-group-rows-${group.key}`}
         >
           {rows.map(renderWorkspaceRow)}
-          {!collapsed && canToggleWorkspaces ? (
-            <SidebarFlipRow flipKey={`show-more:${group.key}`}>
-              <SidebarGroupToggleRow
-                expanded={workspacesExpanded}
-                onPress={toggleWorkspacesExpanded}
-                indented
-                testID={`sidebar-status-group-show-more-${group.key}`}
-              />
-            </SidebarFlipRow>
-          ) : null}
         </View>
       ) : null}
     </View>
