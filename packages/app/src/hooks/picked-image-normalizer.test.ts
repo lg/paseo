@@ -1,26 +1,28 @@
 import { describe, expect, it } from "vitest";
 import {
   normalizePickedImageAssetsWith,
-  type ExportPickedImageAsPng,
+  type CompressPickedImage,
 } from "./picked-image-normalizer";
 
-function fakeExportAsPng(): {
-  exportAsPng: ExportPickedImageAsPng;
-  recordedUris: string[];
+type RecordedCompressCall = Parameters<CompressPickedImage>[0];
+
+function fakeCompressor(respond: (call: RecordedCompressCall) => ReturnType<CompressPickedImage>): {
+  compress: CompressPickedImage;
+  recordedCalls: RecordedCompressCall[];
 } {
-  const recordedUris: string[] = [];
+  const recordedCalls: RecordedCompressCall[] = [];
   return {
-    exportAsPng: async (uri: string) => {
-      recordedUris.push(uri);
-      return "file:///cache/ImageManipulator/safe-picked.png";
+    compress: async (call) => {
+      recordedCalls.push(call);
+      return await respond(call);
     },
-    recordedUris,
+    recordedCalls,
   };
 }
 
 describe("native image attachment picker", () => {
-  it("preserves native picked JPEG and PNG attachment inputs", async () => {
-    const { exportAsPng, recordedUris } = fakeExportAsPng();
+  it("preserves small native picked JPEG and PNG attachment inputs", async () => {
+    const { compress, recordedCalls } = fakeCompressor(async () => null);
 
     const result = await normalizePickedImageAssetsWith(
       [
@@ -28,14 +30,20 @@ describe("native image attachment picker", () => {
           uri: "file:///photos/IMG_0001.JPG",
           mimeType: "image/jpeg",
           fileName: "picked.jpeg",
+          width: 1200,
+          height: 900,
+          fileSize: 400_000,
         },
         {
           uri: "file:///photos/screenshot.png",
           mimeType: "image/png",
           fileName: "screenshot.png",
+          width: 1290,
+          height: 2796,
+          fileSize: 600_000,
         },
       ],
-      exportAsPng,
+      compress,
     );
 
     expect(result).toEqual([
@@ -50,11 +58,11 @@ describe("native image attachment picker", () => {
         fileName: "screenshot.png",
       },
     ]);
-    expect(recordedUris).toEqual([]);
+    expect(recordedCalls.map((call) => call.forceTranscode)).toEqual([false, false]);
   });
 
   it("uses explicit native MIME metadata before the URI extension", async () => {
-    const { exportAsPng, recordedUris } = fakeExportAsPng();
+    const { compress, recordedCalls } = fakeCompressor(async () => null);
 
     const result = await normalizePickedImageAssetsWith(
       [
@@ -64,7 +72,7 @@ describe("native image attachment picker", () => {
           fileName: "screenshot.png",
         },
       ],
-      exportAsPng,
+      compress,
     );
 
     expect(result).toEqual([
@@ -74,30 +82,90 @@ describe("native image attachment picker", () => {
         fileName: "screenshot.png",
       },
     ]);
-    expect(recordedUris).toEqual([]);
+    expect(recordedCalls).toEqual([
+      {
+        uri: "file:///photos/screenshot.jpg",
+        mimeType: "image/png",
+        fileName: "screenshot.png",
+        width: undefined,
+        height: undefined,
+        fileSize: undefined,
+        forceTranscode: false,
+      },
+    ]);
   });
 
-  it("turns a native picked HEIC-like asset into a PNG attachment input", async () => {
-    const { exportAsPng, recordedUris } = fakeExportAsPng();
+  it("converts a native picked HEIC asset into a compressed JPEG attachment input", async () => {
+    const { compress, recordedCalls } = fakeCompressor(async () => ({
+      uri: "file:///cache/ImageManipulator/compressed.jpg",
+      mimeType: "image/jpeg",
+      extension: "jpg",
+    }));
 
     const result = await normalizePickedImageAssetsWith(
       [
         {
           uri: "file:///photos/IMG_0001.HEIC",
           mimeType: "image/png",
-          fileName: "picked.png",
+          fileName: "IMG_0001.HEIC",
+          width: 4032,
+          height: 3024,
         },
       ],
-      exportAsPng,
+      compress,
     );
 
     expect(result).toEqual([
       {
-        source: { kind: "file_uri", uri: "file:///cache/ImageManipulator/safe-picked.png" },
-        mimeType: "image/png",
-        fileName: "picked.png",
+        source: { kind: "file_uri", uri: "file:///cache/ImageManipulator/compressed.jpg" },
+        mimeType: "image/jpeg",
+        fileName: "IMG_0001.jpg",
       },
     ]);
-    expect(recordedUris).toEqual(["file:///photos/IMG_0001.HEIC"]);
+    expect(recordedCalls).toEqual([
+      {
+        uri: "file:///photos/IMG_0001.HEIC",
+        mimeType: "image/heic",
+        fileName: "IMG_0001.HEIC",
+        width: 4032,
+        height: 3024,
+        fileSize: undefined,
+        forceTranscode: true,
+      },
+    ]);
+  });
+
+  it("replaces oversized JPEG or PNG picked assets with the compressed JPEG output", async () => {
+    const { compress } = fakeCompressor(async (call) =>
+      call.fileSize && call.fileSize > 2 * 1024 * 1024
+        ? {
+            uri: "file:///cache/ImageManipulator/shrunk.jpg",
+            mimeType: "image/jpeg",
+            extension: "jpg",
+          }
+        : null,
+    );
+
+    const result = await normalizePickedImageAssetsWith(
+      [
+        {
+          uri: "file:///photos/huge.png",
+          mimeType: "image/png",
+          fileName: "huge.png",
+          width: 5120,
+          height: 2880,
+          fileSize: 12 * 1024 * 1024,
+        },
+      ],
+      compress,
+    );
+
+    expect(result).toEqual([
+      {
+        source: { kind: "file_uri", uri: "file:///cache/ImageManipulator/shrunk.jpg" },
+        mimeType: "image/jpeg",
+        fileName: "huge.jpg",
+      },
+    ]);
   });
 });
