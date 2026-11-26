@@ -428,6 +428,7 @@ interface ActivePrompt {
   lastPromptResponseWireSeq: number | null;
   crossedEndTurn: boolean;
   replyState: DeferredReplyState;
+  expectingDeferredReply: boolean;
   interimReplyId: string | null;
   deferred: DeferredTurnState | null;
 }
@@ -802,6 +803,7 @@ class AcpRuntime {
       lastPromptResponseWireSeq: null,
       crossedEndTurn: false,
       replyState: "idle",
+      expectingDeferredReply: false,
       interimReplyId: null,
       deferred: null,
     };
@@ -1512,6 +1514,9 @@ class AcpRuntime {
       else {
         this.pendingCompactions.add(update.compactionId);
         this.ensureAutonomousDeferredTurn();
+        if (this.activePrompt && this.isPostWirePrompt(this.activePrompt, wireSeq)) {
+          this.activePrompt.expectingDeferredReply = true;
+        }
       }
       this.emit({
         type: "timeline.item",
@@ -1791,6 +1796,7 @@ class AcpRuntime {
         }
         this.fallbackChunkIds.clear();
         active.lastPromptResponseWireSeq = null;
+        active.expectingDeferredReply = false;
         active.interimReplyId = null;
         const response = await this.call(
           this.connection.prompt({ sessionId: this.nativeSessionId, prompt }),
@@ -1929,6 +1935,9 @@ class AcpRuntime {
     if (!active.deferred && wasOpenQualifying && !isOpen && this.toolKeepsTurnOpen(snapshot)) {
       active.crossedEndTurn = true;
     }
+    if (wasOpenQualifying && !isOpen) {
+      active.expectingDeferredReply = true;
+    }
     if (isOpenQualifying || (wasOpenQualifying && !isOpen)) {
       active.replyState = "idle";
     }
@@ -1964,6 +1973,7 @@ class AcpRuntime {
       lastPromptResponseWireSeq: 0,
       crossedEndTurn: true,
       replyState: "idle",
+      expectingDeferredReply: false,
       interimReplyId: null,
       deferred: null,
     };
@@ -1989,9 +1999,11 @@ class AcpRuntime {
       } else if (active.interimReplyId !== messageId) {
         active.interimReplyId = null;
         active.replyState = "open";
+        active.expectingDeferredReply = false;
       }
     } else if (active.replyState !== "open") {
       active.replyState = "idle";
+      active.expectingDeferredReply = true;
     }
     if (active.deferred) this.scheduleDeferredSettle();
   }
@@ -2043,6 +2055,19 @@ class AcpRuntime {
       this.hasDeferredBlockers()
     ) {
       return;
+    }
+    if (active.expectingDeferredReply && active.replyState === "idle") {
+      this.emit({
+        type: "session.notice",
+        sessionId: this.options.boundarySessionId,
+        notice: {
+          id: `acp:deferred-quiet:${active.turnId}`,
+          severity: "warning",
+          title: "No reply from agent",
+          description:
+            "Paseo stopped waiting after no updates arrived and marked this turn idle. The agent may still be running and reply later.",
+        },
+      });
     }
     this.finishDeferredTurn(active, { type: "complete", terminalizeTools: true });
   }
