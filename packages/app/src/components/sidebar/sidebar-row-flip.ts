@@ -3,7 +3,7 @@
  * rows themselves match, never a container around them, so no row is moved twice.
  */
 const FLIP_ROW_TEST_ID =
-  /^sidebar-(?:workspace-row|archived-row|snoozed-row|archived-day|status-group-show-more)-|^sidebar-status-group-(?!rows-)|^sidebar-(?:pinned-section-header|pinned-show-more)$/;
+  /^sidebar-(?:workspace-row|archived-row|snoozed-row|archived-day)-|^sidebar-status-group-(?!rows-)|^sidebar-(?:pinned-section-header|pinned-show-more)$/;
 
 export function isSidebarFlipRow(testID: string): boolean {
   return FLIP_ROW_TEST_ID.test(testID);

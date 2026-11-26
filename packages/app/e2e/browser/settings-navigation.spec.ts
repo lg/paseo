@@ -407,14 +407,13 @@ test.describe("Settings — compact master-detail", () => {
     withWorkspace,
   }, testInfo) => {
     const workspace = await withWorkspace({ prefix: "settings-sidebar-continuity-" });
-    // The fork's rows are shorter than upstream's and Done shows only its first ones, so the
-    // list takes more workspaces and the rest of Done to scroll. Seeding them takes a while.
+    // The fork's rows are shorter than upstream's, so the list takes more workspaces to scroll.
+    // Seeding them takes a while.
     test.setTimeout(180_000);
     for (let i = 0; i < 24; i++) await withWorkspace({ prefix: "settings-sidebar-scroll-" });
     await openWorkspace(page, workspace);
     await openCompactSidebar(page);
     await expectCompactSidebarOpen(page);
-    await page.getByTestId("sidebar-status-group-show-more-done").click();
     const expectContextPreserved = await captureCompactSidebarContext(page);
     const openingFrames = await captureCompactSidebarReturn(page, () =>
       openSettingsFromCompactSidebar(page),

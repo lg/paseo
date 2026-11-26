@@ -62,7 +62,6 @@ import { SidebarDrawerGroup, SidebarDrawers } from "@/components/sidebar/sidebar
 import { SidebarGroupToggleRow } from "@/components/sidebar/sidebar-group-toggle-row";
 import {
   selectCollapsedSidebarGroupRows,
-  selectSidebarGroupVisibility,
   shouldShowSidebarNoTasks,
 } from "@/components/sidebar/sidebar-group-visibility";
 import { useLimitedSidebarGroup } from "@/components/sidebar/use-limited-sidebar-group";
@@ -166,14 +165,6 @@ export function SidebarStatusWorkspaceList({
     () => setPinnedWorkspacesExpanded((current) => !current),
     [],
   );
-  const [expandedGroupKeys, setExpandedGroupKeys] = useState<ReadonlySet<string>>(() => new Set());
-  const toggleGroupWorkspacesExpanded = useCallback((groupKey: string) => {
-    setExpandedGroupKeys((current) => {
-      const next = new Set(current);
-      if (!next.delete(groupKey)) next.add(groupKey);
-      return next;
-    });
-  }, []);
   const isCompact = useIsCompactFormFactor();
   const pathname = usePathname();
   // A press on the list's blank space clears the selection by going home. Rows and controls are
@@ -199,8 +190,6 @@ export function SidebarStatusWorkspaceList({
     visiblePinnedWorkspaces,
     groups,
     collapsedWorkspaceGroupKeys,
-    expandedGroupKeys,
-    activeWorkspaceSelection,
   });
   visibleOrderInputRef.current = {
     pinnedCollapsed,
@@ -208,8 +197,6 @@ export function SidebarStatusWorkspaceList({
     visiblePinnedWorkspaces,
     groups,
     collapsedWorkspaceGroupKeys,
-    expandedGroupKeys,
-    activeWorkspaceSelection,
   };
 
   useEffect(() => {
@@ -228,14 +215,7 @@ export function SidebarStatusWorkspaceList({
         if (current.collapsedWorkspaceGroupKeys.has(group.key) || group.rows.length === 0) {
           continue;
         }
-        const { leadingItem, visibleItems } = selectSidebarGroupVisibility({
-          items: group.rows,
-          selection: current.activeWorkspaceSelection,
-          expanded: current.expandedGroupKeys.has(group.key),
-          policy: STATUS_GROUP_VISIBILITY,
-        });
-        if (leadingItem) keys.push(leadingItem.workspaceKey);
-        for (const item of visibleItems) {
+        for (const item of group.rows) {
           keys.push(item.workspaceKey);
         }
       }
@@ -359,8 +339,6 @@ export function SidebarStatusWorkspaceList({
         <StatusGroupList
           groups={topGroups}
           collapsedWorkspaceGroupKeys={collapsedWorkspaceGroupKeys}
-          expandedGroupKeys={expandedGroupKeys}
-          onToggleGroupWorkspacesExpanded={toggleGroupWorkspacesExpanded}
           projectIconByProjectViewKey={projectIconByProjectViewKey}
           shortcutIndex={statusShortcutIndex}
           showShortcutBadges={showShortcutBadges}
@@ -543,8 +521,6 @@ function WorkingDrawer({
 function StatusGroupList({
   groups,
   collapsedWorkspaceGroupKeys,
-  expandedGroupKeys,
-  onToggleGroupWorkspacesExpanded,
   projectIconByProjectViewKey,
   shortcutIndex,
   showShortcutBadges,
@@ -555,8 +531,6 @@ function StatusGroupList({
 }: {
   groups: SidebarWorkspaceGroup[];
   collapsedWorkspaceGroupKeys: ReadonlySet<string>;
-  expandedGroupKeys: ReadonlySet<string>;
-  onToggleGroupWorkspacesExpanded: (groupKey: string) => void;
   projectIconByProjectViewKey: ReadonlyMap<string, string | null>;
   shortcutIndex: Map<string, number>;
   showShortcutBadges: boolean;
@@ -572,8 +546,6 @@ function StatusGroupList({
           key={group.key}
           group={group}
           collapsed={collapsedWorkspaceGroupKeys.has(group.key)}
-          workspacesExpanded={expandedGroupKeys.has(group.key)}
-          onToggleWorkspacesExpanded={onToggleGroupWorkspacesExpanded}
           projectIconByProjectViewKey={projectIconByProjectViewKey}
           shortcutIndex={shortcutIndex}
           showShortcutBadges={showShortcutBadges}
@@ -587,16 +559,9 @@ function StatusGroupList({
   );
 }
 
-const STATUS_GROUP_VISIBILITY = {
-  kind: "workspaces" as const,
-  getStatusBucket: (workspace: SidebarWorkspaceEntry) => workspace.statusBucket,
-};
-
 function StatusGroupRows({
   group,
   collapsed,
-  workspacesExpanded,
-  onToggleWorkspacesExpanded,
   projectIconByProjectViewKey,
   shortcutIndex,
   showShortcutBadges,
@@ -607,8 +572,6 @@ function StatusGroupRows({
 }: {
   group: SidebarWorkspaceGroup;
   collapsed: boolean;
-  workspacesExpanded: boolean;
-  onToggleWorkspacesExpanded: (groupKey: string) => void;
   projectIconByProjectViewKey: ReadonlyMap<string, string | null>;
   shortcutIndex: Map<string, number>;
   showShortcutBadges: boolean;
@@ -618,20 +581,6 @@ function StatusGroupRows({
   onToggleWorkspacePin: ToggleSidebarWorkspacePin;
 }) {
   const activeWorkspaceSelection = useActiveWorkspaceSelection();
-  const toggleWorkspacesExpanded = useCallback(
-    () => onToggleWorkspacesExpanded(group.key),
-    [group.key, onToggleWorkspacesExpanded],
-  );
-  const {
-    leadingItem: leadingWorkspace,
-    visibleItems: visibleWorkspaces,
-    canToggle: canToggleWorkspaces,
-  } = useLimitedSidebarGroup({
-    items: group.rows,
-    selection: activeWorkspaceSelection,
-    expanded: workspacesExpanded,
-    policy: STATUS_GROUP_VISIBILITY,
-  });
 
   function renderWorkspaceRow(workspace: SidebarWorkspaceEntry) {
     return (
@@ -651,12 +600,9 @@ function StatusGroupRows({
       />
     );
   }
-  const expandedRows = leadingWorkspace
-    ? [leadingWorkspace, ...visibleWorkspaces]
-    : visibleWorkspaces;
   const rows = collapsed
     ? selectCollapsedSidebarGroupRows(group.rows, activeWorkspaceSelection)
-    : expandedRows;
+    : group.rows;
 
   return (
     <View style={rows.length > 0 ? styles.statusGroupBlockExpanded : undefined}>
@@ -669,16 +615,6 @@ function StatusGroupRows({
           testID={`sidebar-status-group-rows-${group.key}`}
         >
           {rows.map(renderWorkspaceRow)}
-          {!collapsed && canToggleWorkspaces ? (
-            <SidebarFlipRow flipKey={`show-more:${group.key}`}>
-              <SidebarGroupToggleRow
-                expanded={workspacesExpanded}
-                onPress={toggleWorkspacesExpanded}
-                indented
-                testID={`sidebar-status-group-show-more-${group.key}`}
-              />
-            </SidebarFlipRow>
-          ) : null}
         </View>
       ) : null}
     </View>
