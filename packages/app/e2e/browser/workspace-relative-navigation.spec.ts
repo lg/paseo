@@ -3,10 +3,10 @@ import { test, expect } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import { seedWorkspace } from "../support/helpers/seed-client";
 import { getServerId } from "../support/helpers/server-id";
-import { revealSidebarStatusGroup } from "../support/helpers/sidebar";
 import {
   expectSidebarWorkspaceSelected,
   switchWorkspaceViaSidebar,
+  waitForSidebarHydration,
 } from "../support/helpers/workspace-ui";
 
 // Rows are named "<project>, <title>".
@@ -16,7 +16,7 @@ function workspaceRows(page: Page) {
 
 async function readVisibleWorkspaceOrder(page: Page): Promise<string[]> {
   const rows = workspaceRows(page);
-  await expect(rows).toHaveCount(12);
+  await expect(rows).toHaveCount(12, { timeout: 30_000 });
   return rows.evaluateAll(
     (elements, prefix) =>
       elements.map((element) => element.getAttribute("data-testid")!.slice(prefix.length)),
@@ -52,8 +52,9 @@ test("previous and next traverse every visible workspace while digit shortcuts s
     }
     await page.setViewportSize({ width: 1440, height: 1100 });
     await gotoAppShell(page);
-    await revealSidebarStatusGroup(page);
+    await waitForSidebarHydration(page);
     const order = await readVisibleWorkspaceOrder(page);
+    await expect(page.getByLabel("Show more", { exact: true })).toHaveCount(0);
 
     await test.step("next crosses the ninth workspace and previous returns to it", async () => {
       await switchWorkspaceViaSidebar({ page, serverId: getServerId(), workspaceId: order[8] });
@@ -75,31 +76,7 @@ test("previous and next traverse every visible workspace while digit shortcuts s
         workspaceId: order[8],
       });
     });
-    await test.step("collapsed groups keep shortcut targets selected without expanding", async () => {
-      await expectCollapsedWorkspaceShortcuts(page, order);
-    });
   } finally {
     await project.cleanup();
   }
 });
-
-async function expectCollapsedWorkspaceShortcuts(page: Page, order: string[]) {
-  await page.getByLabel("Show less", { exact: true }).click();
-  const rows = workspaceRows(page);
-  await expect(rows).toHaveCount(8);
-  await expectSidebarWorkspaceSelected({ page, serverId: getServerId(), workspaceId: order[8] });
-  await switchWorkspaceViaSidebar({ page, serverId: getServerId(), workspaceId: order[0] });
-  await expect(rows).toHaveCount(7);
-  await page.keyboard.press("Alt+9");
-  await expect(page).toHaveURL(new RegExp(`/workspace/${order[8]}$`));
-  await expectSidebarWorkspaceSelected({ page, serverId: getServerId(), workspaceId: order[8] });
-  await expect(rows).toHaveCount(8);
-  await page.keyboard.press("Alt+]");
-  await expect(page).toHaveURL(new RegExp(`/workspace/${order[9]}$`));
-  await expectSidebarWorkspaceSelected({ page, serverId: getServerId(), workspaceId: order[9] });
-  await expect(rows).toHaveCount(8);
-  await expect(page.getByTestId(`sidebar-workspace-row-${getServerId()}:${order[8]}`)).toHaveCount(
-    0,
-  );
-  await expect(page.getByLabel("Show more", { exact: true })).toBeVisible();
-}

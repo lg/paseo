@@ -213,8 +213,11 @@ test.describe("Model B sidebar shape", () => {
       ).toBeLessThan(2);
       expect(await list.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
 
-      // Scrolled to the end, the last row clears the stack.
+      // Scrolled to the end, all Done rows are rendered with no Show more toggle and the last row
+      // clears the stack.
       const doneRows = page.getByTestId("sidebar-status-group-rows-done").first();
+      await expect(page.getByTestId("sidebar-status-group-show-more-done")).toHaveCount(0);
+      await expect(doneRows.locator('[data-testid^="sidebar-workspace-row-"]')).toHaveCount(13);
       await expect
         .poll(async () => {
           await page.mouse.move(listBox!.x + 100, listBox!.y + 40);

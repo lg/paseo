@@ -58,11 +58,10 @@ describe("isSidebarFlipRow", () => {
       [
         "sidebar-workspace-row-srv:wks_1",
         "sidebar-status-group-running",
-        "sidebar-status-group-show-more-running",
         "sidebar-pinned-section-header",
         "sidebar-pinned-show-more",
       ].filter(isSidebarFlipRow),
-    ).toHaveLength(5);
+    ).toHaveLength(4);
   });
 
   it("skips containers that hold rows, so no row moves twice", () => {
