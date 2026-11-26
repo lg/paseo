@@ -3677,6 +3677,150 @@ test("returns an idle deferred ACP agent to running when autonomous background w
   }
 });
 
+test("records a warning notification in the timeline when a deferred ACP turn settles via quietLimitMs with no reply", async () => {
+  const logger = createTestLogger();
+  const home = await mkdtemp(join(tmpdir(), "paseo-acp-quiet-notice-"));
+  const storage = new AgentStorage(join(home, "agents"), logger);
+  let notifyAgent: ((message: AcpStreamMessage) => void) | null = null;
+  const registration = runAcpProvider({
+    id: "deferred-acp-quiet-notice",
+    label: "Deferred ACP Quiet Notice",
+    acpOptions: {
+      deferTurnOnRunningTools: { settleDelayMs: 25, quietLimitMs: 60 },
+    },
+    connector() {
+      let controller!: ReadableStreamDefaultController<AcpStreamMessage>;
+      const readable = new ReadableStream<AcpStreamMessage>({
+        start(ctrl) {
+          controller = ctrl;
+        },
+      });
+      const send = (message: AcpStreamMessage) => controller.enqueue(message);
+      notifyAgent = send;
+      const writable = new WritableStream<AcpStreamMessage>({
+        write(message) {
+          if (!("method" in message) || !("id" in message)) return;
+          if (message.method === "initialize") {
+            send({
+              jsonrpc: "2.0",
+              id: message.id,
+              result: { protocolVersion: 1, agentCapabilities: {} },
+            });
+            return;
+          }
+          if (message.method === "session/new") {
+            send({ jsonrpc: "2.0", id: message.id, result: { sessionId: "acp-quiet-1" } });
+            return;
+          }
+          if (message.method === "session/prompt") {
+            send({
+              jsonrpc: "2.0",
+              method: "session/update",
+              params: {
+                sessionId: "acp-quiet-1",
+                update: {
+                  sessionUpdate: "tool_call",
+                  toolCallId: "bg-quiet-1",
+                  name: "run_command",
+                  title: "Run checks",
+                  status: "in_progress",
+                },
+              },
+            });
+            send({ jsonrpc: "2.0", id: message.id, result: { stopReason: "end_turn" } });
+            return;
+          }
+          if (message.method === "session/close") {
+            send({ jsonrpc: "2.0", id: message.id, result: {} });
+          }
+        },
+      });
+      return { readable, writable };
+    },
+  });
+  const plugins = new PluginAgentClientRegistry(logger);
+  plugins.replace([registration]);
+  const manager = new AgentManager({ clients: plugins.clients(), registry: storage, logger });
+  try {
+    const agent = await manager.createAgent({ provider: registration.id, cwd: home }, undefined, {
+      workspaceId: undefined,
+    });
+    const sent = await sendPreparedPromptToAgent({
+      agentManager: manager,
+      agentStorage: storage,
+      agentId: agent.id,
+      prompt: "run checks",
+      logger,
+    });
+    expect(sent.disposition).toBe("turn_started");
+    if (sent.disposition === "turn_started") await sent.started;
+    await expect
+      .poll(() => manager.getAgent(agent.id)?.lifecycle, { timeout: 3_000 })
+      .toBe("running");
+
+    notifyAgent!({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: {
+        sessionId: "acp-quiet-1",
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId: "bg-quiet-1",
+          status: "completed",
+        },
+      },
+    });
+    await expect.poll(() => manager.getAgent(agent.id)?.lifecycle, { timeout: 3_000 }).toBe("idle");
+
+    const { rows } = await manager.fetchTimeline(agent.id, { wholeTurns: true, limit: 0 });
+    expect(rows).toContainEqual(
+      expect.objectContaining({
+        item: {
+          type: "notification",
+          level: "warning",
+          message:
+            "No reply from agent\nPaseo stopped waiting after no updates arrived and marked this turn idle. The agent may still be running and reply later.",
+        },
+      }),
+    );
+
+    // A delayed reply arriving after the quiet notice still resumes and settles cleanly.
+    notifyAgent!({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: {
+        sessionId: "acp-quiet-1",
+        update: {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "Checks passed." },
+        },
+      },
+    });
+    notifyAgent!({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: {
+        sessionId: "acp-quiet-1",
+        update: { sessionUpdate: "usage_update", used: 120, size: 1000 },
+      },
+    });
+    await expect
+      .poll(async () => {
+        const timeline = await manager.fetchTimeline(agent.id, { wholeTurns: true, limit: 0 });
+        return timeline.rows.some(
+          (row) => row.item.type === "assistant_message" && row.item.text === "Checks passed.",
+        );
+      })
+      .toBe(true);
+    await expect.poll(() => manager.getAgent(agent.id)?.lifecycle, { timeout: 3_000 }).toBe("idle");
+  } finally {
+    await Promise.all(manager.listAgents().map((item) => manager.closeAgent(item.id)));
+    await plugins.shutdown();
+    await storage.flush();
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
 test("reopens cleanly for mode changes and follow-up sends initiated while Stop is closing a slow ACP process", async () => {
   const logger = createTestLogger();
   const home = await mkdtemp(join(tmpdir(), "paseo-acp-slow-stop-"));
