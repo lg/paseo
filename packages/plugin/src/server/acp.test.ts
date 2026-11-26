@@ -3317,6 +3317,22 @@ describe("deferTurnOnRunningTools", () => {
           event.turnId === "acp:quiet-turn" &&
           event.state === "completed",
       );
+      const noticeIndex = events.findIndex(
+        (event) =>
+          event.type === "session.notice" &&
+          event.notice.id === "acp:deferred-quiet:acp:quiet-turn" &&
+          event.notice.severity === "warning" &&
+          event.notice.title === "No reply from agent" &&
+          event.notice.description?.includes("still be running") === true,
+      );
+      const completedIndex = events.findIndex(
+        (event) =>
+          event.type === "session.turn" &&
+          event.turnId === "acp:quiet-turn" &&
+          event.state === "completed",
+      );
+      expect(noticeIndex).toBeGreaterThanOrEqual(0);
+      expect(noticeIndex).toBeLessThan(completedIndex);
     } finally {
       await connection.close();
     }
@@ -5315,6 +5331,7 @@ describe("deferTurnOnRunningTools", () => {
           event.turnId === "acp:late-daemon-turn" &&
           event.state === "completed",
       );
+      expect(events.some((event) => event.type === "session.notice")).toBe(false);
     } finally {
       await connection.close();
     }
@@ -7750,6 +7767,186 @@ describe("deferTurnOnRunningTools", () => {
           event.turnId === "acp:followup-turn" &&
           event.state === "completed",
       );
+    } finally {
+      await connection.close();
+    }
+  });
+
+  it("does not emit a quiet-timeout notice when a post-tool reply arrives without usage_update", async () => {
+    const { connector, instances } = connectorHarness({
+      handleRequest(instance, request) {
+        if (request.method !== "session/prompt") return false;
+        instance.notify("session/update", {
+          sessionId: "connector-session",
+          update: {
+            sessionUpdate: "tool_call",
+            toolCallId: "no-usage-1",
+            name: "run_command",
+            title: "Build",
+            status: "in_progress",
+          },
+        });
+        instance.respond(request, { stopReason: "end_turn" });
+        return true;
+      },
+    });
+    const registration = runAcpProvider({
+      id: "deferred-no-usage",
+      label: "Deferred No Usage",
+      connector,
+      acpOptions: {
+        deferTurnOnRunningTools: { settleDelayMs: 20, quietLimitMs: 50 },
+      },
+    });
+    const connection = await registration.connect({
+      versions: [1],
+      capabilities: ["prompt.message"],
+    });
+    const events: ProviderEvent[] = [];
+    connection.onEvent((event) => events.push(event));
+    try {
+      await connection.send(openInput());
+      await waitForEvent(events, (event) => event.type === "session.ready");
+      await connection.send({
+        type: "session.prompt",
+        sessionId: "session-1",
+        prompt: {
+          clientMessageId: "no-usage-turn",
+          delivery: "auto",
+          input: { type: "message", content: [{ type: "text", text: "build" }] },
+        },
+      });
+      await waitForEvent(
+        events,
+        (event) =>
+          event.type === "timeline.item" &&
+          event.item.type === "tool_call" &&
+          event.item.id === "no-usage-1",
+      );
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId: "no-usage-1",
+          status: "completed",
+        },
+      });
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: textChunk("Build finished."),
+      });
+      await waitForEvent(
+        events,
+        (event) =>
+          event.type === "session.turn" &&
+          event.turnId === "acp:no-usage-turn" &&
+          event.state === "completed",
+      );
+      expect(events.some((event) => event.type === "session.notice")).toBe(false);
+    } finally {
+      await connection.close();
+    }
+  });
+
+  it("emits a quiet-timeout notice when an autonomous turn stalls after thinking and still reopens for a late reply", async () => {
+    const { connector, instances } = connectorHarness({
+      handleRequest(instance, request) {
+        if (request.method !== "session/prompt") return false;
+        instance.respond(request, { stopReason: "end_turn" });
+        return true;
+      },
+    });
+    const registration = runAcpProvider({
+      id: "deferred-autonomous-quiet",
+      label: "Deferred Autonomous Quiet",
+      connector,
+      acpOptions: {
+        deferTurnOnRunningTools: { settleDelayMs: 20, quietLimitMs: 50 },
+      },
+    });
+    const connection = await registration.connect({
+      versions: [1],
+      capabilities: ["prompt.message"],
+    });
+    const events: ProviderEvent[] = [];
+    connection.onEvent((event) => events.push(event));
+    try {
+      await connection.send(openInput());
+      await waitForEvent(events, (event) => event.type === "session.ready");
+      await connection.send({
+        type: "session.prompt",
+        sessionId: "session-1",
+        prompt: {
+          clientMessageId: "seed-quiet",
+          delivery: "auto",
+          input: { type: "message", content: [{ type: "text", text: "watch" }] },
+        },
+      });
+      await waitForEvent(
+        events,
+        (event) =>
+          event.type === "session.turn" &&
+          event.turnId === "acp:seed-quiet" &&
+          event.state === "completed",
+      );
+
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: {
+          sessionUpdate: "agent_thought_chunk",
+          content: { type: "text", text: "Waiting on stalled model call..." },
+        },
+      });
+      const firstAutoStart = await waitForEvent(
+        events,
+        (event): event is Extract<ProviderEvent, { type: "session.turn" }> =>
+          event.type === "session.turn" &&
+          event.turnId !== "acp:seed-quiet" &&
+          event.state === "started",
+      );
+      await waitForEvent(
+        events,
+        (event) =>
+          event.type === "session.turn" &&
+          event.turnId === firstAutoStart.turnId &&
+          event.state === "completed",
+      );
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: "session.notice",
+          notice: expect.objectContaining({
+            id: `acp:deferred-quiet:${firstAutoStart.turnId}`,
+            severity: "warning",
+            title: "No reply from agent",
+          }),
+        }),
+      );
+
+      // Late reply arrives after retry and settles cleanly with no extra notice.
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: textChunk("Recovered and finished."),
+      });
+      instances[1].notify("session/update", {
+        sessionId: "connector-session",
+        update: { sessionUpdate: "usage_update", used: 180, size: 1000 },
+      });
+      const secondAutoStart = await waitForEvent(
+        events,
+        (event): event is Extract<ProviderEvent, { type: "session.turn" }> =>
+          event.type === "session.turn" &&
+          event.turnId !== "acp:seed-quiet" &&
+          event.turnId !== firstAutoStart.turnId &&
+          event.state === "started",
+      );
+      await waitForEvent(
+        events,
+        (event) =>
+          event.type === "session.turn" &&
+          event.turnId === secondAutoStart.turnId &&
+          event.state === "completed",
+      );
+      expect(events.filter((event) => event.type === "session.notice")).toHaveLength(1);
     } finally {
       await connection.close();
     }
