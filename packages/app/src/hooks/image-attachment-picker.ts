@@ -20,6 +20,9 @@ export interface ExpoImagePickerAssetLike {
   mimeType?: string | null;
   fileName?: string | null;
   file?: File | null;
+  width?: number | null;
+  height?: number | null;
+  fileSize?: number | null;
 }
 
 function shouldTreatAsFileUri(uri: string): boolean {

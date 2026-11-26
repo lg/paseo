@@ -1,43 +1,45 @@
-import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
+import { MAX_ATTACHMENT_IMAGE_BYTES } from "@/attachments/image-compression";
+import { getImageCompressor } from "@/attachments/image-compressor";
 import {
   normalizePickedImageAssetsWith,
+  type CompressPickedImage,
   type ExpoImagePickerAssetLike,
   type PickedImageAttachmentInput,
-  type RenderPickedImageOptions,
 } from "./picked-image-normalizer";
 
 export type {
+  CompressPickedImage,
+  CompressedPickedImage,
   ExpoImagePickerAssetLike,
   PickedImageAttachmentInput,
   PickedImageSource,
-  RenderPickedImage,
 } from "./picked-image-normalizer";
 
-async function renderPickedImage(uri: string, options: RenderPickedImageOptions): Promise<string> {
-  const context = ImageManipulator.manipulate(uri);
-  let image: Awaited<ReturnType<typeof context.renderAsync>> | null = null;
+const compressPickedImageNative: CompressPickedImage = async (input) => {
+  const compressed = await getImageCompressor().compressSource({
+    source: { kind: "file_uri", uri: input.uri },
+    mimeType: input.forceTranscode ? "image/heic" : input.mimeType,
+    fileName: input.fileName,
+    maxBytes: MAX_ATTACHMENT_IMAGE_BYTES,
+    width: input.width,
+    height: input.height,
+  });
 
-  try {
-    if (options.resize) {
-      context.resize(options.resize);
-    }
-    image = await context.renderAsync();
-    const result = await image.saveAsync(
-      options.format === "jpeg"
-        ? { format: SaveFormat.JPEG, compress: options.compress }
-        : { format: SaveFormat.PNG },
-    );
-    return result.uri;
-  } finally {
-    image?.release();
-    context.release();
+  if (!compressed || compressed.source.kind !== "file_uri") {
+    return null;
   }
-}
+
+  return {
+    uri: compressed.source.uri,
+    mimeType: "image/jpeg",
+    extension: "jpg",
+  };
+};
 
 export async function normalizePickedImageAssets(
   assets: readonly ExpoImagePickerAssetLike[],
 ): Promise<PickedImageAttachmentInput[]> {
-  return normalizePickedImageAssetsWith(assets, renderPickedImage);
+  return normalizePickedImageAssetsWith(assets, compressPickedImageNative);
 }
 
 export async function pickImagesWithDesktopDialog(
