@@ -1,13 +1,5 @@
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import {
-  Platform,
-  StyleSheet as RNStyleSheet,
-  Text,
-  View,
-  type LayoutChangeEvent,
-  type ViewStyle,
-} from "react-native";
-import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
+import { memo, useCallback, useLayoutEffect, useMemo, useState } from "react";
+import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import { CHAT_COLUMN_RAIL_DATASET } from "@/chat-rail";
@@ -17,53 +9,47 @@ import {
 } from "@/components/floating-header";
 import { EdgeFade } from "@/components/ui/edge-fade";
 import { PressHighlight } from "@/components/ui/press-highlight";
-import { isNative, isWeb } from "@/constants/platform";
+import { isWeb } from "@/constants/platform";
+import { SPACING } from "@/styles/theme";
 import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
 import {
-  useIsStickyLastMessageVisible,
+  STICKY_REST_TOP_PX,
+  useStickyLastMessage,
   type StickyLastMessage,
-  type StickyLastMessageVisibility,
+  type StickyLastMessageStore,
 } from "./model";
+import { StickyClipBox, StickyMessageSlot, StickyMotionOpacity } from "./slot";
 
-const MAX_STICKY_LINES = 3;
+const MAX_STICKY_LINES = 2;
 const LINE_HEIGHT_MULTIPLIER = 1.4;
 const OVERFLOW_TOLERANCE_PX = 1;
-
-// Keep entry/exit animations off on Android due to RN dispatchDraw crashes
-// tracked in react-native-reanimated#8422.
-const shouldDisableEntryExitAnimations = Platform.OS === "android";
-const stickyFadeIn = shouldDisableEntryExitAnimations ? undefined : FadeIn.duration(150);
-const stickyFadeOut = shouldDisableEntryExitAnimations ? undefined : FadeOut.duration(150);
-
-// Native View still clips with "scroll", while letting Yoga measure the child body's full
-// height instead of clamping it to maxHeight (same pattern as MessagePreview).
-const clipOverflowStyle: ViewStyle = {
-  overflow: isNative ? "scroll" : "hidden",
-};
+const BUBBLE_VERTICAL_PADDING_PX = SPACING[4] * 2;
 
 interface StickyLastMessageBannerProps {
-  message: StickyLastMessage | null;
-  visibility: StickyLastMessageVisibility;
+  store: StickyLastMessageStore;
   onJumpToMessage: (messageId: string) => void;
 }
 
 export const StickyLastMessageBanner = memo(function StickyLastMessageBanner({
-  message,
-  visibility,
+  store,
   onJumpToMessage,
 }: StickyLastMessageBannerProps) {
-  const isVisible = useIsStickyLastMessageVisible(visibility);
-  if (!isVisible || !message) {
+  const message = useStickyLastMessage(store);
+  if (!message) {
     return null;
   }
-  return <StickyLastMessageSurface message={message} onJumpToMessage={onJumpToMessage} />;
+  return (
+    <StickyLastMessageSurface message={message} store={store} onJumpToMessage={onJumpToMessage} />
+  );
 });
 
 function StickyLastMessageSurface({
   message,
+  store,
   onJumpToMessage,
 }: {
   message: StickyLastMessage;
+  store: StickyLastMessageStore;
   onJumpToMessage: (messageId: string) => void;
 }) {
   const floatingHeaderClearance = useFloatingHeaderOverlayClearance();
@@ -76,17 +62,25 @@ function StickyLastMessageSurface({
     <FloatingHeaderOverlay>
       <View style={containerStyle} dataSet={CHAT_COLUMN_RAIL_DATASET} pointerEvents="box-none">
         {floatingHeaderClearance === 0 ? (
-          <EdgeFade edge="top" solidFraction={0.35} backdrop="surface0" style={styles.topScrim} />
+          <StickyMotionOpacity
+            store={store}
+            messageId={message.id}
+            channel="scrimOpacity"
+            style={styles.topScrim}
+            testID="sticky-last-message-scrim"
+          >
+            <EdgeFade edge="top" solidFraction={0.4} backdrop="surface0" style={styles.fill} />
+          </StickyMotionOpacity>
         ) : null}
         <View style={styles.column} pointerEvents="box-none">
-          <Animated.View
-            entering={stickyFadeIn}
-            exiting={stickyFadeOut}
-            style={animatedStyles.slot}
-            pointerEvents="box-none"
-          >
-            <StickyLastMessageBubble message={message} onJumpToMessage={onJumpToMessage} />
-          </Animated.View>
+          <StickyMessageSlot store={store} messageId={message.id}>
+            <StickyLastMessageBubble
+              key={message.id}
+              message={message}
+              store={store}
+              onJumpToMessage={onJumpToMessage}
+            />
+          </StickyMessageSlot>
         </View>
       </View>
     </FloatingHeaderOverlay>
@@ -95,88 +89,97 @@ function StickyLastMessageSurface({
 
 function StickyLastMessageBubble({
   message,
+  store,
   onJumpToMessage,
 }: {
   message: StickyLastMessage;
+  store: StickyLastMessageStore;
   onJumpToMessage: (messageId: string) => void;
 }) {
   const { t } = useTranslation();
-  const clipRef = useRef<View>(null);
-  const bodyRef = useRef<View>(null);
-  const clipHeightRef = useRef(0);
-  const bodyHeightRef = useRef(0);
   const [isOverflowing, setIsOverflowing] = useState(false);
   const [isHighlighted, setIsHighlighted] = useState(false);
 
-  const applyMeasuredHeights = useCallback((clipHeight: number, bodyHeight: number) => {
-    if (clipHeight > 0) clipHeightRef.current = clipHeight;
-    if (bodyHeight > 0) bodyHeightRef.current = bodyHeight;
-    if (clipHeightRef.current > 0 && bodyHeightRef.current > 0) {
-      setIsOverflowing(bodyHeightRef.current > clipHeightRef.current + OVERFLOW_TOLERANCE_PX);
-    }
-  }, []);
-
-  // Measure synchronously in the commit that mounts or updates the text so the first frame
-  // already paints the fade when the message exceeds 3 lines.
+  // Publish mounted ownership synchronously before paint so the inline bubble hides and reveals
+  // in the exact same paint frame as this sticky copy (zero blink, zero ghost bubble behind it).
   useLayoutEffect(() => {
-    void message.text;
-    const clip = clipRef.current;
-    const body = bodyRef.current;
-    if (!clip || !body) return;
-    applyMeasuredHeights(clip.getBoundingClientRect().height, body.getBoundingClientRect().height);
-  }, [applyMeasuredHeights, message.text]);
+    store.setMountedId(message.id);
+    return () => {
+      store.clearMountedId(message.id);
+    };
+  }, [message.id, store]);
 
-  const handleClipLayout = useCallback(
-    (event: LayoutChangeEvent) => {
-      applyMeasuredHeights(event.nativeEvent.layout.height, bodyHeightRef.current);
+  const handleClipMeasure = useCallback(
+    ({ baseClipHeight, bodyHeight }: { baseClipHeight: number; bodyHeight: number }) => {
+      if (baseClipHeight <= 0 || bodyHeight <= 0) return;
+      setIsOverflowing(bodyHeight > baseClipHeight + OVERFLOW_TOLERANCE_PX);
+      const collapsedBubbleHeight =
+        Math.min(bodyHeight, baseClipHeight) + BUBBLE_VERTICAL_PADDING_PX;
+      store.setHeight(message.id, collapsedBubbleHeight);
     },
-    [applyMeasuredHeights],
-  );
-
-  const handleBodyLayout = useCallback(
-    (event: LayoutChangeEvent) => {
-      applyMeasuredHeights(clipHeightRef.current, event.nativeEvent.layout.height);
-    },
-    [applyMeasuredHeights],
+    [message.id, store],
   );
 
   const handlePress = useCallback(() => {
     onJumpToMessage(message.messageId);
   }, [message.messageId, onJumpToMessage]);
 
-  return (
-    <PressHighlight
-      style={styles.bubble}
-      highlightStyle={styles.bubbleHighlighted}
-      onHighlightChange={setIsHighlighted}
-      onPress={handlePress}
-      accessibilityRole="button"
-      accessibilityLabel={t("agentStream.jumpToLastMessage")}
-      testID="sticky-last-message"
-    >
-      <View ref={clipRef} style={[styles.clipBox, clipOverflowStyle]} onLayout={handleClipLayout}>
-        <View ref={bodyRef} style={styles.body} onLayout={handleBodyLayout}>
-          <Text style={styles.text}>{message.text}</Text>
-        </View>
-        {isOverflowing ? (
+  const fadeElement = useMemo(
+    () =>
+      isOverflowing ? (
+        <StickyMotionOpacity
+          store={store}
+          messageId={message.id}
+          channel="fadeOpacity"
+          style={styles.fade}
+          testID="sticky-last-message-fade"
+        >
           <EdgeFade
             edge="bottom"
             solidFraction={0}
             backdrop={isHighlighted ? "surface4" : "surface3"}
-            style={styles.fade}
-            testID="sticky-last-message-fade"
+            style={styles.fill}
           />
-        ) : null}
-      </View>
-    </PressHighlight>
+        </StickyMotionOpacity>
+      ) : null,
+    [isHighlighted, isOverflowing, message.id, store],
+  );
+
+  return (
+    <View style={styles.bubbleFrame} pointerEvents="box-none">
+      <StickyMotionOpacity
+        store={store}
+        messageId={message.id}
+        channel="shadowOpacity"
+        style={styles.shadowLayer}
+        testID="sticky-last-message-shadow"
+      >
+        <View style={styles.bubbleShadow} pointerEvents="none" />
+      </StickyMotionOpacity>
+      <PressHighlight
+        style={styles.bubble}
+        highlightStyle={styles.bubbleHighlighted}
+        onHighlightChange={setIsHighlighted}
+        onPress={handlePress}
+        accessibilityRole="button"
+        accessibilityLabel={t("agentStream.jumpToLastMessage")}
+        testID="sticky-last-message"
+      >
+        <StickyClipBox
+          store={store}
+          messageId={message.id}
+          text={message.text}
+          style={styles.clipBox}
+          bodyStyle={styles.body}
+          onMeasure={handleClipMeasure}
+          fade={fadeElement}
+        >
+          <Text style={styles.text}>{message.text}</Text>
+        </StickyClipBox>
+      </PressHighlight>
+    </View>
   );
 }
-
-const animatedStyles = RNStyleSheet.create({
-  slot: {
-    maxWidth: "100%",
-  },
-});
 
 const styles = StyleSheet.create((theme) => {
   const lineHeight = Math.round(theme.fontSize.content * LINE_HEIGHT_MULTIPLIER);
@@ -186,7 +189,11 @@ const styles = StyleSheet.create((theme) => {
       left: 0,
       right: 0,
       zIndex: 2,
-      paddingTop: theme.spacing[2],
+      overflow: "hidden",
+      paddingTop: STICKY_REST_TOP_PX,
+      // Reserve space below the bubble so overflow:hidden clips cleanly at top:0 without
+      // cutting off the bubble's bottom shadow.
+      paddingBottom: theme.spacing[4],
       paddingHorizontal: isWeb
         ? {
             xs: theme.spacing[2],
@@ -202,7 +209,10 @@ const styles = StyleSheet.create((theme) => {
       top: 0,
       left: 0,
       right: 0,
-      height: theme.spacing[8],
+      height: theme.spacing[3],
+    },
+    fill: {
+      flex: 1,
     },
     column: {
       width: "100%",
@@ -212,17 +222,34 @@ const styles = StyleSheet.create((theme) => {
       flexDirection: "row",
       justifyContent: "flex-end",
     },
+    bubbleFrame: {
+      position: "relative",
+      maxWidth: "100%",
+    },
+    shadowLayer: {
+      position: "absolute",
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+    },
+    bubbleShadow: {
+      flex: 1,
+      backgroundColor: theme.colors.surface3,
+      borderRadius: theme.borderRadius["2xl"],
+      borderTopRightRadius: theme.borderRadius.sm,
+      ...theme.shadow.sm,
+    },
+    // Matches UserMessage bubble geometry (padding, corner radii, typography) so docking at
+    // STICKY_REST_TOP_PX hands off seamlessly in place with zero text shift.
     bubble: {
       backgroundColor: theme.colors.surface3,
       borderRadius: theme.borderRadius["2xl"],
       borderTopRightRadius: theme.borderRadius.sm,
-      borderWidth: theme.borderWidth[1],
-      borderColor: theme.colors.border,
       paddingHorizontal: theme.spacing[4],
-      paddingVertical: theme.spacing[2],
+      paddingVertical: theme.spacing[4],
       minWidth: 0,
       maxWidth: "100%",
-      ...theme.shadow.sm,
       ...(isWeb ? { cursor: "pointer" as const } : {}),
     },
     bubbleHighlighted: {

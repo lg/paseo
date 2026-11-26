@@ -82,9 +82,9 @@ import { type StreamSegmentRenderers, type StreamViewportHandle } from "./strate
 import { renderStreamRow, type RenderStreamItem } from "./stream-row";
 import { type NearBottom, useIsNearBottom, useNearBottom } from "./near-bottom";
 import {
-  findLastUserMessageInItems,
-  resolveStickyLastMessage,
-  useStickyLastMessageVisibility,
+  collectUserMessageAnchorsFromItems,
+  combineStickyUserMessageAnchors,
+  useStickyLastMessageStore,
 } from "./sticky-last-message/model";
 import { StickyLastMessageBanner } from "./sticky-last-message/view";
 import { ChatOutlineRail } from "@/agent-stream/chat-outline/rail";
@@ -389,7 +389,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       [isMobile],
     );
     const nearBottom = useNearBottom(agentId);
-    const stickyLastMessageVisibility = useStickyLastMessageVisibility(agentId);
+    const stickyStore = useStickyLastMessageStore(agentId);
     const [pendingStickyJumpMessageId, setPendingStickyJumpMessageId] = useState<string | null>(
       null,
     );
@@ -630,28 +630,16 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
           mountedHistoryMessageIds.has(messageId) || liveHeadMessageIds.has(messageId),
       };
     }, [baseRenderModel.segments.liveHead, mountedHistoryMessageIds]);
-    const tailLastUserMessage = useMemo(
-      () => findLastUserMessageInItems(presentation.tail),
-      [presentation.tail],
+    const tailStickyAnchors = useMemo(
+      () => collectUserMessageAnchorsFromItems(presentation.tail, historyWindowStart),
+      [historyWindowStart, presentation.tail],
     );
-    const lastUserMessage = useMemo(
-      () =>
-        resolveStickyLastMessage({
-          tailLastUserMessage,
-          head: presentation.head,
-          isTimelineDetached,
-        }),
-      [isTimelineDetached, presentation.head, tailLastUserMessage],
+    const stickyAnchors = useMemo(
+      () => combineStickyUserMessageAnchors(tailStickyAnchors, presentation.head),
+      [presentation.head, tailStickyAnchors],
     );
-    const isStickyTargetAboveWindow = useMemo(() => {
-      if (!lastUserMessage || historyWindowStart === 0) {
-        return false;
-      }
-      const indexInTail = presentation.tail.findIndex((item) => item.id === lastUserMessage.id);
-      return indexInTail >= 0 && indexInTail < historyWindowStart;
-    }, [historyWindowStart, lastUserMessage, presentation.tail]);
 
-    const jumpToLastUserMessage = useCallback(
+    const jumpToStickyMessage = useCallback(
       (messageId: string) => {
         if (revealLoadedHistory(messageId)) {
           setPendingStickyJumpMessageId(messageId);
@@ -1260,9 +1248,8 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
                     isInitialHistoryLoading,
                     revealInitialHistory,
                     onNearBottomChange: nearBottom.set,
-                    stickyTargetRowId: lastUserMessage?.id ?? null,
-                    isStickyTargetAboveWindow,
-                    onStickyTargetPastTopChange: stickyLastMessageVisibility.set,
+                    stickyAnchors,
+                    stickyStore,
                     onReadingPositionChange: handleReadingPositionChange,
                     onNearHistoryStart: loadOlder,
                     isLoadingOlderHistory: isLoadingOlder,
@@ -1285,11 +1272,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
                 onJumpToPrompt={chatOutline.jumpToPrompt}
               />
             ) : null}
-            <StickyLastMessageBanner
-              message={lastUserMessage}
-              visibility={stickyLastMessageVisibility}
-              onJumpToMessage={jumpToLastUserMessage}
-            />
+            <StickyLastMessageBanner store={stickyStore} onJumpToMessage={jumpToStickyMessage} />
             <ScrollToBottomButton
               nearBottom={nearBottom}
               isTimelineDetached={isTimelineDetached}

@@ -1,5 +1,18 @@
 import { useState, useSyncExternalStore } from "react";
-import { getStreamItemMessageId, type StreamItem, type UserMessageItem } from "@/types/stream";
+import { getStreamItemMessageId, type StreamItem } from "@/types/stream";
+
+export const STICKY_REST_TOP_PX = 4;
+export const STICKY_PUSH_GAP_PX = 16;
+
+// Matches MessagePreview's collapsed preview height so normal long prompts unfold cleanly into
+// their inline spot without letting an expanded multi-screen log cover the whole viewport.
+const MAX_UNFOLD_EXTRA_PX = 240;
+// Once an outgoing bubble's bottom (including its subtle drop shadow) clears top:0, unmount it so
+// the top scrim never paints over the incoming bubble.
+const OFFSCREEN_HIDE_BOTTOM_PX = -8;
+const FADE_RAMP_PX = 24;
+const SHADOW_RAMP_PX = 16;
+const SCRIM_RAMP_PX = 12;
 
 export interface StickyLastMessage {
   id: string;
@@ -7,104 +20,349 @@ export interface StickyLastMessage {
   text: string;
 }
 
-export interface StickyLastMessageVisibility {
-  set: (value: boolean) => void;
-  subscribe: (listener: () => void) => () => void;
-  get: () => boolean;
+/**
+ * Chronological human-authored user message in the loaded stream.
+ * Messages with empty text stay in the list with `text: ""` so an image-only turn still pushes
+ * the previous prompt away and takes ownership (showing no text bubble) instead of leaving the
+ * older prompt stuck over the new turn.
+ */
+export interface StickyUserMessageAnchor {
+  id: string;
+  messageId: string;
+  text: string;
+  aboveWindow: boolean;
 }
 
-/**
- * Find the last message authored by the human user in a stream slice.
- * Agent-to-agent messages carry `sender` and are excluded.
- */
-export function findLastUserMessageInItems(items: readonly StreamItem[]): UserMessageItem | null {
-  for (let index = items.length - 1; index >= 0; index -= 1) {
+export interface StickyAnchorBounds {
+  top: number;
+  bottom: number | null;
+}
+
+export interface StickyLastMessageMotion {
+  /** Negative pixel offset as the next user message pushes this bubble upward. */
+  translateY: number;
+  /** Extra clip height (px) above the 2-line cap so a taller bubble unfolds seamlessly into its inline spot. */
+  extraHeight: number;
+  /** 0..1 opacity for the bottom overflow fade (0 when unfolded flush at restTop, 1 when collapsed). */
+  fadeOpacity: number;
+  /** 0..1 opacity for the floating drop shadow (0 while flush with inline bottom, 1 once floating over content). */
+  shadowOpacity: number;
+  /** 0..1 opacity for the top gap scrim (0 at restTop and once pushed above y=0, 1 while docked). */
+  scrimOpacity: number;
+}
+
+export type StickyMotionOpacityChannel = "fadeOpacity" | "shadowOpacity" | "scrimOpacity";
+
+export const DEFAULT_STICKY_MOTION: StickyLastMessageMotion = Object.freeze({
+  translateY: 0,
+  extraHeight: 0,
+  fadeOpacity: 1,
+  shadowOpacity: 1,
+  scrimOpacity: 1,
+});
+
+export interface StickyLastMessageState {
+  message: StickyLastMessage | null;
+  motion: StickyLastMessageMotion;
+}
+
+export const EMPTY_STICKY_STATE: StickyLastMessageState = Object.freeze({
+  message: null,
+  motion: DEFAULT_STICKY_MOTION,
+});
+
+export interface StickyLastMessageStore {
+  setFrame: (next: StickyLastMessageState) => void;
+  getMessage: () => StickyLastMessage | null;
+  getMotion: () => StickyLastMessageMotion;
+  subscribeMessage: (listener: () => void) => () => void;
+  subscribeMotion: (listener: (motion: StickyLastMessageMotion) => void) => () => void;
+  setHeight: (messageId: string, height: number) => void;
+  getHeight: (messageId: string) => number;
+  subscribeHeight: (listener: () => void) => () => void;
+  setMountedId: (messageId: string) => void;
+  clearMountedId: (messageId: string) => void;
+  getMountedId: () => string | null;
+  subscribeMountedId: (listener: (messageId: string | null) => void) => () => void;
+}
+
+export function collectUserMessageAnchorsFromItems(
+  items: readonly StreamItem[],
+  historyWindowStart: number,
+): StickyUserMessageAnchor[] {
+  const anchors: StickyUserMessageAnchor[] = [];
+  for (let index = 0; index < items.length; index += 1) {
     const item = items[index];
     if (item && item.kind === "user_message" && !item.sender) {
-      return item;
+      anchors.push({
+        id: item.id,
+        messageId: getStreamItemMessageId(item),
+        text: item.text.trim(),
+        aboveWindow: index < historyWindowStart,
+      });
     }
   }
-  return null;
+  return anchors;
 }
 
-export function resolveStickyLastMessage(input: {
-  tailLastUserMessage: UserMessageItem | null;
-  head: readonly StreamItem[];
-  isTimelineDetached: boolean;
-}): StickyLastMessage | null {
-  if (input.isTimelineDetached) {
+export function combineStickyUserMessageAnchors(
+  tailAnchors: readonly StickyUserMessageAnchor[],
+  head: readonly StreamItem[],
+): readonly StickyUserMessageAnchor[] {
+  let headAnchors: StickyUserMessageAnchor[] | null = null;
+  for (const item of head) {
+    if (item.kind === "user_message" && !item.sender) {
+      if (!headAnchors) headAnchors = [];
+      headAnchors.push({
+        id: item.id,
+        messageId: getStreamItemMessageId(item),
+        text: item.text.trim(),
+        aboveWindow: false,
+      });
+    }
+  }
+  return headAnchors ? [...tailAnchors, ...headAnchors] : tailAnchors;
+}
+
+function clampUnit(value: number): number {
+  if (value <= 0) return 0;
+  if (value >= 1) return 1;
+  return value;
+}
+
+function computeStickyMotion(input: {
+  bounds: StickyAnchorBounds;
+  nextTop: number | null;
+  stickyHeight: number;
+  restTop: number;
+  pushGap: number;
+}): StickyLastMessageMotion | null {
+  const { bounds, nextTop, stickyHeight, restTop, pushGap } = input;
+  const scrolledPast = Math.max(0, restTop - bounds.top);
+  const hasBottom = bounds.bottom !== null && stickyHeight > 0;
+  const extraHeight = hasBottom ? Math.max(0, bounds.bottom! - (restTop + stickyHeight)) : 0;
+  // When a user expands a multi-screen prompt, keep the inline bubble visible while they are
+  // still scrolling through its body; dock once its bottom enters the unfold window.
+  if (extraHeight > MAX_UNFOLD_EXTRA_PX) {
     return null;
   }
-  const latest = findLastUserMessageInItems(input.head) ?? input.tailLastUserMessage;
-  if (!latest) {
-    return null;
+
+  const currentHeight = stickyHeight > 0 ? stickyHeight + extraHeight : 0;
+  let translateY = 0;
+  if (nextTop !== null && currentHeight > 0) {
+    const pushStart = restTop + currentHeight + pushGap;
+    translateY = Math.min(0, nextTop - pushStart);
+    if (restTop + currentHeight + translateY <= OFFSCREEN_HIDE_BOTTOM_PX) {
+      return null;
+    }
   }
-  const trimmed = latest.text.trim();
-  if (trimmed.length === 0) {
-    return null;
-  }
+
+  const fadeOpacity =
+    extraHeight > 0
+      ? clampUnit(scrolledPast / Math.min(FADE_RAMP_PX, Math.max(1, scrolledPast + extraHeight)))
+      : 1;
+  const floatDistance = hasBottom
+    ? Math.max(0, restTop + stickyHeight - bounds.bottom!)
+    : scrolledPast;
+
   return {
-    id: latest.id,
-    messageId: getStreamItemMessageId(latest),
-    text: trimmed,
+    translateY,
+    extraHeight,
+    fadeOpacity,
+    shadowOpacity: clampUnit(floatDistance / SHADOW_RAMP_PX),
+    scrimOpacity: Math.min(
+      clampUnit(scrolledPast / SCRIM_RAMP_PX),
+      clampUnit(1 + translateY / SCRIM_RAMP_PX),
+    ),
   };
 }
 
 /**
- * Whether the last user message has scrolled past the top of the native LegendList viewport.
- * `topOverlayInset` appears in both content `paddingTop` and the visual top under the floating
- * header, so it cancels out and item coordinates compare directly against `offsetY - headerHeight`.
+ * Resolves which user message should stick at the top of the scroll, how much extra height it
+ * unfolds to stay flush with its inline bottom edge, and how far the incoming next user message
+ * pushes it upward. Walks backwards from the newest anchor and stops at the first anchor at or
+ * above `restTop`, so large transcripts inspect minimal rows.
  */
-export function isStickyRowScrolledPastTopNative(input: {
-  index: number | undefined;
-  position: number | undefined;
-  size: number | undefined;
-  startIndex: number;
-  offsetY: number;
-  headerHeight: number;
-  trailingAllowance: number;
-}): boolean {
-  const { index, position, size, startIndex, offsetY, headerHeight, trailingAllowance } = input;
-  if (index === undefined) {
-    return false;
+export function resolveStickyPromptFrame(input: {
+  anchors: readonly StickyUserMessageAnchor[];
+  canScroll: boolean;
+  measureAnchorBounds: (anchor: StickyUserMessageAnchor) => StickyAnchorBounds | null;
+  getStickyHeight: (messageId: string) => number;
+  restTop?: number;
+  pushGap?: number;
+}): StickyLastMessageState {
+  const {
+    anchors,
+    canScroll,
+    measureAnchorBounds,
+    getStickyHeight,
+    restTop = STICKY_REST_TOP_PX,
+    pushGap = STICKY_PUSH_GAP_PX,
+  } = input;
+
+  if (!canScroll || anchors.length === 0) {
+    return EMPTY_STICKY_STATE;
   }
-  if (position !== undefined && size !== undefined) {
-    const effectiveSize = Math.max(0, size - Math.min(trailingAllowance, size * 0.4));
-    return headerHeight + position + effectiveSize <= offsetY;
+
+  let nextTop: number | null = null;
+  for (let index = anchors.length - 1; index >= 0; index -= 1) {
+    const anchor = anchors[index]!;
+    const bounds = anchor.aboveWindow
+      ? { top: Number.NEGATIVE_INFINITY, bottom: null }
+      : measureAnchorBounds(anchor);
+    if (bounds === null) {
+      continue;
+    }
+    if (bounds.top > restTop) {
+      nextTop = bounds.top;
+      continue;
+    }
+    if (anchor.text.length === 0) {
+      return EMPTY_STICKY_STATE;
+    }
+
+    const motion = computeStickyMotion({
+      bounds,
+      nextTop,
+      stickyHeight: getStickyHeight(anchor.id),
+      restTop,
+      pushGap,
+    });
+    if (!motion) {
+      return EMPTY_STICKY_STATE;
+    }
+    return {
+      message: {
+        id: anchor.id,
+        messageId: anchor.messageId,
+        text: anchor.text,
+      },
+      motion,
+    };
   }
-  return index < startIndex;
+
+  return EMPTY_STICKY_STATE;
 }
 
-export function createStickyLastMessageVisibility(): StickyLastMessageVisibility {
-  let value = false;
-  const listeners = new Set<() => void>();
+function sameStickyMessage(
+  left: StickyLastMessage | null,
+  right: StickyLastMessage | null,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  return left.id === right.id && left.messageId === right.messageId && left.text === right.text;
+}
+
+function normalizeMotion(motion: StickyLastMessageMotion): StickyLastMessageMotion {
   return {
-    set: (next) => {
-      if (next === value) return;
-      value = next;
-      for (const listener of listeners) listener();
-    },
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    get: () => value,
+    translateY: Math.round(motion.translateY * 2) / 2,
+    extraHeight: Math.round(motion.extraHeight * 2) / 2,
+    fadeOpacity: Math.round(motion.fadeOpacity * 50) / 50,
+    shadowOpacity: Math.round(motion.shadowOpacity * 50) / 50,
+    scrimOpacity: Math.round(motion.scrimOpacity * 50) / 50,
   };
 }
 
-export function useStickyLastMessageVisibility(agentId: string): StickyLastMessageVisibility {
-  const [owner, setOwner] = useState(() => ({
-    agentId,
-    visibility: createStickyLastMessageVisibility(),
-  }));
-  if (owner.agentId === agentId) return owner.visibility;
-  const next = { agentId, visibility: createStickyLastMessageVisibility() };
-  setOwner(next);
-  return next.visibility;
+function sameStickyMotion(left: StickyLastMessageMotion, right: StickyLastMessageMotion): boolean {
+  return (
+    left.translateY === right.translateY &&
+    left.extraHeight === right.extraHeight &&
+    left.fadeOpacity === right.fadeOpacity &&
+    left.shadowOpacity === right.shadowOpacity &&
+    left.scrimOpacity === right.scrimOpacity
+  );
 }
 
-export function useIsStickyLastMessageVisible(visibility: StickyLastMessageVisibility): boolean {
-  return useSyncExternalStore(visibility.subscribe, visibility.get, visibility.get);
+export function createStickyLastMessageStore(): StickyLastMessageStore {
+  let message: StickyLastMessage | null = null;
+  let motion: StickyLastMessageMotion = DEFAULT_STICKY_MOTION;
+  const heightsById = new Map<string, number>();
+  let lastMeasuredHeight = 0;
+  let mountedId: string | null = null;
+  const messageListeners = new Set<() => void>();
+  const motionListeners = new Set<(value: StickyLastMessageMotion) => void>();
+  const heightListeners = new Set<() => void>();
+  const mountedListeners = new Set<(value: string | null) => void>();
+
+  return {
+    setFrame(next) {
+      const messageChanged = !sameStickyMessage(message, next.message);
+      const nextMotion = normalizeMotion(next.motion);
+      const motionChanged = !sameStickyMotion(motion, nextMotion);
+
+      if (messageChanged) {
+        message = next.message;
+      }
+      if (motionChanged) {
+        motion = nextMotion;
+      }
+      if (messageChanged) {
+        for (const listener of messageListeners) listener();
+      }
+      if (motionChanged || messageChanged) {
+        for (const listener of motionListeners) listener(motion);
+      }
+    },
+    getMessage: () => message,
+    getMotion: () => motion,
+    subscribeMessage(listener) {
+      messageListeners.add(listener);
+      return () => {
+        messageListeners.delete(listener);
+      };
+    },
+    subscribeMotion(listener) {
+      motionListeners.add(listener);
+      return () => {
+        motionListeners.delete(listener);
+      };
+    },
+    setHeight(id, height) {
+      if (height <= 0) return;
+      const rounded = Math.round(height);
+      lastMeasuredHeight = rounded;
+      if (heightsById.get(id) === rounded) return;
+      heightsById.set(id, rounded);
+      for (const listener of heightListeners) listener();
+    },
+    getHeight: (id) => heightsById.get(id) ?? lastMeasuredHeight,
+    subscribeHeight(listener) {
+      heightListeners.add(listener);
+      return () => {
+        heightListeners.delete(listener);
+      };
+    },
+    setMountedId(id) {
+      if (mountedId === id) return;
+      mountedId = id;
+      for (const listener of mountedListeners) listener(mountedId);
+    },
+    clearMountedId(id) {
+      if (mountedId !== id) return;
+      mountedId = null;
+      for (const listener of mountedListeners) listener(null);
+    },
+    getMountedId: () => mountedId,
+    subscribeMountedId(listener) {
+      mountedListeners.add(listener);
+      return () => {
+        mountedListeners.delete(listener);
+      };
+    },
+  };
+}
+
+export function useStickyLastMessageStore(agentId: string): StickyLastMessageStore {
+  const [owner, setOwner] = useState(() => ({
+    agentId,
+    store: createStickyLastMessageStore(),
+  }));
+  if (owner.agentId === agentId) return owner.store;
+  const next = { agentId, store: createStickyLastMessageStore() };
+  setOwner(next);
+  return next.store;
+}
+
+export function useStickyLastMessage(store: StickyLastMessageStore): StickyLastMessage | null {
+  return useSyncExternalStore(store.subscribeMessage, store.getMessage, store.getMessage);
 }

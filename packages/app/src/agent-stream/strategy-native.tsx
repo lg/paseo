@@ -33,7 +33,13 @@ import { getStreamItemMessageId, type StreamItem } from "@/types/stream";
 import type { Theme } from "@/styles/theme";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { useIsMobilePanelActive } from "@/mobile-panels/provider";
-import { isStickyRowScrolledPastTopNative } from "./sticky-last-message/model";
+import {
+  EMPTY_STICKY_STATE,
+  resolveStickyPromptFrame,
+  type StickyLastMessageState,
+  type StickyLastMessageStore,
+  type StickyUserMessageAnchor,
+} from "./sticky-last-message/model";
 import { shouldAnimateNativeScrollToBottom } from "./native-scroll-animation";
 import { useRevisedHistoryRows } from "./history-row-revision";
 import { useBottomAnchorController } from "./bottom-anchor-controller";
@@ -74,13 +80,64 @@ const foregroundMutedColorMapping = (theme: Theme) => ({
   color: theme.colors.foregroundMuted,
 });
 const HISTORY_START_SLOT_HEIGHT = 32;
-const USER_MESSAGE_TRAILING_ALLOWANCE = 32;
 const historyStartSlotStyle: ViewStyle = {
   alignItems: "center",
   justifyContent: "center",
   height: HISTORY_START_SLOT_HEIGHT,
   flexShrink: 0,
 };
+
+function resolveNativeStickyPromptFrame(input: {
+  anchors: readonly StickyUserMessageAnchor[] | undefined;
+  stickyStore: StickyLastMessageStore;
+  isViewportVisible: boolean;
+  isListPlaced: boolean;
+  listState: ReturnType<LegendListRef["getState"]> | undefined;
+  contentHeight: number;
+  viewportHeight: number;
+  offsetY: number;
+}): StickyLastMessageState {
+  const {
+    anchors,
+    stickyStore,
+    isViewportVisible,
+    isListPlaced,
+    listState,
+    contentHeight,
+    viewportHeight,
+    offsetY,
+  } = input;
+  if (!anchors || anchors.length === 0 || !isViewportVisible || !isListPlaced || !listState) {
+    return EMPTY_STICKY_STATE;
+  }
+  const canScroll =
+    contentHeight > viewportHeight + 1 || anchors.some((anchor) => anchor.aboveWindow);
+  if (!canScroll) {
+    return EMPTY_STICKY_STATE;
+  }
+  return resolveStickyPromptFrame({
+    anchors,
+    canScroll: true,
+    getStickyHeight: stickyStore.getHeight,
+    measureAnchorBounds: (anchor) => {
+      const index = listState.indexByKey(anchor.id);
+      if (index === undefined) {
+        return null;
+      }
+      const position = listState.positionAtIndex(index);
+      if (position !== undefined) {
+        return {
+          top: HISTORY_START_SLOT_HEIGHT + position - offsetY,
+          bottom: null,
+        };
+      }
+      return {
+        top: index < listState.start ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY,
+        bottom: null,
+      };
+    },
+  });
+}
 const HISTORY_START_SETTLE_FRAMES = 2;
 // Rendered distance on each side of the viewport. Smaller values blank the viewport while a fling
 // crosses rows that were never measured (docs/agent-stream-disclosure.md).
@@ -164,9 +221,8 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
     isInitialHistoryLoading,
     revealInitialHistory,
     onNearBottomChange,
-    stickyTargetRowId = null,
-    isStickyTargetAboveWindow = false,
-    onStickyTargetPastTopChange,
+    stickyAnchors,
+    stickyStore,
     onNearHistoryStart,
     isLoadingOlderHistory,
     hasOlderHistory,
@@ -298,35 +354,28 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
 
   const getBottomAnchorTransportBehavior = useCallback(() => BOTTOM_ANCHOR_TRANSPORT_BEHAVIOR, []);
 
-  const publishStickyTargetPastTop = useStableEvent(() => {
-    if (!onStickyTargetPastTopChange || !isActive) {
+  const publishStickyPromptFrame = useStableEvent(() => {
+    if (!stickyStore || !isActive) {
       return;
     }
-    if (!stickyTargetRowId || !historyStartPaginationState.visible || !isListPlacedRef.current) {
-      onStickyTargetPastTopChange(false);
-      return;
-    }
-    if (isStickyTargetAboveWindow) {
-      onStickyTargetPastTopChange(true);
-      return;
-    }
-    const state = listRef.current?.getState();
-    if (!state) {
-      onStickyTargetPastTopChange(false);
-      return;
-    }
-    const index = state.indexByKey(stickyTargetRowId);
-    const pastTop = isStickyRowScrolledPastTopNative({
-      index,
-      position: index === undefined ? undefined : state.positionAtIndex(index),
-      size: index === undefined ? undefined : state.sizeAtIndex(index),
-      startIndex: state.start,
-      offsetY: streamViewportMetricsRef.current.offsetY,
-      headerHeight: HISTORY_START_SLOT_HEIGHT,
-      trailingAllowance: USER_MESSAGE_TRAILING_ALLOWANCE,
-    });
-    onStickyTargetPastTopChange(pastTop);
+    const metrics = streamViewportMetricsRef.current;
+    stickyStore.setFrame(
+      resolveNativeStickyPromptFrame({
+        anchors: stickyAnchors,
+        stickyStore,
+        isViewportVisible: historyStartPaginationState.visible,
+        isListPlaced: isListPlacedRef.current,
+        listState: listRef.current?.getState(),
+        contentHeight: metrics.contentHeight,
+        viewportHeight: metrics.viewportHeight,
+        offsetY: metrics.offsetY,
+      }),
+    );
   });
+
+  useEffect(() => {
+    return stickyStore?.subscribeHeight(publishStickyPromptFrame);
+  }, [publishStickyPromptFrame, stickyStore]);
 
   const scrollToBottom = useCallback(
     (animated: boolean) => {
@@ -351,9 +400,9 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
       scrollOffsetYRef.current = endOffsetY;
       streamViewportMetricsRef.current = { ...metrics, offsetY: endOffsetY };
       onNearBottomChange(true);
-      publishStickyTargetPastTop();
+      publishStickyPromptFrame();
     },
-    [onNearBottomChange, publishStickyTargetPastTop],
+    [onNearBottomChange, publishStickyPromptFrame],
   );
 
   const bottomAnchorController = useBottomAnchorController({
@@ -614,7 +663,7 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
 
     const nearBottom = isScrollEventNearBottom(event);
     publishNearBottom();
-    publishStickyTargetPastTop();
+    publishStickyPromptFrame();
 
     evaluateHistoryStart();
 
@@ -715,7 +764,7 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
       previousViewportHeight,
       viewportHeight,
     });
-    publishStickyTargetPastTop();
+    publishStickyPromptFrame();
     evaluateHistoryStart();
   });
 
@@ -736,7 +785,7 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
     ) {
       publishNearBottom();
     }
-    publishStickyTargetPastTop();
+    publishStickyPromptFrame();
     evaluateHistoryStart();
     if (isHistoryStartSettling()) {
       scheduleHistoryStartSettle();
@@ -751,20 +800,19 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
       contentMeasuredForKey: "native-virtualized",
     };
     bottomAnchorController.handleContentSizeChange();
-    publishStickyTargetPastTop();
+    publishStickyPromptFrame();
     evaluateHistoryStart();
   });
 
   useEffect(() => {
-    publishStickyTargetPastTop();
+    publishStickyPromptFrame();
   }, [
     historyStartPaginationState.visible,
     isActive,
     isListPlaced,
-    isStickyTargetAboveWindow,
-    publishStickyTargetPastTop,
+    publishStickyPromptFrame,
     rows,
-    stickyTargetRowId,
+    stickyAnchors,
   ]);
 
   useEffect(() => {
