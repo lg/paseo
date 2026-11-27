@@ -9809,6 +9809,165 @@ test("failed local create_agent_request does not schedule workspace title genera
   }
 });
 
+test("failed local create_agent_request without workspaceId archives the auto-created workspace", async () => {
+  const tempDir = mkdtempSync(path.join(tmpdir(), "paseo-failed-local-create-"));
+  const emitted: SessionOutboundMessage[] = [];
+  const projects = new Map<string, PersistedProjectRecord>();
+  const workspaces = new Map<string, PersistedWorkspaceRecord>();
+  const projectRegistry: SessionOptions["projectRegistry"] = {
+    initialize: async () => {},
+    existsOnDisk: async () => true,
+    list: async () => Array.from(projects.values()),
+    get: async (projectId: string) => projects.get(projectId) ?? null,
+    getOrCreateActiveByRoot: async (allocation) => {
+      const project = createPersistedProjectRecord({
+        projectId: "prj_failed_local_create",
+        rootPath: allocation.rootPath,
+        kind: allocation.kind,
+        displayName: allocation.displayName,
+        createdAt: allocation.timestamp,
+        updatedAt: allocation.timestamp,
+      });
+      projects.set(project.projectId, project);
+      return project;
+    },
+    upsert: async (record) => {
+      projects.set(record.projectId, record);
+    },
+    archive: async () => {},
+    remove: async () => {},
+  };
+  const workspaceRegistry: SessionOptions["workspaceRegistry"] = {
+    initialize: async () => {},
+    existsOnDisk: async () => true,
+    listActive: async function () {
+      return (await this.listAll()).filter((record) => !record.archivedAt);
+    },
+    listAll: async () => Array.from(workspaces.values()),
+    get: async (workspaceId: string) => workspaces.get(workspaceId) ?? null,
+    update: async (workspaceId, updater) => {
+      const current = workspaces.get(workspaceId);
+      if (!current) return null;
+      const updated = updater(current);
+      workspaces.set(workspaceId, updated);
+      return updated;
+    },
+    upsert: async (record) => {
+      workspaces.set(record.workspaceId, record);
+    },
+    archive: async (workspaceId, archivedAt) => {
+      const current = workspaces.get(workspaceId);
+      if (!current) return;
+      workspaces.set(workspaceId, { ...current, archivedAt, updatedAt: archivedAt });
+    },
+    remove: async (workspaceId) => {
+      workspaces.delete(workspaceId);
+    },
+  };
+  const session = createSessionForWorkspaceTests({
+    onMessage: (message) => emitted.push(message),
+    projectRegistry,
+    workspaceRegistry,
+    agentManager: {
+      createAgent: async () => {
+        throw new Error("Authentication required");
+      },
+    },
+  });
+
+  try {
+    await session.handleMessage({
+      type: "create_agent_request",
+      requestId: "req-failed-auto-workspace",
+      config: { provider: "antigravity", cwd: tempDir },
+      initialPrompt: "This create will fail before an agent exists",
+      attachments: [],
+    });
+
+    expect(findByType(emitted, "status")?.payload).toMatchObject({
+      status: "agent_create_failed",
+      requestId: "req-failed-auto-workspace",
+    });
+    expect(workspaces.size).toBe(1);
+    expect(await workspaceRegistry.listActive()).toEqual([]);
+    const [createdWorkspace] = Array.from(workspaces.values());
+    expect(createdWorkspace?.archivedAt).toEqual(expect.any(String));
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("failed create_agent_request targeting an explicit workspaceId leaves that workspace active", async () => {
+  const tempDir = mkdtempSync(path.join(tmpdir(), "paseo-failed-explicit-create-"));
+  const emitted: SessionOutboundMessage[] = [];
+  const existing = createPersistedWorkspaceRecord({
+    workspaceId: "ws-existing-explicit",
+    projectId: "proj-existing-explicit",
+    cwd: tempDir,
+    kind: "directory",
+    displayName: "repo",
+    createdAt: "2026-03-01T12:00:00.000Z",
+    updatedAt: "2026-03-01T12:00:00.000Z",
+  });
+  const workspaces = new Map<string, PersistedWorkspaceRecord>([[existing.workspaceId, existing]]);
+  const workspaceRegistry: SessionOptions["workspaceRegistry"] = {
+    initialize: async () => {},
+    existsOnDisk: async () => true,
+    listActive: async function () {
+      return (await this.listAll()).filter((record) => !record.archivedAt);
+    },
+    listAll: async () => Array.from(workspaces.values()),
+    get: async (workspaceId: string) => workspaces.get(workspaceId) ?? null,
+    update: async (workspaceId, updater) => {
+      const current = workspaces.get(workspaceId);
+      if (!current) return null;
+      const updated = updater(current);
+      workspaces.set(workspaceId, updated);
+      return updated;
+    },
+    upsert: async (record) => {
+      workspaces.set(record.workspaceId, record);
+    },
+    archive: async (workspaceId, archivedAt) => {
+      const current = workspaces.get(workspaceId);
+      if (!current) return;
+      workspaces.set(workspaceId, { ...current, archivedAt, updatedAt: archivedAt });
+    },
+    remove: async (workspaceId) => {
+      workspaces.delete(workspaceId);
+    },
+  };
+  const session = createSessionForWorkspaceTests({
+    onMessage: (message) => emitted.push(message),
+    workspaceRegistry,
+    agentManager: {
+      createAgent: async () => {
+        throw new Error("Authentication required");
+      },
+    },
+  });
+
+  try {
+    await session.handleMessage({
+      type: "create_agent_request",
+      requestId: "req-failed-explicit-workspace",
+      workspaceId: existing.workspaceId,
+      config: { provider: "antigravity", cwd: tempDir },
+      initialPrompt: "This create will fail before an agent exists",
+      attachments: [],
+    });
+
+    expect(findByType(emitted, "status")?.payload).toMatchObject({
+      status: "agent_create_failed",
+      requestId: "req-failed-explicit-workspace",
+    });
+    expect(await workspaceRegistry.listActive()).toHaveLength(1);
+    expect(workspaces.get(existing.workspaceId)?.archivedAt).toBeNull();
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
 test("workspace auto-name keeps a manual title written before the scheduled title lands", async () => {
   vi.useFakeTimers();
   const workspace = createPersistedWorkspaceRecord({
