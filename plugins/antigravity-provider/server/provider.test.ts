@@ -1395,3 +1395,687 @@ it("completes the turn immediately when ask_question waits for the user's reply"
     await connection.close();
   }
 });
+
+it("turns ask_question into a structured question permission, suppresses fallback text, and submits answers", async () => {
+  const { directory, launch } = await launchAgent(`
+      const { appendFileSync } = require("node:fs");
+      const { createInterface } = require("node:readline");
+      const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+      let turn = 0;
+      createInterface({ input: process.stdin }).on("line", (line) => {
+        const msg = JSON.parse(line);
+        appendFileSync(process.env.CAPTURE, line + "\\n");
+        const { id, method, params } = msg;
+        switch (method) {
+          case "initialize":
+            send({ id, result: { protocolVersion: 1, agentCapabilities: {} } });
+            break;
+          case "session/new":
+            send({ id, result: { sessionId: "agy-session", configOptions: [
+              { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default",
+                options: [{ value: "default", name: "Default" }] },
+            ] } });
+            break;
+          case "session/prompt":
+            turn += 1;
+            if (turn === 1) {
+              send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+                sessionUpdate: "agent_message_chunk",
+                content: { type: "text", text: "Before I build this, let's lock in a few choices:" },
+              } } });
+              const questions = [
+                { question: "Favorite fruit?", options: ["(Recommended) Apple", "Banana"], is_multi_select: false },
+                { question: "Favorite colors?", options: ["Red", "Blue"], is_multi_select: true },
+              ];
+              send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+                sessionUpdate: "tool_call", toolCallId: "ask-1", name: "ask_question",
+                title: "Run ask_question", kind: "other", status: "in_progress",
+                rawInput: { questions },
+              } } });
+              send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+                sessionUpdate: "tool_call_update", toolCallId: "ask-1", name: "ask_question",
+                title: "Run ask_question", kind: "other", status: "pending",
+                rawInput: { questions },
+              } } });
+              send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+                sessionUpdate: "agent_message_chunk",
+                content: {
+                  type: "text",
+                  text: "\\nFavorite fruit?\\n- [1] (Recommended) Apple\\n- [2] Banana\\n\\nFavorite colors?\\n- [1] Red\\n- [2] Blue\\n",
+                },
+              } } });
+              send({ id, result: { stopReason: "end_turn" } });
+            } else {
+              send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+                sessionUpdate: "tool_call_update", toolCallId: "ask-1", name: "ask_question",
+                title: "Run ask_question", kind: "other", status: "in_progress",
+              } } });
+              send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+                sessionUpdate: "tool_call_update", toolCallId: "ask-1", name: "ask_question",
+                title: "Run ask_question", kind: "other", status: "completed",
+              } } });
+              send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+                sessionUpdate: "agent_message_chunk",
+                content: { type: "text", text: "Recorded your selections." },
+              } } });
+              send({ id, result: { stopReason: "end_turn" } });
+            }
+            break;
+          case "session/close":
+            send({ id, result: {} });
+            break;
+        }
+      });
+    `);
+  const connection = await createAntigravityProvider().connect({
+    launch,
+    versions: [1],
+    capabilities: ["prompt.message", "permission"],
+  });
+  const events: ProviderEvent[] = [];
+  connection.onEvent((event) => events.push(event));
+  try {
+    await connection.send({
+      type: "session.open",
+      requestId: "open-1",
+      sessionId: "agy-q-1",
+      history: "skip",
+      config: { cwd: directory, env: {}, mcpServers: {}, settings: {}, persist: false },
+    });
+    await expect
+      .poll(() => events.find((event) => event.type === "session.ready"), { timeout: 3_000 })
+      .toBeDefined();
+
+    await connection.send({
+      type: "session.prompt",
+      sessionId: "agy-q-1",
+      prompt: {
+        clientMessageId: "prompt-1",
+        delivery: "auto",
+        input: { type: "message", content: [{ type: "text", text: "build it" }] },
+      },
+    });
+    await expect
+      .poll(
+        () =>
+          events.find(
+            (event) =>
+              event.type === "session.turn" &&
+              event.turnId === "acp:prompt-1" &&
+              event.state === "completed",
+          ),
+        { timeout: 3_000 },
+      )
+      .toBeDefined();
+
+    const permission = events.find((event) => event.type === "session.permission");
+    expect(permission).toEqual({
+      type: "session.permission",
+      sessionId: "agy-q-1",
+      request: {
+        id: "ask_question:ask-1",
+        name: "ask_question",
+        kind: "question",
+        title: "Question",
+        input: {
+          questions: [
+            {
+              id: "0",
+              header: "Question 1",
+              question: "Favorite fruit?",
+              options: [{ label: "(Recommended) Apple" }, { label: "Banana" }],
+              multiSelect: false,
+              allowOther: true,
+            },
+            {
+              id: "1",
+              header: "Question 2",
+              question: "Favorite colors?",
+              options: [{ label: "Red" }, { label: "Blue" }],
+              multiSelect: true,
+              allowOther: true,
+            },
+          ],
+        },
+      },
+    });
+
+    const assistantTexts = events
+      .filter(
+        (event): event is Extract<ProviderEvent, { type: "timeline.item" }> =>
+          event.type === "timeline.item" && event.item.type === "assistant_message",
+      )
+      .map((event) => (event.item.type === "assistant_message" ? event.item.text : ""));
+    expect(assistantTexts).toEqual(["Before I build this, let's lock in a few choices:"]);
+
+    // Missing answer rejects and keeps the permission open for retry.
+    await expect(
+      connection.send({
+        type: "session.permission",
+        sessionId: "agy-q-1",
+        permissionId: "ask_question:ask-1",
+        response: {
+          behavior: "allow",
+          updatedInput: { answers: { "Question 1": "(Recommended) Apple" } },
+        },
+      }),
+    ).rejects.toThrow("Answer Question 2");
+
+    await connection.send({
+      type: "session.permission",
+      sessionId: "agy-q-1",
+      permissionId: "ask_question:ask-1",
+      response: {
+        behavior: "allow",
+        updatedInput: {
+          answers: {
+            "Question 1": "(Recommended) Apple",
+            "Question 2": "Red, Blue",
+          },
+        },
+      },
+    });
+
+    await expect
+      .poll(
+        () =>
+          events.find(
+            (event) =>
+              event.type === "timeline.item" &&
+              event.item.type === "assistant_message" &&
+              event.item.text === "Recorded your selections.",
+          ),
+        { timeout: 3_000 },
+      )
+      .toBeDefined();
+
+    // Wait for the follow-up autonomous turn to complete.
+    await expect
+      .poll(
+        () =>
+          events.filter((event) => event.type === "session.turn" && event.state === "completed")
+            .length,
+        { timeout: 3_000 },
+      )
+      .toBe(2);
+
+    // Permission was emitted once and resolved once.
+    expect(events.filter((event) => event.type === "session.permission")).toHaveLength(1);
+    expect(events).toContainEqual({
+      type: "session.permission_resolved",
+      sessionId: "agy-q-1",
+      permissionId: "ask_question:ask-1",
+    });
+
+    // Synthetic answer prompt does not create a duplicate user message bubble or prompt_result.
+    const userMessages = events.filter(
+      (event) => event.type === "timeline.item" && event.item.type === "user_message",
+    );
+    expect(userMessages).toHaveLength(1);
+    expect(events.filter((event) => event.type === "session.prompt_result")).toHaveLength(1);
+
+    // Tool call detail includes the submitted answers.
+    const toolUpdates = events.filter(
+      (event): event is Extract<ProviderEvent, { type: "timeline.item" }> =>
+        event.type === "timeline.item" &&
+        event.item.type === "tool_call" &&
+        event.item.callId === "ask-1",
+    );
+    expect(toolUpdates.at(-1)?.item).toMatchObject({
+      type: "tool_call",
+      callId: "ask-1",
+      status: "completed",
+      detail: {
+        type: "plain_text",
+        icon: "brain",
+        text: "Favorite fruit?\n(Recommended) Apple\n\nFavorite colors?\nRed, Blue",
+      },
+    });
+
+    const requests = (await readFile(launch.env.CAPTURE, "utf8"))
+      .trim()
+      .split("\n")
+      .map(
+        (line) =>
+          JSON.parse(line) as { method?: string; params?: { prompt?: Array<{ text?: string }> } },
+      );
+    const prompts = requests.filter((request) => request.method === "session/prompt");
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]?.params?.prompt).toEqual([
+      {
+        type: "text",
+        text: "1. Favorite fruit?\n(Recommended) Apple\n\n2. Favorite colors?\nRed, Blue",
+      },
+    ]);
+  } finally {
+    await connection.close();
+  }
+});
+
+it("cancels the pending ask_question in agy when dismissed via the question card", async () => {
+  const { directory, launch } = await launchAgent(`
+      const { appendFileSync } = require("node:fs");
+      const { createInterface } = require("node:readline");
+      const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+      createInterface({ input: process.stdin }).on("line", (line) => {
+        const msg = JSON.parse(line);
+        appendFileSync(process.env.CAPTURE, line + "\\n");
+        const { id, method, params } = msg;
+        switch (method) {
+          case "initialize":
+            send({ id, result: { protocolVersion: 1, agentCapabilities: {} } });
+            break;
+          case "session/new":
+            send({ id, result: { sessionId: "agy-session", configOptions: [
+              { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default",
+                options: [{ value: "default", name: "Default" }] },
+            ] } });
+            break;
+          case "session/prompt":
+            send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+              sessionUpdate: "tool_call", toolCallId: "ask-dismiss-1", name: "ask_question",
+              title: "Run ask_question", kind: "other", status: "in_progress",
+              rawInput: { questions: [{ question: "Proceed?", options: ["Yes", "No"] }] },
+            } } });
+            send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+              sessionUpdate: "tool_call_update", toolCallId: "ask-dismiss-1", name: "ask_question",
+              title: "Run ask_question", kind: "other", status: "pending",
+            } } });
+            send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+              sessionUpdate: "agent_message_chunk",
+              content: { type: "text", text: "\\nProceed?\\n- [1] Yes\\n- [2] No\\n" },
+            } } });
+            send({ id, result: { stopReason: "end_turn" } });
+            break;
+          case "session/cancel":
+            send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+              sessionUpdate: "tool_call_update", toolCallId: "ask-dismiss-1", name: "ask_question",
+              title: "Run ask_question", kind: "other", status: "in_progress",
+            } } });
+            send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+              sessionUpdate: "tool_call_update", toolCallId: "ask-dismiss-1", name: "ask_question",
+              title: "Run ask_question", kind: "other", status: "failed",
+            } } });
+            break;
+          case "session/close":
+            send({ id, result: {} });
+            break;
+        }
+      });
+    `);
+  const connection = await createAntigravityProvider().connect({
+    launch,
+    versions: [1],
+    capabilities: ["prompt.message", "permission"],
+  });
+  const events: ProviderEvent[] = [];
+  connection.onEvent((event) => events.push(event));
+  try {
+    await connection.send({
+      type: "session.open",
+      requestId: "open-1",
+      sessionId: "agy-q-dismiss",
+      history: "skip",
+      config: { cwd: directory, env: {}, mcpServers: {}, settings: {}, persist: false },
+    });
+    await expect
+      .poll(() => events.find((event) => event.type === "session.ready"), { timeout: 3_000 })
+      .toBeDefined();
+
+    await connection.send({
+      type: "session.prompt",
+      sessionId: "agy-q-dismiss",
+      prompt: {
+        clientMessageId: "prompt-1",
+        delivery: "auto",
+        input: { type: "message", content: [{ type: "text", text: "ask me" }] },
+      },
+    });
+    await expect
+      .poll(() => events.find((event) => event.type === "session.permission"), { timeout: 3_000 })
+      .toBeDefined();
+
+    await connection.send({
+      type: "session.permission",
+      sessionId: "agy-q-dismiss",
+      permissionId: "ask_question:ask-dismiss-1",
+      response: { behavior: "deny", message: "Dismissed by user" },
+    });
+
+    await expect
+      .poll(
+        async () => {
+          const raw = await readFile(launch.env.CAPTURE, "utf8");
+          return raw.includes('"session/cancel"');
+        },
+        { timeout: 3_000 },
+      )
+      .toBe(true);
+
+    // Give agy's post-cancel tool_call_updates a tick to arrive and confirm no re-open occurs.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(events.filter((event) => event.type === "session.permission")).toHaveLength(1);
+    expect(events).toContainEqual({
+      type: "session.permission_resolved",
+      sessionId: "agy-q-dismiss",
+      permissionId: "ask_question:ask-dismiss-1",
+    });
+    expect(events.filter((event) => event.type === "request.completed")).toHaveLength(0);
+  } finally {
+    await connection.close();
+  }
+});
+
+it("resolves pending ask_question when the user replies with text or cancels it before an image prompt", async () => {
+  const { directory, launch } = await launchAgent(`
+      const { appendFileSync } = require("node:fs");
+      const { createInterface } = require("node:readline");
+      const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+      let turn = 0;
+      createInterface({ input: process.stdin }).on("line", (line) => {
+        const msg = JSON.parse(line);
+        appendFileSync(process.env.CAPTURE, line + "\\n");
+        const { id, method, params } = msg;
+        switch (method) {
+          case "initialize":
+            send({ id, result: { protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: true } } } });
+            break;
+          case "session/new":
+            send({ id, result: { sessionId: "agy-session", configOptions: [
+              { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default",
+                options: [{ value: "default", name: "Default" }] },
+            ] } });
+            break;
+          case "session/prompt":
+            turn += 1;
+            if (turn === 1) {
+              send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+                sessionUpdate: "tool_call", toolCallId: "ask-img-1", name: "ask_question",
+                title: "Run ask_question", kind: "other", status: "in_progress",
+                rawInput: { questions: [{ question: "Which one?", options: ["A", "B"] }] },
+              } } });
+              send({ id, result: { stopReason: "end_turn" } });
+            } else {
+              send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+                sessionUpdate: "agent_message_chunk",
+                content: { type: "text", text: "Saw your screenshot." },
+              } } });
+              send({ id, result: { stopReason: "end_turn" } });
+            }
+            break;
+          case "session/close":
+            send({ id, result: {} });
+            break;
+        }
+      });
+    `);
+  const connection = await createAntigravityProvider().connect({
+    launch,
+    versions: [1],
+    capabilities: ["prompt.message", "prompt.image", "permission"],
+  });
+  const events: ProviderEvent[] = [];
+  connection.onEvent((event) => events.push(event));
+  try {
+    await connection.send({
+      type: "session.open",
+      requestId: "open-1",
+      sessionId: "agy-q-img",
+      history: "skip",
+      config: { cwd: directory, env: {}, mcpServers: {}, settings: {}, persist: false },
+    });
+    await expect
+      .poll(() => events.find((event) => event.type === "session.ready"), { timeout: 3_000 })
+      .toBeDefined();
+
+    await connection.send({
+      type: "session.prompt",
+      sessionId: "agy-q-img",
+      prompt: {
+        clientMessageId: "prompt-1",
+        delivery: "auto",
+        input: { type: "message", content: [{ type: "text", text: "ask me" }] },
+      },
+    });
+    await expect
+      .poll(() => events.find((event) => event.type === "session.permission"), { timeout: 3_000 })
+      .toBeDefined();
+
+    await connection.send({
+      type: "session.prompt",
+      sessionId: "agy-q-img",
+      prompt: {
+        clientMessageId: "prompt-2",
+        delivery: "auto",
+        input: {
+          type: "message",
+          content: [
+            { type: "image", data: "AAAA", mimeType: "image/png" },
+            { type: "text", text: "look at this instead" },
+          ],
+        },
+      },
+    });
+    await expect
+      .poll(
+        () =>
+          events.find(
+            (event) =>
+              event.type === "session.turn" &&
+              event.turnId === "acp:prompt-2" &&
+              event.state === "completed",
+          ),
+        { timeout: 3_000 },
+      )
+      .toBeDefined();
+
+    expect(events).toContainEqual({
+      type: "session.permission_resolved",
+      sessionId: "agy-q-img",
+      permissionId: "ask_question:ask-img-1",
+    });
+
+    const methods = (await readFile(launch.env.CAPTURE, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => (JSON.parse(line) as { method?: string }).method)
+      .filter((method): method is string => Boolean(method));
+    const cancelIndex = methods.indexOf("session/cancel");
+    const secondPromptIndex = methods.lastIndexOf("session/prompt");
+    expect(cancelIndex).toBeGreaterThan(-1);
+    expect(cancelIndex).toBeLessThan(secondPromptIndex);
+  } finally {
+    await connection.close();
+  }
+});
+
+it("restores an unanswered ask_question during session/load replay without reopening completed ones", async () => {
+  const { directory, launch } = await launchAgent(`
+      const { createInterface } = require("node:readline");
+      const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+      createInterface({ input: process.stdin }).on("line", (line) => {
+        const { id, method, params } = JSON.parse(line);
+        switch (method) {
+          case "initialize":
+            send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+            break;
+          case "session/load":
+            send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+              sessionUpdate: "tool_call", toolCallId: "ask-done", name: "ask_question",
+              title: "Run ask_question", kind: "other", status: "completed",
+              rawInput: { questions: [{ question: "Already answered?", options: ["Yes", "No"] }] },
+            } } });
+            send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+              sessionUpdate: "tool_call", toolCallId: "ask-pending", name: "ask_question",
+              title: "Run ask_question", kind: "other", status: "pending",
+              rawInput: { questions: [{ question: "Still waiting?", options: ["Alpha", "Beta"] }] },
+            } } });
+            send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+              sessionUpdate: "agent_message_chunk",
+              content: { type: "text", text: "\\nStill waiting?\\n- [1] Alpha\\n- [2] Beta\\n" },
+            } } });
+            send({ id, result: { configOptions: [
+              { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default",
+                options: [{ value: "default", name: "Default" }] },
+            ] } });
+            break;
+          case "session/close":
+            send({ id, result: {} });
+            break;
+        }
+      });
+    `);
+  const connection = await createAntigravityProvider().connect({
+    launch,
+    versions: [1],
+    capabilities: ["prompt.message", "session.persistence", "permission"],
+  });
+  const events: ProviderEvent[] = [];
+  connection.onEvent((event) => events.push(event));
+  try {
+    await connection.send({
+      type: "session.open",
+      requestId: "load-1",
+      sessionId: "agy-q-replay",
+      history: "replay",
+      persistence: { version: 1, data: { sessionId: "native-1" } },
+      config: { cwd: directory, env: {}, mcpServers: {}, settings: {}, persist: true },
+    });
+    await expect
+      .poll(() => events.find((event) => event.type === "session.ready"), { timeout: 3_000 })
+      .toBeDefined();
+
+    const permissions = events.filter((event) => event.type === "session.permission");
+    expect(permissions).toHaveLength(1);
+    expect(permissions[0]).toMatchObject({
+      type: "session.permission",
+      sessionId: "agy-q-replay",
+      request: {
+        id: "ask_question:ask-pending",
+        kind: "question",
+        name: "ask_question",
+      },
+    });
+    expect(
+      events.some(
+        (event) => event.type === "timeline.item" && event.item.type === "assistant_message",
+      ),
+    ).toBe(false);
+  } finally {
+    await connection.close();
+  }
+});
+
+it("resolves pending ask_question without cancelling when the user replies in plain text", async () => {
+  const { directory, launch } = await launchAgent(`
+      const { appendFileSync } = require("node:fs");
+      const { createInterface } = require("node:readline");
+      const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+      let turn = 0;
+      createInterface({ input: process.stdin }).on("line", (line) => {
+        const msg = JSON.parse(line);
+        appendFileSync(process.env.CAPTURE, line + "\\n");
+        const { id, method, params } = msg;
+        switch (method) {
+          case "initialize":
+            send({ id, result: { protocolVersion: 1, agentCapabilities: {} } });
+            break;
+          case "session/new":
+            send({ id, result: { sessionId: "agy-session", configOptions: [
+              { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default",
+                options: [{ value: "default", name: "Default" }] },
+            ] } });
+            break;
+          case "session/prompt":
+            turn += 1;
+            if (turn === 1) {
+              send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+                sessionUpdate: "tool_call", toolCallId: "ask-text-1", name: "ask_question",
+                title: "Run ask_question", kind: "other", status: "in_progress",
+                rawInput: { questions: [{ question: "Which one?", options: ["A", "B"] }] },
+              } } });
+              send({ id, result: { stopReason: "end_turn" } });
+            } else {
+              send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+                sessionUpdate: "tool_call_update", toolCallId: "ask-text-1", name: "ask_question",
+                title: "Run ask_question", kind: "other", status: "completed",
+              } } });
+              send({ method: "session/update", params: { sessionId: params.sessionId, update: {
+                sessionUpdate: "agent_message_chunk",
+                content: { type: "text", text: "Got your typed answer." },
+              } } });
+              send({ id, result: { stopReason: "end_turn" } });
+            }
+            break;
+          case "session/close":
+            send({ id, result: {} });
+            break;
+        }
+      });
+    `);
+  const connection = await createAntigravityProvider().connect({
+    launch,
+    versions: [1],
+    capabilities: ["prompt.message", "permission"],
+  });
+  const events: ProviderEvent[] = [];
+  connection.onEvent((event) => events.push(event));
+  try {
+    await connection.send({
+      type: "session.open",
+      requestId: "open-1",
+      sessionId: "agy-q-text",
+      history: "skip",
+      config: { cwd: directory, env: {}, mcpServers: {}, settings: {}, persist: false },
+    });
+    await expect
+      .poll(() => events.find((event) => event.type === "session.ready"), { timeout: 3_000 })
+      .toBeDefined();
+
+    await connection.send({
+      type: "session.prompt",
+      sessionId: "agy-q-text",
+      prompt: {
+        clientMessageId: "prompt-1",
+        delivery: "auto",
+        input: { type: "message", content: [{ type: "text", text: "ask me" }] },
+      },
+    });
+    await expect
+      .poll(() => events.find((event) => event.type === "session.permission"), { timeout: 3_000 })
+      .toBeDefined();
+
+    await connection.send({
+      type: "session.prompt",
+      sessionId: "agy-q-text",
+      prompt: {
+        clientMessageId: "prompt-2",
+        delivery: "auto",
+        input: { type: "message", content: [{ type: "text", text: "Go with B" }] },
+      },
+    });
+    await expect
+      .poll(
+        () =>
+          events.find(
+            (event) =>
+              event.type === "session.turn" &&
+              event.turnId === "acp:prompt-2" &&
+              event.state === "completed",
+          ),
+        { timeout: 3_000 },
+      )
+      .toBeDefined();
+
+    expect(events).toContainEqual({
+      type: "session.permission_resolved",
+      sessionId: "agy-q-text",
+      permissionId: "ask_question:ask-text-1",
+    });
+
+    const raw = await readFile(launch.env.CAPTURE, "utf8");
+    expect(raw).not.toContain('"session/cancel"');
+  } finally {
+    await connection.close();
+  }
+});

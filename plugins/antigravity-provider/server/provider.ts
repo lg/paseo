@@ -7,6 +7,7 @@ import type {
   ProviderRegistration,
 } from "@getpaseo/plugin/server/provider";
 import { z } from "zod";
+import { wrapAntigravityConnection } from "./questions.js";
 import { mapToolCall } from "./tool-calls.js";
 
 const legacySession = z.object({
@@ -227,11 +228,12 @@ export function createAntigravityProvider(): ProviderRegistration {
   return {
     ...provider,
     docsUrl: "https://paseo.sh/docs/supported-providers/antigravity#troubleshooting",
-    connect(request) {
-      return provider.connect({
+    async connect(request) {
+      const connection = await provider.connect({
         ...request,
         launch: request.launch ? normalizeAcpLaunch(request.launch) : undefined,
       });
+      return wrapAntigravityConnection(connection);
     },
     // agy documents no update command and no release source, so there is nothing to check or run.
     installation: {
