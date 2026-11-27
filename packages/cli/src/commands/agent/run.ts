@@ -272,6 +272,19 @@ async function fetchStructuredOutput(
 
 type ConnectedDaemonClient = Awaited<ReturnType<typeof connectToDaemon>>;
 
+export type RunCommandClient = Pick<
+  ConnectedDaemonClient,
+  | "fetchAgent"
+  | "fetchWorkspaces"
+  | "createWorkspace"
+  | "archiveWorkspace"
+  | "createAgent"
+  | "sendMessage"
+  | "waitForFinish"
+  | "fetchAgentTimeline"
+  | "close"
+>;
+
 export interface StructuredResponseTimelineClient {
   fetchAgentTimeline: ConnectedDaemonClient["fetchAgentTimeline"];
 }
@@ -507,6 +520,7 @@ function parseKeyValueFlags(
 interface RunWorkspace {
   id?: string;
   cwd: string;
+  created?: boolean;
 }
 
 export interface RunWorkspaceLookupClient {
@@ -542,7 +556,7 @@ export async function resolveExistingRunWorkspace(
 //   4. --new-workspace <kind>      -> mint a new workspace explicitly
 //   5. bare run                    -> mint a new local-backed workspace for cwd
 async function resolveRunWorkspace(
-  client: ConnectedDaemonClient,
+  client: RunCommandClient,
   options: AgentRunOptions,
   cwd: string,
   callerAgentId: string | undefined,
@@ -586,13 +600,52 @@ async function resolveRunWorkspace(
   console.error(
     "Tip: pass --workspace <id> (or set PASEO_WORKSPACE_ID) to run in an existing workspace.",
   );
-  return { id: result.workspace.id, cwd: result.workspace.workspaceDirectory ?? cwd };
+  return {
+    id: result.workspace.id,
+    cwd: result.workspace.workspaceDirectory ?? cwd,
+    created: true,
+  };
+}
+
+function resolveThinkingOptionId(thinking: string | undefined): string | undefined {
+  const trimmed = thinking?.trim();
+  if (thinking !== undefined && !trimmed) {
+    const error: CommandError = {
+      code: "INVALID_THINKING_OPTION",
+      message: "--thinking cannot be empty",
+      details:
+        'Provide a thinking option ID. Use "paseo provider models <provider> --thinking" to list valid IDs.',
+    };
+    throw error;
+  }
+  return trimmed;
+}
+
+function toAgentCreateCommandError(err: unknown): CommandError {
+  if (err && typeof err === "object" && "code" in err) {
+    return err as CommandError;
+  }
+  const message = err instanceof Error ? err.message : String(err);
+  return {
+    code: "AGENT_CREATE_FAILED",
+    message: `Failed to create agent: ${message}`,
+  };
 }
 
 export async function runRunCommand(
   prompt: string,
   options: AgentRunOptions,
   _command: Command,
+): Promise<SingleResult<AgentRunResult>> {
+  return runAgent(prompt, options);
+}
+
+export async function runAgent(
+  prompt: string,
+  options: AgentRunOptions,
+  connect: (
+    options: Parameters<typeof connectToDaemon>[0],
+  ) => Promise<RunCommandClient> = connectToDaemon,
 ): Promise<SingleResult<AgentRunResult>> {
   const outputSchema = options.outputSchema ? loadOutputSchema(options.outputSchema) : undefined;
 
@@ -602,53 +655,54 @@ export async function runRunCommand(
   const resolvedProviderModel = resolveProviderAndModel(options);
   const resolvedTitle = options.title ?? options.name;
 
-  const client = await connectToDaemon({ target: options.daemonTarget });
+  const client = await connect({ target: options.daemonTarget });
+  let createdWorkspaceId: string | undefined;
+  let agentCreated = false;
 
   try {
-    // Resolve working directory
     const cwd = options.cwd ?? process.cwd();
-    const thinkingOptionId = options.thinking?.trim();
-    if (options.thinking !== undefined && !thinkingOptionId) {
-      const error: CommandError = {
-        code: "INVALID_THINKING_OPTION",
-        message: "--thinking cannot be empty",
-        details:
-          'Provide a thinking option ID. Use "paseo provider models <provider> --thinking" to list valid IDs.',
-      };
-      throw error;
-    }
-
+    const thinkingOptionId = resolveThinkingOptionId(options.thinking);
     const images = loadRunImages(options.image);
-
     const labels = parseRunLabels(options.label);
     const env = parseRunEnv(options.env);
     const requestEnv = Object.keys(env).length > 0 ? env : undefined;
+    const requestLabels = Object.keys(labels).length > 0 ? labels : undefined;
 
     const callerAgentId = await resolveCallerAgentId(client);
     const workspace = await resolveRunWorkspace(client, options, cwd, callerAgentId);
     const workspaceId = workspace.id;
     const runCwd = workspace.cwd;
+    createdWorkspaceId = workspace.created ? workspace.id : undefined;
+
+    const createAgentForPrompt = async (
+      initialPrompt: string,
+      schema?: Record<string, unknown>,
+    ): Promise<AgentSnapshotPayload> => {
+      const created = await client.createAgent({
+        provider: resolvedProviderModel.provider,
+        cwd: runCwd,
+        workspaceId,
+        callerAgentId,
+        title: resolvedTitle,
+        modeId: options.mode,
+        model: resolvedProviderModel.model,
+        thinkingOptionId,
+        initialPrompt,
+        ...(schema ? { outputSchema: schema } : {}),
+        images,
+        env: requestEnv,
+        labels: requestLabels,
+      });
+      agentCreated = true;
+      return created;
+    };
 
     if (outputSchema) {
       let structuredAgent: AgentSnapshotPayload | null = null;
 
       const callStructuredTurn = async (structuredPrompt: string): Promise<string> => {
         if (!structuredAgent) {
-          structuredAgent = await client.createAgent({
-            provider: resolvedProviderModel.provider,
-            cwd: runCwd,
-            workspaceId,
-            callerAgentId,
-            title: resolvedTitle,
-            modeId: options.mode,
-            model: resolvedProviderModel.model,
-            thinkingOptionId,
-            initialPrompt: structuredPrompt,
-            outputSchema,
-            images,
-            env: requestEnv,
-            labels: Object.keys(labels).length > 0 ? labels : undefined,
-          });
+          structuredAgent = await createAgentForPrompt(structuredPrompt, outputSchema);
         } else {
           await client.sendMessage(structuredAgent.id, structuredPrompt);
         }
@@ -704,21 +758,7 @@ export async function runRunCommand(
       };
     }
 
-    // Create the agent
-    const agent = await client.createAgent({
-      provider: resolvedProviderModel.provider,
-      cwd: runCwd,
-      workspaceId,
-      callerAgentId,
-      title: resolvedTitle,
-      modeId: options.mode,
-      model: resolvedProviderModel.model,
-      thinkingOptionId,
-      initialPrompt: prompt,
-      images,
-      env: requestEnv,
-      labels: Object.keys(labels).length > 0 ? labels : undefined,
-    });
+    const agent = await createAgentForPrompt(prompt);
 
     // Default run behavior is foreground: wait for completion unless --no-wait is set.
     if (waitsForFinish(options)) {
@@ -743,17 +783,10 @@ export async function runRunCommand(
       schema: agentRunSchema,
     };
   } catch (err) {
-    await client.close().catch(() => {});
-
-    if (err && typeof err === "object" && "code" in err) {
-      throw err;
+    if (createdWorkspaceId && !agentCreated) {
+      await client.archiveWorkspace(createdWorkspaceId).catch(() => {});
     }
-
-    const message = err instanceof Error ? err.message : String(err);
-    const error: CommandError = {
-      code: "AGENT_CREATE_FAILED",
-      message: `Failed to create agent: ${message}`,
-    };
-    throw error;
+    await client.close().catch(() => {});
+    throw toAgentCreateCommandError(err);
   }
 }
