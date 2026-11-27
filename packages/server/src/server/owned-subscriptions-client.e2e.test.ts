@@ -25,6 +25,7 @@ test("two SDK facades own combined agent lists and disposal preserves the other 
       provider: "codex",
       cwd: daemon.staticDir,
       title: "Before",
+      labels: { role: "orchestrator" },
     });
     const appUpdates: unknown[] = [];
     const pluginUpdates: unknown[] = [];
@@ -40,8 +41,10 @@ test("two SDK facades own combined agent lists and disposal preserves the other 
     expect(broad.subscriptionId).toEqual(expect.any(String));
     expect(filtered.subscriptionId).toEqual(expect.any(String));
     expect(broad.subscriptionId).not.toBe(filtered.subscriptionId);
-    expect(filtered.entries).toEqual([]);
-    await admin.updateAgent(agent.id, { name: "After" });
+    expect(filtered.entries).toEqual([
+      expect.objectContaining({ agent: expect.objectContaining({ id: agent.id }) }),
+    ]);
+    await admin.updateAgent(agent.id, { name: "After", labels: { role: "worker" } });
     await expect
       .poll(() => appUpdates)
       .toEqual(
@@ -56,15 +59,17 @@ test("two SDK facades own combined agent lists and disposal preserves the other 
     expect(appUpdates).not.toEqual(
       expect.arrayContaining([expect.objectContaining({ kind: "remove" })]),
     );
-    expect(pluginUpdates).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          kind: "remove",
-          subscriptionId: filtered.subscriptionId,
-          agentId: agent.id,
-        }),
-      ]),
-    );
+    await expect
+      .poll(() => pluginUpdates)
+      .toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            kind: "remove",
+            subscriptionId: filtered.subscriptionId,
+            agentId: agent.id,
+          }),
+        ]),
+      );
     await plugin.dispose();
     const before = pluginUpdates.length;
     await admin.updateAgent(agent.id, { name: "Still observed" });

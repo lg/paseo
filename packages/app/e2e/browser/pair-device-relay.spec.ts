@@ -5,6 +5,7 @@ import {
   selectSettingsHost,
 } from "../support/helpers/settings";
 import { test } from "../support/fixtures";
+import { externalServicesEnabled } from "../support/external-services";
 import { startTailscaleTestDaemon } from "../support/helpers/tailscale-daemon";
 import { startIsolatedHostDaemon } from "../support/helpers/isolated-host-daemon";
 import {
@@ -60,6 +61,7 @@ test("keeps the pairing QR code inside its compact tile", async ({ page }, testI
 });
 
 test("asks for a host update when Tailscale controls are unavailable", async ({ page }) => {
+  test.skip(!externalServicesEnabled(), "installs a published daemon from npm");
   const daemon = await startIsolatedHostDaemon("pair-device-browser-old-host", {
     publishedVersion: "0.13.0-beta.2",
   });

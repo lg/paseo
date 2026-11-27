@@ -14,6 +14,8 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { WebSocket } from "ws";
 
 import { createPaseoDaemon, parseListenString, type PaseoDaemonConfig } from "./bootstrap.js";
+import { formatHostForHttpUrl } from "./listeners.js";
+import { resolveSecondaryLoopbackHost } from "./test-utils/secondary-loopback.js";
 import { BuiltinPluginLoader } from "./plugins/builtin/index.js";
 import { loadConfig } from "./config.js";
 import {
@@ -70,6 +72,7 @@ describe("paseo daemon bootstrap", () => {
   });
 
   test("switches Tailscale live and requires confirmation from the extra listener", async () => {
+    const secondaryHost = await resolveSecondaryLoopbackHost();
     let tailscaleAddress: string | null = null;
     const daemon = await createTestPaseoDaemon({
       relayEnabled: false,
@@ -79,7 +82,7 @@ describe("paseo daemon bootstrap", () => {
       }),
     });
     const local = new DaemonClient({ url: `ws://127.0.0.1:${daemon.port}/ws` });
-    const address = `127.0.0.2:${daemon.port}`;
+    const address = `${formatHostForHttpUrl(secondaryHost)}:${daemon.port}`;
     const remote = new DaemonClient({ url: `ws://${address}/ws` });
 
     try {
@@ -93,7 +96,7 @@ describe("paseo daemon bootstrap", () => {
       const initial = await local.getDaemonStatus();
       expect(initial.tailscale?.state).toBe("unavailable");
 
-      tailscaleAddress = "127.0.0.2";
+      tailscaleAddress = secondaryHost;
       expect((await local.getDaemonStatus()).tailscale?.state).toBe("off");
       expect(await local.setTailscaleEnabled(true)).toMatchObject({
         tailscale: { address, state: "on" },
@@ -191,15 +194,16 @@ describe("paseo daemon bootstrap", () => {
   );
 
   test("re-probes a waiting Tailscale listener immediately on getDaemonStatus", async () => {
-    const blocker = createNetServer().listen(0, "127.0.0.2");
+    const secondaryHost = await resolveSecondaryLoopbackHost();
+    const blocker = createNetServer().listen(0, secondaryHost);
     await once(blocker, "listening");
     const bound = blocker.address();
     if (!bound || typeof bound === "string") throw new Error("Expected TCP");
-    const address = `127.0.0.2:${bound.port}`;
+    const address = `${formatHostForHttpUrl(secondaryHost)}:${bound.port}`;
     const daemon = await createTestPaseoDaemon({
       relayEnabled: false,
       listenPort: bound.port,
-      getTailscaleNetwork: () => ({ addresses: ["127.0.0.2"], otherAddresses: new Set() }),
+      getTailscaleNetwork: () => ({ addresses: [secondaryHost], otherAddresses: new Set() }),
     });
     const client = new DaemonClient({ url: `ws://127.0.0.1:${daemon.port}/ws` });
 
@@ -229,7 +233,8 @@ describe("paseo daemon bootstrap", () => {
   });
 
   test("keeps Tailscale on its original port across a main port change", async () => {
-    const tailscaleIp = "127.0.0.2";
+    const tailscaleIp = await resolveSecondaryLoopbackHost();
+    const tailscaleUrlHost = formatHostForHttpUrl(tailscaleIp);
     const carrierNatIp = "100.127.255.254";
     const dependencies = {
       getTailscaleNetwork: () => ({
@@ -238,7 +243,7 @@ describe("paseo daemon bootstrap", () => {
       }),
     };
     const original = await createTestPaseoDaemon({ ...dependencies, cleanup: false });
-    const oldAddress = `${tailscaleIp}:${original.port}`;
+    const oldAddress = `${tailscaleUrlHost}:${original.port}`;
     const first = new DaemonClient({ url: `ws://127.0.0.1:${original.port}/ws` });
     const configPath = path.join(original.paseoHome, "config.json");
     const persist = (listen: string) =>
@@ -281,7 +286,7 @@ describe("paseo daemon bootstrap", () => {
       });
       expect(await readListen()).toBe(`${newMain},${oldAddress}`);
 
-      const anotherTailscale = `${tailscaleIp}:${newPort}`;
+      const anotherTailscale = `${tailscaleUrlHost}:${newPort}`;
       const carrierNat = `${carrierNatIp}:${original.port}`;
       await persist(`${newMain},${oldAddress},${carrierNat},${anotherTailscale}`);
       await local.reloadDaemonConfig();
@@ -311,9 +316,10 @@ describe("paseo daemon bootstrap", () => {
   });
 
   test("reload changes only the extra TCP listeners without replacing the main endpoint", async () => {
+    const secondaryHost = await resolveSecondaryLoopbackHost();
     const daemon = await createTestPaseoDaemon({ relayEnabled: false, hostnames: [] });
     const local = new DaemonClient({ url: `ws://127.0.0.1:${daemon.port}/ws` });
-    const address = `127.0.0.2:${daemon.port}`;
+    const address = `${formatHostForHttpUrl(secondaryHost)}:${daemon.port}`;
     const configPath = path.join(daemon.paseoHome, "config.json");
     try {
       await local.connect();
@@ -355,16 +361,18 @@ describe("paseo daemon bootstrap", () => {
   });
 
   test("switching Tailscale preserves unrelated live listeners and pending listen edits", async () => {
+    const secondaryHost = await resolveSecondaryLoopbackHost();
     const carrierNatIp = "100.127.255.254";
     const daemon = await createTestPaseoDaemon({
       relayEnabled: false,
       getTailscaleNetwork: () => ({
-        addresses: ["127.0.0.2"],
+        addresses: [secondaryHost],
         otherAddresses: new Set([carrierNatIp]),
       }),
     });
-    const tailscale = `127.0.0.2:${daemon.port}`;
-    const live = `127.0.0.3:${daemon.port}`;
+    const tailscale = `${formatHostForHttpUrl(secondaryHost)}:${daemon.port}`;
+    const livePort = await findFreePort();
+    const live = `127.0.0.1:${livePort}`;
     const pending = `127.0.0.4:${daemon.port}`;
     const carrierNat = `${carrierNatIp}:${daemon.port}`;
     const local = new DaemonClient({ url: `ws://127.0.0.1:${daemon.port}/ws` });

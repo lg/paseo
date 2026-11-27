@@ -109,3 +109,21 @@ vi.mock("expo-router", () => ({
     setParams: vi.fn(),
   })),
 }));
+
+vi.mock("expo-router/react-navigation", () => ({
+  NavigationContext: React.createContext(undefined),
+  NavigationRouteContext: React.createContext(undefined),
+  useFocusEffect: vi.fn(),
+  useIsFocused: vi.fn(() => true),
+  useNavigation: vi.fn(() => ({
+    addListener: vi.fn(() => () => {}),
+    getParent: vi.fn(() => null),
+    setOptions: vi.fn(),
+  })),
+  usePreventRemove: vi.fn(),
+}));
+
+vi.mock("expo-camera", () => ({
+  CameraView: () => null,
+  useCameraPermissions: vi.fn(() => [null, vi.fn(async () => ({ granted: false }))]),
+}));

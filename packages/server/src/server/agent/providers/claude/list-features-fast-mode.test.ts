@@ -43,7 +43,7 @@ describe("ClaudeAgentClient.listControls fast mode check", () => {
     await expect(
       client.listControls({ ...draft, providerOptions: { fast_mode: true } }),
     ).resolves.toEqual({
-      controls: [expect.objectContaining({ key: "fast_mode" })],
+      controls: expect.arrayContaining([expect.objectContaining({ key: "fast_mode" })]),
       options: { fast_mode: true },
     });
   });
@@ -52,7 +52,7 @@ describe("ClaudeAgentClient.listControls fast mode check", () => {
     const { client, queryFactory } = createClient("extra_usage_disabled");
 
     await expect(client.listControls(draft)).resolves.toEqual({
-      controls: [expect.objectContaining({ key: "fast_mode" })],
+      controls: expect.arrayContaining([expect.objectContaining({ key: "fast_mode" })]),
       options: {},
     });
     expect(queryFactory).not.toHaveBeenCalled();

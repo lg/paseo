@@ -2673,7 +2673,6 @@ function isRunning(pid: number): boolean {
 }
 
 async function readIfPresent(file: string): Promise<string> {
-  const { readFile } = await import("node:fs/promises");
   return readFile(file, "utf8").catch(() => "");
 }
 
@@ -2684,7 +2683,7 @@ describe("timed-out plugin catalogue refresh", () => {
     const catalogCwd = join(home, "catalog");
     const storage = new AgentStorage(join(home, "agents"), logger);
     const script = join(home, "agent.cjs");
-    const { mkdir, readFile, writeFile } = await import("node:fs/promises");
+    const { mkdir } = await import("node:fs/promises");
     await mkdir(catalogCwd);
     // The catalogue probe records its PID, never answers session/new, and ignores stdin EOF.
     await writeFile(

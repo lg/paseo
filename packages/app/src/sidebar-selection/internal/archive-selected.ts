@@ -13,26 +13,18 @@ import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { redirectIfArchivingActiveWorkspace } from "@/utils/sidebar-workspace-archive-redirect";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import {
-  archiveWorkspacesWithUndo,
-  hasUndoableWorkspaceArchive,
-  supportsWorkspaceArchiveUndo,
-  type UndoableWorkspaceArchiveClient,
-} from "@/workspace/archive-undo";
-import {
   archiveWorkspaceOptimistically,
+  type WorkspaceArchiveClient,
   type WorkspaceArchiveTarget,
 } from "@/workspace/workspace-archive";
 
-export interface BulkArchiveClient extends UndoableWorkspaceArchiveClient, CheckoutStatusClient {}
+export interface BulkArchiveClient extends WorkspaceArchiveClient, CheckoutStatusClient {}
 
 export interface BulkArchiveWorkspacesDeps {
   getClient: (serverId: string) => BulkArchiveClient | null;
-  supportsUndo: (serverId: string) => boolean;
   readWorktreeRisk: typeof readWorktreeArchiveRisk;
   confirmRiskyBulkArchive: typeof confirmRiskyBulkWorktreeArchive;
-  archiveWithUndo: typeof archiveWorkspacesWithUndo;
-  archiveWithoutUndo: typeof archiveWorkspaceOptimistically;
-  hasActiveUndo: () => boolean;
+  archiveWorkspace: typeof archiveWorkspaceOptimistically;
   purgeWorkspaceState: (workspace: WorkspaceArchiveTarget) => void;
   redirectActiveWorkspace: (workspace: WorkspaceArchiveTarget) => void;
 }
@@ -49,12 +41,9 @@ export function createDefaultBulkArchiveDeps(
 ): BulkArchiveWorkspacesDeps {
   return {
     getClient: (serverId) => getHostRuntimeStore().getClient(serverId),
-    supportsUndo: supportsWorkspaceArchiveUndo,
     readWorktreeRisk: readWorktreeArchiveRisk,
     confirmRiskyBulkArchive: confirmRiskyBulkWorktreeArchive,
-    archiveWithUndo: archiveWorkspacesWithUndo,
-    archiveWithoutUndo: archiveWorkspaceOptimistically,
-    hasActiveUndo: hasUndoableWorkspaceArchive,
+    archiveWorkspace: archiveWorkspaceOptimistically,
     purgeWorkspaceState: defaultPurgeWorkspaceState,
     redirectActiveWorkspace: (workspace) => {
       redirectIfArchivingActiveWorkspace({
@@ -82,11 +71,10 @@ interface ResolvedWorkspaceTarget {
 export async function archiveSelectedWorkspaces(input: {
   workspaces: readonly SidebarWorkspaceEntry[];
   toast: ToastApi;
-  fallbackErrorToast?: ToastApi;
   onArchiveStarted: () => void;
   deps: BulkArchiveWorkspacesDeps;
 }): Promise<boolean> {
-  const { workspaces, toast, fallbackErrorToast, onArchiveStarted, deps } = input;
+  const { workspaces, toast, onArchiveStarted, deps } = input;
   if (workspaces.length === 0) return false;
 
   const resolved: ResolvedWorkspaceTarget[] = [];
@@ -140,57 +128,21 @@ export async function archiveSelectedWorkspaces(input: {
 
   onArchiveStarted();
 
-  const undoable: ResolvedWorkspaceTarget[] = [];
-  const legacy: ResolvedWorkspaceTarget[] = [];
-  for (const item of resolved) {
-    if (deps.supportsUndo(item.entry.serverId)) {
-      undoable.push(item);
-    } else {
-      legacy.push(item);
-    }
-  }
-
   const failures: Array<{ error: unknown }> = [];
-  let showPartialFailure: (message: string) => boolean = () => false;
-
-  await Promise.all([
-    undoable.length > 0
-      ? (async () => {
-          const result = await deps.archiveWithUndo({
-            entries: undoable.map(({ entry, client }) => {
-              const workspace = { serverId: entry.serverId, workspaceId: entry.workspaceId };
-              return {
-                client,
-                workspace,
-                onArchiveCommitted: () => deps.purgeWorkspaceState(workspace),
-              };
-            }),
-            toast,
-          });
-          failures.push(...result.failures);
-          showPartialFailure = result.showPartialFailure;
-        })()
-      : Promise.resolve(),
-    // COMPAT(workspaceArchiveUndo): hosts before v0.15.3 cannot undo; remove after 2027-05-06.
-    ...legacy.map(async ({ entry, client }) => {
+  await Promise.all(
+    resolved.map(async ({ entry, client }) => {
       const workspace = { serverId: entry.serverId, workspaceId: entry.workspaceId };
       try {
-        await deps.archiveWithoutUndo({ client, workspace });
+        await deps.archiveWorkspace({ client, workspace });
         deps.purgeWorkspaceState(workspace);
       } catch (error) {
         failures.push({ error });
       }
     }),
-  ]);
+  );
 
   if (failures.length > 0) {
-    const errorMessage = formatArchiveFailureMessage(failures);
-    if (!showPartialFailure(errorMessage)) {
-      // If a newer batch now owns the sidebar Undo toast, surface this older failure on the
-      // app-level toast instead of displacing the active Undo window and purging its layouts.
-      const errorToast = deps.hasActiveUndo() ? (fallbackErrorToast ?? toast) : toast;
-      errorToast.error(errorMessage);
-    }
+    toast.error(formatArchiveFailureMessage(failures));
   }
 
   return failures.length === 0;

@@ -2023,7 +2023,6 @@ export class ACPAgentSession implements AgentSession, ACPClient {
   private readonly agentId?: string;
   private readonly launchEnv?: Record<string, string>;
   private readonly wrap?: AgentLaunchContext["wrap"];
-  private readonly harnessEnvironment: Record<string, string>;
   private readonly subscribers = new Set<(event: AgentStreamEvent) => void>();
   private readonly pendingPermissions = new Map<string, PendingPermission>();
   private pendingUserMessage: PendingUserMessage | null = null;
@@ -2094,10 +2093,6 @@ export class ACPAgentSession implements AgentSession, ACPClient {
     this.agentId = options.agentId;
     this.launchEnv = options.launchEnv;
     this.wrap = options.wrap;
-    this.harnessEnvironment = createProviderEnv({
-      runtimeSettings: options.runtimeSettings,
-      overlays: [options.launchEnv],
-    });
     this.initialHandle = options.handle;
     this.resumePurpose = options.resumePurpose ?? "interactive";
     this.config = { ...config, provider: options.provider };

@@ -56,6 +56,7 @@ function makeEntry(id: string): SidebarWorkspaceEntry {
     diffStat: null,
     prHint: null,
     pinnedAt: null,
+    snoozedUntil: null,
     background: false,
     labels: [],
     scripts: [],

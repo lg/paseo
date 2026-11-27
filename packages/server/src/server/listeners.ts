@@ -338,7 +338,7 @@ export function createDaemonListeners(options: {
         }
         if (!tailscale.ip) throw new Error("Tailscale is not running");
         if (parseSocketTarget(first)) throw new Error("The configured main listener is a socket");
-        const address = `${tailscale.ip}:${main.port}`;
+        const address = `${formatHostForHttpUrl(tailscale.ip)}:${main.port}`;
         const add = (addresses: string[]) =>
           addresses.some((entry) => formatListenTarget(parseExtra(entry)) === address)
             ? addresses

@@ -1130,7 +1130,7 @@ function RecentModelsSection({
   onEditProfile,
   onEditProfiles,
 }: {
-  rows: ProviderSelectionModelRow[];
+  rows: readonly ProviderSelectionModelRow[];
   serverId: string | null;
   selectedProvider: string;
   selectedModel: string;
@@ -1535,6 +1535,8 @@ function IndependentModelList({
         keyExtractor={getModelRowKey}
         onScrollToIndexFailed={reveal.onScrollToIndexFailed}
         onViewableItemsChanged={reveal.onViewableItemsChanged}
+        onContentSizeChange={reveal.onContentSizeChange}
+        onLayout={reveal.onLayout}
         viewabilityConfig={reveal.viewabilityConfig}
         style={styles.virtualizedModelList}
         keyboardShouldPersistTaps="handled"
@@ -1839,8 +1841,8 @@ function ModelBrowserBrowseView({
   rootBrowseContent?: React.ReactNode;
   scrolling: "sheet" | "independent";
   onSelect: (provider: string, modelId: string) => void;
-  profiledLookup: Map<string, AgentProfile[]>;
-  onCreateProfile?: (seed: AgentProfileSeed) => void;
+  profiledLookup: Map<string, AgentProfilePickerRowModel[]>;
+  onCreateProfile?: (seed: AgentProfileSeed) => Promise<AgentProfile | null> | void;
   onEditProfile?: (profileId: string) => void;
   onApplyProfile?: (profileId: string) => void;
   onEditProfiles?: () => void;

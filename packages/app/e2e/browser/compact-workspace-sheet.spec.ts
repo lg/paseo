@@ -179,6 +179,7 @@ test("compact opens files and subagents in a sheet, leaving the tabs for agents"
       await page.getByText(FILE_LINK, { exact: true }).click();
       const fileSheet = sheet(page, "linked.ts");
       await expect(fileSheet).toBeVisible();
+      await expectSheetAtSnap(page, "linked.ts");
       // Hold the autosave so the edit stays unsaved.
       gate.holdNextClientRequest("fs.file.write.request");
       await replaceSheetFileText(page, "linked.ts", "edited in the sheet");

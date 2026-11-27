@@ -33,6 +33,18 @@ import { daemonWsRoutePattern } from "../support/helpers/daemon-port";
 
 const APP_SETTINGS_KEY = "@paseo:app-settings";
 
+async function waitForElementAnimations(locator: Locator): Promise<void> {
+  await locator.evaluate(async (el) => {
+    for (const animation of el.getAnimations()) {
+      try {
+        await animation.finished;
+      } catch {
+        // Canceled animations still leave the element at its next settled position.
+      }
+    }
+  });
+}
+
 /** Set PASEO_QA_SCREENSHOT_DIR to keep QA screenshots of each state. */
 async function qaScreenshot(page: Page, name: string, area?: Locator) {
   const directory = process.env.PASEO_QA_SCREENSHOT_DIR;
@@ -255,6 +267,8 @@ export default function contribute(client) {
       });
 
       await test.step("scrolling navigation reaches its last row without moving workspaces", async () => {
+        // Wait for any sidebar-row-flip animation from plugin hydration to finish before sampling.
+        await waitForElementAnimations(workspace);
         const before = await boxOf(workspace);
         await visibleTestId(page, "sidebar-nav-scroll").hover();
         await page.mouse.wheel(0, 800);

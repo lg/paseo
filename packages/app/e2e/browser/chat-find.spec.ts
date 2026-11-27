@@ -429,9 +429,13 @@ async function openChatWithVirtualizedTallMessage(page: Page): Promise<MockAgent
     }
     await openAgentRoute(page, agent);
     await expect(
-      page.getByText(`Prompt number ${VIRTUALIZED_TURN_COUNT - 1}`, { exact: true }),
+      page
+        .getByTestId("agent-chat-scroll")
+        .getByText(`Prompt number ${VIRTUALIZED_TURN_COUNT - 1}`, { exact: true }),
     ).toBeVisible();
-    await expect(page.getByText("Prompt number 0", { exact: true })).toHaveCount(0);
+    await expect(
+      page.getByTestId("agent-chat-scroll").getByText("Prompt number 0", { exact: true }),
+    ).toHaveCount(0);
     return agent;
   } catch (error) {
     await agent.cleanup();

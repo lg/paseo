@@ -1025,8 +1025,11 @@ test.describe("Agent message submission", () => {
 
       await submitMessage(page, prompt);
       const submittedPrompt = page.getByTestId("user-message").filter({ hasText: prompt });
-      await expect(submittedPrompt).toHaveAttribute("aria-busy", "false", { timeout: 30_000 });
       await expectVisibleAgentSurfacesIdle(page);
+      // 205 assistant messages can scroll the prompt out of the virtualized window before it settles.
+      await userScrollsTimelineToHistoryStart(page);
+      await expect(submittedPrompt).toHaveCount(1);
+      await expect(submittedPrompt).toHaveAttribute("aria-busy", "false", { timeout: 30_000 });
       await page.reload();
 
       // The complete turn arrives on reload; scrolling mounts its oldest rows

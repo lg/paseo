@@ -52,7 +52,9 @@ export async function chooseAddProjectHost(page: Page, serverId: string): Promis
 export async function chooseAddProjectLocation(page: Page, location: string): Promise<void> {
   await page.getByTestId("add-project-flow-location").click();
   await page.getByPlaceholder("Search folders or enter a path").last().fill(location);
-  await page.getByText("Use this folder", { exact: true }).click();
+  // Long macOS tmpdir() paths can clip the inline "Use this folder" description to zero width,
+  // so click the option button containing it rather than the text node itself.
+  await page.getByRole("button").filter({ hasText: "Use this folder" }).click();
   await expect(page.getByTestId("add-project-flow-location")).toContainText(
     path.basename(location),
   );

@@ -290,9 +290,16 @@ describe("SidebarProjectLauncher", () => {
       serverId: "srv-2",
       label: "studio",
       color: "violet",
+      icon: "server",
       showLabel: false,
     });
-    hostBadges.set("srv-3", { serverId: "srv-3", label: "mini", color: "none", showLabel: true });
+    hostBadges.set("srv-3", {
+      serverId: "srv-3",
+      label: "mini",
+      color: "none",
+      icon: "server",
+      showLabel: true,
+    });
     const clawsOnTwoHosts = project({
       viewKey: "claws",
       projectName: "claws",

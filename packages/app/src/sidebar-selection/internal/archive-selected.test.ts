@@ -29,6 +29,7 @@ function makeEntry(
     diffStat: null,
     prHint: null,
     pinnedAt: null,
+    snoozedUntil: null,
     background: false,
     labels: [],
     scripts: [],
@@ -54,7 +55,6 @@ function createFakeToast(): { toast: ToastApi; errors: string[] } {
 function createFakeClient(): BulkArchiveClient {
   return {
     archiveWorkspace: async () => ({ error: null }),
-    undoWorkspaceArchive: async () => {},
     getCheckoutStatus: async () =>
       ({
         isGit: true,
@@ -65,25 +65,23 @@ function createFakeClient(): BulkArchiveClient {
 }
 
 describe("archiveSelectedWorkspaces", () => {
-  it("archives multiple workspaces with one undo batch and redirects active workspace first", async () => {
+  it("archives multiple workspaces and redirects active workspace first", async () => {
     const order: string[] = [];
     const client = createFakeClient();
     const { toast, errors } = createFakeToast();
     const confirmRiskyBulkArchive = vi.fn(async () => true);
+    const purgeWorkspaceState = vi.fn((workspace: { workspaceId: string }) => {
+      order.push(`purge:${workspace.workspaceId}`);
+    });
     const deps: BulkArchiveWorkspacesDeps = {
       getClient: () => client,
-      supportsUndo: () => true,
       readWorktreeRisk: async () => ({ isDirty: false, aheadOfOrigin: 0 }),
       confirmRiskyBulkArchive,
-      archiveWithUndo: async (input) => {
-        order.push(
-          `archive:${input.entries.map((entry) => entry.workspace.workspaceId).join(",")}`,
-        );
-        return { failures: [], showPartialFailure: () => false };
+      archiveWorkspace: async (input) => {
+        order.push(`archive:${input.workspace.workspaceId}`);
+        return "archived";
       },
-      archiveWithoutUndo: async () => "archived",
-      hasActiveUndo: () => false,
-      purgeWorkspaceState: vi.fn(),
+      purgeWorkspaceState,
       redirectActiveWorkspace: (workspace) => {
         order.push(`redirect:${workspace.workspaceId}`);
       },
@@ -98,7 +96,15 @@ describe("archiveSelectedWorkspaces", () => {
 
     expect(ok).toBe(true);
     expect(errors).toEqual([]);
-    expect(order).toEqual(["redirect:w1", "redirect:w2", "exit-selection", "archive:w1,w2"]);
+    expect(order).toEqual([
+      "redirect:w1",
+      "redirect:w2",
+      "exit-selection",
+      "archive:w1",
+      "archive:w2",
+      "purge:w1",
+      "purge:w2",
+    ]);
     expect(confirmRiskyBulkArchive).not.toHaveBeenCalled();
   });
 
@@ -106,10 +112,7 @@ describe("archiveSelectedWorkspaces", () => {
     const client = createFakeClient();
     const { toast, errors } = createFakeToast();
     const onArchiveStarted = vi.fn();
-    const archiveWithUndo = vi.fn(async () => ({
-      failures: [],
-      showPartialFailure: () => false,
-    }));
+    const archiveWorkspace = vi.fn(async () => "archived" as const);
     const confirmRiskyBulkArchive = vi.fn(async () => false);
 
     const ok = await archiveSelectedWorkspaces({
@@ -121,12 +124,9 @@ describe("archiveSelectedWorkspaces", () => {
       onArchiveStarted,
       deps: {
         getClient: () => client,
-        supportsUndo: () => true,
         readWorktreeRisk: async () => ({ isDirty: true, aheadOfOrigin: 1 }),
         confirmRiskyBulkArchive,
-        archiveWithUndo,
-        archiveWithoutUndo: async () => "archived",
-        hasActiveUndo: () => false,
+        archiveWorkspace,
         purgeWorkspaceState: vi.fn(),
         redirectActiveWorkspace: vi.fn(),
       },
@@ -146,7 +146,7 @@ describe("archiveSelectedWorkspaces", () => {
       ],
     });
     expect(onArchiveStarted).not.toHaveBeenCalled();
-    expect(archiveWithUndo).not.toHaveBeenCalled();
+    expect(archiveWorkspace).not.toHaveBeenCalled();
   });
 
   it("shows a disconnect error and aborts before archiving when any host is offline", async () => {
@@ -159,12 +159,9 @@ describe("archiveSelectedWorkspaces", () => {
       onArchiveStarted,
       deps: {
         getClient: () => null,
-        supportsUndo: () => true,
         readWorktreeRisk: vi.fn(),
         confirmRiskyBulkArchive: vi.fn(),
-        archiveWithUndo: vi.fn(),
-        archiveWithoutUndo: vi.fn(),
-        hasActiveUndo: () => false,
+        archiveWorkspace: vi.fn(),
         purgeWorkspaceState: vi.fn(),
         redirectActiveWorkspace: vi.fn(),
       },
@@ -185,18 +182,11 @@ describe("archiveSelectedWorkspaces", () => {
       onArchiveStarted: vi.fn(),
       deps: {
         getClient: () => client,
-        supportsUndo: () => true,
         readWorktreeRisk: vi.fn(),
         confirmRiskyBulkArchive: vi.fn(),
-        archiveWithUndo: async () => ({
-          failures: [
-            { workspace: { serverId: "srv", workspaceId: "w1" }, error: new Error("boom 1") },
-            { workspace: { serverId: "srv", workspaceId: "w2" }, error: new Error("boom 2") },
-          ],
-          showPartialFailure: () => false,
-        }),
-        archiveWithoutUndo: vi.fn(),
-        hasActiveUndo: () => false,
+        archiveWorkspace: async ({ workspace }) => {
+          throw new Error(`boom ${workspace.workspaceId}`);
+        },
         purgeWorkspaceState: vi.fn(),
         redirectActiveWorkspace: vi.fn(),
       },
@@ -206,10 +196,10 @@ describe("archiveSelectedWorkspaces", () => {
     expect(errors).toEqual(["Failed to archive 2 workspaces"]);
   });
 
-  it("keeps Undo open via showPartialFailure instead of replacing it with toast.error on partial failure", async () => {
+  it("reports the failure error message when one archive fails", async () => {
     const client = createFakeClient();
     const { toast, errors } = createFakeToast();
-    const partialErrors: string[] = [];
+    const purgeWorkspaceState = vi.fn();
 
     const ok = await archiveSelectedWorkspaces({
       workspaces: [makeEntry({ workspaceId: "w1" }), makeEntry({ workspaceId: "w2" })],
@@ -217,64 +207,22 @@ describe("archiveSelectedWorkspaces", () => {
       onArchiveStarted: vi.fn(),
       deps: {
         getClient: () => client,
-        supportsUndo: () => true,
         readWorktreeRisk: vi.fn(),
         confirmRiskyBulkArchive: vi.fn(),
-        archiveWithUndo: async () => ({
-          failures: [
-            { workspace: { serverId: "srv", workspaceId: "w2" }, error: new Error("Host offline") },
-          ],
-          showPartialFailure: (message) => {
-            partialErrors.push(message);
-            return true;
-          },
-        }),
-        archiveWithoutUndo: vi.fn(),
-        hasActiveUndo: () => false,
-        purgeWorkspaceState: vi.fn(),
+        archiveWorkspace: async ({ workspace }) => {
+          if (workspace.workspaceId === "w2") {
+            throw new Error("Host offline");
+          }
+          return "archived";
+        },
+        purgeWorkspaceState,
         redirectActiveWorkspace: vi.fn(),
       },
     });
 
     expect(ok).toBe(false);
-    expect(partialErrors).toEqual(["Host offline"]);
-    expect(errors).toEqual([]);
-  });
-
-  it("routes a late failure from a superseded batch to fallbackErrorToast so a newer batch keeps its Undo", async () => {
-    const client = createFakeClient();
-    const sidebar = createFakeToast();
-    const app = createFakeToast();
-
-    const ok = await archiveSelectedWorkspaces({
-      workspaces: [makeEntry({ workspaceId: "w1" })],
-      toast: sidebar.toast,
-      fallbackErrorToast: app.toast,
-      onArchiveStarted: vi.fn(),
-      deps: {
-        getClient: () => client,
-        supportsUndo: () => true,
-        readWorktreeRisk: vi.fn(),
-        confirmRiskyBulkArchive: vi.fn(),
-        archiveWithUndo: async () => ({
-          failures: [
-            {
-              workspace: { serverId: "srv", workspaceId: "w1" },
-              error: new Error("Host timed out"),
-            },
-          ],
-          // This batch's own undo window was closed when a newer batch superseded it.
-          showPartialFailure: () => false,
-        }),
-        archiveWithoutUndo: vi.fn(),
-        hasActiveUndo: () => true,
-        purgeWorkspaceState: vi.fn(),
-        redirectActiveWorkspace: vi.fn(),
-      },
-    });
-
-    expect(ok).toBe(false);
-    expect(sidebar.errors).toEqual([]);
-    expect(app.errors).toEqual(["Host timed out"]);
+    expect(errors).toEqual(["Host offline"]);
+    expect(purgeWorkspaceState).toHaveBeenCalledTimes(1);
+    expect(purgeWorkspaceState).toHaveBeenCalledWith({ serverId: "srv", workspaceId: "w1" });
   });
 });

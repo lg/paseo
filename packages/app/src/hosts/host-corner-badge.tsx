@@ -1,12 +1,10 @@
 import { type StyleProp, Text, View, type ViewStyle } from "react-native";
-import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { Server } from "lucide-react-native";
+import { StyleSheet } from "react-native-unistyles";
 import type { HostBadgeModel } from "@/hosts/appearance";
+import { HostIconGlyph } from "@/hosts/host-icon-glyph";
 import { identityColor } from "@/styles/identity-colors";
 import type { SurfaceBackdrop } from "@/styles/surface-backdrop";
 import type { Theme } from "@/styles/theme";
-
-const ThemedServer = withUnistyles(Server);
 
 const WHITE_TEXT = { color: "#ffffff" } as const;
 const backgroundColorMapping = (theme: Theme) => ({ color: theme.colors.background });
@@ -15,7 +13,7 @@ const whiteColorMapping = () => ({ color: "#ffffff" });
 /**
  * A host badge small enough to sit on a project icon's corner, for icons that would otherwise
  * look the same on two hosts. Follows the host's appearance like HostBadge: the host color fills
- * the circle, "name" shows the host's initial and "icon" shows a server glyph. The caller
+ * the circle, "name" shows the host's initial and "icon" shows the host's device glyph. The caller
  * positions it.
  */
 export function HostCornerBadge({
@@ -44,7 +42,8 @@ export function HostCornerBadge({
           {badge.label.charAt(0).toUpperCase()}
         </Text>
       ) : (
-        <ThemedServer
+        <HostIconGlyph
+          icon={badge.icon}
           size={Math.round(size * 0.64)}
           strokeWidth={2.5}
           uniProps={fill ? whiteColorMapping : backgroundColorMapping}
