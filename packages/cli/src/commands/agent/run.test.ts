@@ -3,9 +3,11 @@ import { DaemonConnectionError } from "@getpaseo/client/internal/daemon-client";
 import { resolveCallerAgentId as resolveRunCallerAgentId } from "../../utils/caller-agent.js";
 import {
   resolveExistingRunWorkspace,
+  runAgent,
   runRunCommand,
   waitsForFinish,
   type AgentRunOptions,
+  type RunCommandClient,
 } from "./run";
 
 const daemonTarget = { kind: "endpoint" as const, host: "example.test:12345" };
@@ -167,5 +169,182 @@ describe("runRunCommand option validation", () => {
       { newWorkspace: "worktree", worktreeMode: "container" },
       /Unsupported worktree mode/,
     );
+  });
+});
+
+describe("runAgent workspace rollback on agent create failure", () => {
+  const originalWorkspaceId = process.env.PASEO_WORKSPACE_ID;
+  const originalAgentId = process.env.PASEO_AGENT_ID;
+
+  beforeEach(() => {
+    delete process.env.PASEO_WORKSPACE_ID;
+    delete process.env.PASEO_AGENT_ID;
+  });
+
+  afterEach(() => {
+    if (originalWorkspaceId === undefined) {
+      delete process.env.PASEO_WORKSPACE_ID;
+    } else {
+      process.env.PASEO_WORKSPACE_ID = originalWorkspaceId;
+    }
+    if (originalAgentId === undefined) {
+      delete process.env.PASEO_AGENT_ID;
+    } else {
+      process.env.PASEO_AGENT_ID = originalAgentId;
+    }
+  });
+
+  function createStubRunClient(overrides: Partial<RunCommandClient> = {}) {
+    const client = {
+      fetchAgent: vi.fn(),
+      fetchWorkspaces: vi.fn().mockResolvedValue({
+        entries: [{ id: "wks-existing", workspaceDirectory: "/workspace/existing" }],
+        pageInfo: { nextCursor: null },
+      }),
+      createWorkspace: vi.fn().mockResolvedValue({
+        workspace: {
+          id: "wks-created",
+          name: "lgllm",
+          workspaceDirectory: "/workspace/lgllm",
+          gitRuntime: { currentBranch: "master" },
+        },
+        error: null,
+      }),
+      archiveWorkspace: vi.fn().mockResolvedValue({
+        workspaceId: "wks-created",
+        archivedAt: "2026-11-27T12:16:12.000Z",
+        error: null,
+      }),
+      createAgent: vi.fn().mockRejectedValue(new Error("Authentication required")),
+      sendMessage: vi.fn(),
+      waitForFinish: vi.fn(),
+      fetchAgentTimeline: vi.fn(),
+      close: vi.fn().mockResolvedValue(undefined),
+      ...overrides,
+    };
+    return client as unknown as RunCommandClient & typeof client;
+  }
+
+  it("archives a newly minted workspace when createAgent fails", async () => {
+    const client = createStubRunClient();
+
+    await expect(
+      runAgent(
+        "do something",
+        { provider: "antigravity", cwd: "/workspace/lgllm", daemonTarget },
+        async () => client,
+      ),
+    ).rejects.toMatchObject({
+      code: "AGENT_CREATE_FAILED",
+      message: "Failed to create agent: Authentication required",
+    });
+
+    expect(client.createWorkspace).toHaveBeenCalledTimes(1);
+    expect(client.archiveWorkspace).toHaveBeenCalledWith("wks-created");
+    expect(client.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("archives a newly minted workspace when createAgent fails with --output-schema", async () => {
+    const client = createStubRunClient();
+
+    await expect(
+      runAgent(
+        "do something",
+        {
+          provider: "antigravity",
+          cwd: "/workspace/lgllm",
+          outputSchema: JSON.stringify({
+            type: "object",
+            properties: { ok: { type: "boolean" } },
+            required: ["ok"],
+          }),
+          daemonTarget,
+        },
+        async () => client,
+      ),
+    ).rejects.toMatchObject({
+      code: "AGENT_CREATE_FAILED",
+      message: "Failed to create agent: Authentication required",
+    });
+
+    expect(client.archiveWorkspace).toHaveBeenCalledWith("wks-created");
+    expect(client.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not archive an existing --workspace when createAgent fails", async () => {
+    const client = createStubRunClient();
+
+    await expect(
+      runAgent(
+        "do something",
+        { provider: "antigravity", workspace: "wks-existing", daemonTarget },
+        async () => client,
+      ),
+    ).rejects.toMatchObject({
+      code: "AGENT_CREATE_FAILED",
+    });
+
+    expect(client.createWorkspace).not.toHaveBeenCalled();
+    expect(client.archiveWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("does not archive an existing PASEO_WORKSPACE_ID when createAgent fails", async () => {
+    process.env.PASEO_WORKSPACE_ID = "wks-existing";
+    const client = createStubRunClient();
+
+    await expect(
+      runAgent("do something", { provider: "antigravity", daemonTarget }, async () => client),
+    ).rejects.toMatchObject({
+      code: "AGENT_CREATE_FAILED",
+    });
+
+    expect(client.createWorkspace).not.toHaveBeenCalled();
+    expect(client.archiveWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("does not archive a newly minted workspace when createAgent succeeds and waitForFinish fails", async () => {
+    const client = createStubRunClient({
+      createAgent: vi.fn().mockResolvedValue({
+        id: "agent-1",
+        provider: "antigravity",
+        cwd: "/workspace/lgllm",
+        title: null,
+        status: "running",
+      }),
+      waitForFinish: vi.fn().mockRejectedValue(new Error("Connection lost")),
+    });
+
+    await expect(
+      runAgent(
+        "do something",
+        { provider: "antigravity", cwd: "/workspace/lgllm", daemonTarget },
+        async () => client,
+      ),
+    ).rejects.toMatchObject({
+      code: "AGENT_CREATE_FAILED",
+      message: "Failed to create agent: Connection lost",
+    });
+
+    expect(client.archiveWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("preserves the original createAgent error if archiving the workspace fails", async () => {
+    const client = createStubRunClient({
+      archiveWorkspace: vi.fn().mockRejectedValue(new Error("Socket closed")),
+    });
+
+    await expect(
+      runAgent(
+        "do something",
+        { provider: "antigravity", cwd: "/workspace/lgllm", daemonTarget },
+        async () => client,
+      ),
+    ).rejects.toMatchObject({
+      code: "AGENT_CREATE_FAILED",
+      message: "Failed to create agent: Authentication required",
+    });
+
+    expect(client.archiveWorkspace).toHaveBeenCalledWith("wks-created");
+    expect(client.close).toHaveBeenCalledTimes(1);
   });
 });

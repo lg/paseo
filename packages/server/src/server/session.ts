@@ -5280,6 +5280,7 @@ export class Session {
     );
 
     let createdWorktreeForCleanup: CreatePaseoWorktreeWorkflowResult | null = null;
+    let createdDirectoryWorkspaceId: string | null = null;
     let createdAgentId: string | null = null;
     try {
       const requestedCwd = resolve(config.cwd);
@@ -5311,6 +5312,9 @@ export class Session {
         createdWorktree,
         workspacePromptTitle,
       });
+      if (resolvedIntent.createdDirectoryWorkspace) {
+        createdDirectoryWorkspaceId = resolvedIntent.intent.workspaceId;
+      }
       const resolvedCwd = resolve(resolvedIntent.config.cwd);
       if (!(await this.filesystem.isDirectory(resolvedCwd))) {
         throw new Error(`Working directory does not exist or is not a directory: ${resolvedCwd}`);
@@ -5380,6 +5384,14 @@ export class Session {
         createdWorktree: createdWorktreeForCleanup,
         createdAgentId,
       });
+      if (createdDirectoryWorkspaceId && !createdAgentId) {
+        await this.archiveWorkspaceRecord(createdDirectoryWorkspaceId).catch((archiveError) => {
+          this.sessionLogger.warn(
+            { err: archiveError, workspaceId: createdDirectoryWorkspaceId },
+            "Failed to clean up local workspace after create_agent_request failed",
+          );
+        });
+      }
       throw error;
     }
   }
