@@ -46,32 +46,52 @@ export function HostIconGlyph({
   icon = DEFAULT_HOST_ICON,
   color = "none",
   size = 16,
+  strokeWidth,
   style,
+  uniProps: uniPropsOverride,
 }: {
   icon?: HostIcon;
   color?: HostColor;
   size?: number;
+  strokeWidth?: number;
   style?: StyleProp<ViewStyle>;
+  uniProps?: (theme: Theme) => { color: string };
 }): ReactElement {
-  const uniProps = HOST_ICON_MAPPINGS[color];
+  const uniProps = uniPropsOverride ?? HOST_ICON_MAPPINGS[color];
   switch (icon) {
     case "laptop":
-      return <ThemedLaptop size={size} style={style} uniProps={uniProps} />;
+      return (
+        <ThemedLaptop size={size} strokeWidth={strokeWidth} style={style} uniProps={uniProps} />
+      );
     case "desktop":
-      return <ThemedMonitor size={size} style={style} uniProps={uniProps} />;
+      return (
+        <ThemedMonitor size={size} strokeWidth={strokeWidth} style={style} uniProps={uniProps} />
+      );
     case "mini":
-      return <ThemedComputer size={size} style={style} uniProps={uniProps} />;
+      return (
+        <ThemedComputer size={size} strokeWidth={strokeWidth} style={style} uniProps={uniProps} />
+      );
     case "workstation":
-      return <ThemedPcCase size={size} style={style} uniProps={uniProps} />;
+      return (
+        <ThemedPcCase size={size} strokeWidth={strokeWidth} style={style} uniProps={uniProps} />
+      );
     case "cloud":
-      return <ThemedCloud size={size} style={style} uniProps={uniProps} />;
+      return (
+        <ThemedCloud size={size} strokeWidth={strokeWidth} style={style} uniProps={uniProps} />
+      );
     case "container":
-      return <ThemedContainer size={size} style={style} uniProps={uniProps} />;
+      return (
+        <ThemedContainer size={size} strokeWidth={strokeWidth} style={style} uniProps={uniProps} />
+      );
     case "board":
-      return <ThemedCpu size={size} style={style} uniProps={uniProps} />;
+      return <ThemedCpu size={size} strokeWidth={strokeWidth} style={style} uniProps={uniProps} />;
     case "terminal":
-      return <ThemedTerminal size={size} style={style} uniProps={uniProps} />;
+      return (
+        <ThemedTerminal size={size} strokeWidth={strokeWidth} style={style} uniProps={uniProps} />
+      );
     case "server":
-      return <ThemedServer size={size} style={style} uniProps={uniProps} />;
+      return (
+        <ThemedServer size={size} strokeWidth={strokeWidth} style={style} uniProps={uniProps} />
+      );
   }
 }

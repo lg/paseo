@@ -3,7 +3,6 @@ import { expect, test } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import { getServerId } from "../support/helpers/server-id";
 import { seedWorkspace } from "../support/helpers/seed-client";
-import { selectSidebarStatusGrouping } from "../support/helpers/sidebar";
 import { waitForSidebarHydration } from "../support/helpers/workspace-ui";
 
 // Cmd on macOS, Ctrl on Windows and Linux: the platform primary modifier the app binds as `mod`.
@@ -102,20 +101,10 @@ test.describe("sidebar workspace selection clicks", () => {
     seeded = null;
   });
 
-  test("Cmd/Ctrl+click and Shift+click select like Finder in project grouping", async ({
-    page,
-  }) => {
-    seeded = await seedProjectWithWorkspaces(4);
-    await gotoAppShell(page);
-    await waitForSidebarHydration(page);
-    await exerciseClickMatrix(page, await rowsInSidebarOrder(page, seeded.workspaceIds));
-  });
-
   test("Cmd/Ctrl+click and Shift+click select like Finder in status grouping", async ({ page }) => {
     seeded = await seedProjectWithWorkspaces(4);
     await gotoAppShell(page);
     await waitForSidebarHydration(page);
-    await selectSidebarStatusGrouping(page);
     await exerciseClickMatrix(page, await rowsInSidebarOrder(page, seeded.workspaceIds));
   });
 });

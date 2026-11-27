@@ -3761,7 +3761,9 @@ function extractSocketRequestMetadata(request: unknown): SocketRequestMetadata {
   return {
     ...(typeof record.socket?.localAddress === "string" &&
     typeof record.socket.localPort === "number"
-      ? { localEndpoint: `${record.socket.localAddress}:${record.socket.localPort}` }
+      ? {
+          localEndpoint: `${record.socket.localAddress.includes(":") && !record.socket.localAddress.startsWith("[") ? `[${record.socket.localAddress}]` : record.socket.localAddress}:${record.socket.localPort}`,
+        }
       : {}),
     ...(host ? { host } : {}),
     ...(origin ? { origin } : {}),

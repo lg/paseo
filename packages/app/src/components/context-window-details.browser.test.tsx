@@ -32,13 +32,10 @@ function renderDetails(sessionMetrics: AgentMetric[]): void {
     root.render(
       <QueryClientProvider client={new QueryClient()}>
         <ContextWindowDetails
-          serverId="server"
-          agentId="agent"
           context={CONTEXT}
           sessionCost="$1.20"
           sessionMetrics={sessionMetrics}
           showTitle
-          refreshable={false}
         />
       </QueryClientProvider>,
     ),

@@ -49,7 +49,7 @@ export async function runWorkspaceArchiveAttempt(input: {
   }
 }
 
-interface WorkspaceArchiveClient {
+export interface WorkspaceArchiveClient {
   archiveWorkspace: (workspaceId: string) => Promise<{ error: string | null; canceled?: boolean }>;
 }
 

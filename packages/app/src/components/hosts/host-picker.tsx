@@ -11,11 +11,7 @@ import { Text, View } from "react-native";
 import { Check, Plus, Server } from "lucide-react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { HostStatusDot } from "@/components/host-status-dot";
-import {
-  Combobox,
-  type ComboboxOption,
-  type ComboboxProps,
-} from "@/components/ui/combobox";
+import { Combobox, type ComboboxOption, type ComboboxProps } from "@/components/ui/combobox";
 import { PressHighlight } from "@/components/ui/press-highlight";
 import { useLocalDaemonServerId } from "@/hooks/use-is-local-daemon";
 import { defaultHostAppearance, resolveHostIcon, type HostAppearance } from "@/hosts/appearance";

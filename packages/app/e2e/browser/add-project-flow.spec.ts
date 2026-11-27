@@ -200,7 +200,7 @@ test.describe("Add project sheet", () => {
       });
       await openAddProjectFlow(page);
       await chooseAddProjectHost(page, droppingHost.serverId);
-      await addProjectFlowInput(page).fill(homedir());
+      await addProjectFlowInput(page).fill(e2eUserHome());
 
       await droppingHost.close();
       await expect(page.getByTestId("add-project-flow-error")).toHaveText(
@@ -208,7 +208,7 @@ test.describe("Add project sheet", () => {
         { timeout: 30_000 },
       );
       await expect(addProjectFlowHostTrigger(page)).toContainText("Dropping Host");
-      await expect(addProjectFlowInput(page)).toHaveValue(homedir());
+      await expect(addProjectFlowInput(page)).toHaveValue(e2eUserHome());
       await expect(addProjectFlowSubmit(page)).toBeDisabled();
     } finally {
       await droppingHost.close();
@@ -282,7 +282,7 @@ test.describe("Add project sheet", () => {
   test("Enter on a focused result adds that folder, not the one picked before", async ({
     page,
   }) => {
-    const parentDirectory = await mkdtemp(path.join(homedir(), "paseo-e2e-focus-"));
+    const parentDirectory = await mkdtemp(path.join(e2eUserHome(), "paseo-e2e-focus-"));
     const firstPath = path.join(parentDirectory, "focus-probe-a");
     const secondPath = path.join(parentDirectory, "focus-probe-b");
     let projectId: string | null = null;
@@ -314,7 +314,7 @@ test.describe("Add project sheet", () => {
   test("Enter while a new search runs does not open a row from the previous search", async ({
     page,
   }) => {
-    const parentDirectory = await mkdtemp(path.join(homedir(), "paseo-e2e-stale-"));
+    const parentDirectory = await mkdtemp(path.join(e2eUserHome(), "paseo-e2e-stale-"));
     try {
       await mkdir(path.join(parentDirectory, "stale-probe-a"));
       await gotoAppShell(page);
@@ -367,7 +367,7 @@ test.describe("Add project sheet", () => {
   test("a row picked during a search is not replaced by the answer's first row", async ({
     page,
   }) => {
-    const parentDirectory = await mkdtemp(path.join(homedir(), "paseo-e2e-dropped-pick-"));
+    const parentDirectory = await mkdtemp(path.join(e2eUserHome(), "paseo-e2e-dropped-pick-"));
     try {
       await Promise.all([
         mkdir(path.join(parentDirectory, "previous-probe")),
@@ -394,7 +394,7 @@ test.describe("Add project sheet", () => {
   });
 
   test("Enter in Location while a new search runs keeps the current location", async ({ page }) => {
-    const parentDirectory = await mkdtemp(path.join(homedir(), "paseo-e2e-stale-location-"));
+    const parentDirectory = await mkdtemp(path.join(e2eUserHome(), "paseo-e2e-stale-location-"));
     try {
       await mkdir(path.join(parentDirectory, "stale-probe-a"));
       await gotoAppShell(page);

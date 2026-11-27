@@ -474,6 +474,7 @@ describe("SidebarArchivedWorkspaces host badge", () => {
       serverId: "server-2",
       label: "claws-5",
       color: "none",
+      icon: "server",
       showLabel: true,
     });
     const remote: ArchivedWorkspace = {
@@ -515,6 +516,7 @@ describe("SidebarArchivedWorkspaces host badge", () => {
       serverId: "server-1",
       label: "laptop",
       color: "none",
+      icon: "server",
       showLabel: true,
     });
     render();

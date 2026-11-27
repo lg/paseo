@@ -198,7 +198,11 @@ export function SidebarWorkspaceMenuItems({
   const groups = [
     Boolean(onArchive || onSnooze || onRename),
     Boolean(
-      onMarkAsRead || onMarkAsUnread || onTogglePin || onSelectWorkspace || (serverId && workspaceId),
+      onMarkAsRead ||
+      onMarkAsUnread ||
+      onTogglePin ||
+      onSelectWorkspace ||
+      (serverId && workspaceId),
     ),
     Boolean(onCopyBranchName || onCopyPath || openInFileManagerPath),
   ];

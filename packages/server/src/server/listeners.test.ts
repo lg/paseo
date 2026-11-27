@@ -6,9 +6,11 @@ import type { NetworkInterfaceInfo } from "node:os";
 import {
   createDaemonListeners,
   createExtraListeners,
+  formatHostForHttpUrl,
   inspectTailscaleNetwork,
   splitListen,
 } from "./listeners.js";
+import { resolveSecondaryLoopbackHost } from "./test-utils/secondary-loopback.js";
 
 test.each([
   "/tmp/paseo,qa.sock",
@@ -20,11 +22,12 @@ test.each([
 });
 
 test("retries an occupied extra listener and serves the original HTTP handler", async () => {
-  const blocker = createTcpServer().listen(0, "127.0.0.2");
+  const host = await resolveSecondaryLoopbackHost();
+  const blocker = createTcpServer().listen(0, host);
   await once(blocker, "listening");
   const address = blocker.address();
   if (!address || typeof address === "string") throw new Error("Expected TCP");
-  const extra = `127.0.0.2:${address.port}`;
+  const extra = `${formatHostForHttpUrl(host)}:${address.port}`;
   const http = createServer((_req, res) => res.end("shared"));
   const listeners = createExtraListeners(http, 25);
   try {
@@ -174,11 +177,12 @@ test("does not count an extra listener on a non-Tailscale interface in the share
 });
 
 test("re-probes a waiting Tailscale listener immediately on refreshStatus", async () => {
-  const blocker = createTcpServer().listen(0, "127.0.0.2");
+  const host = await resolveSecondaryLoopbackHost();
+  const blocker = createTcpServer().listen(0, host);
   await once(blocker, "listening");
   const bound = blocker.address();
   if (!bound || typeof bound === "string") throw new Error("Expected TCP");
-  const address = `127.0.0.2:${bound.port}`;
+  const address = `${formatHostForHttpUrl(host)}:${bound.port}`;
   const listen = `127.0.0.1:${bound.port},${address}`;
   const http = createServer((_req, res) => res.end("ok"));
   const listeners = createDaemonListeners({
@@ -188,21 +192,21 @@ test("re-probes a waiting Tailscale listener immediately on refreshStatus", asyn
     retryMs: 60_000,
     getMain: () => ({ type: "tcp", host: "127.0.0.1", port: bound.port }),
     getTailscaleNetwork: () => ({
-      addresses: ["127.0.0.2"],
+      addresses: [host],
       otherAddresses: new Set(),
     }),
   });
   try {
     await listeners.apply(listen);
     expect(listeners.status()).toMatchObject({
-      tailscale: { ip: "127.0.0.2", address, state: "waiting" },
+      tailscale: { ip: host, address, state: "waiting" },
       extraListeners: [{ address, state: "waiting" }],
     });
 
     await new Promise<void>((resolve) => blocker.close(() => resolve()));
 
     expect(await listeners.refreshStatus()).toMatchObject({
-      tailscale: { ip: "127.0.0.2", address, state: "on" },
+      tailscale: { ip: host, address, state: "on" },
       extraListeners: [{ address, state: "listening" }],
     });
     expect(await (await fetch(`http://${address}`)).text()).toBe("ok");

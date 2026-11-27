@@ -971,19 +971,19 @@ export class MockLoadTestAgentSession implements AgentSession {
     this.modeId = options.config.modeId ?? MOCK_LOAD_TEST_MODE_ID;
     this.modelId = options.config.model ?? MOCK_LOAD_TEST_DEFAULT_MODEL_ID;
     this.history = resolveModelProfile(this.modelId).keepsHistory ? retainedHistory(this.id) : [];
+    const providerOptions = options.config.providerOptions;
     this.assistantResponse =
-      typeof options.config.providerOptions?.mockAssistantResponse === "string"
-        ? options.config.providerOptions.mockAssistantResponse
+      typeof providerOptions?.mockAssistantResponse === "string"
+        ? providerOptions.mockAssistantResponse
         : null;
     this.assistantResponses = getConfiguredAssistantResponses(
-      options.config.providerOptions?.mockAssistantResponses,
+      providerOptions?.mockAssistantResponses,
     );
     this.streamingAssistantResponse =
-      typeof options.config.providerOptions?.mockStreamingAssistantResponse === "string"
-        ? options.config.providerOptions.mockStreamingAssistantResponse
+      typeof providerOptions?.mockStreamingAssistantResponse === "string"
+        ? providerOptions.mockStreamingAssistantResponse
         : null;
-    const requestedStreamingInterval =
-      options.config.providerOptions?.mockStreamingAssistantIntervalMs;
+    const requestedStreamingInterval = providerOptions?.mockStreamingAssistantIntervalMs;
     this.streamingAssistantIntervalMs =
       typeof requestedStreamingInterval === "number" &&
       Number.isFinite(requestedStreamingInterval) &&
@@ -991,18 +991,12 @@ export class MockLoadTestAgentSession implements AgentSession {
         ? Math.min(requestedStreamingInterval, 1_000)
         : MOCK_LOAD_TEST_INTERVAL_MS;
     this.rewindError =
-      typeof options.config.providerOptions?.mockRewindError === "string"
-        ? options.config.providerOptions.mockRewindError
-        : null;
-    const requestedPromptRejections = options.config.providerOptions?.mockPromptRejections;
-    this.remainingPromptRejections =
-      typeof requestedPromptRejections === "number" &&
-      Number.isSafeInteger(requestedPromptRejections) &&
-      requestedPromptRejections > 0
-        ? requestedPromptRejections
-        : 0;
+      typeof providerOptions?.mockRewindError === "string" ? providerOptions.mockRewindError : null;
+    this.remainingPromptRejections = getPositiveFeatureInteger(
+      providerOptions?.mockPromptRejections,
+    );
     this.remainingSteerFailures = getPositiveFeatureInteger(
-      options.config.providerOptions?.mockSteerAmbiguousFailures,
+      providerOptions?.mockSteerAmbiguousFailures,
     );
   }
 

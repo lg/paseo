@@ -5903,6 +5903,8 @@ describe("archive_agent MCP tool", () => {
         emitWorkspaceUpdatesForWorkspaceIds: async () => {},
         markWorkspaceArchiving: () => {},
         clearWorkspaceArchiving: () => {},
+        assertWorkspaceAutomationAllowed: async () => {},
+        isCheckoutUntrusted: async () => false,
         logger,
       });
       await registeredTool(server, "archive_agent").handler({ agentId: agent.id });
@@ -8828,6 +8830,8 @@ describe("workspace handoff and project creation MCP tools", () => {
         emitWorkspaceUpdatesForWorkspaceIds,
         markWorkspaceArchiving,
         clearWorkspaceArchiving,
+        assertWorkspaceAutomationAllowed: async () => {},
+        isCheckoutUntrusted: async () => false,
         logger,
       });
       mcp = await connectInMemoryMcpClient(server);
@@ -8902,6 +8906,8 @@ describe("workspace handoff and project creation MCP tools", () => {
         emitWorkspaceUpdatesForWorkspaceIds: vi.fn(async () => {}),
         markWorkspaceArchiving: vi.fn(),
         clearWorkspaceArchiving: vi.fn(),
+        assertWorkspaceAutomationAllowed: async () => {},
+        isCheckoutUntrusted: async () => false,
         logger,
       });
       mcp = await connectInMemoryMcpClient(server);
