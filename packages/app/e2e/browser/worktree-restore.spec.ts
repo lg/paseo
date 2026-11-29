@@ -192,7 +192,7 @@ test.describe("Worktree restore", () => {
     try {
       await page.getByTestId("workspace-recovery-action").click();
 
-      await expect(page.getByText("Restoring workspace", { exact: true })).toBeVisible();
+      await expect(page.getByTestId("workspace-recovery-action")).toHaveText("Restoring...");
       await expect
         .poll(() => existsSync(worktree.workspaceDirectory), { timeout: 30_000 })
         .toBe(true);
@@ -316,9 +316,7 @@ test.describe("Worktree restore", () => {
 
     await page.goto(buildHostAgentDetailRoute(getServerId(), agent.id, agent.workspaceId));
     await expect(page.getByTestId("workspace-recovery-action")).toBeVisible();
-    await expect(
-      page.getByText("Restore Sample workspace to return to its agents.", { exact: true }),
-    ).toBeVisible();
+    await expect(page.getByTestId("workspace-recovery-action")).toHaveText("Restore");
     await captureBranchlessRestoreStep(page, "01-restore-workspace.png");
 
     await page.getByRole("button", { name: "Restore", exact: true }).click();

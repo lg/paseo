@@ -208,7 +208,6 @@ export function ArchivedWorkspaceCallout({
   const copy = describeWorkspaceRecovery(state.recovery, t);
   return (
     <CalloutFrame
-      text={isRestoring ? t("workspace.route.recovery.restoringTitle") : copy.description}
       actionLabel={isRestoring ? t("workspace.route.recovery.restoringAction") : copy.actionLabel}
       onAction={handleRestore}
       actionDisabled={!isConnected || isRestoring}
@@ -228,7 +227,7 @@ function CalloutFrame({
   error,
   errorTestID,
 }: {
-  text: string;
+  text?: string;
   actionLabel?: string;
   onAction?: () => void;
   actionDisabled?: boolean;
@@ -242,7 +241,7 @@ function CalloutFrame({
         <View style={styles.inputAreaContent}>
           <View style={styles.calloutStack}>
             <View style={styles.callout}>
-              <Text style={styles.calloutText}>{text}</Text>
+              {text ? <Text style={styles.calloutText}>{text}</Text> : null}
               {actionLabel && onAction ? (
                 <Button
                   variant="secondary"
