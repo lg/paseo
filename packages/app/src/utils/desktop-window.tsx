@@ -11,15 +11,27 @@ import {
   getDesktopWindowControlsPresentation,
   getDesktopWindowControlsWidth,
 } from "@/desktop/window-chrome-presentation";
-import { isNative } from "@/constants/platform";
+import { isNative, isWeb } from "@/constants/platform";
 import { useTopBand, type TopBand } from "@/window-layout";
 
 export type WindowChromeCorners = "none" | "top-left" | "top-right" | "both";
 type WindowChromeSafeAreaPlacement = "inline" | "below";
 
-interface WindowChromeCornerObstruction {
+export interface WindowChromeCornerObstruction {
   width: number;
   height: number;
+}
+
+export interface WindowControlsOverlayRect {
+  readonly x: number;
+  readonly height: number;
+}
+
+export interface WindowControlsOverlayLike {
+  readonly visible: boolean;
+  getTitlebarAreaRect(): WindowControlsOverlayRect;
+  addEventListener(type: "geometrychange", listener: () => void): void;
+  removeEventListener(type: "geometrychange", listener: () => void): void;
 }
 
 interface WindowChromeObstruction {
@@ -106,11 +118,63 @@ export function removeWindowChromeCorner(
   return corner === "top-left" ? "top-right" : "top-left";
 }
 
+function isWindowControlsOverlay(value: unknown): value is WindowControlsOverlayLike {
+  if (typeof value !== "object" || value === null) return false;
+  if (!("visible" in value) || typeof value.visible !== "boolean") return false;
+  if (!("getTitlebarAreaRect" in value) || typeof value.getTitlebarAreaRect !== "function") {
+    return false;
+  }
+  if (!("addEventListener" in value) || typeof value.addEventListener !== "function") {
+    return false;
+  }
+  if (!("removeEventListener" in value) || typeof value.removeEventListener !== "function") {
+    return false;
+  }
+  return true;
+}
+
+function getWindowControlsOverlay(): WindowControlsOverlayLike | null {
+  if (!isWeb || typeof navigator === "undefined" || !("windowControlsOverlay" in navigator)) {
+    return null;
+  }
+  return isWindowControlsOverlay(navigator.windowControlsOverlay)
+    ? navigator.windowControlsOverlay
+    : null;
+}
+
+/**
+ * Reads Electron's macOS titlebar-area inset in CSS pixels. AppKit computes the traffic light
+ * span for the active macOS version and Electron scales it by the current page zoom factor.
+ */
+export function readWindowControlsOverlayObstruction(
+  overlay: WindowControlsOverlayLike | null,
+): WindowChromeCornerObstruction | null {
+  if (!overlay || !overlay.visible) return null;
+  const rect = overlay.getTitlebarAreaRect();
+  if (!Number.isFinite(rect.x) || rect.x <= 0) return null;
+  const width = Math.ceil(rect.x);
+  const height =
+    Number.isFinite(rect.height) && rect.height > 0
+      ? Math.max(DESKTOP_TRAFFIC_LIGHT_HEIGHT, Math.ceil(rect.height))
+      : DESKTOP_TRAFFIC_LIGHT_HEIGHT;
+  return { width, height };
+}
+
+function sameCornerObstruction(
+  a: WindowChromeCornerObstruction | null,
+  b: WindowChromeCornerObstruction | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.width === b.width && a.height === b.height;
+}
+
 /** Desktop window controls, or the system region a native top band gives way to. */
 export function resolveWindowChromeObstruction(input: {
   mode: DesktopWindowChromeMode | null;
   isFullscreen: boolean;
   topBand: TopBand | null;
+  macTitlebarObstruction?: WindowChromeCornerObstruction | null;
 }): WindowChromeObstruction {
   if (input.topBand?.trailingObstruction) {
     return { topLeft: null, topRight: input.topBand.trailingObstruction };
@@ -118,7 +182,10 @@ export function resolveWindowChromeObstruction(input: {
   if (!input.mode || input.isFullscreen) return EMPTY_OBSTRUCTION;
   if (input.mode === "native-mac") {
     return {
-      topLeft: { width: DESKTOP_TRAFFIC_LIGHT_WIDTH, height: DESKTOP_TRAFFIC_LIGHT_HEIGHT },
+      topLeft: input.macTitlebarObstruction ?? {
+        width: DESKTOP_TRAFFIC_LIGHT_WIDTH,
+        height: DESKTOP_TRAFFIC_LIGHT_HEIGHT,
+      },
       topRight: null,
     };
   }
@@ -150,6 +217,24 @@ export function resolveWindowChromeSafeArea(input: {
 export function WindowChromeProvider({ children }: { children: ReactNode }) {
   const [isElectronReady, setIsElectronReady] = useState(getIsElectronRuntime);
   const [windowState, setWindowState] = useState({ isFullscreen: false, isMaximized: false });
+  const [macTitlebarObstruction, setMacTitlebarObstruction] =
+    useState<WindowChromeCornerObstruction | null>(() =>
+      readWindowControlsOverlayObstruction(getWindowControlsOverlay()),
+    );
+
+  useEffect(() => {
+    const overlay = getWindowControlsOverlay();
+    if (!overlay) return;
+    const sync = () => {
+      const next = readWindowControlsOverlayObstruction(overlay);
+      setMacTitlebarObstruction((prev) => (sameCornerObstruction(prev, next) ? prev : next));
+    };
+    sync();
+    overlay.addEventListener("geometrychange", sync);
+    return () => {
+      overlay.removeEventListener("geometrychange", sync);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -230,8 +315,9 @@ export function WindowChromeProvider({ children }: { children: ReactNode }) {
         mode: isElectronReady ? getDesktopWindowChromeMode() : null,
         isFullscreen: windowState.isFullscreen,
         topBand,
+        macTitlebarObstruction,
       }),
-    [isElectronReady, windowState.isFullscreen, topBand],
+    [isElectronReady, windowState.isFullscreen, topBand, macTitlebarObstruction],
   );
   const desktopWindowChrome = useMemo(
     () => ({
