@@ -25,7 +25,7 @@ export const ScheduleTargetSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("new-agent"),
     config: z.object({
-      provider: AgentProviderSchema,
+      provider: AgentProviderSchema.optional(),
       cwd: z.string().trim().min(1),
       modeId: z.string().trim().min(1).optional(),
       model: z.string().trim().min(1).optional(),
@@ -90,7 +90,7 @@ export interface CreateScheduleInput {
 }
 
 export interface UpdateScheduleNewAgentConfig {
-  provider?: string;
+  provider?: string | null;
   model?: string | null;
   modeId?: string | null;
   thinkingOptionId?: string | null;

@@ -23,7 +23,7 @@ export type ScheduleTarget =
   | {
       type: "new-agent";
       config: {
-        provider: string;
+        provider?: string;
         cwd: string;
         modeId?: string;
         model?: string;
@@ -136,7 +136,7 @@ export interface ScheduleRunOncePayload {
 }
 
 export interface UpdateScheduleNewAgentConfig {
-  provider?: string;
+  provider?: string | null;
   model?: string | null;
   modeId?: string | null;
   cwd?: string;

@@ -954,7 +954,7 @@ export interface CreateScheduleOptions {
     | {
         type: "new-agent";
         config: {
-          provider: AgentProvider;
+          provider?: AgentProvider;
           cwd: string;
           modeId?: string;
           model?: string;
@@ -977,7 +977,7 @@ export interface InspectScheduleOptions {
   requestId?: string;
 }
 export interface UpdateScheduleNewAgentConfig {
-  provider?: string;
+  provider?: string | null;
   model?: string | null;
   modeId?: string | null;
   thinkingOptionId?: string | null;

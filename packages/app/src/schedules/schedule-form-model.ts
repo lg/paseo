@@ -4,9 +4,10 @@ import type {
   AgentProvider,
   ProviderSnapshotEntry,
 } from "@getpaseo/protocol/agent-types";
+import type { DefaultModelConfig } from "@getpaseo/protocol/messages";
 import type { ScheduleCadence, ScheduleSummary } from "@getpaseo/protocol/schedule/types";
 import type { FormPreferences } from "@/create-agent-preferences/preferences";
-import { formatThinkingOptionLabel } from "@/agent-controls/labels";
+import { formatAgentModeLabel, formatThinkingOptionLabel } from "@/agent-controls/labels";
 import {
   buildSelectableProviderSelectorProviders,
   type ProviderSelectorProvider,
@@ -49,6 +50,7 @@ export interface ScheduleFormSnapshot {
     serverId?: string | null;
     projectTargets: readonly ScheduleProjectTarget[];
     preferences?: FormPreferences;
+    hostDefaultModel?: DefaultModelConfig | null;
     timezone?: string;
   };
 }
@@ -93,6 +95,9 @@ export interface ScheduleFormState {
   hosts: ScheduleFormHost[];
   projectOptions: ScheduleFormProjectOption[];
   selectedServerId: string | null;
+  useDefaultModel: boolean;
+  hostDefaultModel: DefaultModelConfig | null;
+  hostDefaultModelDisplay: ScheduleFormDisplay | null;
   selectedProvider: AgentProvider | null;
   selectedModel: string;
   selectedMode: string;
@@ -126,10 +131,12 @@ export interface ScheduleFormModel {
   applyHosts: (hosts: readonly ScheduleFormHost[]) => void;
   applyProjectTargets: (targets: readonly ScheduleProjectTarget[]) => void;
   applyPreferences: (preferences: FormPreferences | undefined) => void;
+  applyHostDefaultModel: (serverId: string | null, defaultModel: DefaultModelConfig | null) => void;
   applyProviderSnapshot: (serverId: string, snapshot: ScheduleFormProviderSnapshot) => void;
   setHost: (serverId: string | null) => void;
   setProject: (optionId: string, display: ScheduleFormDisplay) => void;
   setModel: (provider: AgentProvider, modelId: string) => void;
+  setUseDefaultModel: () => void;
   setThinking: (thinkingOptionId: string) => void;
   setSessionMode: (modeId: string) => void;
   setName: (value: string) => void;
@@ -284,11 +291,92 @@ function resolveThinkingOptions(
     : options;
 }
 
+function isSameDefaultModel(
+  left: DefaultModelConfig | null,
+  right: DefaultModelConfig | null,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  return (
+    left.provider === right.provider &&
+    left.model === right.model &&
+    left.thinkingOptionId === right.thinkingOptionId &&
+    left.modeId === right.modeId
+  );
+}
+
+function findHostDefaultModel(
+  models: readonly AgentModelDefinition[] | null,
+  modelId: string | undefined,
+): AgentModelDefinition | null {
+  if (!models?.length) {
+    return null;
+  }
+  if (modelId) {
+    return models.find((candidate) => candidate.id === modelId) ?? null;
+  }
+  return models.find((candidate) => candidate.isDefault) ?? models[0] ?? null;
+}
+
+function formatHostDefaultThinkingLabel(
+  model: AgentModelDefinition | null,
+  thinkingOptionId: string | undefined,
+): string {
+  const thinkingId = thinkingOptionId?.trim() ?? "";
+  if (!thinkingId) {
+    return "";
+  }
+  const thinkingOption = model?.thinkingOptions?.find((option) => option.id === thinkingId) ?? {
+    id: thinkingId,
+  };
+  return formatThinkingOptionLabel(thinkingOption);
+}
+
+function formatHostDefaultModeLabel(
+  modes: readonly AgentMode[] | undefined,
+  modeId: string | undefined,
+): string {
+  const trimmed = modeId?.trim() ?? "";
+  if (!trimmed) {
+    return "";
+  }
+  const mode = modes?.find((candidate) => candidate.id === trimmed) ?? { id: trimmed };
+  return formatAgentModeLabel(mode);
+}
+
+function resolveHostDefaultModelDisplay(input: {
+  entries: readonly ProviderSnapshotEntry[];
+  hostDefaultModel: DefaultModelConfig | null;
+}): ScheduleFormDisplay | null {
+  const { entries, hostDefaultModel } = input;
+  if (!hostDefaultModel?.provider) {
+    return null;
+  }
+  const entry = resolveSelectedEntry(entries, hostDefaultModel.provider);
+  const model = findHostDefaultModel(
+    resolveAvailableModels(entries, hostDefaultModel.provider),
+    hostDefaultModel.model,
+  );
+  const modelLabel =
+    model?.label ?? hostDefaultModel.model ?? entry?.label ?? hostDefaultModel.provider;
+  const thinkingLabel = formatHostDefaultThinkingLabel(model, hostDefaultModel.thinkingOptionId);
+  const modeLabel = formatHostDefaultModeLabel(entry?.modes, hostDefaultModel.modeId);
+  const parts = [modelLabel, thinkingLabel, modeLabel].filter(Boolean);
+  return { label: parts.join(" · ") };
+}
+
 function resolveModelDisplay(input: {
   entries: readonly ProviderSnapshotEntry[];
+  useDefaultModel: boolean;
+  hostDefaultModelDisplay: ScheduleFormDisplay | null;
   provider: AgentProvider | null;
   modelId: string;
 }): ScheduleFormDisplay | null {
+  if (input.useDefaultModel) {
+    return input.hostDefaultModelDisplay
+      ? { label: `Default (${input.hostDefaultModelDisplay.label})` }
+      : { label: "Default" };
+  }
   const modelId = input.modelId.trim();
   if (!modelId) {
     return null;
@@ -348,7 +436,7 @@ function normalizeInitialValues(input: {
   snapshot: ScheduleFormSnapshot;
 }): FormInitialValues | undefined {
   const config = newAgentConfig(input.snapshot.schedule);
-  if (!config) {
+  if (!config || !config.provider) {
     return undefined;
   }
   return {
@@ -538,8 +626,15 @@ function resolveDisclosure(state: ScheduleFormState): ScheduleDisclosureState {
     showProjectField,
     showModelField,
     showThinkingField:
-      showModelField && hasSelectedModel && state.availableThinkingOptions.length > 0,
-    showModeField: showModelField && hasSelectedProvider && state.modeOptions.length > 0,
+      showModelField &&
+      !state.useDefaultModel &&
+      hasSelectedModel &&
+      state.availableThinkingOptions.length > 0,
+    showModeField:
+      showModelField &&
+      !state.useDefaultModel &&
+      hasSelectedProvider &&
+      state.modeOptions.length > 0,
     showIsolationField: hasProject && state.canUseWorktreeIsolation,
     showArchiveOnFinishField:
       hasProject &&
@@ -564,6 +659,9 @@ function resolveCanSubmit(state: ScheduleFormState): boolean {
   }
   if (!hasWorkingDir) {
     return false;
+  }
+  if (state.useDefaultModel) {
+    return true;
   }
   return isSelectedModelValidForProviders({
     providers: state.modelSelectorProviders,
@@ -604,6 +702,10 @@ function updateDerivedState(input: {
     serverId: input.state.selectedServerId,
     cwd: input.state.workingDir,
   });
+  const hostDefaultModelDisplay = resolveHostDefaultModelDisplay({
+    entries: input.providerEntries,
+    hostDefaultModel: input.state.hostDefaultModel,
+  });
   const nextState: ScheduleFormState = {
     ...input.state,
     hosts: [...input.hosts],
@@ -614,8 +716,11 @@ function updateDerivedState(input: {
       cwd: input.state.workingDir,
     }),
     selectedProjectOptionId: projectTarget?.optionId ?? input.state.selectedProjectOptionId,
+    hostDefaultModelDisplay,
     selectedModelDisplay: resolveModelDisplay({
       entries: input.providerEntries,
+      useDefaultModel: input.state.useDefaultModel,
+      hostDefaultModelDisplay,
       provider: input.state.selectedProvider,
       modelId: input.state.selectedModel,
     }),
@@ -637,28 +742,61 @@ function updateDerivedState(input: {
   return { ...nextState, disclosure, canSubmit: resolveCanSubmit({ ...nextState, disclosure }) };
 }
 
+function resolveInitialUseDefaultModel(input: {
+  mode: "create" | "edit";
+  targetKind: ScheduleFormTargetKind;
+  config: ReturnType<typeof newAgentConfig>;
+  hostDefaultModel: DefaultModelConfig | null;
+}): boolean {
+  if (input.mode === "edit" && input.targetKind === "new-agent") {
+    return !input.config?.provider;
+  }
+  return Boolean(input.hostDefaultModel?.provider);
+}
+
+function resolveInitialConfigFields(config: ReturnType<typeof newAgentConfig>) {
+  const initialModel = config?.model ?? "";
+  const initialMode = config?.modeId ?? "";
+  const initialThinking = config?.thinkingOptionId ?? "";
+  return {
+    workingDir: config?.cwd ?? "",
+    selectedProvider: config?.provider ?? null,
+    selectedModel: initialModel,
+    selectedMode: initialMode,
+    selectedThinkingOptionId: initialThinking,
+    selectedModelDisplay: buildInitialModelDisplay(initialModel),
+    selectedModeDisplay: buildInitialModeDisplay(initialMode),
+    selectedThinkingDisplay: buildInitialThinkingDisplay(initialThinking),
+    archiveOnFinish: config?.archiveOnFinish ?? true,
+  };
+}
+
 function buildInitialState(snapshot: ScheduleFormSnapshot): ScheduleFormState {
   const selectedServerId = resolveInitialServerId(snapshot);
   const config = newAgentConfig(snapshot.schedule);
   const targetKind = resolveTargetKind(snapshot);
-  const workingDir = config?.cwd ?? "";
+  const configFields = resolveInitialConfigFields(config);
   const selectedProjectTarget = resolveProjectTarget({
     targets: snapshot.defaults.projectTargets,
     serverId: selectedServerId,
-    cwd: workingDir,
+    cwd: configFields.workingDir,
   });
   const providerSnapshotRequest = buildProviderSnapshotRequest({
     targetKind,
     selectedServerId,
-    workingDir,
+    workingDir: configFields.workingDir,
   });
   const initialCadence = normalizeScheduleFormCadence(
     snapshot.schedule?.cadence ?? DEFAULT_CADENCE,
     snapshot.defaults.timezone ?? DEFAULT_TIMEZONE,
   );
-  const initialModel = config?.model ?? "";
-  const initialMode = config?.modeId ?? "";
-  const initialThinking = config?.thinkingOptionId ?? "";
+  const hostDefaultModel = snapshot.defaults.hostDefaultModel ?? null;
+  const useDefaultModel = resolveInitialUseDefaultModel({
+    mode: snapshot.mode,
+    targetKind,
+    config,
+    hostDefaultModel,
+  });
   const state: ScheduleFormState = {
     mode: snapshot.mode,
     targetKind,
@@ -670,24 +808,19 @@ function buildInitialState(snapshot: ScheduleFormSnapshot): ScheduleFormState {
     hosts: [...snapshot.hosts],
     projectOptions: buildProjectOptions(snapshot.defaults.projectTargets, selectedServerId),
     selectedServerId,
-    selectedProvider: config?.provider ?? null,
-    selectedModel: initialModel,
-    selectedMode: initialMode,
-    selectedThinkingOptionId: initialThinking,
-    workingDir,
+    useDefaultModel,
+    hostDefaultModel,
+    hostDefaultModelDisplay: null,
+    ...configFields,
     projectDisplay: buildInitialProjectDisplay({
       config,
       targets: snapshot.defaults.projectTargets,
       selectedServerId,
     }),
     selectedProjectOptionId: resolveSelectedProjectOptionId(selectedProjectTarget),
-    selectedModelDisplay: buildInitialModelDisplay(initialModel),
-    selectedModeDisplay: buildInitialModeDisplay(initialMode),
-    selectedThinkingDisplay: buildInitialThinkingDisplay(initialThinking),
     modelSelectorProviders: [],
     modeOptions: [],
     availableThinkingOptions: [],
-    archiveOnFinish: config?.archiveOnFinish ?? true,
     isolation: resolveInitialIsolation({ config, preferences: snapshot.defaults.preferences }),
     effectiveIsolation: "local",
     submitArchiveOnFinish: undefined,
@@ -742,6 +875,9 @@ function resolveSnapshotSelection(input: {
   providerEntries: ProviderSnapshotEntry[];
   userModified: UserModifiedFields;
 }): ScheduleFormState {
+  if (input.state.useDefaultModel) {
+    return input.state;
+  }
   const providerDefinitions = buildProviderDefinitions(input.providerEntries);
   const allowedProviderMap = buildProviderDefinitionMapForStatuses({
     snapshotEntries: input.providerEntries,
@@ -983,6 +1119,32 @@ export function openScheduleForm(snapshot: ScheduleFormSnapshot): ScheduleFormMo
       seedThinkingDrafts(thinkingDrafts, preferences);
       publish(resolvePreferences(state));
     },
+    applyHostDefaultModel(serverId, nextDefaultModel) {
+      if (closed || state.selectedServerId !== serverId) {
+        return;
+      }
+      if (isSameDefaultModel(state.hostDefaultModel, nextDefaultModel)) {
+        return;
+      }
+      const shouldSwitchToDefault =
+        snapshot.mode === "create" &&
+        !userModified.provider &&
+        !userModified.model &&
+        Boolean(nextDefaultModel?.provider);
+      publish({
+        ...state,
+        hostDefaultModel: nextDefaultModel,
+        ...(shouldSwitchToDefault
+          ? {
+              useDefaultModel: true,
+              selectedProvider: null,
+              selectedModel: "",
+              selectedMode: "",
+              selectedThinkingOptionId: "",
+            }
+          : {}),
+      });
+    },
     applyProviderSnapshot(serverId, providerSnapshot) {
       if (closed || state.selectedServerId !== serverId) {
         return;
@@ -1024,6 +1186,9 @@ export function openScheduleForm(snapshot: ScheduleFormSnapshot): ScheduleFormMo
         clearProviderSelection({
           ...state,
           selectedServerId: serverId,
+          useDefaultModel: false,
+          hostDefaultModel: null,
+          hostDefaultModelDisplay: null,
           workingDir: "",
           projectDisplay: null,
           selectedProjectOptionId: "",
@@ -1081,6 +1246,7 @@ export function openScheduleForm(snapshot: ScheduleFormSnapshot): ScheduleFormMo
       };
       publish({
         ...state,
+        useDefaultModel: false,
         selectedProvider: provider,
         selectedModel,
         selectedMode: pickModeForProvider({
@@ -1090,6 +1256,26 @@ export function openScheduleForm(snapshot: ScheduleFormSnapshot): ScheduleFormMo
           currentMode: state.selectedMode,
         }),
         selectedThinkingOptionId,
+      });
+    },
+    setUseDefaultModel() {
+      if (closed) {
+        return;
+      }
+      userModified = {
+        ...userModified,
+        provider: true,
+        model: true,
+        modeId: true,
+        thinkingOptionId: true,
+      };
+      publish({
+        ...state,
+        useDefaultModel: true,
+        selectedProvider: null,
+        selectedModel: "",
+        selectedMode: "",
+        selectedThinkingOptionId: "",
       });
     },
     setThinking(thinkingOptionId) {

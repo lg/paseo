@@ -25,12 +25,18 @@ import {
   PluginListingDetailSchema,
   PluginListingIndexSchema,
 } from "./plugin-registry.js";
-import { AgentProfileSchema, AgentSkillSelectionSchema } from "./agent-profile.js";
+import {
+  AgentProfileSchema,
+  AgentSkillSelectionSchema,
+  DefaultModelConfigSchema,
+} from "./agent-profile.js";
 export {
   AgentProfileSchema,
   AgentSkillSelectionSchema,
+  DefaultModelConfigSchema,
   type AgentProfile,
   type AgentSkillSelection,
+  type DefaultModelConfig,
 } from "./agent-profile.js";
 import { PluginIdSchema, PluginRequirementsSchema, PluginSourceSchema } from "./plugin-config.js";
 export {
@@ -260,6 +266,7 @@ export const MutableDaemonConfigSchema = z
     catalogRefreshTimeoutMs: z.number().int().positive().optional(),
     browserTools: MutableBrowserToolsConfigSchema.default({ enabled: false }),
     providers: z.record(z.string(), MutableDaemonProviderConfigSchema).default({}),
+    defaultModel: DefaultModelConfigSchema.optional(),
     metadataGeneration: MutableMetadataGenerationConfigSchema.default({ providers: [] }),
     autoArchiveAfterMerge: z.boolean().default(false),
     enableTerminalAgentHooks: z.boolean().default(false),
@@ -290,6 +297,7 @@ export const MutableDaemonConfigPatchSchema = z
       .record(z.string(), MutableDaemonProviderConfigSchema.partial().passthrough())
       .optional(),
     removeProviders: z.array(z.string().min(1)).optional(),
+    defaultModel: DefaultModelConfigSchema.nullable().optional(),
     metadataGeneration: MutableMetadataGenerationConfigPatchSchema.optional(),
     autoArchiveAfterMerge: z.boolean().optional(),
     enableTerminalAgentHooks: z.boolean().optional(),

@@ -374,9 +374,16 @@ function resolveScheduleProviderAndModel(params: {
 }
 
 function resolveScheduleUpdateProviderAndModel(params: {
-  provider?: string;
+  provider?: string | null;
   model?: string | null;
-}): { provider?: string; model?: string | null } {
+}): { provider?: string | null; model?: string | null } {
+  if (params.provider === null) {
+    if (typeof params.model === "string" && params.model.trim().length > 0) {
+      throw new PaseoToolInputError("Cannot specify model when clearing provider to default");
+    }
+    return { provider: null };
+  }
+
   const providerInput = params.provider?.trim();
   const modelInput = typeof params.model === "string" ? params.model.trim() : params.model;
 
@@ -422,7 +429,7 @@ interface ScheduleUpdateToolInput {
   name?: string | null;
   prompt?: string;
   maxRuns?: number | null;
-  provider?: string;
+  provider?: string | null;
   model?: string | null;
   mode?: string | null;
   cwd?: string;
@@ -1050,6 +1057,21 @@ function createToolCatalog(
     };
   };
 
+  const buildDefaultNewAgentScheduleTarget = (
+    callerAgent: ReturnType<typeof resolveCallerAgent>,
+    params?: { cwd?: string; isolation?: "local" | "worktree" },
+  ) => ({
+    type: "new-agent" as const,
+    config: {
+      cwd: params?.cwd?.trim() ? expandUserPath(params.cwd) : (callerAgent?.cwd ?? process.cwd()),
+      ...(params?.isolation ? { isolation: params.isolation } : {}),
+      ...(callerAgent?.config.systemPrompt
+        ? { systemPrompt: callerAgent.config.systemPrompt }
+        : {}),
+      ...(callerAgent?.config.mcpServers ? { mcpServers: callerAgent.config.mcpServers } : {}),
+    },
+  });
+
   const resolveNewAgentScheduleTarget = (params?: {
     provider?: string;
     cwd?: string;
@@ -1059,6 +1081,10 @@ function createToolCatalog(
     const archiveOnFinish =
       params?.archiveOnFinish === undefined ? {} : { archiveOnFinish: params.archiveOnFinish };
     const callerAgent = resolveCallerAgent();
+    if (!params?.provider?.trim()) {
+      return buildDefaultNewAgentScheduleTarget(callerAgent, params);
+    }
+
     if (callerAgent) {
       return {
         type: "new-agent" as const,
@@ -1070,12 +1096,8 @@ function createToolCatalog(
       };
     }
 
-    if (!params?.provider?.trim()) {
-      throw new PaseoToolInputError("provider is required when target is new-agent");
-    }
-
     const resolvedProviderModel = resolveScheduleProviderAndModel({
-      provider: params?.provider,
+      provider: params.provider,
       defaultProvider: params.provider,
     });
     return {
@@ -3037,8 +3059,8 @@ function createToolCatalog(
             .optional()
             .describe("IANA time zone for the cron cadence. For example: America/New_York."),
           name: z.string().optional(),
-          provider: (scope === "agent" ? AgentProviderEnum.optional() : AgentProviderEnum).describe(
-            "Provider, or provider/model (for example: codex or codex/gpt-5.4). Defaults to the caller's provider in an agent-scoped session.",
+          provider: AgentProviderEnum.optional().describe(
+            "Provider, or provider/model (for example: codex or codex/gpt-5.4). Omit to use the host's default model at run time.",
           ),
           cwd: z.string().optional(),
           isolation: z.enum(["local", "worktree"]).optional(),
@@ -3380,8 +3402,11 @@ function createToolCatalog(
             .string()
             .trim()
             .min(1)
+            .nullable()
             .optional()
-            .describe("New provider for new-agent target."),
+            .describe(
+              "New provider for new-agent target (null to use the host's default model at run time).",
+            ),
           model: z
             .string()
             .trim()

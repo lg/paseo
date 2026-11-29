@@ -14,6 +14,7 @@ import {
 import { useProviderIcon } from "@/components/provider-icons";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useTimeAgo } from "@/hooks/use-time-ago";
 import type { AggregatedSchedule } from "@/schedules/aggregated-schedules";
 import type { Theme } from "@/styles/theme";
@@ -109,7 +110,7 @@ function ScheduledHoverCardContent({
       {schedule.target.type === "new-agent" ? (
         <ProviderRow
           serverId={schedule.serverId}
-          provider={schedule.target.config.provider}
+          provider={schedule.target.config.provider ?? null}
           model={schedule.target.config.model ?? null}
         />
       ) : null}
@@ -129,21 +130,60 @@ function InfoRow({ icon: Icon, value }: { icon: InfoIcon; value: string }) {
   );
 }
 
+function formatScheduleProviderLabel(input: {
+  provider: string | null;
+  model: string | null;
+  resolvedProvider: string | null;
+  resolvedModel: string | null;
+  resolvedThinking: string | null;
+  resolvedMode: string | null;
+}): string {
+  if (input.provider) {
+    return input.model ? `${input.provider} · ${input.model}` : input.provider;
+  }
+  const detail = [
+    input.resolvedModel ?? input.resolvedProvider,
+    input.resolvedThinking,
+    input.resolvedMode,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return detail ? `Default (${detail})` : "Default";
+}
+
 function ProviderRow({
   serverId,
   provider,
   model,
 }: {
   serverId: string;
-  provider: string;
+  provider: string | null;
   model: string | null;
 }) {
-  const Icon = useProviderIcon(provider, serverId);
+  const { config } = useDaemonConfig(provider ? null : serverId);
+  const defaultModel = config?.defaultModel;
+  const resolvedProvider = provider ?? defaultModel?.provider ?? null;
+  const resolvedModel = provider ? model : (defaultModel?.model ?? null);
+  const resolvedThinking = provider ? null : (defaultModel?.thinkingOptionId ?? null);
+  const resolvedMode = provider ? null : (defaultModel?.modeId ?? null);
+  const Icon = useProviderIcon(resolvedProvider ?? "", serverId);
+  const label = formatScheduleProviderLabel({
+    provider,
+    model,
+    resolvedProvider,
+    resolvedModel,
+    resolvedThinking,
+    resolvedMode,
+  });
   return (
     <View style={styles.cardInfoRow}>
-      <Icon size={INFO_ICON_SIZE} color={styles.providerIcon.color} />
+      {resolvedProvider ? (
+        <Icon size={INFO_ICON_SIZE} color={styles.providerIcon.color} />
+      ) : (
+        <ThemedBot size={INFO_ICON_SIZE} uniProps={foregroundMutedColorMapping} />
+      )}
       <Text style={styles.cardInfoText} numberOfLines={1}>
-        {model ? `${provider} · ${model}` : provider}
+        {label}
       </Text>
     </View>
   );

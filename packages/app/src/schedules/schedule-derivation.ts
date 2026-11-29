@@ -72,7 +72,7 @@ function resolveTarget(input: ResolveScheduleInput): ScheduleTargetResolution {
   }
   return {
     label: describeScheduleCwd({ serverId, cwd: schedule.target.config.cwd, projectNameByCwd }),
-    provider: schedule.target.config.provider,
+    provider: schedule.target.config.provider ?? null,
   };
 }
 

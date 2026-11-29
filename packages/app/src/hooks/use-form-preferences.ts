@@ -1,8 +1,10 @@
 import { useCallback, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { DefaultModelConfig } from "@getpaseo/protocol/messages";
 import {
   DEFAULT_FORM_PREFERENCES,
   applyProjectPreferenceUpdate,
+  clearProjectModelOverride,
   mergeProviderPreferences,
   resolveProjectPreferences,
   type FormPreferences,
@@ -57,26 +59,53 @@ export function useFormPreferences(): UseFormPreferencesReturn {
 }
 
 // Preferences as seen from one project: reads include the project's remembered
-// choices and writes record them. A null scope reads and writes the global ones.
-export function useProjectFormPreferences(projectScope: string | null): UseFormPreferencesReturn {
+// choices (falling back to the host default when set) and writes record them.
+// A null scope reads and writes the global ones.
+export function useProjectFormPreferences(
+  projectScope: string | null,
+  hostDefaultModel?: DefaultModelConfig | null,
+): UseFormPreferencesReturn & {
+  clearProjectOverride: (updates?: FormPreferenceUpdate) => Promise<FormPreferences>;
+} {
   const { preferences, isLoading, updatePreferences } = useFormPreferences();
   const projectPreferences = useMemo(
-    () => resolveProjectPreferences(preferences, projectScope),
-    [preferences, projectScope],
+    () => resolveProjectPreferences(preferences, projectScope, hostDefaultModel),
+    [hostDefaultModel, preferences, projectScope],
   );
   const updateProjectPreferences = useCallback(
     async (updates: FormPreferenceUpdate) =>
       resolveProjectPreferences(
         await updatePreferences((current) =>
-          applyProjectPreferenceUpdate(current, projectScope, updates),
+          applyProjectPreferenceUpdate(current, projectScope, updates, hostDefaultModel),
         ),
         projectScope,
+        hostDefaultModel,
       ),
-    [projectScope, updatePreferences],
+    [hostDefaultModel, projectScope, updatePreferences],
+  );
+  const clearProjectOverride = useCallback(
+    async (updates?: FormPreferenceUpdate) =>
+      resolveProjectPreferences(
+        await updatePreferences((current) => {
+          const cleared = clearProjectModelOverride(current, projectScope);
+          if (!updates) return cleared;
+          const next =
+            typeof updates === "function" ? updates(cleared) : { ...cleared, ...updates };
+          return {
+            ...cleared,
+            ...(next.recentModels !== undefined ? { recentModels: next.recentModels } : {}),
+            ...(next.favoriteModels !== undefined ? { favoriteModels: next.favoriteModels } : {}),
+          };
+        }),
+        projectScope,
+        hostDefaultModel,
+      ),
+    [hostDefaultModel, projectScope, updatePreferences],
   );
   return {
     preferences: projectPreferences,
     isLoading,
     updatePreferences: updateProjectPreferences,
+    clearProjectOverride,
   };
 }

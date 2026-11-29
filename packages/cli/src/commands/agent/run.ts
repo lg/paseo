@@ -274,6 +274,7 @@ type ConnectedDaemonClient = Awaited<ReturnType<typeof connectToDaemon>>;
 
 export type RunCommandClient = Pick<
   ConnectedDaemonClient,
+  | "getDaemonConfig"
   | "fetchAgent"
   | "fetchWorkspaces"
   | "createWorkspace"
@@ -632,6 +633,47 @@ function toAgentCreateCommandError(err: unknown): CommandError {
   };
 }
 
+export interface ResolvedRunModelConfig {
+  provider: string;
+  model: string | undefined;
+  modeId: string | undefined;
+  thinkingOptionId: string | undefined;
+}
+
+export function resolveRunModelConfig(
+  options: Pick<AgentRunOptions, "provider" | "model" | "mode" | "thinking">,
+  hostDefault?: {
+    provider: string;
+    model?: string;
+    modeId?: string;
+    thinkingOptionId?: string;
+  },
+): ResolvedRunModelConfig {
+  const explicitThinking = resolveThinkingOptionId(options.thinking);
+
+  if (options.provider !== undefined) {
+    const resolved = resolveProviderAndModel(options);
+    return {
+      provider: resolved.provider,
+      model: resolved.model,
+      modeId: options.mode,
+      thinkingOptionId: explicitThinking,
+    };
+  }
+
+  const resolved = resolveProviderAndModel({
+    provider: options.provider,
+    model: options.model ?? hostDefault?.model,
+    defaultProvider: hostDefault?.provider,
+  });
+  return {
+    provider: resolved.provider,
+    model: resolved.model,
+    modeId: options.mode ?? hostDefault?.modeId,
+    thinkingOptionId: explicitThinking ?? hostDefault?.thinkingOptionId,
+  };
+}
+
 export async function runRunCommand(
   prompt: string,
   options: AgentRunOptions,
@@ -652,7 +694,7 @@ export async function runAgent(
   validateRunOptions(prompt, options, outputSchema);
   const waitTimeoutMs = parseWaitTimeoutOption(options.waitTimeout);
 
-  const resolvedProviderModel = resolveProviderAndModel(options);
+  const explicitRunConfig = options.provider !== undefined ? resolveRunModelConfig(options) : null;
   const resolvedTitle = options.title ?? options.name;
 
   const client = await connect({ target: options.daemonTarget });
@@ -660,8 +702,18 @@ export async function runAgent(
   let agentCreated = false;
 
   try {
+    const runModelConfig =
+      explicitRunConfig ??
+      resolveRunModelConfig(options, (await client.getDaemonConfig()).config.defaultModel);
+
+    // Resolve working directory
     const cwd = options.cwd ?? process.cwd();
-    const thinkingOptionId = resolveThinkingOptionId(options.thinking);
+    const resolvedProviderModel = {
+      provider: runModelConfig.provider,
+      model: runModelConfig.model,
+    };
+    const thinkingOptionId = runModelConfig.thinkingOptionId;
+    const modeId = runModelConfig.modeId;
     const images = loadRunImages(options.image);
     const labels = parseRunLabels(options.label);
     const env = parseRunEnv(options.env);
@@ -684,7 +736,7 @@ export async function runAgent(
         workspaceId,
         callerAgentId,
         title: resolvedTitle,
-        modeId: options.mode,
+        modeId,
         model: resolvedProviderModel.model,
         thinkingOptionId,
         initialPrompt,

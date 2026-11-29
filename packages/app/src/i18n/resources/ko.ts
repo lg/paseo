@@ -3013,6 +3013,14 @@ export const ko: TranslationResources = {
           hint: "1시간 동안 활동이 없으면 메모리를 확보합니다.",
           info: "대화를 유지하면서 에이전트 프로세스를 중지합니다. 메시지를 보내면 다시 이어집니다.\n\n진행 중인 작업, 대기 중인 알림, 프로바이더 안전 검사가 있으면 정리하지 않습니다.",
         },
+        defaultModel: {
+          title: "기본 모델",
+          hint: "새 워크스페이스, CLI 실행 및 예약된 작업에 사용됩니다.",
+          thinking: "사고 수준",
+          mode: "권한 모드",
+          clear: "지우기",
+          defaultMode: "기본 모드",
+        },
       },
       workspaces: {
         unavailable: "워크스페이스를 관리하려면 이 호스트에 연결하세요",

@@ -3067,6 +3067,14 @@ export const es: TranslationResources = {
           hint: "Libera memoria tras una hora de inactividad.",
           info: "Detiene el proceso del agente y conserva la conversación. Envía un mensaje para reanudarla.\n\nEl trabajo activo, las notificaciones pendientes y las comprobaciones de seguridad del proveedor impiden la limpieza.",
         },
+        defaultModel: {
+          title: "Modelo predeterminado",
+          hint: "Se usa en nuevos espacios de trabajo, ejecuciones de CLI y tareas programadas.",
+          thinking: "Razonamiento",
+          mode: "Modo de permisos",
+          clear: "Limpiar",
+          defaultMode: "Modo predeterminado",
+        },
       },
       workspaces: {
         unavailable: "Connect to this host to manage workspaces",

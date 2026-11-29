@@ -435,6 +435,7 @@ export interface PaseoDaemonConfig {
   resumeOnStartup?: boolean;
   resumePrompt?: string;
   providerCatalogRefreshTimeoutMs?: number;
+  defaultModel?: MutableDaemonConfig["defaultModel"];
   metadataGeneration?: {
     providers?: Array<{
       provider: string;
@@ -557,9 +558,40 @@ function isListenOverridden(config: PaseoDaemonConfig): boolean {
   return config.configReload?.overrideControlledPaths.includes("daemon.listen") === true;
 }
 
-function createInitialMutableDaemonConfig(config: ResolvedDaemonSettings): MutableDaemonConfig {
-  const providers = config.providerOverrides ?? {};
+function createInitialAgentMutableConfig(
+  config: ResolvedDaemonSettings,
+): Pick<
+  MutableDaemonConfig,
+  | "providers"
+  | "defaultModel"
+  | "metadataGeneration"
+  | "autoArchiveAfterMerge"
+  | "enableTerminalAgentHooks"
+  | "idleRuntimeCleanup"
+  | "resumeOnStartup"
+  | "resumePrompt"
+  | "appendSystemPrompt"
+  | "pluginsEnabled"
+  | "plugins"
+  | "skills"
+> {
+  return {
+    providers: config.providerOverrides ?? {},
+    ...(config.defaultModel !== undefined ? { defaultModel: config.defaultModel } : {}),
+    metadataGeneration: createInitialMetadataGenerationConfig(config),
+    autoArchiveAfterMerge: config.autoArchiveAfterMerge ?? false,
+    enableTerminalAgentHooks: config.enableTerminalAgentHooks ?? false,
+    idleRuntimeCleanup: config.idleRuntimeCleanup !== false,
+    resumeOnStartup: config.resumeOnStartup === true,
+    resumePrompt: config.resumePrompt ?? DEFAULT_RESUME_PROMPT,
+    appendSystemPrompt: config.appendSystemPrompt ?? "",
+    pluginsEnabled: config.pluginsEnabled ?? false,
+    plugins: config.plugins ?? {},
+    skills: { selection: config.skillSelection },
+  };
+}
 
+function createInitialMutableDaemonConfig(config: ResolvedDaemonSettings): MutableDaemonConfig {
   const initialConfig: MutableDaemonConfig = {
     relay: createInitialRelayConfig(config),
     mcp: {
@@ -575,17 +607,7 @@ function createInitialMutableDaemonConfig(config: ResolvedDaemonSettings): Mutab
       ? { catalogRefreshTimeoutMs: config.providerCatalogRefreshTimeoutMs }
       : {}),
     browserTools: { enabled: config.browserToolsEnabled ?? false },
-    providers,
-    metadataGeneration: createInitialMetadataGenerationConfig(config),
-    autoArchiveAfterMerge: config.autoArchiveAfterMerge ?? false,
-    enableTerminalAgentHooks: config.enableTerminalAgentHooks ?? false,
-    idleRuntimeCleanup: config.idleRuntimeCleanup !== false,
-    resumeOnStartup: config.resumeOnStartup === true,
-    resumePrompt: config.resumePrompt ?? DEFAULT_RESUME_PROMPT,
-    appendSystemPrompt: config.appendSystemPrompt ?? "",
-    pluginsEnabled: config.pluginsEnabled ?? false,
-    plugins: config.plugins ?? {},
-    skills: { selection: config.skillSelection },
+    ...createInitialAgentMutableConfig(config),
   };
 
   if (config.terminalProfiles !== undefined) {
@@ -1525,6 +1547,7 @@ export async function createPaseoDaemon(
     createDirectoryWorkspace: createScheduleLocalWorkspaceExternal,
     createPaseoWorktreeWorkspace: createSchedulePaseoWorktreeExternal,
     archiveWorkspace: archiveScheduleWorkspaceExternal,
+    getDefaultModel: () => daemonConfigStore.get().defaultModel,
   });
   await scheduleService.start();
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Pressable, Text, View, type PressableStateCallbackType } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { Check } from "lucide-react-native";
 import type { AgentProvider } from "@getpaseo/protocol/agent-types";
 import type { AgentProfile, AgentProfilePicker, AgentProfileSeed } from "@/agent-profiles";
 import { ComboboxTrigger, ComboboxTriggerRow } from "@/components/ui/combobox-trigger";
@@ -11,7 +12,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { NATIVE_MENUS, type MenuTriggerState } from "@/components/ui/menu";
+import { MenuItem, NATIVE_MENUS, type MenuTriggerState } from "@/components/ui/menu";
 import { useModelMenu } from "@/components/model-menu";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Combobox, type ComboboxOption, type ComboboxProps } from "@/components/ui/combobox";
@@ -33,18 +34,31 @@ import { useKeyboardToggle, type KeyboardToggleAction } from "@/hooks/use-keyboa
 const EMPTY_COMBOBOX_OPTIONS: ComboboxOption[] = [];
 const DEFAULT_TRIGGER_DECORATION = { showCaret: true, tooltip: undefined };
 const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
+const ThemedCheck = withUnistyles(Check);
 
 const foregroundMutedMapping = (theme: Theme) => ({
   color: theme.colors.foregroundMuted,
 });
+const primaryColorMapping = (theme: Theme) => ({
+  color: theme.colors.primary,
+});
 
 function noop() {}
+
+export interface CombinedModelDefaultOption {
+  label: string;
+  description?: string;
+  selected: boolean;
+  onSelect: () => void;
+  testID?: string;
+}
 
 interface CombinedModelSelectorProps {
   providers: ProviderSelectorProvider[];
   selectedProvider: string;
   selectedModel: string;
   onSelect: (provider: AgentProvider, modelId: string) => void;
+  defaultOption?: CombinedModelDefaultOption;
   isLoading: boolean;
   profiles?: AgentProfilePicker | null;
   recentModels?: readonly RecentModelPreference[];
@@ -98,6 +112,7 @@ function NativeModelSelector({
   selectedProvider,
   selectedModel,
   onSelect,
+  defaultOption,
   isLoading,
   profiles = null,
   recentModels,
@@ -212,6 +227,19 @@ function NativeModelSelector({
         }
       </DropdownMenuTrigger>
       <DropdownMenuContent pages={menu.pages}>
+        {defaultOption ? (
+          <>
+            <MenuItem
+              selected={defaultOption.selected}
+              description={defaultOption.description}
+              onSelect={defaultOption.onSelect}
+              testID={defaultOption.testID}
+            >
+              {defaultOption.label}
+            </MenuItem>
+            <DropdownMenuSeparator />
+          </>
+        ) : null}
         {menu.rows}
         {menu.profilesRow ? (
           <>
@@ -224,11 +252,74 @@ function NativeModelSelector({
   );
 }
 
+const SELECTED_ACCESSIBILITY_STATE = { selected: true } as const;
+const UNSELECTED_ACCESSIBILITY_STATE = { selected: false } as const;
+
+function DefaultModelOptionRow({
+  option,
+  onPress,
+}: {
+  option: CombinedModelDefaultOption;
+  onPress: () => void;
+}) {
+  const rowStyle = useCallback(
+    ({ pressed, hovered }: PressableStateCallbackType & { hovered?: boolean }) => [
+      styles.defaultOptionRow,
+      Boolean(hovered) && styles.defaultOptionRowHovered,
+      pressed && styles.defaultOptionRowPressed,
+    ],
+    [],
+  );
+  return (
+    <View style={styles.defaultOptionSection}>
+      <Pressable
+        onPress={onPress}
+        style={rowStyle}
+        accessibilityRole="button"
+        accessibilityState={
+          option.selected ? SELECTED_ACCESSIBILITY_STATE : UNSELECTED_ACCESSIBILITY_STATE
+        }
+        testID={option.testID}
+      >
+        <View style={styles.defaultOptionTextColumn}>
+          <Text style={styles.defaultOptionLabel} numberOfLines={1}>
+            {option.label}
+          </Text>
+          {option.description ? (
+            <Text style={styles.defaultOptionDescription} numberOfLines={1}>
+              {option.description}
+            </Text>
+          ) : null}
+        </View>
+        {option.selected ? (
+          <ThemedCheck size={ICON_SIZE.sm} uniProps={primaryColorMapping} />
+        ) : null}
+      </Pressable>
+    </View>
+  );
+}
+
+function ModelBrowserDefaultOption({
+  defaultOption,
+  searchQuery,
+  onPress,
+}: {
+  defaultOption: CombinedModelDefaultOption | undefined;
+  searchQuery: string;
+  onPress: () => void;
+}) {
+  if (!defaultOption || searchQuery.trim().length > 0) {
+    return null;
+  }
+  return <DefaultModelOptionRow option={defaultOption} onPress={onPress} />;
+}
+
 function ModelBrowserSelector({
   providers,
   selectedProvider,
   selectedModel,
   onSelect,
+  defaultOption,
   isLoading,
   profiles = null,
   recentModels,
@@ -287,6 +378,11 @@ function ModelBrowserSelector({
     },
     [handleOpenChange, onSelect],
   );
+
+  const handleSelectDefault = useCallback(() => {
+    defaultOption?.onSelect();
+    handleOpenChange(false);
+  }, [defaultOption, handleOpenChange]);
 
   useEffect(() => {
     if (isWeb) return () => {};
@@ -462,6 +558,11 @@ function ModelBrowserSelector({
         mobileChildrenScrollEnabled={!browser.isProviderView || !isNative}
         mobileChildrenContentContainerStyle={styles.mobileBrowserContent}
       >
+        <ModelBrowserDefaultOption
+          defaultOption={defaultOption}
+          searchQuery={browser.searchQuery}
+          onPress={handleSelectDefault}
+        />
         {selectorBody}
       </Combobox>
     </>
@@ -531,5 +632,37 @@ const styles = StyleSheet.create((theme) => ({
   sheetLoadingText: {
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.base,
+  },
+  defaultOptionSection: {
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.border,
+  },
+  defaultOptionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: theme.spacing[2],
+    paddingHorizontal: isWeb ? theme.spacing[3] : theme.spacing[6],
+    paddingVertical: theme.spacing[2],
+  },
+  defaultOptionRowHovered: {
+    backgroundColor: theme.colors.surface2,
+  },
+  defaultOptionRowPressed: {
+    backgroundColor: theme.colors.surface2,
+  },
+  defaultOptionTextColumn: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  defaultOptionLabel: {
+    color: theme.colors.foreground,
+    fontSize: theme.fontSize.base,
+    fontWeight: theme.fontWeight.medium,
+  },
+  defaultOptionDescription: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
   },
 }));

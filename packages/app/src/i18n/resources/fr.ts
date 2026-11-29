@@ -3069,6 +3069,14 @@ export const fr: TranslationResources = {
           hint: "Libère de la mémoire après une heure d’inactivité.",
           info: "Arrête le processus de l’agent tout en conservant sa conversation. Envoyez un message pour la reprendre.\n\nLe travail en cours, les notifications en attente et les vérifications de sécurité du fournisseur empêchent le nettoyage.",
         },
+        defaultModel: {
+          title: "Modèle par défaut",
+          hint: "Utilisé pour les nouveaux espaces de travail, les exécutions CLI et les tâches planifiées.",
+          thinking: "Réflexion",
+          mode: "Mode de permissions",
+          clear: "Effacer",
+          defaultMode: "Mode par défaut",
+        },
       },
       workspaces: {
         unavailable: "Connectez-vous à cet hôte pour gérer les espaces de travail",

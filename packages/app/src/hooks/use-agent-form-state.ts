@@ -17,7 +17,9 @@ import { OptimisticFormPreferences } from "@/create-agent-preferences/optimistic
 import {
   applyAgentProfilePreferences,
   recordRecentModel,
+  selectionMatchesHostDefault,
 } from "@/create-agent-preferences/preferences";
+import { useDaemonConfig } from "./use-daemon-config";
 import { useProvidersSnapshot } from "./use-providers-snapshot";
 import {
   useProjectFormPreferences,
@@ -29,6 +31,7 @@ import {
   resolveEffectiveModel,
   normalizeSelectedModelId,
   resolveDefaultModelId,
+  resolveThinkingOptionId,
   mergeSelectedComposerPreferences,
   buildProviderDefinitionMap,
   buildProviderDefinitionMapForStatuses,
@@ -165,10 +168,42 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
   const projectScope = options.projectScope ?? null;
 
   const {
+    entries: snapshotEntries,
+    isLoading: snapshotIsLoading,
+    isRefreshing: snapshotIsRefreshing,
+    error: snapshotError,
+    refresh: refreshSnapshot,
+    refetchIfStale: refetchSnapshotIfStale,
+  } = useProvidersSnapshot(serverId, { cwd: workingDir });
+
+  const isConnected = useHostRuntimeIsConnected(serverId ?? "");
+  const { config: daemonConfig, isLoading: isDaemonConfigLoading } = useDaemonConfig(serverId);
+
+  const allProviderEntries = useMemo(() => snapshotEntries ?? [], [snapshotEntries]);
+  const snapshotAllProviderModels = useMemo(
+    () => buildAllProviderModels(snapshotEntries),
+    [snapshotEntries],
+  );
+  const rawHostDefaultModel = daemonConfig?.defaultModel ?? null;
+  const hostDefaultModel = useMemo(() => {
+    if (!rawHostDefaultModel) return null;
+    if (rawHostDefaultModel.model) return rawHostDefaultModel;
+    const defaultModelId = resolveDefaultModelId(
+      snapshotAllProviderModels.get(rawHostDefaultModel.provider) ?? null,
+    );
+    return defaultModelId ? { ...rawHostDefaultModel, model: defaultModelId } : rawHostDefaultModel;
+  }, [rawHostDefaultModel, snapshotAllProviderModels]);
+  const hostDefaultKey = useMemo(
+    () => (hostDefaultModel ? JSON.stringify(hostDefaultModel) : null),
+    [hostDefaultModel],
+  );
+
+  const {
     preferences,
     isLoading: isPreferencesLoading,
     updatePreferences,
-  } = useProjectFormPreferences(projectScope);
+    clearProjectOverride,
+  } = useProjectFormPreferences(projectScope, hostDefaultModel);
   const preferenceOverlayRef = useRef(new OptimisticFormPreferences(preferences));
 
   useEffect(() => {
@@ -202,18 +237,6 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
   );
   const dispatch = formStore.dispatch;
 
-  const {
-    entries: snapshotEntries,
-    isLoading: snapshotIsLoading,
-    isRefreshing: snapshotIsRefreshing,
-    error: snapshotError,
-    refresh: refreshSnapshot,
-    refetchIfStale: refetchSnapshotIfStale,
-  } = useProvidersSnapshot(serverId, { cwd: workingDir });
-
-  const isConnected = useHostRuntimeIsConnected(serverId ?? "");
-
-  const allProviderEntries = useMemo(() => snapshotEntries ?? [], [snapshotEntries]);
   const snapshotProviderDefinitions = useMemo(
     () => buildProviderDefinitions(snapshotEntries),
     [snapshotEntries],
@@ -238,10 +261,6 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
       statuses: SELECTABLE_PROVIDER_STATUSES,
     });
   }, [snapshotEntries, snapshotProviderDefinitions]);
-  const snapshotAllProviderModels = useMemo(
-    () => buildAllProviderModels(snapshotEntries),
-    [snapshotEntries],
-  );
   const snapshotProviderModelsByProvider = useMemo(
     () => buildProviderModelsByProvider(snapshotEntries),
     [snapshotEntries],
@@ -288,14 +307,18 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
     (resolution.status === "pending" || snapshotIsLoading || selectedProviderIsLoading);
   const isAllModelsLoading = isModelSelectionLoading;
 
+  const isEffectivePreferencesLoading =
+    isPreferencesLoading || (isConnected && Boolean(serverId) && isDaemonConfigLoading);
+
   useEffect(() => {
     dispatch({
       type: "INPUTS_CHANGED",
       serverId,
       projectScope,
+      hostDefaultKey,
       isVisible,
       isCreateFlow,
-      isPreferencesLoading,
+      isPreferencesLoading: isEffectivePreferencesLoading,
       hasSnapshot: snapshotEntries !== undefined,
       initialValues,
       preferences,
@@ -305,9 +328,10 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
   }, [
     serverId,
     projectScope,
+    hostDefaultKey,
     isVisible,
     isCreateFlow,
-    isPreferencesLoading,
+    isEffectivePreferencesLoading,
     snapshotEntries,
     initialValues,
     preferences,
@@ -316,25 +340,87 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
     dispatch,
   ]);
 
+  const matchesHostDefaultSelection = useCallback(
+    (candidate: FormState): boolean => {
+      if (!hostDefaultModel || !candidate.provider) {
+        return false;
+      }
+      const models = allProviderModels.get(candidate.provider) ?? null;
+      const defaultModelId = resolveDefaultModelId(models);
+      const effectiveModel =
+        resolveEffectiveModel(models, candidate.model)?.id ??
+        (normalizeSelectedModelId(candidate.model) || defaultModelId);
+      const providerDef = providerDefinitionMap.get(candidate.provider);
+      const defaultModeId = providerDef?.defaultModeId ?? providerDef?.modes[0]?.id ?? "";
+      const effectiveModeId = candidate.modeId.trim() || defaultModeId;
+      const defaultThinkingOptionId = resolveThinkingOptionId({
+        availableModels: models,
+        modelId: hostDefaultModel.model || defaultModelId,
+        requestedThinkingOptionId: "",
+      });
+      const effectiveThinkingOptionId =
+        candidate.thinkingOptionId.trim() ||
+        resolveThinkingOptionId({
+          availableModels: models,
+          modelId: effectiveModel,
+          requestedThinkingOptionId: "",
+        });
+      return selectionMatchesHostDefault({
+        selection: {
+          provider: candidate.provider,
+          model: effectiveModel,
+          modeId: effectiveModeId,
+          thinkingOptionId: effectiveThinkingOptionId,
+        },
+        hostDefaultModel,
+        resolvedDefaults: {
+          model: defaultModelId,
+          modeId: defaultModeId,
+          thinkingOptionId: defaultThinkingOptionId,
+        },
+      });
+    },
+    [allProviderModels, hostDefaultModel, providerDefinitionMap],
+  );
+
   const setProviderAndModelFromUser = useCallback(
     (provider: AgentProvider, modelId: string): boolean => {
       if (!formStore.setProviderAndModel(provider, modelId)) return false;
+      const nextForm = formStore.getState().form;
       const providerModels = allProviderModels.get(provider) ?? null;
       const nextModelId =
         normalizeSelectedModelId(modelId) || resolveDefaultModelId(providerModels);
+      if (hostDefaultModel && projectScope && matchesHostDefaultSelection(nextForm)) {
+        void clearProjectOverride((current) =>
+          nextModelId ? recordRecentModel(current, { provider, modelId: nextModelId }) : current,
+        );
+        return true;
+      }
       void updateCurrentPreferences((current) => {
         const merged = mergeSelectedComposerPreferences({
           preferences: current,
           provider,
           updates: {
             model: nextModelId || undefined,
+            mode: nextForm.modeId || undefined,
+            ...(nextModelId && nextForm.thinkingOptionId
+              ? { thinkingByModel: { [nextModelId]: nextForm.thinkingOptionId } }
+              : {}),
           },
         });
         return nextModelId ? recordRecentModel(merged, { provider, modelId: nextModelId }) : merged;
       });
       return true;
     },
-    [allProviderModels, formStore, updateCurrentPreferences],
+    [
+      allProviderModels,
+      clearProjectOverride,
+      formStore,
+      hostDefaultModel,
+      matchesHostDefaultSelection,
+      projectScope,
+      updateCurrentPreferences,
+    ],
   );
 
   const clearProviderSelectionFromUser = useCallback(() => {
@@ -370,6 +456,15 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
         : [];
 
       dispatch(action);
+      if (hostDefaultModel && projectScope && matchesHostDefaultSelection(nextState.form)) {
+        const model = nextState.form.model;
+        void clearProjectOverride((current) =>
+          model ? recordRecentModel(current, { provider, modelId: model }) : current,
+        ).catch((error) => {
+          console.warn("[useAgentFormState] persist profile preference failed", error);
+        });
+        return;
+      }
       void updateCurrentPreferences((current) => {
         const { model, modeId, thinkingOptionId } = nextState.form;
         const applied = applyAgentProfilePreferences({
@@ -389,8 +484,12 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
     },
     [
       allProviderModels,
+      clearProjectOverride,
       dispatch,
       formStore,
+      hostDefaultModel,
+      matchesHostDefaultSelection,
+      projectScope,
       providerDefinitionMap,
       selectableProviderDefinitionMap,
       updateCurrentPreferences,
@@ -400,8 +499,13 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
   const setModeFromUser = useCallback(
     (modeId: string) => {
       dispatch({ type: "SET_MODE_FROM_USER", modeId });
-      const { provider } = formStore.getState().form;
+      const nextForm = formStore.getState().form;
+      const { provider } = nextForm;
       if (provider) {
+        if (hostDefaultModel && projectScope && matchesHostDefaultSelection(nextForm)) {
+          void clearProjectOverride();
+          return;
+        }
         void updateCurrentPreferences((current) =>
           mergeSelectedComposerPreferences({
             preferences: current,
@@ -413,24 +517,42 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
         );
       }
     },
-    [dispatch, formStore, updateCurrentPreferences],
+    [
+      clearProjectOverride,
+      dispatch,
+      formStore,
+      hostDefaultModel,
+      matchesHostDefaultSelection,
+      projectScope,
+      updateCurrentPreferences,
+    ],
   );
 
   const setModelFromUser = useCallback(
     (modelId: string) => {
       formStore.setModel(modelId);
-      const { provider } = formStore.getState().form;
+      const nextForm = formStore.getState().form;
+      const { provider } = nextForm;
       if (provider) {
         const listed = allProviderModels.get(provider);
         const nextModelId =
           normalizeSelectedModelId(modelId) ||
           resolveDefaultModelId(listed?.length ? listed : null);
+        if (hostDefaultModel && projectScope && matchesHostDefaultSelection(nextForm)) {
+          void clearProjectOverride((current) =>
+            nextModelId ? recordRecentModel(current, { provider, modelId: nextModelId }) : current,
+          );
+          return;
+        }
         void updateCurrentPreferences((current) => {
           const merged = mergeSelectedComposerPreferences({
             preferences: current,
             provider,
             updates: {
               model: nextModelId || undefined,
+              ...(nextModelId && nextForm.thinkingOptionId
+                ? { thinkingByModel: { [nextModelId]: nextForm.thinkingOptionId } }
+                : {}),
             },
           });
           return nextModelId
@@ -439,14 +561,27 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
         });
       }
     },
-    [allProviderModels, formStore, updateCurrentPreferences],
+    [
+      allProviderModels,
+      clearProjectOverride,
+      formStore,
+      hostDefaultModel,
+      matchesHostDefaultSelection,
+      projectScope,
+      updateCurrentPreferences,
+    ],
   );
 
   const setThinkingOptionFromUser = useCallback(
     (thinkingOptionId: string, retainedOptions?: ProviderOptions) => {
       dispatch({ type: "SET_THINKING_OPTION_FROM_USER", thinkingOptionId });
-      const { provider, model: modelId } = formStore.getState().form;
+      const nextForm = formStore.getState().form;
+      const { provider, model: modelId } = nextForm;
       if (provider && modelId) {
+        if (hostDefaultModel && projectScope && matchesHostDefaultSelection(nextForm)) {
+          void clearProjectOverride();
+          return;
+        }
         void updateCurrentPreferences((current) =>
           mergeSelectedComposerPreferences({
             preferences: current,
@@ -461,7 +596,15 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
         );
       }
     },
-    [dispatch, formStore, updateCurrentPreferences],
+    [
+      clearProjectOverride,
+      dispatch,
+      formStore,
+      hostDefaultModel,
+      matchesHostDefaultSelection,
+      projectScope,
+      updateCurrentPreferences,
+    ],
   );
 
   const getSelectedProvider = useCallback(() => formStore.getState().form.provider, [formStore]);
@@ -481,13 +624,25 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
     if (!formState.provider) {
       return;
     }
+    if (hostDefaultModel && projectScope && matchesHostDefaultSelection(formState)) {
+      await clearProjectOverride();
+      return;
+    }
     await persistProviderPreferences({
       provider: formState.provider,
       formState,
       availableModels,
       updatePreferences: updateCurrentPreferences,
     });
-  }, [availableModels, formState, updateCurrentPreferences]);
+  }, [
+    availableModels,
+    clearProjectOverride,
+    formState,
+    hostDefaultModel,
+    matchesHostDefaultSelection,
+    projectScope,
+    updateCurrentPreferences,
+  ]);
 
   const agentDefinition = formState.provider
     ? providerDefinitionMap.get(formState.provider)

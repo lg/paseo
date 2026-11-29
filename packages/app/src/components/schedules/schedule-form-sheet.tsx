@@ -18,7 +18,10 @@ import { useStoreWithEqualityFn } from "zustand/traditional";
 import { AdaptiveModalSheet, type SheetHeader } from "@/components/adaptive-modal-sheet";
 import { ComboboxItem } from "@/components/ui/combobox";
 import { Button } from "@/components/ui/button";
-import { CombinedModelSelector } from "@/components/combined-model-selector";
+import {
+  CombinedModelSelector,
+  type CombinedModelDefaultOption,
+} from "@/components/combined-model-selector";
 import { HostStatusDotSlot } from "@/components/hosts/host-picker";
 import { createControlGeometry, type ControlSize } from "@/components/ui/control-geometry";
 import { Field, FormTextInput } from "@/components/ui/form-field";
@@ -231,6 +234,64 @@ export function ScheduleFormSheet(props: ScheduleFormSheetProps): ReactElement |
   );
 }
 
+function buildScheduleWorkspaceLifecycleOptions(state: ScheduleFormState): {
+  archiveOnFinish?: boolean;
+  isolation?: "local" | "worktree";
+} {
+  return {
+    ...(state.submitArchiveOnFinish !== undefined
+      ? { archiveOnFinish: state.submitArchiveOnFinish }
+      : {}),
+    ...(state.submitIsolation !== undefined ? { isolation: state.submitIsolation } : {}),
+  };
+}
+
+function buildNewAgentEditConfig(state: ScheduleFormState, cwd: string) {
+  const lifecycle = buildScheduleWorkspaceLifecycleOptions(state);
+  if (state.useDefaultModel) {
+    return {
+      provider: null,
+      cwd,
+      ...lifecycle,
+    };
+  }
+  return {
+    provider: state.selectedProvider ?? undefined,
+    model: state.selectedModel || null,
+    modeId: state.selectedMode || null,
+    thinkingOptionId: state.selectedThinkingOptionId || null,
+    cwd,
+    ...lifecycle,
+  };
+}
+
+function buildNewAgentCreateConfig(state: ScheduleFormState, cwd: string) {
+  const lifecycle = buildScheduleWorkspaceLifecycleOptions(state);
+  const title = state.name.trim() || undefined;
+  if (state.useDefaultModel) {
+    return {
+      cwd,
+      ...lifecycle,
+      title,
+    };
+  }
+  return {
+    provider: state.selectedProvider ?? undefined,
+    cwd,
+    model: state.selectedModel || undefined,
+    modeId: state.selectedMode || undefined,
+    thinkingOptionId: state.selectedThinkingOptionId || undefined,
+    ...lifecycle,
+    title,
+  };
+}
+
+function resolveModelFieldProvider(state: ScheduleFormState): AgentProvider | null {
+  return state.useDefaultModel
+    ? (state.hostDefaultModel?.provider ?? null)
+    : state.selectedProvider;
+}
+
 function OpenScheduleFormSheet({
   serverId,
   visible,
@@ -325,13 +386,14 @@ function OpenScheduleFormSheet({
   }, [schedule, state.submitCadence, updateSchedule]);
 
   const submitNewAgent = useCallback(async (): Promise<boolean> => {
-    const provider = state.selectedProvider;
     const cwd = state.workingDir.trim();
-    if (!provider || !cwd) {
+    if (!cwd || (!state.useDefaultModel && !state.selectedProvider)) {
       return false;
     }
 
-    await persistPreferences();
+    if (!state.useDefaultModel) {
+      await persistPreferences();
+    }
     const maxRuns = parseMaxRuns(state.maxRuns);
     if (mode === "edit" && schedule) {
       await updateSchedule({
@@ -339,17 +401,7 @@ function OpenScheduleFormSheet({
         name: state.name.trim() || null,
         prompt: state.prompt.trim(),
         ...(state.submitCadence ? { cadence: state.submitCadence } : {}),
-        newAgentConfig: {
-          provider,
-          model: state.selectedModel || null,
-          modeId: state.selectedMode || null,
-          thinkingOptionId: state.selectedThinkingOptionId || null,
-          cwd,
-          ...(state.submitArchiveOnFinish !== undefined
-            ? { archiveOnFinish: state.submitArchiveOnFinish }
-            : {}),
-          ...(state.submitIsolation !== undefined ? { isolation: state.submitIsolation } : {}),
-        },
+        newAgentConfig: buildNewAgentEditConfig(state, cwd),
         maxRuns,
       });
       return true;
@@ -361,18 +413,7 @@ function OpenScheduleFormSheet({
       cadence: requireCronCadence(state.submitCadence),
       target: {
         type: "new-agent",
-        config: {
-          provider,
-          cwd,
-          model: state.selectedModel || undefined,
-          modeId: state.selectedMode || undefined,
-          thinkingOptionId: state.selectedThinkingOptionId || undefined,
-          ...(state.submitArchiveOnFinish !== undefined
-            ? { archiveOnFinish: state.submitArchiveOnFinish }
-            : {}),
-          ...(state.submitIsolation !== undefined ? { isolation: state.submitIsolation } : {}),
-          title: state.name.trim() || undefined,
-        },
+        config: buildNewAgentCreateConfig(state, cwd),
       },
       ...(maxRuns != null ? { maxRuns } : {}),
     });
@@ -584,6 +625,18 @@ interface ScheduleTargetFieldsProps {
   mutationServerId: string;
 }
 
+function resolveSelectorSelection(state: ScheduleFormState): {
+  triggerProvider: AgentProvider | null;
+  selectorProvider: string;
+  selectorModel: string;
+} {
+  return {
+    triggerProvider: resolveModelFieldProvider(state),
+    selectorProvider: state.useDefaultModel ? "" : (state.selectedProvider ?? ""),
+    selectorModel: state.useDefaultModel ? "" : state.selectedModel,
+  };
+}
+
 function ScheduleTargetFields({
   model,
   state,
@@ -650,6 +703,9 @@ function ScheduleTargetFields({
     },
     [model],
   );
+  const handleSelectDefaultModel = useCallback(() => {
+    model.setUseDefaultModel();
+  }, [model]);
   const handleSelectMode = useCallback(
     (modeId: string) => {
       model.setSessionMode(modeId);
@@ -683,9 +739,20 @@ function ScheduleTargetFields({
     (input: SelectFieldRenderOptionInput<string>) => <ThinkingOptionItem {...input} />,
     [],
   );
+  const { triggerProvider, selectorProvider, selectorModel } = resolveSelectorSelection(state);
   const modelTriggerLeading = useMemo(
-    () => <ProviderGlyph provider={state.selectedProvider} serverId={state.selectedServerId} />,
-    [state.selectedProvider, state.selectedServerId],
+    () => <ProviderGlyph provider={triggerProvider} serverId={state.selectedServerId} />,
+    [state.selectedServerId, triggerProvider],
+  );
+  const defaultModelOption = useMemo<CombinedModelDefaultOption>(
+    () => ({
+      label: "Host default",
+      description: state.hostDefaultModelDisplay?.label ?? "Not configured",
+      selected: state.useDefaultModel,
+      onSelect: handleSelectDefaultModel,
+      testID: "schedule-model-option-default",
+    }),
+    [handleSelectDefaultModel, state.hostDefaultModelDisplay?.label, state.useDefaultModel],
   );
   const renderModelTrigger = useCallback(
     ({
@@ -706,7 +773,7 @@ function ScheduleTargetFields({
       return (
         <SelectFieldTrigger
           label={displayLabel}
-          isPlaceholder={!state.selectedModel}
+          isPlaceholder={!state.useDefaultModel && !state.selectedModel}
           placeholder={displayLabel}
           leading={modelTriggerLeading}
           disabled={disabled}
@@ -716,7 +783,13 @@ function ScheduleTargetFields({
         />
       );
     },
-    [controlSize, modelTriggerLeading, state.selectedModel, state.selectedModelDisplay],
+    [
+      controlSize,
+      modelTriggerLeading,
+      state.selectedModel,
+      state.selectedModelDisplay,
+      state.useDefaultModel,
+    ],
   );
 
   if (state.targetKind === "agent") {
@@ -767,9 +840,10 @@ function ScheduleTargetFields({
         <Field label="Model">
           <CombinedModelSelector
             providers={state.modelSelectorProviders}
-            selectedProvider={state.selectedProvider ?? ""}
-            selectedModel={state.selectedModel}
+            selectedProvider={selectorProvider}
+            selectedModel={selectorModel}
             onSelect={handleSelectModel}
+            defaultOption={defaultModelOption}
             isLoading={providerSnapshot.isLoading || providerSnapshot.isFetching}
             renderTrigger={renderModelTrigger}
             triggerFill

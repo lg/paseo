@@ -61,6 +61,7 @@ import { ICON_SIZE } from "@/styles/theme";
 import type { Theme } from "@/styles/theme";
 import { useProviderIcon } from "@/components/provider-icons";
 import { BrowserToolsRow } from "./browser-tools-card";
+import { DefaultModelCard } from "./default-model-card";
 import { HostPaseoToolsRow } from "./paseo-tools-card";
 import { RestartRecoveryRow } from "./restart-recovery-card";
 import { IdleRuntimeCleanupRow } from "./idle-runtime-cleanup-card";
@@ -349,6 +350,7 @@ export function HostProvidersPage({ serverId }: { serverId: string }) {
 
   return (
     <View>
+      <DefaultModelCard serverId={serverId} />
       <ProviderList serverId={serverId} onOpenProvider={openProvider} />
     </View>
   );

@@ -46,6 +46,7 @@ export interface AgentFormReducerState {
   inputs?: {
     serverId: string | null;
     projectScope: string | null;
+    hostDefaultKey?: string | null;
     initialValues: FormInitialValues | undefined;
     active: boolean;
   };
@@ -74,6 +75,7 @@ interface AgentFormInputs {
   type: "INPUTS_CHANGED";
   serverId: string | null;
   projectScope?: string | null;
+  hostDefaultKey?: string | null;
   isVisible: boolean;
   isCreateFlow: boolean;
   isPreferencesLoading: boolean;
@@ -619,17 +621,31 @@ function receiveInputs(
   const previous = state.inputs;
   const initial = action.initialValues;
   const projectScope = action.projectScope ?? null;
+  const hostDefaultKey = action.hostDefaultKey ?? null;
+  const hasUserModifications =
+    state.userModified.provider ||
+    state.userModified.model ||
+    state.userModified.modeId ||
+    state.userModified.thinkingOptionId;
   // A different project re-resolves so its remembered model applies.
+  // A host default model change also re-resolves an untouched composer.
   const changed =
     previous?.active !== active ||
     previous.serverId !== action.serverId ||
     previous.projectScope !== projectScope ||
+    (!hasUserModifications && (previous.hostDefaultKey ?? null) !== hostDefaultKey) ||
     !sameInitialValues(previous.initialValues, initial);
   let next = state;
   if (changed) {
     next = {
       ...resolveAgentForm(state, { type: action.isVisible ? "REQUEST_RESOLUTION" : "RESET" }),
-      inputs: { serverId: action.serverId, projectScope, initialValues: initial, active },
+      inputs: {
+        serverId: action.serverId,
+        projectScope,
+        hostDefaultKey,
+        initialValues: initial,
+        active,
+      },
     };
   }
   if (!active || action.isPreferencesLoading || !action.serverId || !action.hasSnapshot)

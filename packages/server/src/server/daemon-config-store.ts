@@ -34,6 +34,7 @@ interface SupportedMutableConfigPatch {
   browserTools?: { enabled?: boolean };
   providers?: MutableDaemonConfig["providers"];
   removeProviders?: string[];
+  defaultModel?: MutableDaemonConfig["defaultModel"] | null;
   metadataGeneration?: Partial<MutableDaemonConfig["metadataGeneration"]>;
   autoArchiveAfterMerge?: boolean;
   enableTerminalAgentHooks?: boolean;
@@ -177,6 +178,27 @@ function normalizeMetadataGeneration<
   };
 }
 
+function omitDefaultModelProviderFromConfig<T extends { defaultModel?: { provider?: unknown } }>(
+  config: T,
+  providers: readonly string[],
+): T {
+  if (providers.length === 0 || !config.defaultModel) {
+    return config;
+  }
+
+  const removedProviderIds = new Set(providers);
+  if (
+    typeof config.defaultModel.provider !== "string" ||
+    !removedProviderIds.has(config.defaultModel.provider)
+  ) {
+    return config;
+  }
+
+  const next = { ...config };
+  delete next.defaultModel;
+  return next;
+}
+
 function omitProvidersFromOverrides(
   overrides: Record<string, ProviderOverride> | undefined,
   providers: readonly string[],
@@ -304,6 +326,7 @@ const RELOADABLE_PATHS = [
   "agents.resumeOnStartup",
   "agents.resumePrompt",
   "agents.providers",
+  "agents.defaultModel",
   "agents.catalogRefreshTimeoutMs",
   "agents.metadataGeneration",
   "agents.skills.selection",
@@ -331,6 +354,7 @@ const PERSISTED_TO_MUTABLE_PATH = new Map<string, string>([
   ["agents.resumeOnStartup", "resumeOnStartup"],
   ["agents.resumePrompt", "resumePrompt"],
   ["agents.providers", "providers"],
+  ["agents.defaultModel", "defaultModel"],
   ["agents.catalogRefreshTimeoutMs", "catalogRefreshTimeoutMs"],
   ["agents.metadataGeneration", "metadataGeneration"],
   ["agents.skills.selection", "skills.selection"],
@@ -398,28 +422,37 @@ function pickMetadataGenerationPatch(
   return Object.keys(picked).length > 0 ? { metadataGeneration: picked } : {};
 }
 
-function pickSupportedPatchFields(patch: MutableDaemonConfigPatch): SupportedMutableConfigPatch {
+function pickAgentBehaviorPatch(
+  patch: MutableDaemonConfigPatch,
+): Partial<SupportedMutableConfigPatch> {
   return {
-    ...pickRelayPatch(patch.relay),
+    ...(patch.providers !== undefined ? { providers: patch.providers } : {}),
+    ...(patch.removeProviders !== undefined ? { removeProviders: patch.removeProviders } : {}),
+    ...(patch.defaultModel !== undefined ? { defaultModel: patch.defaultModel } : {}),
+    ...pickMetadataGenerationPatch(patch.metadataGeneration),
+    ...(patch.resumeOnStartup !== undefined ? { resumeOnStartup: patch.resumeOnStartup } : {}),
+    ...(patch.resumePrompt !== undefined ? { resumePrompt: patch.resumePrompt } : {}),
+    ...(patch.idleRuntimeCleanup !== undefined
+      ? { idleRuntimeCleanup: patch.idleRuntimeCleanup }
+      : {}),
+  };
+}
+
+function pickDaemonBehaviorPatch(
+  patch: MutableDaemonConfigPatch,
+): Partial<SupportedMutableConfigPatch> {
+  return {
     ...(patch.mcp?.injectIntoAgents !== undefined
       ? { mcp: { injectIntoAgents: patch.mcp.injectIntoAgents } }
       : {}),
     ...(patch.browserTools?.enabled !== undefined
       ? { browserTools: { enabled: patch.browserTools.enabled } }
       : {}),
-    ...(patch.providers !== undefined ? { providers: patch.providers } : {}),
-    ...(patch.removeProviders !== undefined ? { removeProviders: patch.removeProviders } : {}),
-    ...pickMetadataGenerationPatch(patch.metadataGeneration),
     ...(patch.autoArchiveAfterMerge !== undefined
       ? { autoArchiveAfterMerge: patch.autoArchiveAfterMerge }
       : {}),
     ...(patch.enableTerminalAgentHooks !== undefined
       ? { enableTerminalAgentHooks: patch.enableTerminalAgentHooks }
-      : {}),
-    ...(patch.resumeOnStartup !== undefined ? { resumeOnStartup: patch.resumeOnStartup } : {}),
-    ...(patch.resumePrompt !== undefined ? { resumePrompt: patch.resumePrompt } : {}),
-    ...(patch.idleRuntimeCleanup !== undefined
-      ? { idleRuntimeCleanup: patch.idleRuntimeCleanup }
       : {}),
     ...(patch.appendSystemPrompt !== undefined
       ? { appendSystemPrompt: patch.appendSystemPrompt }
@@ -429,6 +462,14 @@ function pickSupportedPatchFields(patch: MutableDaemonConfigPatch): SupportedMut
     ...(patch.pluginsEnabled !== undefined ? { pluginsEnabled: patch.pluginsEnabled } : {}),
     ...(patch.plugins !== undefined ? { plugins: patch.plugins } : {}),
     ...(patch.features !== undefined ? { features: patch.features } : {}),
+  };
+}
+
+function pickSupportedPatchFields(patch: MutableDaemonConfigPatch): SupportedMutableConfigPatch {
+  return {
+    ...pickRelayPatch(patch.relay),
+    ...pickAgentBehaviorPatch(patch),
+    ...pickDaemonBehaviorPatch(patch),
   };
 }
 
@@ -537,6 +578,36 @@ export class DaemonConfigStore {
     });
   }
 
+  private buildNextConfig(
+    patch: Omit<SupportedMutableConfigPatch, "removeProviders">,
+    parsedPatch: SupportedMutableConfigPatch,
+    removedProviders: readonly string[],
+  ): MutableDaemonConfig {
+    const { features: speechPatch, defaultModel: defaultModelPatch, ...configPatch } = patch;
+    const merged = deepMerge(this.current, configPatch);
+    if (defaultModelPatch === null) {
+      delete merged.defaultModel;
+    } else if (defaultModelPatch !== undefined) {
+      merged.defaultModel = defaultModelPatch;
+    }
+    if (speechPatch !== undefined) Object.assign(merged, this.readPatchedSpeech(speechPatch));
+    if (parsedPatch.skills?.selection !== undefined) {
+      merged.skills = { selection: parsedPatch.skills.selection };
+    }
+    if (parsedPatch.plugins !== undefined) merged.plugins = parsedPatch.plugins;
+    return MutableDaemonConfigSchema.parse(
+      normalizeMetadataGeneration(
+        omitDefaultModelProviderFromConfig(
+          omitMetadataGenerationProvidersFromConfig(
+            omitProvidersFromConfig(merged, removedProviders),
+            removedProviders,
+          ),
+          removedProviders,
+        ),
+      ),
+    );
+  }
+
   private async applySupportedPatch(
     parsedPatch: SupportedMutableConfigPatch,
   ): Promise<MutableDaemonConfig> {
@@ -547,22 +618,8 @@ export class DaemonConfigStore {
     }
     const { removeProviders = [], ...submittedPatch } = parsedPatch;
     const patch = this.foldPatchProfiles(submittedPatch);
-    const { features: speechPatch, ...configPatch } = patch;
     const removedProviders = Array.from(new Set(removeProviders));
-    const merged = deepMerge(this.current, configPatch);
-    if (speechPatch !== undefined) Object.assign(merged, this.readPatchedSpeech(speechPatch));
-    if (parsedPatch.skills?.selection !== undefined) {
-      merged.skills = { selection: parsedPatch.skills.selection };
-    }
-    if (parsedPatch.plugins !== undefined) merged.plugins = parsedPatch.plugins;
-    const next = MutableDaemonConfigSchema.parse(
-      normalizeMetadataGeneration(
-        omitMetadataGenerationProvidersFromConfig(
-          omitProvidersFromConfig(merged, removedProviders),
-          removedProviders,
-        ),
-      ),
-    );
+    const next = this.buildNextConfig(patch, parsedPatch, removedProviders);
 
     const configChanged = !isEqualValue(this.current, next);
 
@@ -574,7 +631,7 @@ export class DaemonConfigStore {
     if (
       !configChanged &&
       removedProviders.length === 0 &&
-      speechPatch === undefined &&
+      patch.features === undefined &&
       !profilesStaleOnDisk
     ) {
       return this.current;
@@ -891,19 +948,50 @@ function mergeMutablePatchIntoPersistedConfig(params: {
   } as PersistedConfig;
 }
 
+function hasMutableAgentPatch(
+  patch: Omit<SupportedMutableConfigPatch, "removeProviders">,
+  removeProviders: readonly string[],
+): boolean {
+  return (
+    patch.providers !== undefined ||
+    patch.defaultModel !== undefined ||
+    patch.metadataGeneration !== undefined ||
+    patch.skills !== undefined ||
+    hasRestartRecoveryPatch(patch) ||
+    patch.idleRuntimeCleanup !== undefined ||
+    removeProviders.length > 0
+  );
+}
+
+function applyDefaultModelAgentPatch(
+  next: Record<string, unknown>,
+  persistedAgents: PersistedConfig["agents"],
+  defaultModel: SupportedMutableConfigPatch["defaultModel"],
+  removeProviders: readonly string[],
+): void {
+  if (defaultModel === null) {
+    delete next["defaultModel"];
+    return;
+  }
+  if (defaultModel !== undefined) {
+    next["defaultModel"] = defaultModel;
+    return;
+  }
+  if (
+    removeProviders.length > 0 &&
+    persistedAgents?.defaultModel &&
+    removeProviders.includes(persistedAgents.defaultModel.provider)
+  ) {
+    delete next["defaultModel"];
+  }
+}
+
 function mergeMutableAgentPatch(
   persistedAgents: PersistedConfig["agents"],
   patch: Omit<SupportedMutableConfigPatch, "removeProviders">,
   removeProviders: readonly string[],
 ): PersistedConfig["agents"] {
-  if (
-    patch.providers === undefined &&
-    patch.metadataGeneration === undefined &&
-    patch.skills === undefined &&
-    !hasRestartRecoveryPatch(patch) &&
-    patch.idleRuntimeCleanup === undefined &&
-    removeProviders.length === 0
-  ) {
+  if (!hasMutableAgentPatch(patch, removeProviders)) {
     return persistedAgents;
   }
 
@@ -919,6 +1007,7 @@ function mergeMutableAgentPatch(
   if (providerOverrides) next["providers"] = providerOverrides;
   else delete next["providers"];
 
+  applyDefaultModelAgentPatch(next, persistedAgents, patch.defaultModel, removeProviders);
   const nextMetadataGeneration = mergeMetadataGenerationPatch(
     persistedAgents?.metadataGeneration,
     patch.metadataGeneration,

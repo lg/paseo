@@ -19,7 +19,7 @@ export interface ScheduleUpdateOptions extends ScheduleCommandOptions {
   timezone?: string;
   name?: string;
   prompt?: string;
-  provider?: string;
+  provider?: string | false;
   model?: string;
   mode?: string;
   cwd?: string;
@@ -40,7 +40,8 @@ export async function runUpdateCommand(
     timezone: options.timezone,
     name: options.name,
     prompt: options.prompt,
-    provider: options.provider,
+    provider: options.provider === false ? undefined : options.provider,
+    clearProvider: options.provider === false,
     model: options.model,
     mode: options.mode,
     cwd: options.cwd,
