@@ -3,10 +3,16 @@
  * rows themselves match, never a container around them, so no row is moved twice.
  */
 const FLIP_ROW_TEST_ID =
-  /^sidebar-(?:workspace-row|archived-row|snoozed-row|archived-day)-|^sidebar-status-group-(?!rows-)|^sidebar-(?:pinned-section-header|pinned-show-more)$/;
+  /^sidebar-(?:workspace-row|archived-row|snoozed-row|archived-day)-|^sidebar-status-group-(?!rows-|collapsed-rows-)|^sidebar-(?:pinned-section-header|pinned-show-more)$/;
+
+const DRAWER_SECTION_TEST_ID = /^sidebar-[a-z-]+-section$/;
 
 export function isSidebarFlipRow(testID: string): boolean {
   return FLIP_ROW_TEST_ID.test(testID);
+}
+
+export function isSidebarDrawerSection(testID: string): boolean {
+  return DRAWER_SECTION_TEST_ID.test(testID);
 }
 
 /**
@@ -74,6 +80,52 @@ export function planSidebarRowFlip(
     }
   }
   return plan;
+}
+
+export interface SidebarDrawerRect {
+  top: number;
+  height: number;
+  /** True while the drawer is already clipping its own children during an active flip. */
+  clipping: boolean;
+}
+
+export interface SidebarDrawerFlipMove {
+  key: string;
+  offsetY: number;
+  /**
+   * Slide the drawer's children inside a clipped section instead of moving the section itself, so
+   * newly revealed rows emerge from the drawer's bottom edge rather than painting over the drawer
+   * below or the sidebar footer.
+   */
+  clipChildren: boolean;
+}
+
+/**
+ * Plans slides for bottom-pinned sidebar drawer sections on web. Moving a drawer as a unit (or
+ * sliding its children together when it grows upward) keeps its opaque header background aligned
+ * with its label instead of clipping the header behind adjacent drawers or collapsed rows.
+ */
+export function planSidebarDrawerFlip(
+  before: ReadonlyMap<string, SidebarDrawerRect>,
+  after: ReadonlyMap<string, SidebarDrawerRect>,
+  hadContentBefore: boolean,
+): SidebarDrawerFlipMove[] {
+  if (!hadContentBefore) return [];
+  const moves: SidebarDrawerFlipMove[] = [];
+  for (const [key, next] of after) {
+    const prev = before.get(key);
+    if (!prev) {
+      if (next.height >= 1) {
+        moves.push({ key, offsetY: next.height, clipChildren: true });
+      }
+      continue;
+    }
+    const offsetY = prev.top - next.top;
+    if (Math.abs(offsetY) < 1) continue;
+    const grew = next.height > prev.height + 0.5;
+    moves.push({ key, offsetY, clipChildren: offsetY > 0 && (grew || prev.clipping) });
+  }
+  return moves;
 }
 
 /** Where a native row was drawn, and whether it sits in a drawer. */
