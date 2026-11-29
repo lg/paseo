@@ -30,6 +30,43 @@ describe("deriveAgentStateBucket", () => {
     ).toBe("failed");
     expect(deriveAgentStateBucket({ status: "idle", backgroundWork: { count: 0 } })).toBe("done");
   });
+  it("shows idle agents awaiting delegations as running while preserving attention precedence", () => {
+    expect(
+      deriveAgentStateBucket({
+        status: "idle",
+        awaitingDelegations: true,
+        requiresAttention: true,
+        attentionReason: "finished",
+      }),
+    ).toBe("running");
+    expect(
+      deriveAgentStateBucket({
+        status: "closed",
+        awaitingDelegations: true,
+      }),
+    ).toBe("running");
+    expect(
+      deriveAgentStateBucket({
+        status: "idle",
+        awaitingDelegations: true,
+        attentionReason: "permission",
+      }),
+    ).toBe("needs_input");
+    expect(
+      deriveAgentStateBucket({
+        status: "error",
+        awaitingDelegations: true,
+        requiresAttention: true,
+        attentionReason: "error",
+      }),
+    ).toBe("failed");
+    expect(deriveAgentStateBucket({ status: "error", awaitingDelegations: true })).toBe("running");
+    expect(deriveAgentStateBucket({ status: "idle", awaitingDelegations: false })).toBe("done");
+    expect(getAgentStatusPriority({ status: "idle", awaitingDelegations: true })).toBe(
+      getAgentStatusPriority({ status: "running" }),
+    );
+  });
+
   it("keeps passive background work visible without changing agent status or priority", () => {
     const passive = { status: "idle", backgroundWork: { count: 1, runningCount: 0 } } as const;
     expect(deriveAgentStateBucket(passive)).toBe("done");

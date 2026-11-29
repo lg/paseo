@@ -2005,6 +2005,7 @@ export async function createPaseoDaemon(
               tunnelManager,
               restoreArchivedWorkspaceExternal,
               changeRequestRouter,
+              finishSubscriptions,
             );
             pluginRuntime.bindPaseoSessionHost(wsServer);
             await pluginRuntime.start();

@@ -72,6 +72,12 @@ export interface FinishSubscriptions {
   start(): Promise<void>;
   /** Pending notification intent, including registration, recovery and unacknowledged delivery. */
   hasPendingForCaller(agentId: string): boolean;
+  /** Accepted finish watches currently awaiting a child for this caller. */
+  hasActiveForCaller(agentId: string): boolean;
+  /** Callers that currently have at least one accepted finish watch. */
+  listActiveCallerIds(): string[];
+  /** Fires when `hasActiveForCaller(callerAgentId)` changes. */
+  subscribe(listener: (callerAgentId: string) => void): () => void;
   register(
     input: Omit<FinishSubscription, "id">,
     pendingDispatch?: boolean,
@@ -97,6 +103,8 @@ const DEFAULT_FOLLOW_LIMIT_MS = 24 * 60 * 60_000;
 export function createFinishSubscriptions(deps: Dependencies): FinishSubscriptions {
   const tasks = new Set<Promise<void>>();
   const watches = new Map<string, Set<Watch>>();
+  const activeCallers = new Set<string>();
+  const listeners = new Set<(callerAgentId: string) => void>();
   let closed = false;
   let recovering = true;
   const registering = new Map<string, number>();
@@ -109,6 +117,26 @@ export function createFinishSubscriptions(deps: Dependencies): FinishSubscriptio
     );
     return result;
   }
+  function hasActive(agentId: string): boolean {
+    for (const group of watches.values())
+      for (const watch of group)
+        if (!watch.pending && watch.records[0]!.callerAgentId === agentId) return true;
+    return false;
+  }
+  function syncCaller(agentId: string): void {
+    const active = hasActive(agentId);
+    const wasActive = activeCallers.has(agentId);
+    if (active === wasActive) return;
+    if (active) activeCallers.add(agentId);
+    else activeCallers.delete(agentId);
+    for (const listener of listeners) {
+      try {
+        listener(agentId);
+      } catch (error) {
+        deps.logger.error({ err: error, agentId }, "Finish subscription listener failed");
+      }
+    }
+  }
   function attach(records: FinishSubscription[], pending: boolean): Watch {
     let decide!: Watch["decide"];
     const decision = new Promise<boolean>((resolve) => {
@@ -118,7 +146,10 @@ export function createFinishSubscriptions(deps: Dependencies): FinishSubscriptio
     const group = watches.get(key(records[0]!)) ?? new Set<Watch>();
     group.add(watch);
     watches.set(key(records[0]!), group);
-    if (!pending) decide(true);
+    if (!pending) {
+      decide(true);
+      syncCaller(records[0]!.callerAgentId);
+    }
     watch.task = run(watch, group).catch((error) =>
       deps.logger.error({ err: error }, "Finish subscription failed"),
     );
@@ -132,6 +163,7 @@ export function createFinishSubscriptions(deps: Dependencies): FinishSubscriptio
     group.delete(watch);
     if (!group.size && watches.get(key(watch.records[0]!)) === group)
       watches.delete(key(watch.records[0]!));
+    syncCaller(watch.records[0]!.callerAgentId);
   }
   /**
    * A watch that ends without telling its caller leaves that caller's own watchers with no event:
@@ -408,6 +440,18 @@ export function createFinishSubscriptions(deps: Dependencies): FinishSubscriptio
     hasPendingForCaller(agentId) {
       return recovering || delegates(agentId);
     },
+    hasActiveForCaller(agentId) {
+      return hasActive(agentId);
+    },
+    listActiveCallerIds() {
+      return [...activeCallers];
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
     start: () =>
       serialize(async () => {
         const groups = new Map<string, FinishSubscription[]>();
@@ -438,6 +482,7 @@ export function createFinishSubscriptions(deps: Dependencies): FinishSubscriptio
             if (!watch.pending || closed) return;
             watch.pending = false;
             for (const prior of predecessors) stop(prior, actualGroup);
+            syncCaller(record.callerAgentId);
             watch.decide(true);
             void serialize(async () => {
               for (const prior of predecessors) await remove(prior);

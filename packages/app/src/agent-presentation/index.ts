@@ -42,15 +42,30 @@ export function useAgentDescriptor(
       const session = state.sessions[context.serverId];
       const agent =
         session?.agents?.get(target.agentId) ?? session?.agentDetails?.get(target.agentId) ?? null;
+      const isTurnActive = selectAgentTurnPresentation(session, target.agentId).isActive;
+      if (!agent) {
+        return {
+          provider: "codex" as Agent["provider"],
+          title: null,
+          status: null,
+          backgroundWork: undefined,
+          awaitingDelegations: undefined,
+          pendingPermissionCount: 0,
+          requiresAttention: false,
+          attentionReason: null,
+          isTurnActive,
+        };
+      }
       return {
-        provider: agent?.provider ?? "codex",
-        title: agent?.title ?? null,
-        status: agent?.status ?? null,
-        backgroundWork: agent?.backgroundWork,
-        pendingPermissionCount: agent?.pendingPermissions.length ?? 0,
-        requiresAttention: agent?.requiresAttention ?? false,
-        attentionReason: agent?.attentionReason ?? null,
-        isTurnActive: selectAgentTurnPresentation(session, target.agentId).isActive,
+        provider: agent.provider,
+        title: agent.title,
+        status: agent.status,
+        backgroundWork: agent.backgroundWork,
+        awaitingDelegations: agent.awaitingDelegations,
+        pendingPermissionCount: agent.pendingPermissions.length,
+        requiresAttention: agent.requiresAttention ?? false,
+        attentionReason: agent.attentionReason ?? null,
+        isTurnActive,
       };
     }),
   );
@@ -69,6 +84,7 @@ export function buildAgentDescriptor(input: {
   title: string | null;
   status: Agent["status"] | null;
   backgroundWork?: Agent["backgroundWork"];
+  awaitingDelegations?: Agent["awaitingDelegations"];
   pendingPermissionCount: number;
   requiresAttention: boolean;
   attentionReason: Agent["attentionReason"];
@@ -81,16 +97,22 @@ export function buildAgentDescriptor(input: {
     ? deriveSidebarStateBucket({
         status: input.isTurnActive ? "running" : input.status,
         backgroundWork: input.backgroundWork,
+        awaitingDelegations: input.awaitingDelegations,
         pendingPermissionCount: input.pendingPermissionCount,
         requiresAttention: input.requiresAttention,
         attentionReason: input.attentionReason,
       })
     : null;
+  const hasRunningBackgroundWork =
+    (input.backgroundWork?.runningCount ?? input.backgroundWork?.count ?? 0) > 0;
 
   return {
     label: label ?? "",
     subtitle:
-      statusBucket === "running" && !input.isTurnActive && input.status !== "running"
+      statusBucket === "running" &&
+      !input.isTurnActive &&
+      input.status !== "running" &&
+      hasRunningBackgroundWork
         ? i18n.t("message.backgroundWork.running")
         : `${formatProviderLabel(provider)} agent`,
     tooltip: label ?? `${formatProviderLabel(provider)} agent`,

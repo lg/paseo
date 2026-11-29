@@ -7,6 +7,7 @@ import {
   createAgentMessageDelivery,
   type AgentMessageDelivery,
 } from "./agent/agent-messages/index.js";
+import type { FinishSubscriptions } from "./agent/finish-subscriptions/index.js";
 import {
   sendPreparedPromptToAgent,
   waitForAgentRunStartWithTimeout,
@@ -701,6 +702,7 @@ export class VoiceAssistantWebSocketServer {
       return (
         agent?.lifecycle === "idle" &&
         !this.hasBackgroundWork(agentId) &&
+        !this.hasActiveDelegations(agentId) &&
         agent.attention.requiresAttention &&
         agent.attention.attentionReason === "finished"
       );
@@ -732,12 +734,18 @@ export class VoiceAssistantWebSocketServer {
       );
       // The terminal list changes when a terminal's activity changes and when one exits or closes.
       const unsubscribeTerminals = this.terminalManager?.subscribeTerminalsChanged(onChange);
+      const unsubscribeDelegations = this.finishSubscriptions?.subscribe(() => onChange());
       return () => {
         unsubscribeAgents();
         unsubscribeTerminals?.();
+        unsubscribeDelegations?.();
       };
     },
   });
+  private readonly finishSubscriptions: Pick<
+    FinishSubscriptions,
+    "hasActiveForCaller" | "listActiveCallerIds" | "subscribe"
+  > | null;
   private readonly workspaceSnoozes: WorkspaceSnoozes;
   private readonly changeRequestRouter: ChangeRequestRouter | null;
   private readonly browserToolsBroker: BrowserToolsBroker | null;
@@ -821,8 +829,13 @@ export class VoiceAssistantWebSocketServer {
     tunnelManager?: TunnelManager | null,
     restoreArchivedWorkspace?: (workspaceId: string) => Promise<void>,
     changeRequestRouter?: ChangeRequestRouter | null,
+    finishSubscriptions?: Pick<
+      FinishSubscriptions,
+      "hasActiveForCaller" | "listActiveCallerIds" | "subscribe"
+    > | null,
   ) {
     this.logger = logger.child({ module: "websocket-server" });
+    this.finishSubscriptions = finishSubscriptions ?? null;
     this.changeRequestRouter = resolveChangeRequestRouter(changeRequestRouter);
     this.workspaceSetupRuntime = workspaceSetupRuntime;
     this.workspaceArchiveOperations = resolveWorkspaceArchiveOperations(workspaceArchiveOperations);
@@ -999,9 +1012,11 @@ export class VoiceAssistantWebSocketServer {
           { replayState: false },
         );
         const unsubscribeTerminals = this.terminalManager?.subscribeTerminalsChanged(onChange);
+        const unsubscribeDelegations = this.finishSubscriptions?.subscribe(() => onChange());
         return () => {
           unsubscribeAgents();
           unsubscribeTerminals?.();
+          unsubscribeDelegations?.();
         };
       },
       notify: (workspace, reason) => this.onSnoozeWake(workspace, reason),
@@ -1882,6 +1897,7 @@ export class VoiceAssistantWebSocketServer {
       agentStorage: this.agentStorage,
       messageReceipts: this.messageReceipts,
       agentMessages: this.agentMessages,
+      finishSubscriptions: this.finishSubscriptions ?? undefined,
       creationService: this.creationService,
       projectRegistry: this.projectRegistry,
       workspaceRegistry: this.workspaceRegistry,
@@ -3299,6 +3315,10 @@ export class VoiceAssistantWebSocketServer {
     return (this.agentManager.getAgentBackgroundWorkSummary(agentId)?.count ?? 0) > 0;
   }
 
+  private hasActiveDelegations(agentId: string): boolean {
+    return this.finishSubscriptions?.hasActiveForCaller(agentId) ?? false;
+  }
+
   /** Whether an agent, its background work, a subagent or a terminal in the workspace is working. */
   private async isWorkspaceBusy(workspaceId: string): Promise<boolean> {
     const agents = this.agentManager.listAgents();
@@ -3306,14 +3326,30 @@ export class VoiceAssistantWebSocketServer {
       (agent) =>
         agent.workspaceId === workspaceId &&
         !agent.internal &&
+        !agent.background &&
         // Waiting on the user, who gets a permission notification for it.
         agent.pendingPermissions.size === 0 &&
         (agent.lifecycle === "running" ||
+          this.hasActiveDelegations(agent.id) ||
           (agent.lifecycle === "idle" && this.hasBackgroundWork(agent.id))),
     );
     if (working) return true;
 
     const agentsById = new Map(agents.map((agent) => [agent.id, agent] as const));
+    const activeCallerIds = this.finishSubscriptions?.listActiveCallerIds() ?? [];
+    for (const callerId of activeCallerIds) {
+      if (agentsById.has(callerId)) continue;
+      const record = await this.agentStorage.get(callerId);
+      if (
+        record &&
+        !record.archivedAt &&
+        !record.internal &&
+        !record.background &&
+        record.workspaceId === workspaceId
+      ) {
+        return true;
+      }
+    }
     const subagentWorking = this.agentManager.listProviderSubagentActivity().some((subagent) => {
       const parent = agentsById.get(subagent.parentAgentId);
       // Claude reports background subagents in its background work, from its full task set. Its

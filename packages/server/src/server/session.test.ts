@@ -359,6 +359,7 @@ interface SessionForTestOptions {
   workspaceLabelService?: WorkspaceLabelService;
   agentMessages?: SessionOptions["agentMessages"];
   messageReceipts?: SessionOptions["messageReceipts"];
+  finishSubscriptions?: SessionOptions["finishSubscriptions"];
 }
 
 function createSessionForTest(options: SessionForTestOptions = {}): Session {
@@ -397,6 +398,7 @@ function createSessionForTest(options: SessionForTestOptions = {}): Session {
     workspaceRuntimeStore: options.workspaceRuntimeStore ?? createWorkspaceRuntimeStore(),
     messageReceipts: options.messageReceipts ?? createMessageReceiptsStub(),
     agentMessages: options.agentMessages ?? createAgentMessageDeliveryStub(),
+    finishSubscriptions: options.finishSubscriptions,
     creationService: createTestCreationService(),
     clientId: options.clientId ?? "test-client",
     onMessage: (message) => messages.push(message),
@@ -6476,6 +6478,95 @@ test("projects dormant heartbeat counts in directory snapshots and live updates"
     });
   const update = findByType(messages, "agent_update")?.payload;
   expect(update?.kind === "upsert" && update.agent.backgroundWork).toBeUndefined();
+  await session.cleanup();
+});
+
+test("re-emits agent and workspace updates when a caller's active delegations clear", async () => {
+  const messages: SessionOutboundMessage[] = [];
+  let awaiting = true;
+  let onDelegationChanged: ((callerAgentId: string) => void) | undefined;
+  const record = createStoredAgentRecord({
+    id: "delegating-agent",
+    workspaceId: "ws-delegating",
+    cwd: "/tmp/delegating-repo",
+    lastStatus: "closed",
+  });
+  const workspace = createPersistedWorkspaceRecord({
+    workspaceId: "ws-delegating",
+    projectId: "project-delegating",
+    cwd: record.cwd,
+    kind: "directory",
+    displayName: "Workspace",
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  });
+  const project = createPersistedProjectRecord({
+    projectId: workspace.projectId,
+    rootPath: workspace.cwd,
+    kind: "non_git",
+    displayName: "Project",
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  });
+  const providers = createProviderSnapshotManagerStub();
+  providers.listRegisteredProviderIds.mockReturnValue([record.provider]);
+  const session = createSessionForTest({
+    messages,
+    providerSnapshotManager: providers.manager,
+    permissions: ["workspace.read"],
+    agentManager: {
+      getAgent: () => undefined,
+      subscribe: () => () => {},
+    },
+    finishSubscriptions: {
+      hasActiveForCaller: (agentId) => awaiting && agentId === record.id,
+      subscribe: (listener) => {
+        onDelegationChanged = listener;
+        return () => {
+          onDelegationChanged = undefined;
+        };
+      },
+    },
+    agentStorage: { get: async () => record, listAll: async () => [record] },
+    workspaceRegistry: {
+      get: vi.fn(async () => workspace),
+      listActive: async () => [workspace],
+    } as unknown as SessionForTestOptions["workspaceRegistry"],
+    projectRegistry: { get: async () => project, list: async () => [project] },
+  });
+
+  await session.handleMessage({
+    type: "fetch_agents_request",
+    requestId: "list-delegating-agents",
+    subscribe: { subscriptionId: "delegating-agents" },
+  });
+  expect(findByType(messages, "fetch_agents_response")?.payload.entries).toMatchObject([
+    { agent: { id: record.id, awaitingDelegations: true } },
+  ]);
+
+  await session.handleMessage({
+    type: "fetch_workspaces_request",
+    requestId: "list-delegating-workspaces",
+    subscribe: { subscriptionId: "delegating-workspaces" },
+  });
+  expect(findByType(messages, "fetch_workspaces_response")?.payload.entries).toMatchObject([
+    { id: workspace.workspaceId, status: "running" },
+  ]);
+
+  if (!onDelegationChanged) throw new Error("Finish subscription listener was not installed");
+  awaiting = false;
+  onDelegationChanged(record.id);
+
+  await expect
+    .poll(() => findByType(messages, "agent_update")?.payload)
+    .toMatchObject({ kind: "upsert", agent: { id: record.id } });
+  const agentUpdate = findByType(messages, "agent_update")?.payload;
+  expect(agentUpdate?.kind === "upsert" && agentUpdate.agent.awaitingDelegations).toBeUndefined();
+
+  await expect
+    .poll(() => findByType(messages, "workspace_update")?.payload)
+    .toMatchObject({ kind: "upsert", workspace: { id: workspace.workspaceId, status: "done" } });
+
   await session.cleanup();
 });
 

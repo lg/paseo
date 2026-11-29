@@ -177,6 +177,64 @@ describe("useHasRunningSubagents", () => {
     expect(renderParentHook().result.current).toBe(false);
   });
 
+  it("is true while a cross-host Paseo child of this parent is running", () => {
+    setAgents(SERVER_ID, [makeAgent({ id: PARENT_ID })]);
+    setAgents(OTHER_SERVER_ID, [
+      makeAgent({
+        id: "remote-child",
+        serverId: OTHER_SERVER_ID,
+        parentAgentId: null,
+        labels: {
+          "paseo.parent-agent-id": PARENT_ID,
+          "paseo.parent-server-id": SERVER_ID,
+        },
+        status: "running",
+        turn: OPEN_TURN,
+      }),
+    ]);
+
+    expect(renderParentHook().result.current).toBe(true);
+  });
+
+  it("is true while a Paseo child has running background work or awaits delegations", () => {
+    setAgents(SERVER_ID, [
+      makeAgent({ id: PARENT_ID }),
+      makeAgent({
+        id: "child-bg",
+        parentAgentId: PARENT_ID,
+        turn: IDLE_TURN,
+        backgroundWork: { count: 1 },
+      }),
+    ]);
+    expect(renderParentHook().result.current).toBe(true);
+
+    setAgents(SERVER_ID, [
+      makeAgent({ id: PARENT_ID }),
+      makeAgent({
+        id: "child-delegating",
+        parentAgentId: PARENT_ID,
+        turn: IDLE_TURN,
+        awaitingDelegations: true,
+      }),
+    ]);
+    expect(renderParentHook().result.current).toBe(true);
+  });
+
+  it("ignores running background Paseo children", () => {
+    setAgents(SERVER_ID, [
+      makeAgent({ id: PARENT_ID }),
+      makeAgent({
+        id: "bg-child",
+        parentAgentId: PARENT_ID,
+        background: true,
+        status: "running",
+        turn: OPEN_TURN,
+      }),
+    ]);
+
+    expect(renderParentHook().result.current).toBe(false);
+  });
+
   it("is true while a provider subagent of the parent is running", () => {
     setAgents(SERVER_ID, [makeAgent({ id: PARENT_ID })]);
     upsertProviderSubagent(SERVER_ID, {

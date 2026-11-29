@@ -457,6 +457,7 @@ export class WorkspaceDirectory {
             requiresAttention: agent.requiresAttention,
             attentionReason: agent.attentionReason ?? null,
             backgroundWork: agent.backgroundWork,
+            awaitingDelegations: agent.awaitingDelegations,
           })
         : "running";
 
@@ -632,6 +633,7 @@ export class WorkspaceDirectory {
           requiresAttention: agent.requiresAttention,
           attentionReason: agent.attentionReason ?? null,
           backgroundWork: agent.backgroundWork,
+          awaitingDelegations: agent.awaitingDelegations,
         });
         return derived === winningBucket;
       })

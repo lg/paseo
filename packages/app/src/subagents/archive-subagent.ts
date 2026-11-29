@@ -6,6 +6,7 @@ export interface ResolveArchiveSubagentDialogInput {
   title: Agent["title"] | null | undefined;
   status: Agent["status"] | null | undefined;
   backgroundWork?: Agent["backgroundWork"];
+  awaitingDelegations?: Agent["awaitingDelegations"];
 }
 
 function resolveSubagentLabel(title: Agent["title"] | null | undefined): string | null {
