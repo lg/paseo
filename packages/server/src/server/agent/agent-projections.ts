@@ -282,11 +282,21 @@ function visibleStoredBackgroundWork(
   return record.internal || record.archivedAt ? undefined : summary;
 }
 
+function visibleStoredAwaitingDelegations(
+  record: StoredAgentRecord,
+  awaitingDelegations: boolean | undefined,
+): { awaitingDelegations: true } | Record<never, never> {
+  return awaitingDelegations && !record.internal && !record.archivedAt
+    ? { awaitingDelegations: true }
+    : {};
+}
+
 export function buildStoredAgentPayload(
   record: StoredAgentRecord,
   validProviders: Iterable<AgentProvider>,
   effectiveOptionsFor: EffectiveOptionsResolver,
   backgroundWork?: AgentSnapshotPayload["backgroundWork"],
+  awaitingDelegations?: boolean,
 ): AgentSnapshotPayload {
   const defaultCapabilities = {
     supportsStreaming: false,
@@ -328,6 +338,7 @@ export function buildStoredAgentPayload(
     lastUserMessageAt: lastUserMessageAt ? lastUserMessageAt.toISOString() : null,
     status: record.lastStatus,
     backgroundWork: visibleStoredBackgroundWork(record, backgroundWork),
+    ...visibleStoredAwaitingDelegations(record, awaitingDelegations),
     capabilities: defaultCapabilities,
     currentModeId: record.lastModeId ?? null,
     availableModes: [],
@@ -360,6 +371,7 @@ export function toAgentListItemPayload(agent: AgentSnapshotPayload): AgentListIt
     effectiveThinkingOptionId: agent.effectiveThinkingOptionId,
     status: agent.status,
     ...(agent.backgroundWork ? { backgroundWork: agent.backgroundWork } : {}),
+    ...(agent.awaitingDelegations ? { awaitingDelegations: true } : {}),
     cwd: agent.cwd,
     createdAt: agent.createdAt,
     updatedAt: agent.updatedAt,

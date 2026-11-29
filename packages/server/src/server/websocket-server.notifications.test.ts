@@ -105,7 +105,14 @@ class RecordingPushNotificationSender implements PushNotificationSender {
 function createServer(
   agentManagerOverrides?: Record<string, unknown>,
   customPushSender?: PushNotificationSender,
-  options: { terminalManager?: TerminalManager } = {},
+  options: {
+    terminalManager?: TerminalManager;
+    finishSubscriptions?: {
+      hasActiveForCaller(agentId: string): boolean;
+      listActiveCallerIds(): string[];
+      subscribe(listener: (callerAgentId: string) => void): () => void;
+    };
+  } = {},
 ) {
   const pushNotifications = new RecordingPushNotificationSender();
   const sender = customPushSender ?? pushNotifications;
@@ -175,6 +182,19 @@ function createServer(
     undefined,
     sender,
     createProviderSnapshotManagerStub().manager,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    options.finishSubscriptions,
   );
 
   return { server, agentManager, pushNotifications };
@@ -692,5 +712,54 @@ describe("VoiceAssistantWebSocketServer notification payloads", () => {
     onAttention({ agentId: "agent-a", provider: "claude", reason: "finished" });
 
     await vi.waitFor(() => expect(pushNotifications.sent).toHaveLength(1));
+  });
+
+  it("holds a finished notification while the agent awaits a delegated child and releases it when cleared", async () => {
+    const finishedAgent = {
+      id: "agent-a",
+      provider: "claude",
+      workspaceId: WORKSPACE_ID,
+      lifecycle: "idle",
+      internal: false,
+      background: false,
+      attention: {
+        requiresAttention: true,
+        attentionReason: "finished",
+        attentionTimestamp: new Date("2026-04-06T00:00:00.000Z"),
+      },
+      pendingPermissions: new Map(),
+    };
+    let awaiting = true;
+    const listeners = new Set<(callerAgentId: string) => void>();
+    const finishSubscriptions = {
+      hasActiveForCaller: (agentId: string) => awaiting && agentId === "agent-a",
+      listActiveCallerIds: () => (awaiting ? ["agent-a"] : []),
+      subscribe: vi.fn((listener: (callerAgentId: string) => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      }),
+    };
+    const { agentManager, pushNotifications } = createServer(
+      {
+        getAgent: vi.fn(() => finishedAgent),
+        listAgents: vi.fn(() => [finishedAgent]),
+        listProviderSubagentActivity: vi.fn(() => []),
+      },
+      undefined,
+      { finishSubscriptions },
+    );
+    const [onAttention] = agentManager.setAgentAttentionCallback.mock.calls[0] as unknown as [
+      (params: { agentId: string; provider: string; reason: string }) => void,
+    ];
+
+    onAttention({ agentId: "agent-a", provider: "claude", reason: "finished" });
+    await vi.waitFor(() => expect(finishSubscriptions.subscribe).toHaveBeenCalled());
+    expect(pushNotifications.sent).toEqual([]);
+
+    awaiting = false;
+    for (const listener of listeners) listener("agent-a");
+
+    await vi.waitFor(() => expect(pushNotifications.sent).toHaveLength(1));
+    expect(pushNotifications.sent[0]?.data).toMatchObject({ agentId: "agent-a" });
   });
 });

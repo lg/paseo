@@ -354,6 +354,7 @@ describe("selectSubagentsForParent", () => {
         title: "Review child",
         status: "running",
         backgroundWork: { count: 1 },
+        awaitingDelegations: true,
         requiresAttention: true,
         createdAt,
         model: "should-not-leak",
@@ -381,6 +382,7 @@ describe("selectSubagentsForParent", () => {
         subtitle: null,
         status: "running",
         backgroundWork: { count: 1 },
+        awaitingDelegations: true,
         turn: { phase: "idle", cancellationRequestId: null },
         requiresAttention: true,
         createdAt,
@@ -388,6 +390,7 @@ describe("selectSubagentsForParent", () => {
     ]);
     expect(Object.keys(rows[0] ?? {}).sort()).toEqual([
       "address",
+      "awaitingDelegations",
       "backgroundWork",
       "createdAt",
       "description",

@@ -10,14 +10,20 @@ export interface AgentStateBucketInput {
   requiresAttention?: boolean;
   attentionReason?: AgentAttentionReason;
   backgroundWork?: AgentBackgroundWorkSummary | null;
+  awaitingDelegations?: boolean;
 }
 
 export function isAgentRunning(input: {
   status: AgentLifecycleStatus | null | undefined;
   backgroundWork?: AgentBackgroundWorkSummary | null;
+  awaitingDelegations?: boolean;
 }): boolean {
-  const { status, backgroundWork } = input;
-  return status === "running" || (backgroundWork?.runningCount ?? backgroundWork?.count ?? 0) > 0;
+  const { status, backgroundWork, awaitingDelegations } = input;
+  return (
+    status === "running" ||
+    awaitingDelegations === true ||
+    (backgroundWork?.runningCount ?? backgroundWork?.count ?? 0) > 0
+  );
 }
 
 const WORKSPACE_STATE_BUCKET_PRIORITY = {

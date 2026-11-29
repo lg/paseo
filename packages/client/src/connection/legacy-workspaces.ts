@@ -112,6 +112,7 @@ export class LegacyWorkspaces {
         requiresAttention: agent.requiresAttention,
         attentionReason: agent.attentionReason,
         backgroundWork: agent.backgroundWork,
+        awaitingDelegations: agent.awaitingDelegations,
       });
       const existing = workspaces.get(id);
       if (

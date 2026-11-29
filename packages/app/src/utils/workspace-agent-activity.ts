@@ -41,6 +41,7 @@ export function buildWorkspaceAgentActivityIndex(
     const status = deriveSidebarStateBucket({
       status: workspaceAgentStatus(agent),
       backgroundWork: agent.backgroundWork,
+      awaitingDelegations: agent.awaitingDelegations,
       pendingPermissionCount: agent.pendingPermissions.length,
       requiresAttention: agent.requiresAttention,
       attentionReason: agent.attentionReason,

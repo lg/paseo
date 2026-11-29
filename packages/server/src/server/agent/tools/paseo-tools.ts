@@ -2376,11 +2376,18 @@ function createToolCatalog(
     },
   );
 
-  // Match the WebSocket snapshot: idle agents can still own background work.
+  // Match the WebSocket snapshot: idle agents can still own background work or await delegations.
   async function projectLiveAgent(agent: ManagedAgent) {
     const snapshot = await serializeSnapshotWithMetadata(agentStorage, agent, childLogger);
     const backgroundWork = agentManager.getAgentBackgroundWorkSummary(agent.id);
-    return backgroundWork ? { ...snapshot, backgroundWork } : snapshot;
+    const awaitingDelegations = options.finishSubscriptions?.().hasActiveForCaller(agent.id)
+      ? true
+      : undefined;
+    return {
+      ...snapshot,
+      ...(backgroundWork ? { backgroundWork } : {}),
+      ...(awaitingDelegations ? { awaitingDelegations } : {}),
+    };
   }
 
   function projectStoredAgent(record: StoredAgentRecord) {
@@ -2389,6 +2396,7 @@ function createToolCatalog(
       new Set(providerSnapshotManager.listRegisteredProviderIds()),
       (provider, own) => agentManager.effectiveOptionsFor(provider, own),
       agentManager.getAgentBackgroundWorkSummary(record.id),
+      options.finishSubscriptions?.().hasActiveForCaller(record.id),
     );
   }
 

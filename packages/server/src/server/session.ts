@@ -1,6 +1,7 @@
 import { DiffSession } from "./diff/index.js";
 import { type WorkspaceRuntimeStore } from "./workspace-runtime-store/index.js";
 import type { AgentMessageBehavior, AgentMessageDelivery } from "./agent/agent-messages/index.js";
+import type { FinishSubscriptions } from "./agent/finish-subscriptions/index.js";
 import { AgentDirectory, type BackgroundVisibility } from "./agent/directory.js";
 import { ConnectedHostSession } from "./connected-hosts/index.js";
 import type { ConnectedHosts } from "./connected-hosts/index.js";
@@ -530,6 +531,7 @@ export interface SessionOptions {
   agentStorage: AgentStorage;
   messageReceipts: Pick<MessageReceipts, "send">;
   agentMessages: AgentMessageDelivery;
+  finishSubscriptions?: Pick<FinishSubscriptions, "hasActiveForCaller" | "subscribe">;
   creationService: Pick<CreationService, "create" | "subscribe">;
   projectRegistry: ProjectRegistry;
   workspaceRegistry: WorkspaceRegistry;
@@ -931,6 +933,10 @@ export class Session {
   private readonly workspaceScripts: WorkspaceScriptsService;
   private readonly messageReceipts: Pick<MessageReceipts, "send">;
   private readonly agentMessages: AgentMessageDelivery;
+  private readonly finishSubscriptions?: Pick<
+    FinishSubscriptions,
+    "hasActiveForCaller" | "subscribe"
+  >;
   private readonly createAgentLifecycleDispatch: CreateAgentLifecycleDispatch;
   private readonly creationService: Pick<CreationService, "create" | "subscribe">;
 
@@ -1021,6 +1027,7 @@ export class Session {
     this.paseoHome = paseoHome;
     this.messageReceipts = options.messageReceipts;
     this.agentMessages = options.agentMessages;
+    this.finishSubscriptions = options.finishSubscriptions;
     this.creationService = options.creationService;
     this.projectIcons = new ProjectIconReader(paseoHome);
     this.worktreesRoot = worktreesRoot;
@@ -2243,7 +2250,7 @@ export class Session {
       this.unsubscribeAgentEvents();
     }
 
-    this.unsubscribeAgentEvents = this.agentManager.subscribe(
+    const unsubscribeAgentManager = this.agentManager.subscribe(
       (event) => {
         if (event.type === "timeline_replacement") {
           this.deliverTimelineReplacement(event.agentId, this.rewindInitiators.get(event.agentId));
@@ -2367,6 +2374,30 @@ export class Session {
       // listings see them; everything else above filters them out.
       { replayState: false, includeInternal: true },
     );
+    const unsubscribeFinishSubscriptions = this.finishSubscriptions?.subscribe((agentId) => {
+      void this.forwardDelegationChange(agentId).catch((error) =>
+        this.sessionLogger.error(
+          { err: error, agentId },
+          "Failed to emit delegation status update",
+        ),
+      );
+    });
+    this.unsubscribeAgentEvents = () => {
+      unsubscribeAgentManager();
+      unsubscribeFinishSubscriptions?.();
+    };
+  }
+
+  private async forwardDelegationChange(agentId: string): Promise<void> {
+    const liveAgent = this.agentManager.getAgent(agentId);
+    if (liveAgent) {
+      if (liveAgent.internal) return;
+      await this.agentUpdates.forwardLiveAgent(liveAgent);
+      return;
+    }
+    const stored = await this.agentStorage.get(agentId);
+    if (!stored || stored.internal || stored.archivedAt) return;
+    await this.agentUpdates.forwardStoredAgent(stored);
   }
 
   private forwardProviderSubagent(event: ProviderSubagentManagerEvent): void {
@@ -2444,6 +2475,9 @@ export class Session {
     payload.archivedAt = storedRecord?.archivedAt ?? null;
     if (!payload.internal && !storedRecord?.internal && !payload.archivedAt) {
       payload.backgroundWork = this.agentManager.getAgentBackgroundWorkSummary(payload.id);
+      if (this.finishSubscriptions?.hasActiveForCaller(payload.id)) {
+        payload.awaitingDelegations = true;
+      }
     }
     return payload;
   }
@@ -2461,6 +2495,7 @@ export class Session {
       registeredProviderIds,
       (provider, own) => this.agentManager.effectiveOptionsFor(provider, own),
       this.agentManager.getAgentBackgroundWorkSummary(record.id),
+      this.finishSubscriptions?.hasActiveForCaller(record.id),
     );
   }
 
@@ -6549,6 +6584,7 @@ export class Session {
             requiresAttention: agent.requiresAttention,
             attentionReason: agent.attentionReason ?? null,
             backgroundWork: agent.backgroundWork,
+            awaitingDelegations: agent.awaitingDelegations,
           });
         case "created_at":
           return Date.parse(agent.createdAt);

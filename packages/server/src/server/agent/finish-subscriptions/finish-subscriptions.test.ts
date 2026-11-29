@@ -777,4 +777,87 @@ describe("a child that ends its turn while it is still working", () => {
     state.delivery.acknowledgments[1]!.resolve("steered");
     await expect.poll(async () => (await state.store.list()).length).toBe(0);
   });
+
+  test("tracks active callers separately from startup recovery and notifies on transitions", async () => {
+    const home = await mkdtemp(join(tmpdir(), "finish-active-"));
+    homes.push(home);
+    const store = createJsonFinishSubscriptionStore(home);
+    await store.put({ id: "saved", callerAgentId: "parent", childAgentId: "child-1" });
+    const observation = new Observation();
+    const delivery = new Delivery();
+    const service = createFinishSubscriptions({
+      store,
+      messages: () => delivery,
+      open: observation.open.bind(observation),
+      pendingWork: observation.pendingWork.bind(observation),
+      callerIsActive: async () => true,
+      serverId: "self",
+      logger: createTestLogger(),
+      retryDelayMs: 5,
+    });
+    services.push(service);
+
+    const events: Array<{ callerId: string; active: boolean }> = [];
+    const unsubscribe = service.subscribe((callerId) => {
+      events.push({ callerId, active: service.hasActiveForCaller(callerId) });
+    });
+
+    // Before start(), hasPendingForCaller protects recovery but hasActiveForCaller stays false.
+    expect(service.hasPendingForCaller("unrelated")).toBe(true);
+    expect(service.hasActiveForCaller("unrelated")).toBe(false);
+    expect(service.hasActiveForCaller("parent")).toBe(false);
+    expect(service.listActiveCallerIds()).toEqual([]);
+
+    await service.start();
+    expect(service.hasActiveForCaller("parent")).toBe(true);
+    expect(service.listActiveCallerIds()).toEqual(["parent"]);
+    expect(events).toEqual([{ callerId: "parent", active: true }]);
+
+    // Superseding an existing accepted watch does not flicker active state.
+    const replacement = await service.register(
+      { callerAgentId: "parent", childAgentId: "child-1" },
+      true,
+    );
+    replacement.accept();
+    expect(events).toEqual([{ callerId: "parent", active: true }]);
+
+    // Unaccepted pendingDispatch registration does not mark a new caller active; rejecting keeps it false.
+    const pending = await service.register(
+      { callerAgentId: "other", childAgentId: "child-2" },
+      true,
+    );
+    expect(service.hasActiveForCaller("other")).toBe(false);
+    await pending.reject();
+    expect(service.hasActiveForCaller("other")).toBe(false);
+    expect(events).toEqual([{ callerId: "parent", active: true }]);
+
+    // Accepting a pendingDispatch registration activates the caller; finishing deactivates it.
+    const accepted = await service.register(
+      { callerAgentId: "other", childAgentId: "child-2" },
+      true,
+    );
+    accepted.accept();
+    expect(service.hasActiveForCaller("other")).toBe(true);
+    expect(service.listActiveCallerIds().sort()).toEqual(["other", "parent"]);
+    expect(events).toEqual([
+      { callerId: "parent", active: true },
+      { callerId: "other", active: true },
+    ]);
+
+    await until(() => observation.waitsFor("child-2").length === 1);
+    observation.waitsFor("child-2")[0]!.result.resolve(outcome("idle", "child-2", "Done"));
+    await until(() => delivery.acknowledgments.length === 1);
+    // Still active until the notification is dispatched to the caller.
+    expect(service.hasActiveForCaller("other")).toBe(true);
+    delivery.acknowledgments[0]!.resolve("steered");
+
+    await until(() => !service.hasActiveForCaller("other"));
+    expect(events).toEqual([
+      { callerId: "parent", active: true },
+      { callerId: "other", active: true },
+      { callerId: "other", active: false },
+    ]);
+
+    unsubscribe();
+  });
 });

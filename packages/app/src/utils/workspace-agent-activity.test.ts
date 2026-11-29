@@ -15,12 +15,14 @@ function agent(input: {
   archivedAt?: string | null;
   parentAgentId?: string | null;
   background?: boolean;
+  awaitingDelegations?: boolean;
 }): Agent {
   return {
     serverId: "host-a",
     id: input.id,
     provider: "codex",
     status: input.status ?? "idle",
+    ...(input.awaitingDelegations ? { awaitingDelegations: true } : {}),
     turn:
       input.turn ??
       (input.status === "running"
@@ -349,5 +351,26 @@ describe("workspace agent activity index", () => {
       status: "needs_input",
       enteredAt: new Date("2026-06-01T10:05:00.000Z"),
     });
+  });
+
+  it("treats an idle root agent awaiting delegations as running", () => {
+    const result = buildWorkspaceAgentActivityIndex(
+      new Map([
+        [
+          "root",
+          agent({
+            id: "root",
+            workspaceId: "workspace-a",
+            status: "idle",
+            awaitingDelegations: true,
+            requiresAttention: true,
+            attentionReason: "finished",
+            updatedAt: "2026-06-01T10:00:00.000Z",
+          }),
+        ],
+      ]),
+    );
+
+    expect(result.get("workspace-a")?.status).toBe("running");
   });
 });

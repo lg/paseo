@@ -24,9 +24,10 @@ function presentationStatus(row: SubagentRow) {
 export function deriveSubagentStatusBucket(
   status: AgentLifecycleStatus,
   backgroundWork?: AgentBackgroundWorkSummary | null,
+  awaitingDelegations?: boolean,
 ): SidebarStateBucket {
   if (status === "error") return "failed";
-  if (isAgentRunning({ status, backgroundWork })) return "running";
+  if (isAgentRunning({ status, backgroundWork, awaitingDelegations })) return "running";
   return "done";
 }
 
@@ -57,6 +58,7 @@ export function buildSubagentRowPresentationData(row: SubagentRow): SubagentRowP
     statusBucket: deriveSubagentStatusBucket(
       status,
       row.kind === "paseo" ? row.backgroundWork : undefined,
+      row.kind === "paseo" ? row.awaitingDelegations : undefined,
     ),
   };
 }

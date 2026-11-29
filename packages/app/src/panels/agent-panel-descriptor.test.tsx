@@ -128,6 +128,33 @@ describe("shared agent descriptor", () => {
     await i18n.changeLanguage("en");
   });
 
+  it("shows an agent awaiting delegations as running without the background work subtitle", () => {
+    expect(describeAgent({ awaitingDelegations: true })).toMatchObject({
+      statusBucket: "running",
+      subtitle: "Codex agent",
+    });
+    expect(
+      describeAgent({
+        awaitingDelegations: true,
+        requiresAttention: true,
+        attentionReason: "finished",
+      }).statusBucket,
+    ).toBe("running");
+    expect(
+      describeAgent({
+        awaitingDelegations: true,
+        pendingPermissionCount: 1,
+      }).statusBucket,
+    ).toBe("needs_input");
+    expect(
+      describeAgent({
+        awaitingDelegations: true,
+        requiresAttention: true,
+        attentionReason: "error",
+      }).statusBucket,
+    ).toBe("failed");
+  });
+
   it("surfaces pending permissions even while the turn is running", () => {
     expect(describeAgent({ isTurnActive: true, pendingPermissionCount: 1 }).statusBucket).toBe(
       "needs_input",

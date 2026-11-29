@@ -275,6 +275,7 @@ interface AgentState {
   requiresAttention?: boolean;
   attentionReason?: AgentSnapshotPayload["attentionReason"];
   backgroundWork?: AgentSnapshotPayload["backgroundWork"];
+  awaitingDelegations?: boolean;
   background?: boolean;
 }
 
@@ -296,6 +297,7 @@ function createAgent(
     lastUserMessageAt: input.lastUserMessageAt ?? null,
     status: input.status,
     backgroundWork: input.backgroundWork,
+    ...(input.awaitingDelegations ? { awaitingDelegations: true } : {}),
     capabilities: {
       supportsStreaming: true,
       supportsSessionPersistence: true,
@@ -338,6 +340,45 @@ describe("WorkspaceDirectory", () => {
     });
     await expect(workspace.workspaceStatus()).resolves.toBe("running");
   });
+  test("treats an idle or closed agent awaiting delegations as running", async () => {
+    const idleParent = new WorkspaceStatus();
+    idleParent.hasRootAgent({
+      id: "root-agent",
+      status: "idle",
+      awaitingDelegations: true,
+      requiresAttention: true,
+      attentionReason: "finished",
+    });
+    await expect(idleParent.workspaceStatus()).resolves.toBe("running");
+
+    const closedParent = new WorkspaceStatus();
+    closedParent.hasRootAgent({
+      id: "root-agent",
+      status: "closed",
+      awaitingDelegations: true,
+    });
+    await expect(closedParent.workspaceStatus()).resolves.toBe("running");
+
+    const subagentAwaiting = new WorkspaceStatus();
+    subagentAwaiting.hasRootAgent({ id: "parent-agent", status: "idle" });
+    subagentAwaiting.hasDelegatedAgent({
+      id: "child-agent",
+      status: "idle",
+      awaitingDelegations: true,
+    });
+    await expect(subagentAwaiting.workspaceStatus()).resolves.toBe("running");
+
+    const backgroundAwaiting = new WorkspaceStatus();
+    backgroundAwaiting.hasRootAgent({ id: "root-agent", status: "idle" });
+    backgroundAwaiting.hasRootAgent({
+      id: "helper",
+      status: "idle",
+      background: true,
+      awaitingDelegations: true,
+    });
+    await expect(backgroundAwaiting.workspaceStatus()).resolves.toBe("done");
+  });
+
   test("keeps the workspace idle when root and delegated agents only have passive background work", async () => {
     const workspace = new WorkspaceStatus();
     const backgroundWork = { count: 1, runningCount: 0 };

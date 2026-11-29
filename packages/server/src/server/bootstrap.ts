@@ -2016,6 +2016,7 @@ export async function createPaseoDaemon(
               config.pushNotifications,
               restoreArchivedWorkspaceExternal,
               changeRequestRouter,
+              finishSubscriptions,
             );
             pluginRuntime.bindPaseoSessionHost(wsServer);
             await pluginRuntime.start();
