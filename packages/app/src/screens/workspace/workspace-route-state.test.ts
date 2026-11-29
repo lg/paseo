@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { WorkspaceDescriptor } from "@/stores/session-store";
 import type { WorkspaceRecoveryModel } from "@/workspace-recovery/model";
-import { resolveWorkspaceRouteState, type WorkspaceRouteState } from "./workspace-route-state";
+import {
+  resolveArchivedViewAgentId,
+  resolveWorkspaceRouteState,
+  shouldInspectWorkspaceRecovery,
+  type WorkspaceRouteState,
+} from "./workspace-route-state";
 import {
   areAutoOpenAgentTabsReconciled,
   canSyncVisibleAgents,
@@ -226,6 +231,129 @@ describe("resolveWorkspaceRouteState", () => {
       expect(canSyncVisibleAgents(true, kind, hasActiveWorkspace)).toBe(expected);
       expect(canSyncVisibleAgents(false, kind, hasActiveWorkspace)).toBe(false);
     }
+  });
+});
+
+describe("shouldInspectWorkspaceRecovery", () => {
+  it("inspects recovery when a hydrated non-startup workspace is missing, even without a pending open target", () => {
+    expect(
+      shouldInspectWorkspaceRecovery({
+        hasHydratedWorkspaces: true,
+        workspace: null,
+        pendingOpenTarget: null,
+        isPendingStartupRestore: false,
+      }),
+    ).toBe(true);
+  });
+
+  it("does not inspect recovery before hydration or while the workspace is live", () => {
+    expect(
+      shouldInspectWorkspaceRecovery({
+        hasHydratedWorkspaces: false,
+        workspace: null,
+        pendingOpenTarget: null,
+        isPendingStartupRestore: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldInspectWorkspaceRecovery({
+        hasHydratedWorkspaces: true,
+        workspace: createWorkspaceDescriptor(),
+        pendingOpenTarget: { kind: "agent", agentId: "agent-1" },
+        isPendingStartupRestore: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("skips recovery on cold startup restore unless an explicit agent target was requested", () => {
+    expect(
+      shouldInspectWorkspaceRecovery({
+        hasHydratedWorkspaces: true,
+        workspace: null,
+        pendingOpenTarget: null,
+        isPendingStartupRestore: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldInspectWorkspaceRecovery({
+        hasHydratedWorkspaces: true,
+        workspace: null,
+        pendingOpenTarget: { kind: "agent", agentId: "agent-1" },
+        isPendingStartupRestore: true,
+      }),
+    ).toBe(true);
+  });
+});
+
+describe("resolveArchivedViewAgentId", () => {
+  const archivedState: WorkspaceRouteState = {
+    kind: "archived",
+    hostName: "Laptop",
+    recovery: recoverable,
+  };
+
+  it("returns null unless the route is in the archived state", () => {
+    expect(
+      resolveArchivedViewAgentId({
+        state: { kind: "ready" },
+        pendingOpenTarget: { kind: "agent", agentId: "agent-pending" },
+        focusedPaneAgentId: "agent-focused",
+        layoutAgentId: "agent-layout",
+        archivedWorkspaceAgentId: "agent-archived",
+      }),
+    ).toBeNull();
+  });
+
+  it("prefers pending open target, then focused pane agent, then layout agent, then archived workspace agent", () => {
+    expect(
+      resolveArchivedViewAgentId({
+        state: archivedState,
+        pendingOpenTarget: { kind: "agent", agentId: "agent-pending" },
+        focusedPaneAgentId: "agent-focused",
+        layoutAgentId: "agent-layout",
+        archivedWorkspaceAgentId: "agent-archived",
+      }),
+    ).toBe("agent-pending");
+
+    expect(
+      resolveArchivedViewAgentId({
+        state: archivedState,
+        pendingOpenTarget: null,
+        focusedPaneAgentId: "agent-focused",
+        layoutAgentId: "agent-layout",
+        archivedWorkspaceAgentId: "agent-archived",
+      }),
+    ).toBe("agent-focused");
+
+    expect(
+      resolveArchivedViewAgentId({
+        state: archivedState,
+        pendingOpenTarget: null,
+        focusedPaneAgentId: null,
+        layoutAgentId: "agent-layout",
+        archivedWorkspaceAgentId: "agent-archived",
+      }),
+    ).toBe("agent-layout");
+
+    expect(
+      resolveArchivedViewAgentId({
+        state: archivedState,
+        pendingOpenTarget: null,
+        focusedPaneAgentId: null,
+        layoutAgentId: null,
+        archivedWorkspaceAgentId: "agent-archived",
+      }),
+    ).toBe("agent-archived");
+
+    expect(
+      resolveArchivedViewAgentId({
+        state: archivedState,
+        pendingOpenTarget: null,
+        focusedPaneAgentId: null,
+        layoutAgentId: null,
+        archivedWorkspaceAgentId: null,
+      }),
+    ).toBeNull();
   });
 });
 

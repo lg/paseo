@@ -1,6 +1,7 @@
 import type { HostRuntimeConnectionStatus } from "@/runtime/host-runtime";
 import type { WorkspaceDescriptor } from "@/stores/session-store";
 import type { WorkspaceRecoveryModel } from "@/workspace-recovery/model";
+import type { WorkspaceTabTarget } from "@/workspace-tabs/model";
 
 export type WorkspaceRouteState =
   | { kind: "ready" }
@@ -110,4 +111,44 @@ export function resolveWorkspaceRouteState(input: {
         error: input.recovery.error,
       };
   }
+}
+
+/**
+ * Inspects daemon recovery whenever a hydrated workspace is missing from the live list, except on a
+ * cold-launch restore with no explicit agent target (which redirects home instead).
+ */
+export function shouldInspectWorkspaceRecovery(input: {
+  hasHydratedWorkspaces: boolean;
+  workspace: WorkspaceDescriptor | null;
+  pendingOpenTarget: WorkspaceTabTarget | null;
+  isPendingStartupRestore: boolean;
+}): boolean {
+  if (!input.hasHydratedWorkspaces || input.workspace !== null) {
+    return false;
+  }
+  if (input.isPendingStartupRestore && input.pendingOpenTarget?.kind !== "agent") {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Picks the agent whose stored timeline replaces the layout while its workspace is archived:
+ * an explicit open target first, then the workspace's focused or open agent tab, then the host's
+ * latest archived agent for the workspace.
+ */
+export function resolveArchivedViewAgentId(input: {
+  state: WorkspaceRouteState;
+  pendingOpenTarget: WorkspaceTabTarget | null;
+  focusedPaneAgentId: string | null;
+  layoutAgentId: string | null;
+  archivedWorkspaceAgentId: string | null;
+}): string | null {
+  if (input.state.kind !== "archived") {
+    return null;
+  }
+  if (input.pendingOpenTarget?.kind === "agent") {
+    return input.pendingOpenTarget.agentId;
+  }
+  return input.focusedPaneAgentId ?? input.layoutAgentId ?? input.archivedWorkspaceAgentId ?? null;
 }

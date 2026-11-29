@@ -7,6 +7,7 @@ import {
   expectWorkspaceAbsentFromSidebar,
   selectWorkspaceInSidebar,
 } from "../support/helpers/sidebar";
+import { getServerId } from "../support/helpers/server-id";
 import { waitForSidebarHydration } from "../support/helpers/workspace-ui";
 
 async function archiveWorkspaceOutsideTheApp(workspace: SeededWorkspace): Promise<void> {
@@ -19,10 +20,23 @@ function readLastWorkspaceSelection(page: Page): Promise<string | null> {
 }
 
 test.describe("Workspace archive cache coherence", () => {
-  test("an archived selected workspace cannot return from the durable cache", async ({ page }) => {
+  test("an archived selected workspace shows its archived thread with Unarchive and stays under Archived in the sidebar", async ({
+    page,
+  }) => {
     const workspace = await seedWorkspace({ repoPrefix: "archive-cache-" });
 
     try {
+      const agent = await workspace.client.createAgent({
+        provider: "mock",
+        model: "e2e-resumable-stream",
+        modeId: "load-test",
+        cwd: workspace.workspaceDirectory,
+        workspaceId: workspace.workspaceId,
+        title: "Archived while open",
+        initialPrompt: "Emit synthetic reply ARCHIVED_WHILE_OPEN_SENTINEL",
+      });
+      expect((await workspace.client.waitForFinish(agent.id, 30_000)).status).toBe("idle");
+
       await gotoAppShell(page);
       await waitForSidebarHydration(page);
       await selectWorkspaceInSidebar(page, workspace.workspaceId);
@@ -31,9 +45,18 @@ test.describe("Workspace archive cache coherence", () => {
       await archiveWorkspaceOutsideTheApp(workspace);
 
       await expectWorkspaceAbsentFromSidebar(page, workspace.workspaceId);
-      await expect(page.getByText("Workspace unavailable", { exact: true })).toBeVisible({
+      await expect(page.getByTestId("archived-workspace-agent-view")).toBeVisible({
         timeout: 30_000,
       });
+      await expect(page.getByTestId("workspace-recovery-action")).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(page.getByText("Workspace unavailable", { exact: true })).toHaveCount(0);
+      const collapsedRow = page
+        .getByTestId("sidebar-archived-collapsed-row")
+        .getByTestId(`sidebar-archived-row-${getServerId()}:${workspace.workspaceId}`);
+      await expect(collapsedRow).toBeVisible({ timeout: 30_000 });
+      await expect(collapsedRow).toHaveAttribute("aria-selected", "true");
     } finally {
       await workspace.cleanup();
     }

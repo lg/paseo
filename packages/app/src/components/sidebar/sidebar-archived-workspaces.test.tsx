@@ -332,6 +332,40 @@ describe("SidebarArchivedWorkspaces group", () => {
     expect(requireElement("sidebar-status-group-archived").textContent).toBe("Archived");
     expect(query("sidebar-archived-loading")).not.toBeNull();
   });
+
+  it("shows the selected archived workspace under the header while collapsed", () => {
+    selection.current = { serverId: "server-1", workspaceId: "workspace-1" };
+    try {
+      render([WORKSPACE], [], { expanded: false });
+      const collapsedSlot = requireElement("sidebar-archived-collapsed-row");
+      const selectedRow = collapsedSlot.querySelector<HTMLElement>(
+        `[data-testid="${ROW_TEST_ID}"]`,
+      );
+      expect(selectedRow).not.toBeNull();
+      expect(selectedRow?.getAttribute("aria-selected")).toBe("true");
+      expect(getComputedStyle(requireElement("sidebar-archived-rows-scroll")).display).toBe("none");
+
+      act(() => {
+        fireEvent.click(requireElement("sidebar-status-group-archived"));
+      });
+      expect(query("sidebar-archived-collapsed-row")).toBeNull();
+      expect(getComputedStyle(requireElement("sidebar-archived-rows-scroll")).display).not.toBe(
+        "none",
+      );
+    } finally {
+      selection.current = null;
+    }
+  });
+
+  it("omits the collapsed archived row when a different workspace is selected", () => {
+    selection.current = { serverId: "server-1", workspaceId: "other-workspace" };
+    try {
+      render([WORKSPACE], [], { expanded: false });
+      expect(query("sidebar-archived-collapsed-row")).toBeNull();
+    } finally {
+      selection.current = null;
+    }
+  });
 });
 
 describe("SidebarArchivedWorkspaces unarchive button", () => {
