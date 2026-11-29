@@ -9,6 +9,7 @@ import type { AggregatedAgent } from "@/hooks/use-aggregated-agents";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import {
   ARCHIVED_WORKSPACES_PAGE_SIZE,
+  useArchivedWorkspaceAgentId,
   useArchivedWorkspaces,
 } from "@/workspace/use-archived-workspaces";
 
@@ -33,6 +34,11 @@ vi.mock("@/workspace/use-archived-workspace-count", () => ({
 }));
 vi.mock("@/runtime/host-runtime", () => ({
   useHosts: () => hosts.current.map(({ serverId }) => ({ serverId })),
+  useHostRuntimeClient: (serverId: string) => ({
+    listArchivedWorkspaces: hosts.byServerId.get(serverId) ?? hosts.listArchivedWorkspaces,
+  }),
+  useHostRuntimeIsConnected: (serverId: string) =>
+    (hosts.current.find((host) => host.serverId === serverId)?.status ?? "online") === "online",
   useHostRuntimeConnectionStatuses: (serverIds: string[]) =>
     new Map(
       serverIds.map((serverId) => [
@@ -47,6 +53,8 @@ vi.mock("@/runtime/host-runtime", () => ({
   }),
 }));
 vi.mock("@/runtime/host-features", () => ({
+  useHostFeature: (serverId: string) =>
+    hosts.current.find((host) => host.serverId === serverId)?.list === true,
   useHostFeatureMap: (serverIds: string[]) =>
     new Map(
       serverIds.map((serverId) => [
@@ -269,6 +277,39 @@ describe("useArchivedWorkspaces when a heat map day is pressed", () => {
     expect(hosts.listArchivedWorkspaces).not.toHaveBeenCalledWith(
       2 * ARCHIVED_WORKSPACES_PAGE_SIZE,
     );
+  });
+
+  it("resolves the latest agent id for a matching archived workspace when enabled", async () => {
+    hosts.listArchivedWorkspaces.mockResolvedValue({
+      workspaces: [
+        {
+          workspaceId: "ws-archived",
+          archivedAt: "2026-04-20T00:00:00.000Z",
+          agentId: "agent-latest",
+          placement: placement("ws-archived"),
+        },
+      ],
+      hasMore: false,
+    });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: queryClient }, children);
+
+    const { result, rerender } = renderHook(
+      ({ enabled }: { enabled: boolean }) =>
+        useArchivedWorkspaceAgentId({
+          serverId: "new",
+          workspaceId: "ws-archived",
+          enabled,
+        }),
+      { wrapper, initialProps: { enabled: false } },
+    );
+
+    expect(result.current).toBeNull();
+    expect(hosts.listArchivedWorkspaces).not.toHaveBeenCalled();
+
+    rerender({ enabled: true });
+    await waitFor(() => expect(result.current).toBe("agent-latest"));
   });
 });
 

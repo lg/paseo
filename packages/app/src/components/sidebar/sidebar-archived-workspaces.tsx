@@ -165,6 +165,39 @@ export function SidebarArchivedWorkspaces({
   const rowCount = days.reduce((count, day) => count + day.rows.length, 0);
   const iconByPlacementKey = useProjectIcons({ projects: iconTargets });
   const projectIconHostBadges = useProjectIconHostBadges(projects);
+  const activeWorkspaceSelection = useActiveWorkspaceSelection();
+  // Collapsed, Archived still lists the workspace you are on, like Working and the groups above.
+  const selectedCollapsedRow = useMemo(() => {
+    if (expanded || !activeWorkspaceSelection) return null;
+    for (const day of days) {
+      for (const row of day.rows) {
+        if (
+          row.workspace.serverId === activeWorkspaceSelection.serverId &&
+          row.workspace.workspaceId === activeWorkspaceSelection.workspaceId
+        ) {
+          return row;
+        }
+      }
+    }
+    return null;
+  }, [activeWorkspaceSelection, days, expanded]);
+  const collapsedChildren = useMemo(
+    () =>
+      selectedCollapsedRow ? (
+        <View testID="sidebar-archived-collapsed-row">
+          <ArchivedWorkspaceRow
+            row={selectedCollapsedRow}
+            iconDataUri={iconByPlacementKey.get(selectedCollapsedRow.placementKey) ?? null}
+            hostBadge={resolveProjectIconHostBadge(
+              projectIconHostBadges,
+              selectedCollapsedRow.workspace,
+            )}
+            onWorkspacePress={onWorkspacePress}
+          />
+        </View>
+      ) : null,
+    [iconByPlacementKey, onWorkspacePress, projectIconHostBadges, selectedCollapsedRow],
+  );
 
   if (days.length === 0 && !loading) return null;
 
@@ -182,6 +215,7 @@ export function SidebarArchivedWorkspaces({
       scrollRef={scrollRef}
       rowCount={rowCount}
       name="archived"
+      collapsedChildren={collapsedChildren}
     >
       {days.length === 0 && loading ? (
         <View style={styles.loadingState} testID="sidebar-archived-loading">
@@ -308,8 +342,7 @@ const ArchivedWorkspaceRow = memo(function ArchivedWorkspaceRow({
   const { workspace } = row;
   const label = workspace.name;
 
-  // Opened through its agent, like History does: the workspace screen only offers to unarchive a
-  // missing workspace when the route asks for one of its agents.
+  // Opened through its agent, like History does, so the archived view lands on the latest thread.
   const handlePress = useCallback(() => {
     onWorkspacePress?.();
     navigateToAgent({
@@ -336,29 +369,35 @@ const ArchivedWorkspaceRow = memo(function ArchivedWorkspaceRow({
   });
   const anyPending = pending || deletePending;
   const renderIcon = useCallback(
-    (isHovered: boolean) => (
-      <>
-        <ProjectIconView
-          iconDataUri={iconDataUri}
-          initial={projectIconPlaceholderLabelFromDisplayName(workspace.projectName)
-            .charAt(0)
-            .toUpperCase()}
-          projectViewKey={row.projectViewKey}
-          size={ICON_SIZE.md}
-          textStyle={styles.iconFallbackText}
-        />
-        {hostBadge ? (
-          <HostCornerBadge
-            badge={hostBadge}
-            size={HOST_BADGE_SIZE}
-            backdrop={isHovered ? "surfaceSidebarHover" : "surfaceSidebar"}
-            style={styles.hostBadgePosition}
-            testID={`sidebar-archived-host-badge-${workspace.key}`}
+    (isHovered: boolean) => {
+      let badgeBackdrop: "surfaceSidebar" | "surfaceSidebarHover" | "surfaceSidebarSelected" =
+        "surfaceSidebar";
+      if (selected) badgeBackdrop = "surfaceSidebarSelected";
+      else if (isHovered) badgeBackdrop = "surfaceSidebarHover";
+      return (
+        <>
+          <ProjectIconView
+            iconDataUri={iconDataUri}
+            initial={projectIconPlaceholderLabelFromDisplayName(workspace.projectName)
+              .charAt(0)
+              .toUpperCase()}
+            projectViewKey={row.projectViewKey}
+            size={ICON_SIZE.md}
+            textStyle={styles.iconFallbackText}
           />
-        ) : null}
-      </>
-    ),
-    [hostBadge, iconDataUri, row.projectViewKey, workspace.key, workspace.projectName],
+          {hostBadge ? (
+            <HostCornerBadge
+              badge={hostBadge}
+              size={HOST_BADGE_SIZE}
+              backdrop={badgeBackdrop}
+              style={styles.hostBadgePosition}
+              testID={`sidebar-archived-host-badge-${workspace.key}`}
+            />
+          ) : null}
+        </>
+      );
+    },
+    [hostBadge, iconDataUri, row.projectViewKey, selected, workspace.key, workspace.projectName],
   );
   const renderActions = useCallback(
     () => (

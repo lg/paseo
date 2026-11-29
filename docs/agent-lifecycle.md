@@ -343,9 +343,12 @@ the composer returns with the agent's own settings. A failed worktree recreation
 workspace and its agents archived for retry. Each recovered agent runs the provider's native
 unarchive hook before interactive resume and history hydration.
 
-The timeline view depends on the agent open intent. The route keeps `?open=agent:<id>` unconsumed
-until the workspace is listed, and that pending intent names the agent to show. Without it, a
-missing workspace shows the plain recovery screen.
+The timeline view prefers an explicit agent open intent (`?open=agent:<id>`, kept unconsumed until
+the workspace is listed). When an open workspace is archived out of band and has no pending open
+intent, the route still inspects recovery and falls back to the workspace's focused or open agent
+tab, then its latest archived agent. Only an archived workspace with no agent shows the plain
+recovery screen. While the sidebar's Archived drawer is collapsed, the selected archived workspace
+stays visible under the Archived header.
 
 Opening an agent is a navigation choice, independent of whether its details are cached. The
 layout retains that choice across reload while the panel fetches the agent from the daemon.

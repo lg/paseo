@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/shallow";
 import { hasPendingWorkspaceArchives } from "@/contexts/session-workspace-upserts";
-import { useFetchQueries } from "@/data/query";
+import { useFetchQueries, useFetchQuery } from "@/data/query";
 import { useAgentHistory } from "@/hooks/use-agent-history";
-import { useHostFeatureMap } from "@/runtime/host-features";
+import { useHostFeature, useHostFeatureMap } from "@/runtime/host-features";
 import {
   getHostRuntimeStore,
+  useHostRuntimeClient,
   useHostRuntimeConnectionStatuses,
+  useHostRuntimeIsConnected,
   useHosts,
 } from "@/runtime/host-runtime";
 import { useSessionStore } from "@/stores/session-store";
@@ -198,4 +200,37 @@ export function useArchivedWorkspaces(): ArchivedWorkspacesResult {
 
   const total = useArchivedWorkspaceCount(`${workspaces.length}:${listedWorkspaceKeys.length}`);
   return { workspaces, hasMore: listHasMore || historyHasMore, total, loading, setEndVisible };
+}
+
+/**
+ * Looks up the latest agent id for an archived workspace when the route has no explicit or layout
+ * agent target. Shares the first-page archived list query cache with `useArchivedWorkspaces`.
+ */
+export function useArchivedWorkspaceAgentId(input: {
+  serverId: string;
+  workspaceId: string;
+  enabled: boolean;
+}): string | null {
+  const client = useHostRuntimeClient(input.serverId);
+  const isConnected = useHostRuntimeIsConnected(input.serverId);
+  const supportsList = useHostFeature(input.serverId, "archivedWorkspaceList");
+  const query = useFetchQuery({
+    queryKey: archivedWorkspacesQueryKey([input.serverId], ARCHIVED_WORKSPACES_PAGE_SIZE),
+    dataShape: "list",
+    staleTimeMs: 30_000,
+    enabled: Boolean(input.enabled && client && isConnected && supportsList),
+    queryFn: () => {
+      if (!client) throw new Error(`Host ${input.serverId} is not connected`);
+      return fetchArchivedWorkspaces({
+        hosts: [{ serverId: input.serverId, client }],
+        limit: ARCHIVED_WORKSPACES_PAGE_SIZE,
+      });
+    },
+  });
+  if (!input.enabled) return null;
+  const match = query.data?.workspaces.find(
+    (workspace) =>
+      workspace.serverId === input.serverId && workspace.workspaceId === input.workspaceId,
+  );
+  return match?.agentId ?? null;
 }

@@ -175,9 +175,12 @@ import {
   type WorkspaceHeaderCheckoutState,
 } from "@/screens/workspace/workspace-header-source";
 import {
+  resolveArchivedViewAgentId,
   resolveWorkspaceRouteState,
+  shouldInspectWorkspaceRecovery,
   type WorkspaceRouteState,
 } from "@/screens/workspace/workspace-route-state";
+import { useArchivedWorkspaceAgentId } from "@/workspace/use-archived-workspaces";
 import {
   canSyncVisibleAgents,
   usePostRestoreWorkspaceRouteState,
@@ -821,14 +824,6 @@ function useResolvedWorkspaceRouteState(input: {
   );
 }
 
-function shouldInspectWorkspaceRecovery(
-  hasHydratedWorkspaces: boolean,
-  workspace: WorkspaceDescriptor | null,
-  pendingOpenTarget: WorkspaceTabTarget | null,
-): boolean {
-  return pendingOpenTarget?.kind === "agent" && hasHydratedWorkspaces && workspace === null;
-}
-
 function WorkspaceScreenGateFrame({ children }: { children: ReactNode }) {
   return (
     <>
@@ -879,16 +874,6 @@ function WorkspacePanelSurface({
   );
 }
 
-// An archived workspace opened through one of its agents shows that agent's stored timeline.
-function resolveArchivedViewAgentId(
-  state: WorkspaceRouteState,
-  pendingOpenTarget: WorkspaceTabTarget | null,
-): string | null {
-  return state.kind === "archived" && pendingOpenTarget?.kind === "agent"
-    ? pendingOpenTarget.agentId
-    : null;
-}
-
 function renderWorkspaceScreenGate(input: {
   serverId: string;
   workspaceId: string;
@@ -915,6 +900,7 @@ function useStartupWorkspaceRestoreFallback({
   workspaceId,
   persistenceKey,
   isRouteFocused,
+  isPendingStartupRestore,
   hasHydratedWorkspaces,
   workspaceExists,
   routeStateKind,
@@ -924,12 +910,12 @@ function useStartupWorkspaceRestoreFallback({
   workspaceId: string;
   persistenceKey: string | null;
   isRouteFocused: boolean;
+  isPendingStartupRestore: boolean;
   hasHydratedWorkspaces: boolean;
   workspaceExists: boolean;
   routeStateKind: WorkspaceRouteState["kind"];
   onRedirect: () => void;
 }): boolean {
-  const isPendingStartupRestore = useIsPendingStartupWorkspaceRestore(serverId, workspaceId);
   const outcome = resolveStartupWorkspaceRestoreOutcome({
     isPendingStartupRestore,
     hasHydratedWorkspaces,
@@ -1352,14 +1338,19 @@ function WorkspaceScreenContent({
     hasHydratedWorkspaces,
     workspaceExists: workspaceDescriptor !== null,
   });
+  const isPendingStartupRestore = useIsPendingStartupWorkspaceRestore(
+    normalizedServerId,
+    normalizedWorkspaceId,
+  );
   const workspaceRecovery = useWorkspaceRecovery({
     serverId: normalizedServerId,
     workspaceId: normalizedWorkspaceId,
-    enabled: shouldInspectWorkspaceRecovery(
+    enabled: shouldInspectWorkspaceRecovery({
       hasHydratedWorkspaces,
-      workspaceDescriptor,
+      workspace: workspaceDescriptor,
       pendingOpenTarget,
-    ),
+      isPendingStartupRestore,
+    }),
   });
 
   const selectWorkspaceAgentVisibility = useMemo(
@@ -1454,6 +1445,7 @@ function WorkspaceScreenContent({
     workspaceId: normalizedWorkspaceId,
     persistenceKey,
     isRouteFocused,
+    isPendingStartupRestore,
     hasHydratedWorkspaces,
     workspaceExists: workspaceDescriptor !== null,
     routeStateKind: workspaceRouteState.kind,
@@ -1639,8 +1631,41 @@ function WorkspaceScreenContent({
     explorerPaneId: explorerSidebarPaneId,
     explorerVisible: isExplorerSidebarShowing,
   });
+  const focusedPaneAgentId = useMemo(() => {
+    const target = focusedPaneTabState.activeTab?.descriptor.target;
+    if (target?.kind !== "agent") {
+      return null;
+    }
+    return target.agentId;
+  }, [focusedPaneTabState.activeTab]);
+  const layoutAgentId = useMemo(() => {
+    for (const tab of uiTabs) {
+      if (tab.target.kind === "agent") {
+        return tab.target.agentId;
+      }
+    }
+    return null;
+  }, [uiTabs]);
+  const directArchivedAgentId = resolveArchivedViewAgentId({
+    state: workspaceRouteState,
+    pendingOpenTarget,
+    focusedPaneAgentId,
+    layoutAgentId,
+    archivedWorkspaceAgentId: null,
+  });
+  const archivedWorkspaceAgentId = useArchivedWorkspaceAgentId({
+    serverId: normalizedServerId,
+    workspaceId: normalizedWorkspaceId,
+    enabled: workspaceRouteState.kind === "archived" && directArchivedAgentId === null,
+  });
   // The archived workspace view replaces the layout, so its agent is the only one on screen.
-  const archivedViewAgentId = resolveArchivedViewAgentId(workspaceRouteState, pendingOpenTarget);
+  const archivedViewAgentId = resolveArchivedViewAgentId({
+    state: workspaceRouteState,
+    pendingOpenTarget,
+    focusedPaneAgentId,
+    layoutAgentId,
+    archivedWorkspaceAgentId,
+  });
   const visibleAgentIds = useMemo(
     () => (archivedViewAgentId && isRouteFocused ? [archivedViewAgentId] : layoutVisibleAgentIds),
     [archivedViewAgentId, isRouteFocused, layoutVisibleAgentIds],
@@ -1666,13 +1691,6 @@ function WorkspaceScreenContent({
   }, [persistenceKey, viewedTimelineSync]);
   const setFocusedAgentId = useSessionStore((state) => state.setFocusedAgentId);
   const setFocusedTerminalId = useSessionStore((state) => state.setFocusedTerminalId);
-  const focusedPaneAgentId = useMemo(() => {
-    const target = focusedPaneTabState.activeTab?.descriptor.target;
-    if (target?.kind !== "agent") {
-      return null;
-    }
-    return target.agentId;
-  }, [focusedPaneTabState.activeTab]);
   const focusedPaneTerminalId = useMemo(() => {
     const target = focusedPaneTabState.activeTab?.descriptor.target;
     if (target?.kind !== "terminal") {
