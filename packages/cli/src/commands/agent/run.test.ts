@@ -3,6 +3,7 @@ import { DaemonConnectionError } from "@getpaseo/client/internal/daemon-client";
 import { resolveCallerAgentId as resolveRunCallerAgentId } from "../../utils/caller-agent.js";
 import {
   resolveExistingRunWorkspace,
+  resolveRunModelConfig,
   runAgent,
   runRunCommand,
   waitsForFinish,
@@ -196,6 +197,7 @@ describe("runAgent workspace rollback on agent create failure", () => {
 
   function createStubRunClient(overrides: Partial<RunCommandClient> = {}) {
     const client = {
+      getDaemonConfig: vi.fn().mockResolvedValue({ config: {} }),
       fetchAgent: vi.fn(),
       fetchWorkspaces: vi.fn().mockResolvedValue({
         entries: [{ id: "wks-existing", workspaceDirectory: "/workspace/existing" }],
@@ -346,5 +348,52 @@ describe("runAgent workspace rollback on agent create failure", () => {
 
     expect(client.archiveWorkspace).toHaveBeenCalledWith("wks-created");
     expect(client.close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("resolveRunModelConfig", () => {
+  const hostDefault = {
+    provider: "antigravity",
+    model: "gemini-4-neon",
+    thinkingOptionId: "high",
+    modeId: "auto",
+  };
+
+  it("uses the host default model, thinking, and mode when --provider is omitted", () => {
+    expect(resolveRunModelConfig({}, hostDefault)).toEqual({
+      provider: "antigravity",
+      model: "gemini-4-neon",
+      thinkingOptionId: "high",
+      modeId: "auto",
+    });
+  });
+
+  it("lets explicit --model, --thinking, and --mode override the host default", () => {
+    expect(
+      resolveRunModelConfig(
+        { model: "gemini-4-carbon", thinking: "low", mode: "plan" },
+        hostDefault,
+      ),
+    ).toEqual({
+      provider: "antigravity",
+      model: "gemini-4-carbon",
+      thinkingOptionId: "low",
+      modeId: "plan",
+    });
+  });
+
+  it("does not leak host default fields when --provider is explicit", () => {
+    expect(resolveRunModelConfig({ provider: "claude" }, hostDefault)).toEqual({
+      provider: "claude",
+      model: undefined,
+      thinkingOptionId: undefined,
+      modeId: undefined,
+    });
+  });
+
+  it("fails with MISSING_PROVIDER when neither --provider nor host default is set", () => {
+    expect(() => resolveRunModelConfig({}, undefined)).toThrow(
+      expect.objectContaining({ code: "MISSING_PROVIDER" }),
+    );
   });
 });

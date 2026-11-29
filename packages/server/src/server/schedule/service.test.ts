@@ -3971,4 +3971,140 @@ describe("ScheduleService", () => {
     expect(await service.completeForAgent(agentId)).toBe(1);
     expect(await service.completeForAgent(agentId)).toBe(0);
   });
+
+  test("resolves host defaultModel at run time for new-agent schedules without a provider", async () => {
+    let hostDefault:
+      | {
+          provider: string;
+          model?: string;
+          thinkingOptionId?: string;
+          modeId?: string;
+        }
+      | undefined = {
+      provider: "antigravity",
+      model: "gemini-4-neon",
+      thinkingOptionId: "high",
+      modeId: "auto",
+    };
+    const capturedCreates: Array<{
+      provider: string;
+      model?: string;
+      thinking?: string;
+      mode?: string;
+    }> = [];
+    const manager = new AgentManager({ logger: createTestLogger() });
+    vi.spyOn(manager, "runAgent").mockResolvedValue({
+      sessionId: "sess-1",
+      finalText: "done",
+      timeline: [],
+    });
+    vi.spyOn(manager, "waitForAgentEvent").mockResolvedValue({
+      status: "idle",
+      lastMessage: "done",
+      permission: null,
+    });
+    const service = createScheduleService({
+      paseoHome: tempDir,
+      logger: createTestLogger(),
+      agentManager: manager,
+      agentStorage,
+      providerSnapshotManager: NO_UNATTENDED_SCHEDULE_POLICY,
+      getDefaultModel: () => hostDefault,
+      createAgent: async (input) => {
+        if (input.kind !== "mcp") throw new Error("expected mcp create");
+        capturedCreates.push({
+          provider: input.provider,
+          model: input.config?.model,
+          thinking: input.thinking,
+          mode: input.mode,
+        });
+        const snapshot = {
+          id: "44444444-4444-4444-8444-444444444444",
+          provider: input.provider.split("/")[0],
+          cwd: input.cwd ?? tempDir,
+          status: "idle" as const,
+          createdAt: now,
+          updatedAt: now,
+          title: input.title,
+          labels: {},
+          metadata: {},
+          config: input.config ?? { provider: "antigravity", cwd: tempDir },
+        };
+        return {
+          snapshot: snapshot as unknown as Awaited<ReturnType<BoundCreateAgentCommand>>["snapshot"],
+          liveSnapshot: snapshot as unknown as Awaited<
+            ReturnType<BoundCreateAgentCommand>
+          >["liveSnapshot"],
+          initialPromptStarted: false,
+          initialPromptError: null,
+        };
+      },
+      now: () => now,
+    });
+
+    const created = await service.create({
+      name: "dynamic-default",
+      prompt: "run check",
+      cadence: { type: "cron", expression: "0 * * * *" },
+      target: {
+        type: "new-agent",
+        config: { cwd: tempDir },
+      },
+    });
+    expect(created.target.type === "new-agent" && created.target.config.provider).toBeUndefined();
+
+    await service.runOnce(created.id);
+    expect(capturedCreates[0]).toEqual({
+      provider: "antigravity/gemini-4-neon",
+      model: "gemini-4-neon",
+      thinking: "high",
+      mode: "auto",
+    });
+
+    // Changing the host default changes the next run of the same schedule.
+    hostDefault = {
+      provider: "claude",
+      model: "claude-opus-4-6",
+      thinkingOptionId: "medium",
+      modeId: "bypassPermissions",
+    };
+    await service.runOnce(created.id);
+    expect(capturedCreates[1]).toEqual({
+      provider: "claude/claude-opus-4-6",
+      model: "claude-opus-4-6",
+      thinking: "medium",
+      mode: "bypassPermissions",
+    });
+
+    // Clearing the host default causes a dynamic-default schedule run to fail clearly.
+    hostDefault = undefined;
+    const failed = await service.runOnce(created.id);
+    expect(failed.runs.at(-1)?.status).toBe("failed");
+    expect(failed.runs.at(-1)?.error).toMatch(/No default model is configured/);
+
+    // Updating an explicit-provider schedule with provider: null resets it to host default.
+    const explicit = await service.create({
+      name: "explicit-then-default",
+      prompt: "run check",
+      cadence: { type: "cron", expression: "0 * * * *" },
+      target: {
+        type: "new-agent",
+        config: {
+          provider: "claude",
+          model: "claude-sonnet-4",
+          thinkingOptionId: "low",
+          modeId: "auto",
+          cwd: tempDir,
+        },
+      },
+    });
+    const reset = await service.update({
+      id: explicit.id,
+      newAgentConfig: { provider: null },
+    });
+    expect(reset.target).toEqual({
+      type: "new-agent",
+      config: { cwd: tempDir },
+    });
+  });
 });

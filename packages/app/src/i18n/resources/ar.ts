@@ -3026,6 +3026,14 @@ export const ar: TranslationResources = {
           hint: "تحرير الذاكرة بعد ساعة من الخمول.",
           info: "يوقف عملية الوكيل مع الاحتفاظ بمحادثته. أرسل رسالة لاستئنافها.\n\nيمنع العمل النشط والإشعارات المعلّقة وفحوصات أمان المزوّد عملية التنظيف.",
         },
+        defaultModel: {
+          title: "النموذج الافتراضي",
+          hint: "يُستخدم لمساحات العمل الجديدة وتشغيلات CLI والمهام المجدولة.",
+          thinking: "التفكير",
+          mode: "وضع الأذونات",
+          clear: "مسح",
+          defaultMode: "الوضع الافتراضي",
+        },
       },
       workspaces: {
         unavailable: "Connect to this host to manage workspaces",

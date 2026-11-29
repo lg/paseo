@@ -239,6 +239,7 @@ snapshot so a mixed edit can apply its live subset and still name the paths that
     // current shape on load via `migrateProviderSettings`. Custom provider IDs must declare
     // `extends` (one of the built-ins or `"acp"`) and `label`. See `provider-launch-config.ts`.
     providers: Record<providerId, ProviderOverride>,
+    defaultModel?: { provider, model?, thinkingOptionId?, modeId? },
     metadataGeneration: {
       providers: [{ provider, model?, thinkingOptionId? }],
       instructions?: string
@@ -419,7 +420,7 @@ One file per schedule. ID is 8 hex characters.
 ### Nested: ScheduleTarget (discriminated union on `type`)
 
 - `{ type: "agent", agentId: string }` — send to existing agent
-- `{ type: "new-agent", config: { provider, cwd, modeId?, model?, thinkingOptionId?, title?, providerOptions?, featureValues?, systemPrompt?, mcpServers? } }` — create a new agent
+- `{ type: "new-agent", config: { provider?, cwd, modeId?, model?, thinkingOptionId?, title?, providerOptions?, featureValues?, systemPrompt?, mcpServers? } }` — create a new agent (omitting `provider` resolves `agents.defaultModel` when the run fires)
 
 ### Nested: ScheduleRun
 

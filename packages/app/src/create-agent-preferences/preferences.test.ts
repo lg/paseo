@@ -4,6 +4,7 @@ import {
   MAX_STORED_RECENT_MODELS,
   applyAgentProfilePreferences,
   applyProjectPreferenceUpdate,
+  clearProjectModelOverride,
   mergeCreateAgentSelectionPreferences,
   mergeProviderPreferences,
   parseFormPreferences,
@@ -11,6 +12,7 @@ import {
   rememberProjectIsolation,
   resolveProjectIsolation,
   resolveProjectPreferences,
+  selectionMatchesHostDefault,
   type FormPreferences,
 } from "./preferences";
 import { FakeCreateAgentPreferenceStorage } from "./test-utils/fake-preference-storage";
@@ -494,5 +496,112 @@ describe("recent models", () => {
 
   it("rejects malformed recentModels payloads as invalid stored preferences", () => {
     expect(parseFormPreferences({ recentModels: [{ provider: "claude" }] })).toEqual({});
+  });
+});
+
+describe("host default model precedence", () => {
+  const hostDefault = {
+    provider: "antigravity",
+    model: "gemini-4-neon",
+    thinkingOptionId: "high",
+    modeId: "auto",
+  };
+
+  it("uses the host default model for projects without a project override, even when global preferences exist", () => {
+    const preferences: FormPreferences = {
+      provider: "claude",
+      providerPreferences: {
+        claude: { model: "claude-opus-4-6", mode: "plan" },
+      },
+    };
+
+    const resolved = resolveProjectPreferences(preferences, "host:prj_fresh", hostDefault);
+    expect(resolved.provider).toBe("antigravity");
+    expect(resolved.providerPreferences?.antigravity).toEqual({
+      model: "gemini-4-neon",
+      mode: "auto",
+      thinkingByModel: { "gemini-4-neon": "high" },
+    });
+  });
+
+  it("saves non-default changes per project without overriding untouched projects", () => {
+    let preferences: FormPreferences = {};
+    preferences = applyProjectPreferenceUpdate(
+      preferences,
+      "host:prj_a",
+      (current) =>
+        mergeProviderPreferences({
+          preferences: current,
+          provider: "claude",
+          updates: {
+            model: "claude-opus-4-6",
+            mode: "plan",
+            thinkingByModel: { "claude-opus-4-6": "medium" },
+          },
+        }),
+      hostDefault,
+    );
+
+    const projectA = resolveProjectPreferences(preferences, "host:prj_a", hostDefault);
+    expect(projectA.provider).toBe("claude");
+    expect(projectA.providerPreferences?.claude).toEqual({
+      model: "claude-opus-4-6",
+      mode: "plan",
+      thinkingByModel: { "claude-opus-4-6": "medium" },
+    });
+
+    const projectB = resolveProjectPreferences(preferences, "host:prj_b", hostDefault);
+    expect(projectB.provider).toBe("antigravity");
+    expect(projectB.providerPreferences?.antigravity?.model).toBe("gemini-4-neon");
+  });
+
+  it("clears project model overrides while preserving isolation", () => {
+    let preferences: FormPreferences = {};
+    preferences = rememberProjectIsolation(preferences, "host:prj_a", "worktree");
+    preferences = applyProjectPreferenceUpdate(
+      preferences,
+      "host:prj_a",
+      (current) =>
+        mergeProviderPreferences({
+          preferences: current,
+          provider: "claude",
+          updates: { model: "claude-opus-4-6" },
+        }),
+      hostDefault,
+    );
+
+    const cleared = clearProjectModelOverride(preferences, "host:prj_a");
+    expect(resolveProjectIsolation(cleared, "host:prj_a")).toBe("worktree");
+    expect(resolveProjectPreferences(cleared, "host:prj_a", hostDefault).provider).toBe(
+      "antigravity",
+    );
+  });
+
+  it("detects when a composer selection matches the host default", () => {
+    expect(
+      selectionMatchesHostDefault({
+        selection: {
+          provider: "antigravity",
+          model: "gemini-4-neon",
+          modeId: "auto",
+          thinkingOptionId: "high",
+        },
+        hostDefaultModel: hostDefault,
+        resolvedDefaults: { model: "gemini-4-neon", modeId: "default", thinkingOptionId: "high" },
+      }),
+    ).toBe(true);
+
+    expect(
+      selectionMatchesHostDefault({
+        selection: {
+          provider: "antigravity",
+          model: "gemini-4-neon",
+          modeId: "plan",
+          thinkingOptionId: "high",
+        },
+        hostDefaultModel: hostDefault,
+        resolvedDefaults: { model: "gemini-4-neon", modeId: "default", thinkingOptionId: "high" },
+      }),
+    ).toBe(false);
   });
 });

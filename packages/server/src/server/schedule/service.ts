@@ -25,7 +25,7 @@ import type {
   UpdateScheduleInput,
   UpdateScheduleNewAgentConfig,
 } from "@getpaseo/protocol/schedule/types";
-import type { FirstAgentContext } from "@getpaseo/protocol/messages";
+import type { DefaultModelConfig, FirstAgentContext } from "@getpaseo/protocol/messages";
 
 const SCHEDULE_TICK_INTERVAL_MS = 1000;
 
@@ -94,11 +94,18 @@ function applyNewAgentConfig(
 ): Extract<ScheduleTarget, { type: "new-agent" }> {
   const config = { ...target.config };
   if (patch.provider !== undefined) {
-    const trimmed = patch.provider.trim();
-    if (!trimmed) {
-      throw new Error("provider cannot be empty");
+    if (patch.provider === null) {
+      delete config.provider;
+      delete config.model;
+      delete config.modeId;
+      delete config.thinkingOptionId;
+    } else {
+      const trimmed = patch.provider.trim();
+      if (!trimmed) {
+        throw new Error("provider cannot be empty");
+      }
+      config.provider = trimmed;
     }
-    config.provider = trimmed;
   }
   if (patch.cwd !== undefined) {
     const trimmed = patch.cwd.trim();
@@ -282,6 +289,7 @@ export interface ScheduleServiceOptions {
     input: ScheduleWorkspaceCreateInput,
   ) => Promise<CreatePaseoWorktreeWorkflowResult>;
   archiveWorkspace: (workspaceId: string) => Promise<void>;
+  getDefaultModel?: () => DefaultModelConfig | undefined;
   now?: () => Date;
   runner?: (schedule: StoredSchedule, runId: string) => Promise<ScheduleExecutionResult>;
 }
@@ -299,6 +307,7 @@ export class ScheduleService {
     input: ScheduleWorkspaceCreateInput,
   ) => Promise<CreatePaseoWorktreeWorkflowResult>;
   private readonly archiveWorkspace: (workspaceId: string) => Promise<void>;
+  private readonly getDefaultModel: (() => DefaultModelConfig | undefined) | undefined;
   private readonly now: () => Date;
   private readonly runner: (
     schedule: StoredSchedule,
@@ -330,6 +339,7 @@ export class ScheduleService {
     this.createDirectoryWorkspace = options.createDirectoryWorkspace;
     this.createPaseoWorktreeWorkspace = options.createPaseoWorktreeWorkspace;
     this.archiveWorkspace = options.archiveWorkspace;
+    this.getDefaultModel = options.getDefaultModel;
     this.now = options.now ?? (() => new Date());
     this.runner = options.runner ?? ((schedule, runId) => this.executeSchedule(schedule, runId));
   }
@@ -1019,49 +1029,57 @@ export class ScheduleService {
     requireSchedule(updatedSchedule, params.scheduleId);
   }
 
+  private async executeAgentSchedule(
+    schedule: StoredSchedule,
+    agentId: string,
+    runId: string,
+  ): Promise<ScheduleExecutionResult> {
+    const wrappedPrompt = formatSystemNotificationPrompt(buildScheduleFireBody(schedule, runId));
+    const record = await this.agentStorage.get(agentId);
+    if (!record) {
+      throw new ScheduleTargetGoneError(`Agent ${agentId} no longer exists`);
+    }
+    if (record.archivedAt) {
+      throw new ScheduleTargetGoneError(`Agent ${agentId} is archived`);
+    }
+
+    const agent = await ensureAgentLoaded(agentId, {
+      agentManager: this.agentManager,
+      agentStorage: this.agentStorage,
+      logger: this.logger,
+    });
+    if (this.agentManager.hasInFlightRun(agent.id)) {
+      throw new Error(`Agent ${agent.id} already has an active run`);
+    }
+    await startAgentRun(this.agentManager, agent.id, wrappedPrompt, this.logger, {
+      replaceRunning: true,
+      activeTurnBehavior: "steer",
+    });
+    const waitResult = await this.agentManager.waitForAgentEvent(agent.id, {
+      waitForActive: true,
+    });
+    if (waitResult.permission) {
+      throw new Error(`Scheduled agent ${agent.id} is waiting for permission`);
+    }
+    if (waitResult.status === "error") {
+      throw new Error(waitResult.lastMessage ?? `Scheduled agent ${agent.id} failed`);
+    }
+    return {
+      agentId: agent.id,
+      output: buildRunOutput({
+        output: null,
+        timelineText: "",
+        finalText: waitResult.lastMessage ?? "",
+      }),
+    };
+  }
+
   private async executeSchedule(
     schedule: StoredSchedule,
     runId: string,
   ): Promise<ScheduleExecutionResult> {
     if (schedule.target.type === "agent") {
-      const wrappedPrompt = formatSystemNotificationPrompt(buildScheduleFireBody(schedule, runId));
-      const record = await this.agentStorage.get(schedule.target.agentId);
-      if (!record) {
-        throw new ScheduleTargetGoneError(`Agent ${schedule.target.agentId} no longer exists`);
-      }
-      if (record.archivedAt) {
-        throw new ScheduleTargetGoneError(`Agent ${schedule.target.agentId} is archived`);
-      }
-
-      const agent = await ensureAgentLoaded(schedule.target.agentId, {
-        agentManager: this.agentManager,
-        agentStorage: this.agentStorage,
-        logger: this.logger,
-      });
-      if (this.agentManager.hasInFlightRun(agent.id)) {
-        throw new Error(`Agent ${agent.id} already has an active run`);
-      }
-      await startAgentRun(this.agentManager, agent.id, wrappedPrompt, this.logger, {
-        replaceRunning: true,
-        activeTurnBehavior: "steer",
-      });
-      const waitResult = await this.agentManager.waitForAgentEvent(agent.id, {
-        waitForActive: true,
-      });
-      if (waitResult.permission) {
-        throw new Error(`Scheduled agent ${agent.id} is waiting for permission`);
-      }
-      if (waitResult.status === "error") {
-        throw new Error(waitResult.lastMessage ?? `Scheduled agent ${agent.id} failed`);
-      }
-      return {
-        agentId: agent.id,
-        output: buildRunOutput({
-          output: null,
-          timelineText: "",
-          finalText: waitResult.lastMessage ?? "",
-        }),
-      };
+      return this.executeAgentSchedule(schedule, schedule.target.agentId, runId);
     }
 
     const config = schedule.target.type === "new-agent" ? schedule.target.config : null;
@@ -1072,6 +1090,7 @@ export class ScheduleService {
     let workspace: PersistedWorkspaceRecord | null = null;
     let agentId: string | null = null;
     try {
+      const resolvedRunConfig = resolveScheduleRunConfig(config, this.getDefaultModel?.());
       workspace = await this.createScheduleRunWorkspace(config, schedule.prompt);
       await this.recordRunWorkspace({
         scheduleId: schedule.id,
@@ -1079,7 +1098,7 @@ export class ScheduleService {
         workspaceId: workspace.workspaceId,
         agentId: null,
       });
-      const runConfig = { ...config, cwd: workspace.cwd };
+      const runConfig = { ...resolvedRunConfig, cwd: workspace.cwd };
       const created = await this.createAgent({
         kind: "mcp",
         provider: formatScheduleProviderModel(runConfig),
@@ -1091,8 +1110,8 @@ export class ScheduleService {
           "paseo.schedule-id": schedule.id,
           "paseo.schedule-run": runId,
         },
-        mode: config.modeId,
-        thinking: config.thinkingOptionId,
+        mode: runConfig.modeId,
+        thinking: runConfig.thinkingOptionId,
         unattended: true,
         promptFailure: "return-error",
         notifyOnFinish: false,
@@ -1182,9 +1201,35 @@ export class ScheduleService {
   }
 }
 
-function buildScheduleAgentConfig(
+type ResolvedScheduleNewAgentConfig = Omit<
+  Extract<ScheduleTarget, { type: "new-agent" }>["config"],
+  "provider"
+> & {
+  provider: string;
+};
+
+function resolveScheduleRunConfig(
   config: Extract<ScheduleTarget, { type: "new-agent" }>["config"],
-): AgentSessionConfig {
+  defaultModel: DefaultModelConfig | undefined,
+): ResolvedScheduleNewAgentConfig {
+  if (config.provider) {
+    return { ...config, provider: config.provider };
+  }
+  if (!defaultModel?.provider) {
+    throw new Error(
+      "No default model is configured for this host. Set a default model in Host Settings -> Agents or select a model on this schedule.",
+    );
+  }
+  return {
+    ...config,
+    provider: defaultModel.provider,
+    model: config.model ?? defaultModel.model,
+    thinkingOptionId: config.thinkingOptionId ?? defaultModel.thinkingOptionId,
+    modeId: config.modeId ?? defaultModel.modeId,
+  };
+}
+
+function buildScheduleAgentConfig(config: ResolvedScheduleNewAgentConfig): AgentSessionConfig {
   return {
     provider: config.provider,
     cwd: config.cwd,
@@ -1211,8 +1256,6 @@ function resolveScheduleAgentTitle(
   );
 }
 
-function formatScheduleProviderModel(
-  config: Extract<ScheduleTarget, { type: "new-agent" }>["config"],
-): string {
+function formatScheduleProviderModel(config: ResolvedScheduleNewAgentConfig): string {
   return formatProviderModel(config.provider, config.model);
 }

@@ -4,6 +4,7 @@ import { selectDaemonTarget } from "../../utils/daemon-target.js";
 
 import {
   compileEveryPresetToCron,
+  formatTarget,
   parseScheduleCreateInput,
   parseScheduleUpdateInput,
 } from "./shared.js";
@@ -329,6 +330,40 @@ describe("parseScheduleUpdateInput", () => {
     expect(() =>
       parseScheduleUpdateInput({ id: "abc", expiresIn: "1h", clearExpires: true }),
     ).toThrow(expect.objectContaining({ code: "CONFLICTING_EXPIRES" }));
+  });
+
+  test("--no-provider clears provider back to host default", () => {
+    expect(parseScheduleUpdateInput({ id: "abc", clearProvider: true })).toEqual({
+      id: "abc",
+      newAgentConfig: { provider: null },
+    });
+  });
+
+  test("rejects passing both --provider and --no-provider", () => {
+    expect(() =>
+      parseScheduleUpdateInput({ id: "abc", provider: "claude", clearProvider: true }),
+    ).toThrow(expect.objectContaining({ code: "CONFLICTING_PROVIDER" }));
+  });
+});
+
+describe("dynamic default schedule target", () => {
+  test("parseScheduleCreateInput omits provider when --provider is not passed", () => {
+    const parsed = parseScheduleCreateInput({
+      prompt: "check repo",
+      cron: "0 9 * * *",
+      cwd: "/tmp/proj",
+      daemonTarget: selectDaemonTarget({ home: process.cwd() }, {}),
+    });
+    expect(parsed.target).toEqual({
+      type: "new-agent",
+      config: { cwd: "/tmp/proj" },
+    });
+  });
+
+  test("formatTarget labels provider-less new-agent targets as default", () => {
+    expect(formatTarget({ type: "new-agent", config: { cwd: "/tmp/proj" } })).toBe(
+      "new-agent:default",
+    );
   });
 });
 

@@ -3162,6 +3162,14 @@ export const en = {
           hint: "Free up memory after an hour of inactivity.",
           info: "Stops the agent's process while keeping its conversation. Send a message to resume.\n\nActive work, pending notifications, and provider safety checks prevent cleanup.",
         },
+        defaultModel: {
+          title: "Default model",
+          hint: "Used for new workspaces, CLI runs, and scheduled tasks.",
+          thinking: "Thinking",
+          mode: "Permission mode",
+          clear: "Clear",
+          defaultMode: "Default mode",
+        },
       },
       workspaces: {
         unavailable: "Connect to this host to manage workspaces",

@@ -6473,7 +6473,7 @@ describe("update_workspace MCP tool", () => {
 describe("create_schedule MCP tool", () => {
   const logger = createTestLogger();
 
-  it("requires provider for schedules", async () => {
+  it("omits provider for schedules to use the host default at run time", async () => {
     const { agentManager, agentStorage } = createTestDeps();
     const createOrReplace = vi.fn(async (input: CreateScheduleInput) =>
       createStoredSchedule(input),
@@ -6487,14 +6487,28 @@ describe("create_schedule MCP tool", () => {
     });
     const tool = registeredTool(server, "create_schedule");
 
-    await expect(
-      tool.handler({
-        prompt: "say hello",
-        cron: "*/5 * * * *",
-        name: "Default schedule",
+    const response = await tool.handler({
+      prompt: "say hello",
+      cron: "*/5 * * * *",
+      name: "Default schedule",
+    });
+
+    expect(createOrReplace).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: {
+          type: "new-agent",
+          config: {
+            cwd: process.cwd(),
+          },
+        },
       }),
-    ).rejects.toThrow("provider");
-    expect(createOrReplace).not.toHaveBeenCalled();
+    );
+    expect(response.structuredContent.target).toEqual({
+      type: "new-agent",
+      config: {
+        cwd: process.cwd(),
+      },
+    });
   });
 
   it("keeps provider forms compatible without materializing default schedule isolation", async () => {
@@ -6568,7 +6582,7 @@ describe("create_schedule MCP tool", () => {
     );
   });
 
-  it("inherits the caller provider, model, and features when provider is omitted", async () => {
+  it("inherits the caller cwd without pinning provider when provider is omitted", async () => {
     const { agentManager, agentStorage, spies } = createTestDeps();
     spies.agentManager.getAgent.mockReturnValue({
       id: "parent-agent",
@@ -6604,11 +6618,7 @@ describe("create_schedule MCP tool", () => {
     expect(response.structuredContent.target).toEqual({
       type: "new-agent",
       config: {
-        provider: "opencode",
         cwd: REPO_CWD,
-        modeId: "build",
-        model: "openai/gpt-5.5",
-        providerOptions: { auto_accept: true },
       },
     });
   });

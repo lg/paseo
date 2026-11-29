@@ -534,6 +534,29 @@
             }
           }
         },
+        "defaultModel": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "minLength": 1
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "thinkingOptionId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "modeId": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": ["provider"],
+          "additionalProperties": false
+        },
         "idleRuntimeCleanup": {
           "type": "boolean"
         },

@@ -810,4 +810,97 @@ describe("schedule form model", () => {
       isolation: "worktree",
     });
   });
+
+  it("defaults new schedules to host default when configured and allows overriding or reverting", () => {
+    const form = open({
+      mode: "create",
+      defaults: {
+        serverId: "host-a",
+        projectTargets: PROJECT_TARGETS,
+        preferences: {},
+        hostDefaultModel: {
+          provider: "mock",
+          model: "model-a",
+          thinkingOptionId: "low",
+          modeId: "load-test",
+        },
+      },
+    });
+    form.setPrompt("Daily check");
+    form.setProject(buildProjectOptionId("host-a", "project-a"), { label: "Project A" });
+    form.applyProviderSnapshot("host-a", providerSnapshot(ALL_MODELS));
+
+    expect(form.getState()).toMatchObject({
+      useDefaultModel: true,
+      selectedProvider: null,
+      selectedModel: "",
+      selectedModelDisplay: { label: "Default (Model A · Low · Load test)" },
+      hostDefaultModelDisplay: { label: "Model A · Low · Load test" },
+      canSubmit: true,
+      disclosure: expect.objectContaining({
+        showModelField: true,
+        showThinkingField: false,
+        showModeField: false,
+      }),
+    });
+
+    form.setModel("mock", "model-b");
+    expect(form.getState()).toMatchObject({
+      useDefaultModel: false,
+      selectedProvider: "mock",
+      selectedModel: "model-b",
+      disclosure: expect.objectContaining({
+        showModelField: true,
+        showThinkingField: true,
+        showModeField: true,
+      }),
+    });
+
+    form.setUseDefaultModel();
+    expect(form.getState()).toMatchObject({
+      useDefaultModel: true,
+      selectedProvider: null,
+      selectedModel: "",
+      selectedModelDisplay: { label: "Default (Model A · Low · Load test)" },
+      canSubmit: true,
+    });
+  });
+
+  it("opens edit mode on host default when the stored schedule has no provider", () => {
+    const base = scheduleOnHost({
+      serverId: "host-a",
+      serverName: "Host A",
+      cwd: "/repo/a",
+      model: "model-a",
+    });
+    const defaultSchedule = {
+      ...base,
+      target: {
+        type: "new-agent" as const,
+        config: { cwd: "/repo/a" },
+      },
+    };
+    const form = open({
+      mode: "edit",
+      schedule: defaultSchedule,
+      defaults: {
+        serverId: "host-a",
+        projectTargets: PROJECT_TARGETS,
+        preferences: {},
+        hostDefaultModel: {
+          provider: "mock",
+          model: "model-a",
+          thinkingOptionId: "low",
+        },
+      },
+    });
+    form.applyProviderSnapshot("host-a", providerSnapshot(ALL_MODELS));
+
+    expect(form.getState()).toMatchObject({
+      useDefaultModel: true,
+      selectedProvider: null,
+      selectedModelDisplay: { label: "Default (Model A · Low)" },
+      canSubmit: true,
+    });
+  });
 });

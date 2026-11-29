@@ -115,6 +115,7 @@ export interface DesktopModelPickerProps extends ModelPickerActions {
   selectedModel: string;
   profiles: AgentProfilePicker | null;
   serverId: string | null;
+  headerBanner?: ReactNode;
 }
 
 /**
@@ -132,6 +133,7 @@ export function DesktopModelPicker({
   selectedModel,
   profiles,
   serverId,
+  headerBanner,
   ...actions
 }: DesktopModelPickerProps) {
   const input = useMemo<ModelPickerInput<AgentProfilePickerRow>>(
@@ -174,6 +176,7 @@ export function DesktopModelPicker({
         input={input}
         pickerHeight={height}
         serverId={serverId}
+        headerBanner={headerBanner}
         keyboardHandlerRef={keyboardHandlerRef}
         {...actions}
       />
@@ -186,12 +189,14 @@ function ModelPickerBody({
   input,
   pickerHeight,
   serverId,
+  headerBanner,
   keyboardHandlerRef,
   ...actions
 }: ModelPickerActions & {
   input: ModelPickerInput<AgentProfilePickerRow>;
   pickerHeight: number;
   serverId: string | null;
+  headerBanner?: ReactNode;
   keyboardHandlerRef: RefObject<KeyboardHandler | null>;
 }) {
   const { t } = useTranslation();
@@ -348,6 +353,7 @@ function ModelPickerBody({
   return (
     <View style={styles.root} testID="model-picker">
       <InlineHeaderView header={header} />
+      {!isSearching ? headerBanner : null}
       {body}
     </View>
   );

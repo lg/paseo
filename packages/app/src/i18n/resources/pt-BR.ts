@@ -3076,6 +3076,14 @@ export const ptBR: TranslationResources = {
           hint: "Libera memória após uma hora de inatividade.",
           info: "Encerra o processo do agente e mantém a conversa. Envie uma mensagem para retomar.\n\nTrabalho ativo, notificações pendentes e verificações de segurança do provedor impedem a limpeza.",
         },
+        defaultModel: {
+          title: "Modelo padrão",
+          hint: "Usado em novos workspaces, execuções via CLI e tarefas agendadas.",
+          thinking: "Raciocínio",
+          mode: "Modo de permissões",
+          clear: "Limpar",
+          defaultMode: "Modo padrão",
+        },
       },
       workspaces: {
         unavailable: "Conecte-se a este host para gerenciar workspaces",

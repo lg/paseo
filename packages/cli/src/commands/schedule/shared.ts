@@ -75,6 +75,9 @@ export function formatTarget(target: ScheduleTarget | ScheduleListItem["target"]
   if (target.type === "agent") {
     return `agent:${target.agentId.slice(0, 7)}`;
   }
+  if (!target.config.provider) {
+    return "new-agent:default";
+  }
   const modelSuffix = target.config.model ? `/${target.config.model}` : "";
   return `new-agent:${target.config.provider}${modelSuffix}`;
 }
@@ -198,15 +201,18 @@ export function parseScheduleCreateInput(options: {
     options.thinking !== undefined ||
     options.archiveOnFinish !== undefined;
   const createNewAgentTarget = (): ScheduleTarget => {
-    const resolvedProviderModel = resolveProviderAndModel({
-      provider: options.provider,
-    });
+    const resolvedProviderModel =
+      options.provider !== undefined
+        ? resolveProviderAndModel({
+            provider: options.provider,
+          })
+        : null;
     return {
       type: "new-agent",
       config: {
-        provider: resolvedProviderModel.provider,
+        ...(resolvedProviderModel ? { provider: resolvedProviderModel.provider } : {}),
         cwd: cwdInput ?? process.cwd(),
-        ...(resolvedProviderModel.model ? { model: resolvedProviderModel.model } : {}),
+        ...(resolvedProviderModel?.model ? { model: resolvedProviderModel.model } : {}),
         ...(modeId ? { modeId } : {}),
         ...(thinkingOptionId ? { thinkingOptionId } : {}),
         ...(options.archiveOnFinish !== undefined
@@ -254,6 +260,7 @@ export interface ScheduleUpdateOptionsInput {
   name?: string;
   prompt?: string;
   provider?: string;
+  clearProvider?: boolean;
   model?: string;
   mode?: string;
   cwd?: string;
@@ -422,7 +429,15 @@ function buildNewAgentConfigPatch(
   options: ScheduleUpdateOptionsInput,
 ): UpdateScheduleNewAgentConfig | undefined {
   const patch: UpdateScheduleNewAgentConfig = {};
-  if (options.provider !== undefined || options.model !== undefined) {
+  if (options.clearProvider) {
+    if (options.provider !== undefined || options.model !== undefined) {
+      throw {
+        code: "CONFLICTING_PROVIDER",
+        message: "Use either --provider/--model or --no-provider, not both",
+      } satisfies CommandError;
+    }
+    patch.provider = null;
+  } else if (options.provider !== undefined || options.model !== undefined) {
     const resolved = resolveProviderAndModel({
       provider: options.provider,
       model: options.model,

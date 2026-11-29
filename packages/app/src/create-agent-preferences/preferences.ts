@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AgentProvider } from "@getpaseo/protocol/agent-types";
+import type { DefaultModelConfig } from "@getpaseo/protocol/messages";
 import type { FormPreferenceUpdate } from "./service";
 
 const optionsSchema = z.record(z.string(), z.json());
@@ -12,11 +13,12 @@ export interface ProviderPreferences {
   options?: Record<string, unknown>;
 }
 
-// What was last picked in one project. Thinking stays global, keyed by model.
+// What was last picked in one project.
 export interface ProjectPreferences {
   provider?: string;
   modelByProvider?: Record<string, string>;
   modeByProvider?: Record<string, string>;
+  thinkingByModel?: Record<string, string>;
   featureValuesByProvider?: Record<string, Record<string, unknown>>;
   isolation?: "local" | "worktree";
 }
@@ -80,6 +82,7 @@ const projectPreferencesSchema: z.ZodType<ProjectPreferences> = z.strictObject({
   provider: z.string().optional(),
   modelByProvider: z.record(z.string(), z.string()).optional(),
   modeByProvider: z.record(z.string(), z.string()).optional(),
+  thinkingByModel: z.record(z.string(), z.string()).optional(),
   featureValuesByProvider: z.record(z.string(), optionsSchema).optional(),
   isolation: z.enum(["local", "worktree"]).optional(),
 });
@@ -165,40 +168,141 @@ export function buildProjectPreferenceScope(
   return serverId && projectId ? `${serverId}:${projectId}` : null;
 }
 
-// What the composer reads in a project: the global preferences with the
-// project's remembered choices on top. A project with no entry starts from the
-// last choice made anywhere.
+function buildHostDefaultFormPreferences(
+  preferences: FormPreferences,
+  hostDefaultModel: DefaultModelConfig,
+): FormPreferences {
+  const existingProviderPrefs = preferences.providerPreferences?.[hostDefaultModel.provider];
+  const defaultProviderPrefs: ProviderPreferences = {
+    ...(existingProviderPrefs?.options ? { options: existingProviderPrefs.options } : {}),
+    ...(hostDefaultModel.model ? { model: hostDefaultModel.model } : {}),
+    ...(hostDefaultModel.modeId ? { mode: hostDefaultModel.modeId } : {}),
+    ...(hostDefaultModel.model && hostDefaultModel.thinkingOptionId
+      ? { thinkingByModel: { [hostDefaultModel.model]: hostDefaultModel.thinkingOptionId } }
+      : {}),
+  };
+  return {
+    ...preferences,
+    provider: hostDefaultModel.provider,
+    providerPreferences: {
+      ...preferences.providerPreferences,
+      [hostDefaultModel.provider]: defaultProviderPrefs,
+    },
+  };
+}
+
+function mergeProjectProviderPreferences(
+  globalPrefs: ProviderPreferences | undefined,
+  project: ProjectPreferences,
+  provider: string,
+): ProviderPreferences {
+  const global = globalPrefs ?? {};
+  const model = project.modelByProvider?.[provider] ?? global.model;
+  const mode = project.modeByProvider?.[provider] ?? global.mode;
+  const featureValues = project.featureValuesByProvider?.[provider];
+  const thinkingByModel = project.thinkingByModel
+    ? { ...global.thinkingByModel, ...project.thinkingByModel }
+    : global.thinkingByModel;
+  return {
+    ...global,
+    ...(model !== undefined ? { model } : {}),
+    ...(mode !== undefined ? { mode } : {}),
+    ...(thinkingByModel !== undefined ? { thinkingByModel } : {}),
+    ...(featureValues ? { options: { ...global.options, ...featureValues } } : {}),
+  };
+}
+
+// What the composer reads in a project: the project's remembered non-default
+// choices if set, otherwise the host's default model (when configured),
+// otherwise the last choice made anywhere.
 export function resolveProjectPreferences(
   preferences: FormPreferences,
   scope: string | null,
+  hostDefaultModel?: DefaultModelConfig | null,
 ): FormPreferences {
   const project = scope ? preferences.projectPreferences?.[scope] : undefined;
+  if (!project?.provider && hostDefaultModel?.provider) {
+    return buildHostDefaultFormPreferences(preferences, hostDefaultModel);
+  }
   if (!project) {
     return preferences;
   }
   const providerPreferences = { ...preferences.providerPreferences };
   const providers = new Set([
+    ...(project.provider ? [project.provider] : []),
     ...Object.keys(project.modelByProvider ?? {}),
     ...Object.keys(project.modeByProvider ?? {}),
     ...Object.keys(project.featureValuesByProvider ?? {}),
   ]);
   for (const provider of providers) {
-    const global = providerPreferences[provider] ?? {};
-    const model = project.modelByProvider?.[provider] ?? global.model;
-    const mode = project.modeByProvider?.[provider] ?? global.mode;
-    const featureValues = project.featureValuesByProvider?.[provider];
-    providerPreferences[provider] = {
-      ...global,
-      ...(model !== undefined ? { model } : {}),
-      ...(mode !== undefined ? { mode } : {}),
-      ...(featureValues ? { options: { ...global.options, ...featureValues } } : {}),
-    };
+    providerPreferences[provider] = mergeProjectProviderPreferences(
+      providerPreferences[provider],
+      project,
+      provider,
+    );
   }
   return {
     ...preferences,
     provider: project.provider ?? preferences.provider,
     providerPreferences,
   };
+}
+
+export function clearProjectModelOverride(
+  preferences: FormPreferences,
+  scope: string | null,
+): FormPreferences {
+  if (!scope) {
+    return preferences;
+  }
+  const project = preferences.projectPreferences?.[scope];
+  if (!project) {
+    return preferences;
+  }
+  const nextProject: ProjectPreferences =
+    project.isolation !== undefined ? { isolation: project.isolation } : {};
+  const nextProjectPreferences = withEntry(
+    preferences.projectPreferences,
+    scope,
+    Object.keys(nextProject).length > 0 ? nextProject : undefined,
+  );
+  if (nextProjectPreferences === undefined) {
+    const { projectPreferences: _removed, ...rest } = preferences;
+    return rest;
+  }
+  return {
+    ...preferences,
+    projectPreferences: nextProjectPreferences,
+  };
+}
+
+export function selectionMatchesHostDefault(args: {
+  selection: {
+    provider: string;
+    model: string;
+    modeId: string;
+    thinkingOptionId: string;
+  };
+  hostDefaultModel: DefaultModelConfig;
+  resolvedDefaults: {
+    model: string;
+    modeId: string;
+    thinkingOptionId: string;
+  };
+}): boolean {
+  const { selection, hostDefaultModel, resolvedDefaults } = args;
+  if (selection.provider !== hostDefaultModel.provider) {
+    return false;
+  }
+  const expectedModel = hostDefaultModel.model?.trim() || resolvedDefaults.model;
+  const expectedMode = hostDefaultModel.modeId?.trim() || resolvedDefaults.modeId;
+  const expectedThinking =
+    hostDefaultModel.thinkingOptionId?.trim() || resolvedDefaults.thinkingOptionId;
+  return (
+    selection.model === expectedModel &&
+    selection.modeId === expectedMode &&
+    selection.thinkingOptionId === expectedThinking
+  );
 }
 
 function withEntry<T>(
@@ -226,11 +330,12 @@ function withProjectEntry(
 }
 
 // Applies an update to the global preferences, so new projects inherit it, and
-// records the resulting provider, model, mode and feature values for the project.
+// records the resulting provider, model, mode, thinking and feature values for the project.
 export function applyProjectPreferenceUpdate(
   preferences: FormPreferences,
   scope: string | null,
   update: FormPreferenceUpdate,
+  hostDefaultModel?: DefaultModelConfig | null,
 ): FormPreferences {
   const apply = (current: FormPreferences) =>
     typeof update === "function" ? update(current) : { ...current, ...update };
@@ -238,17 +343,32 @@ export function applyProjectPreferenceUpdate(
   if (!scope) {
     return next;
   }
-  const view = apply(resolveProjectPreferences(preferences, scope));
+  const view = apply(resolveProjectPreferences(preferences, scope, hostDefaultModel));
   const provider = view.provider;
   if (!provider) {
     return next;
   }
   const selected = view.providerPreferences?.[provider];
-  return withProjectEntry(next, scope, (project) => ({
+  const selectedModel = selected?.model;
+  const selectedThinking =
+    selectedModel && selected?.thinkingByModel?.[selectedModel]
+      ? selected.thinkingByModel[selectedModel]
+      : undefined;
+  const base = hostDefaultModel?.provider
+    ? {
+        ...preferences,
+        ...(next.recentModels !== undefined ? { recentModels: next.recentModels } : {}),
+        ...(next.favoriteModels !== undefined ? { favoriteModels: next.favoriteModels } : {}),
+      }
+    : next;
+  return withProjectEntry(base, scope, (project) => ({
     ...project,
     provider,
-    modelByProvider: withEntry(project.modelByProvider, provider, selected?.model),
+    modelByProvider: withEntry(project.modelByProvider, provider, selectedModel),
     modeByProvider: withEntry(project.modeByProvider, provider, selected?.mode),
+    thinkingByModel: selectedModel
+      ? withEntry(project.thinkingByModel, selectedModel, selectedThinking)
+      : project.thinkingByModel,
     featureValuesByProvider: withEntry(
       project.featureValuesByProvider,
       provider,

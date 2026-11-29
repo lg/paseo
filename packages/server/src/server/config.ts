@@ -595,6 +595,7 @@ export type ResolvedDaemonSettings = Pick<
   | "resumeOnStartup"
   | "resumePrompt"
   | "providerCatalogRefreshTimeoutMs"
+  | "defaultModel"
   | "metadataGeneration"
   | "providerOverrides"
 >;
@@ -656,6 +657,32 @@ export function resolveConfigFromPersisted(
   };
 }
 
+function resolveReloadableAgentSettings(
+  agents: PersistedConfig["agents"],
+): Pick<
+  ResolvedDaemonSettings,
+  | "skillSelection"
+  | "idleRuntimeCleanup"
+  | "resumeOnStartup"
+  | "resumePrompt"
+  | "providerCatalogRefreshTimeoutMs"
+  | "defaultModel"
+  | "metadataGeneration"
+  | "providerOverrides"
+> {
+  return {
+    skillSelection: agents?.skills?.selection,
+    idleRuntimeCleanup: agents?.idleRuntimeCleanup ?? true,
+    ...resolveRestartRecoveryConfig(agents),
+    providerCatalogRefreshTimeoutMs: agents?.catalogRefreshTimeoutMs,
+    defaultModel: agents?.defaultModel,
+    metadataGeneration: agents?.metadataGeneration,
+    providerOverrides: extractProviderOverrides(
+      agents?.providers as Record<string, unknown> | undefined,
+    ),
+  };
+}
+
 export function resolveReloadableConfig(
   persisted: PersistedConfig,
   options?: ResolveConfigFromPersistedOptions,
@@ -675,18 +702,11 @@ export function resolveReloadableConfig(
     corsAllowedOrigins: resolveCorsAllowedOrigins(env, persisted),
     git: resolveGitProcessConfig(env, persisted),
     enableTerminalAgentHooks: persisted.daemon?.enableTerminalAgentHooks ?? false,
-    skillSelection: persisted.agents?.skills?.selection,
     pluginsEnabled: persisted.pluginsEnabled ?? false,
     plugins: persisted.plugins,
     relayEnabled: relay.enabled,
     relayRequireProtectedSecurity: relay.requireProtectedSecurity,
-    idleRuntimeCleanup: persisted.agents?.idleRuntimeCleanup ?? true,
-    ...resolveRestartRecoveryConfig(persisted.agents),
-    providerCatalogRefreshTimeoutMs: persisted.agents?.catalogRefreshTimeoutMs,
-    metadataGeneration: persisted.agents?.metadataGeneration,
-    providerOverrides: extractProviderOverrides(
-      persisted.agents?.providers as Record<string, unknown> | undefined,
-    ),
+    ...resolveReloadableAgentSettings(persisted.agents),
     overrideControlledPaths: resolveOverrideControlledPaths(env, cli, persisted),
   };
 }

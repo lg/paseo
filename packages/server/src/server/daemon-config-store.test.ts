@@ -2092,3 +2092,72 @@ test("a config that still carries the removed usage setting loads", () => {
     rmSync(paseoHome, { recursive: true, force: true });
   }
 });
+
+describe("defaultModel config", () => {
+  test("patches, replaces, clears, and cleans up defaultModel on provider removal", async () => {
+    const paseoHome = mkdtempSync(path.join(tmpdir(), "paseo-default-model-"));
+    try {
+      const store = new DaemonConfigStore(paseoHome, {
+        mcp: { injectIntoAgents: true },
+        browserTools: { enabled: false },
+        providers: { antigravity: { enabled: true }, claude: { enabled: true } },
+        metadataGeneration: { providers: [] },
+        autoArchiveAfterMerge: false,
+        enableTerminalAgentHooks: false,
+        appendSystemPrompt: "",
+      });
+
+      const saved = await store.patch({
+        defaultModel: {
+          provider: "antigravity",
+          model: "gemini-4-neon",
+          thinkingOptionId: "high",
+          modeId: "auto",
+        },
+      });
+      expect(saved.defaultModel).toEqual({
+        provider: "antigravity",
+        model: "gemini-4-neon",
+        thinkingOptionId: "high",
+        modeId: "auto",
+      });
+      expect(loadPersistedConfig(paseoHome).agents?.defaultModel).toEqual({
+        provider: "antigravity",
+        model: "gemini-4-neon",
+        thinkingOptionId: "high",
+        modeId: "auto",
+      });
+
+      // Replacing defaultModel drops fields omitted from the new value instead of deep-merging.
+      const replaced = await store.patch({
+        defaultModel: {
+          provider: "claude",
+          model: "claude-sonnet-4",
+        },
+      });
+      expect(replaced.defaultModel).toEqual({
+        provider: "claude",
+        model: "claude-sonnet-4",
+      });
+      expect(loadPersistedConfig(paseoHome).agents?.defaultModel).toEqual({
+        provider: "claude",
+        model: "claude-sonnet-4",
+      });
+
+      // Removing the referenced provider clears defaultModel.
+      const afterRemove = await store.patch({ removeProviders: ["claude"] });
+      expect(afterRemove.defaultModel).toBeUndefined();
+      expect(loadPersistedConfig(paseoHome).agents?.defaultModel).toBeUndefined();
+
+      // Explicit null clears defaultModel.
+      await store.patch({
+        defaultModel: { provider: "antigravity", model: "gemini-4-neon" },
+      });
+      const cleared = await store.patch({ defaultModel: null });
+      expect(cleared.defaultModel).toBeUndefined();
+      expect(loadPersistedConfig(paseoHome).agents?.defaultModel).toBeUndefined();
+    } finally {
+      rmSync(paseoHome, { recursive: true, force: true });
+    }
+  });
+});
