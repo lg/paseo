@@ -506,6 +506,7 @@ const styles = StyleSheet.create((theme) => ({
   // The header and rows carry the background, since they are what slides.
   header: {
     backgroundColor: theme.colors.surfaceSidebar,
+    zIndex: 1,
   },
   collapsedRows: {
     display: "none",

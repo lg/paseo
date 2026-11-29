@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  isSidebarDrawerSection,
   isSidebarFlipRow,
   planNativeSidebarRowFlip,
+  planSidebarDrawerFlip,
   planSidebarRowFlip,
 } from "@/components/sidebar/sidebar-row-flip";
 
@@ -66,10 +68,85 @@ describe("isSidebarFlipRow", () => {
 
   it("skips containers that hold rows, so no row moves twice", () => {
     expect(
-      ["sidebar-status-group-rows-running", "sidebar-pinned-section", "sidebar-pinned-list"].filter(
-        isSidebarFlipRow,
-      ),
+      [
+        "sidebar-status-group-rows-running",
+        "sidebar-status-group-collapsed-rows-running",
+        "sidebar-pinned-section",
+        "sidebar-pinned-list",
+      ].filter(isSidebarFlipRow),
     ).toEqual([]);
+  });
+});
+
+describe("planSidebarDrawerFlip", () => {
+  const drawer = (top: number, height: number, clipping = false) => ({ top, height, clipping });
+
+  it("matches drawer section testIDs", () => {
+    expect(isSidebarDrawerSection("sidebar-running-section")).toBe(true);
+    expect(isSidebarDrawerSection("sidebar-scheduled-section")).toBe(true);
+    expect(isSidebarDrawerSection("sidebar-archived-section")).toBe(true);
+    expect(isSidebarDrawerSection("sidebar-status-group-archived")).toBe(false);
+    expect(isSidebarDrawerSection("sidebar-archived-rows-scroll")).toBe(false);
+  });
+
+  it("clips a drawer that grows upward while sliding drawers above it as rigid units", () => {
+    const before = new Map([
+      ["sidebar-scheduled-section", drawer(660, 30)],
+      ["sidebar-archived-section", drawer(690, 30)],
+    ]);
+    const after = new Map([
+      ["sidebar-scheduled-section", drawer(628, 30)],
+      ["sidebar-archived-section", drawer(658, 62)],
+    ]);
+
+    expect(planSidebarDrawerFlip(before, after, true)).toEqual([
+      { key: "sidebar-scheduled-section", offsetY: 32, clipChildren: false },
+      { key: "sidebar-archived-section", offsetY: 32, clipChildren: true },
+    ]);
+  });
+
+  it("slides drawers down without clipping when a collapsed row leaves", () => {
+    const before = new Map([
+      ["sidebar-scheduled-section", drawer(628, 30)],
+      ["sidebar-archived-section", drawer(658, 62)],
+    ]);
+    const after = new Map([
+      ["sidebar-scheduled-section", drawer(660, 30)],
+      ["sidebar-archived-section", drawer(690, 30)],
+    ]);
+
+    expect(planSidebarDrawerFlip(before, after, true)).toEqual([
+      { key: "sidebar-scheduled-section", offsetY: -32, clipChildren: false },
+      { key: "sidebar-archived-section", offsetY: -32, clipChildren: false },
+    ]);
+  });
+
+  it("keeps clipping a drawer that re-renders mid-slide", () => {
+    const before = new Map([["sidebar-archived-section", drawer(674, 62, true)]]);
+    const after = new Map([["sidebar-archived-section", drawer(658, 62, false)]]);
+
+    expect(planSidebarDrawerFlip(before, after, true)).toEqual([
+      { key: "sidebar-archived-section", offsetY: 16, clipChildren: true },
+    ]);
+  });
+
+  it("slides a newly mounted drawer up from its bottom edge", () => {
+    const before = new Map([["sidebar-scheduled-section", drawer(690, 30)]]);
+    const after = new Map([
+      ["sidebar-scheduled-section", drawer(660, 30)],
+      ["sidebar-archived-section", drawer(690, 30)],
+    ]);
+
+    expect(planSidebarDrawerFlip(before, after, true)).toEqual([
+      { key: "sidebar-scheduled-section", offsetY: 30, clipChildren: false },
+      { key: "sidebar-archived-section", offsetY: 30, clipChildren: true },
+    ]);
+  });
+
+  it("animates nothing on first load", () => {
+    const after = new Map([["sidebar-archived-section", drawer(690, 30)]]);
+
+    expect(planSidebarDrawerFlip(new Map(), after, false)).toEqual([]);
   });
 });
 
