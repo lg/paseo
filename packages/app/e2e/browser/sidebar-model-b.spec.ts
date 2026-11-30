@@ -67,6 +67,34 @@ test.describe("Model B sidebar shape", () => {
     }
   });
 
+  test("projects with only hidden background workspaces still appear in the + launcher", async ({
+    page,
+  }) => {
+    const visibleProject = await seedWorkspace({ repoPrefix: "model-b-visible-" });
+    const backgroundProject = await seedWorkspace({
+      repoPrefix: "model-b-bg-",
+      background: true,
+    });
+
+    try {
+      await gotoAppShell(page);
+      await waitForSidebarHydration(page);
+
+      // Show background is off by default: the background workspace row stays hidden,
+      // while its project still appears in the `+` launcher.
+      await expect(workspaceRow(page, visibleProject.workspaceId)).toBeVisible({ timeout: 30_000 });
+      await expect(workspaceRow(page, backgroundProject.workspaceId)).toHaveCount(0);
+
+      const menu = await openNewWorkspaceMenu(page);
+      await expect(projectLauncherButton(menu, visibleProject)).toBeVisible({ timeout: 15_000 });
+      await expect(projectLauncherButton(menu, backgroundProject)).toBeVisible({ timeout: 15_000 });
+      await page.keyboard.press("Escape");
+    } finally {
+      await visibleProject.cleanup();
+      await backgroundProject.cleanup();
+    }
+  });
+
   test("no tab, agent, or terminal ever renders as a sidebar row", async ({ page }) => {
     const mock = await seedMockAgentWorkspace({
       repoPrefix: "model-b-leaf-",

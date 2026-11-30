@@ -9,6 +9,7 @@ import React, {
 } from "react";
 import {
   useSidebarWorkspacesList,
+  type SidebarProjectEntry,
   type SidebarWorkspaceEntry,
   type SidebarWorkspacesListResult,
 } from "@/hooks/use-sidebar-workspaces-list";
@@ -19,7 +20,10 @@ import { hasActiveSidebarLabelFilter, useSidebarViewStore } from "@/stores/sideb
 import { useSidebarOrderStore } from "@/stores/sidebar-order-store";
 import type { SidebarShortcutModel } from "@/utils/sidebar-shortcuts";
 import { buildSidebarProjection } from "./sidebar-projection";
-import type { SidebarProjectIconTarget } from "@/utils/sidebar-project-row-model";
+import {
+  resolveSidebarProjectIconTargets,
+  type SidebarProjectIconTarget,
+} from "@/utils/sidebar-project-row-model";
 import { filterWorkspacesByLabels, type SidebarWorkspaceGroup } from "./sidebar-labels";
 import {
   hasAuthoritativeWorkspaceLabelCatalog,
@@ -32,6 +36,13 @@ const MAX_SNOOZE_TIMER_MS = 24 * 60 * 60 * 1000;
 
 interface SidebarModel extends SidebarWorkspacesListResult {
   workspaceEntriesByKey: ReadonlyMap<string, SidebarWorkspaceEntry>;
+  /**
+   * Every project across hosts, before sidebar visibility filters (background visibility, label
+   * filter) narrow `projects`. Used by the `+` launcher and by Scheduled/Archived drawers so
+   * filtering workspaces out of the sidebar does not drop a project or its host badge.
+   */
+  allProjects: SidebarProjectEntry[];
+  allProjectIconTargets: SidebarProjectIconTarget[];
   hasProjectsBeforeFilter: boolean;
   workspaceGroups: SidebarWorkspaceGroup[];
   /** Done workspaces snoozed until a time still ahead, soonest first. Listed under Scheduled. */
@@ -143,10 +154,16 @@ export function SidebarModelProvider({
     ],
   );
   const projection = useMemo(() => buildSidebarProjection(projectionInput), [projectionInput]);
+  const allProjectIconTargets = useMemo(
+    () => resolveSidebarProjectIconTargets(list.projects),
+    [list.projects],
+  );
   const value = useMemo(
     () => ({
       ...list,
       projects: filteredProjects,
+      allProjects: list.projects,
+      allProjectIconTargets,
       hasProjectsBeforeFilter: list.projects.length > 0,
       workspaceEntriesByKey: filteredWorkspaceEntriesByKey,
       workspaceGroups: projection.workspaceGroups,
@@ -155,7 +172,14 @@ export function SidebarModelProvider({
       pinnedGroups: projection.pinnedGroups,
       shortcutModel: projection.shortcutModel,
     }),
-    [list, filteredProjects, projection, filteredWorkspaceEntriesByKey, snoozedWorkspaces],
+    [
+      list,
+      filteredProjects,
+      allProjectIconTargets,
+      projection,
+      filteredWorkspaceEntriesByKey,
+      snoozedWorkspaces,
+    ],
   );
 
   return <SidebarModelContext.Provider value={value}>{children}</SidebarModelContext.Provider>;

@@ -33,8 +33,8 @@ export function SidebarNewWorkspaceMenu({
   compact?: boolean;
 }) {
   const { t } = useTranslation();
-  const { projects, projectIconTargets } = useSidebarModel();
-  const hasLaunchable = useLaunchableProjects(projects).length > 0;
+  const { allProjects, allProjectIconTargets } = useSidebarModel();
+  const hasLaunchable = useLaunchableProjects(allProjects).length > 0;
   const [open, setOpen] = useState(false);
   const handleBeforeNavigate = useCallback(() => {
     setOpen(false);
@@ -70,8 +70,8 @@ export function SidebarNewWorkspaceMenu({
         testID="sidebar-new-workspace-menu-content"
       >
         <SidebarProjectLauncher
-          projects={projects}
-          projectIconTargets={projectIconTargets}
+          projects={allProjects}
+          projectIconTargets={allProjectIconTargets}
           onBeforeNavigate={handleBeforeNavigate}
         />
       </MenuSurface>
@@ -103,7 +103,7 @@ const styles = StyleSheet.create((theme) => ({
  */
 export function SidebarRailMenusSource({ onBeforeNavigate }: { onBeforeNavigate: () => void }) {
   const { t } = useTranslation();
-  const { projects, projectIconTargets } = useSidebarModel();
+  const { allProjects, allProjectIconTargets } = useSidebarModel();
   const setNewWorkspaceMenu = useSidebarRailStore((state) => state.setNewWorkspaceMenu);
   const setHelpMenu = useSidebarRailStore((state) => state.setHelpMenu);
   const openCreateSchedule = useScheduleFormStore((state) => state.openCreate);
@@ -112,8 +112,8 @@ export function SidebarRailMenusSource({ onBeforeNavigate }: { onBeforeNavigate:
     <>
       <HeadlessNativeMenu onChange={setNewWorkspaceMenu}>
         <SidebarProjectLauncher
-          projects={projects}
-          projectIconTargets={projectIconTargets}
+          projects={allProjects}
+          projectIconTargets={allProjectIconTargets}
           onBeforeNavigate={onBeforeNavigate}
         />
         <MenuSeparator />
