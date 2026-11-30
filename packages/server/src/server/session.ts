@@ -82,7 +82,11 @@ import {
   resolveStoredAgentUpdatedAt,
   toAgentPersistenceHandle,
 } from "./persistence-hooks.js";
-import { ensureAgentLoaded, ensureUnarchivedAgentLoaded } from "./agent/agent-loading.js";
+import {
+  AgentNotFoundError,
+  ensureAgentLoaded,
+  ensureUnarchivedAgentLoaded,
+} from "./agent/agent-loading.js";
 import {
   sendPromptToAgent,
   waitForAgentRunStartWithTimeout,
@@ -133,6 +137,7 @@ import type {
   AgentManagerEvent,
   AgentTimelineCursor,
   AgentTimelineFetchDirection,
+  AgentTimelineFetchOptions,
   AgentTimelineFetchResult,
   ManagedAgent,
 } from "./agent/agent-manager.js";
@@ -9256,6 +9261,42 @@ export class Session {
     });
   }
 
+  private async fetchLoadedAgentTimeline(
+    agentId: string,
+    options: AgentTimelineFetchOptions,
+    loadOptions?: { purpose?: "history" | "interactive" },
+  ): Promise<{ snapshot: ManagedAgent; timeline: AgentTimelineFetchResult }> {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const snapshot = await ensureAgentLoaded(agentId, {
+        agentManager: this.agentManager,
+        agentStorage: this.agentStorage,
+        logger: this.sessionLogger,
+        ...(loadOptions?.purpose ? { purpose: loadOptions.purpose } : {}),
+      });
+      if (this.agentManager.getAgent(agentId)) {
+        return {
+          snapshot,
+          timeline: this.agentManager.fetchTimeline(agentId, options),
+        };
+      }
+      if (attempt === 0) {
+        // A concurrent close (such as workspace restore closing an archived history
+        // runtime) can drop the live runtime right as ensureAgentLoaded returns. Wait
+        // for the lifecycle transition and reload once if the agent is still active.
+        await this.agentManager.waitForAgentClose(agentId);
+        const stored = await this.agentStorage.get(agentId);
+        if (!stored) {
+          throw new AgentNotFoundError(agentId);
+        }
+        if (!stored.archivedAt) {
+          continue;
+        }
+      }
+      throw new Error(`Unknown agent '${agentId}'`);
+    }
+    throw new Error(`Unknown agent '${agentId}'`);
+  }
+
   private async handleFetchAgentTimelineRequest(
     msg: Extract<SessionInboundMessage, { type: "fetch_agent_timeline_request" }>,
     source?: object,
@@ -9270,20 +9311,17 @@ export class Session {
       : undefined;
 
     try {
-      const snapshot = await ensureAgentLoaded(msg.agentId, {
-        agentManager: this.agentManager,
-        agentStorage: this.agentStorage,
-        logger: this.sessionLogger,
-        purpose: "history",
-      });
+      const { snapshot, timeline: fetchedControlTimeline } = await this.fetchLoadedAgentTimeline(
+        msg.agentId,
+        {
+          direction,
+          cursor,
+          limit: msg.limit,
+          wholeTurns: msg.wholeTurns,
+        },
+        { purpose: "history" },
+      );
       const agentPayload = await this.buildAgentPayload(snapshot);
-
-      const fetchedControlTimeline = this.agentManager.fetchTimeline(msg.agentId, {
-        direction,
-        cursor,
-        limit: msg.limit,
-        wholeTurns: msg.wholeTurns,
-      });
       const selectedTimeline = {
         timeline: fetchedControlTimeline,
         entries: fetchedControlTimeline.rows,
@@ -9719,16 +9757,11 @@ export class Session {
     msg: Extract<SessionInboundMessage, { type: "agent.fork_context.request" }>,
   ): Promise<void> {
     try {
-      const snapshot = await ensureAgentLoaded(msg.agentId, {
-        agentManager: this.agentManager,
-        agentStorage: this.agentStorage,
-        logger: this.sessionLogger,
-      });
-      const agentPayload = await this.buildAgentPayload(snapshot);
-      const timeline = this.agentManager.fetchTimeline(msg.agentId, {
+      const { snapshot, timeline } = await this.fetchLoadedAgentTimeline(msg.agentId, {
         direction: "tail",
         limit: 0,
       });
+      const agentPayload = await this.buildAgentPayload(snapshot);
       const forkContext = buildAgentForkContextAttachment({
         rows: timeline.rows,
         cursorBoundary: msg.boundaryCursor
