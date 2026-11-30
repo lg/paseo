@@ -142,6 +142,11 @@ function getWindowControlsOverlay(): WindowControlsOverlayLike | null {
     : null;
 }
 
+// Electron's macOS titlebarAreaRect.x mirrors the 16pt leading inset on the trailing side of the
+// green button. Headers add their own leading padding after this safe area, so trim 10px to keep
+// the sidebar toggle frame ~10pt (and its icon ink ~16-17pt) past the green button across zoom.
+const MAC_TITLEBAR_OVERLAY_TRAILING_TRIM = 10;
+
 /**
  * Reads Electron's macOS titlebar-area inset in CSS pixels. AppKit computes the traffic light
  * span for the active macOS version and Electron scales it by the current page zoom factor.
@@ -152,7 +157,8 @@ export function readWindowControlsOverlayObstruction(
   if (!overlay || !overlay.visible) return null;
   const rect = overlay.getTitlebarAreaRect();
   if (!Number.isFinite(rect.x) || rect.x <= 0) return null;
-  const width = Math.ceil(rect.x);
+  const width = Math.ceil(rect.x - MAC_TITLEBAR_OVERLAY_TRAILING_TRIM);
+  if (width <= 0) return null;
   const height =
     Number.isFinite(rect.height) && rect.height > 0
       ? Math.max(DESKTOP_TRAFFIC_LIGHT_HEIGHT, Math.ceil(rect.height))
