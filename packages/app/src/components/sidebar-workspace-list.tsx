@@ -53,8 +53,12 @@ interface SidebarWorkspaceListProps {
   snoozedWorkspaces: SidebarWorkspaceEntry[];
   /** What `useProjectIcons` is asked for, straight from the projection. See `SidebarProjection`. */
   projectIconTargets: SidebarProjectIconTarget[];
+  /** Unfiltered icon targets across all projects, for drawers not narrowed by sidebar filters. */
+  allProjectIconTargets?: SidebarProjectIconTarget[];
   pinnedGroups: PinnedSidebarGroups;
   projects: SidebarProjectEntry[];
+  /** Unfiltered projects across hosts, for Scheduled/Archived drawers and host badges. */
+  allProjects?: SidebarProjectEntry[];
   hasProjectsBeforeFilter: boolean;
   workspaceEntriesByKey: ReadonlyMap<string, SidebarWorkspaceEntry>;
   shortcutIndexByWorkspaceKey: Map<string, number>;
@@ -150,8 +154,10 @@ export function SidebarWorkspaceList({
   workspaceGroups,
   snoozedWorkspaces,
   projectIconTargets,
+  allProjectIconTargets = projectIconTargets,
   pinnedGroups,
   projects,
+  allProjects = projects,
   hasProjectsBeforeFilter,
   workspaceEntriesByKey,
   shortcutIndexByWorkspaceKey,
@@ -164,7 +170,7 @@ export function SidebarWorkspaceList({
   // `shouldShowSidebarHostLabels` is the automatic "there is only one host so it says nothing",
   // and each host's own `badgeDisplay` decides name vs icon vs hidden.
   const hostBadgeByServerId = useHostBadges({
-    enabled: shouldShowSidebarHostLabels(projects),
+    enabled: shouldShowSidebarHostLabels(allProjects),
   });
   const serverIds = useMemo(() => hosts.map((host) => host.serverId), [hosts]);
   const supportsPinningByServerId = useHostFeatureMap(serverIds, "workspacePinning");
@@ -222,8 +228,8 @@ export function SidebarWorkspaceList({
   const drawers = (
     <>
       <SidebarScheduled
-        projects={projects}
-        projectIconTargets={projectIconTargets}
+        projects={allProjects}
+        projectIconTargets={allProjectIconTargets}
         snoozedWorkspaces={snoozedWorkspaces}
         onWorkspacePress={onWorkspacePress}
       />
@@ -232,8 +238,8 @@ export function SidebarWorkspaceList({
         hasMore={archived.hasMore}
         total={archived.total}
         loading={archived.loading}
-        projects={projects}
-        projectIconTargets={projectIconTargets}
+        projects={allProjects}
+        projectIconTargets={allProjectIconTargets}
         onWorkspacePress={onWorkspacePress}
         onEndVisibleChange={archived.setEndVisible}
       />

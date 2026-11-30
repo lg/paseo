@@ -127,8 +127,10 @@ interface SidebarSharedProps {
   workspaceGroups: SidebarWorkspaceGroup[];
   snoozedWorkspaces: SidebarWorkspaceEntry[];
   projectIconTargets: SidebarProjectIconTarget[];
+  allProjectIconTargets: SidebarProjectIconTarget[];
   pinnedGroups: PinnedSidebarGroups;
   projects: SidebarProjectEntry[];
+  allProjects: SidebarProjectEntry[];
   hasProjectsBeforeFilter: boolean;
   workspaceEntriesByKey: ReadonlyMap<string, SidebarWorkspaceEntry>;
   isInitialLoad: boolean;
@@ -184,12 +186,14 @@ export const LeftSidebar = memo(function LeftSidebar({
 
   const {
     projects,
+    allProjects,
     hasProjectsBeforeFilter,
     workspaceEntriesByKey,
     isInitialLoad,
     workspaceGroups,
     snoozedWorkspaces,
     projectIconTargets,
+    allProjectIconTargets,
     pinnedGroups,
     shortcutModel,
   } = useSidebarModel();
@@ -235,8 +239,10 @@ export const LeftSidebar = memo(function LeftSidebar({
     workspaceGroups,
     snoozedWorkspaces,
     projectIconTargets,
+    allProjectIconTargets,
     pinnedGroups,
     projects,
+    allProjects,
     hasProjectsBeforeFilter,
     workspaceEntriesByKey,
     isInitialLoad,
@@ -550,8 +556,10 @@ function MobileSidebar({
   workspaceGroups,
   snoozedWorkspaces,
   projectIconTargets,
+  allProjectIconTargets,
   pinnedGroups,
   projects,
+  allProjects,
   hasProjectsBeforeFilter,
   workspaceEntriesByKey,
   isInitialLoad,
@@ -639,8 +647,10 @@ function MobileSidebar({
                 workspaceGroups={workspaceGroups}
                 snoozedWorkspaces={snoozedWorkspaces}
                 projectIconTargets={projectIconTargets}
+                allProjectIconTargets={allProjectIconTargets}
                 pinnedGroups={pinnedGroups}
                 projects={projects}
+                allProjects={allProjects}
                 hasProjectsBeforeFilter={hasProjectsBeforeFilter}
                 workspaceEntriesByKey={workspaceEntriesByKey}
                 onWorkspacePress={handleWorkspacePress}
@@ -725,8 +735,10 @@ function DesktopSidebar({
   workspaceGroups,
   snoozedWorkspaces,
   projectIconTargets,
+  allProjectIconTargets,
   pinnedGroups,
   projects,
+  allProjects,
   hasProjectsBeforeFilter,
   workspaceEntriesByKey,
   isInitialLoad,
@@ -917,8 +929,10 @@ function DesktopSidebar({
                   workspaceGroups={workspaceGroups}
                   snoozedWorkspaces={snoozedWorkspaces}
                   projectIconTargets={projectIconTargets}
+                  allProjectIconTargets={allProjectIconTargets}
                   pinnedGroups={pinnedGroups}
                   projects={projects}
+                  allProjects={allProjects}
                   hasProjectsBeforeFilter={hasProjectsBeforeFilter}
                   workspaceEntriesByKey={workspaceEntriesByKey}
                   onWorkspacePress={closeSidebar}
