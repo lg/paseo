@@ -98,6 +98,7 @@ import { createGitHubService } from "../services/github-service.js";
 import { createPaseoWorktree as createRegisteredPaseoWorktree } from "./paseo-worktree-service.js";
 import { createWorkspaceProvisioningService } from "./session/workspace-provisioning/workspace-provisioning-service.js";
 import { createProjectDirectory as createProjectDirectoryOnDisk } from "./project-directory-service.js";
+import { ProjectIconWatcher } from "./project-icon-watcher.js";
 import { createPaseoWorktreeWorkflow } from "./worktree-session.js";
 import { DownloadTokenStore } from "./file-download/token-store.js";
 import { formatAttachmentContentDisposition } from "./file-download/content-disposition.js";
@@ -1111,6 +1112,13 @@ export async function createPaseoDaemon(
     },
   });
   await workspaceReconciliation.start();
+  const projectIconWatcher = new ProjectIconWatcher({
+    paseoHome: config.paseoHome,
+    projectRegistry,
+    logger,
+    onProjectUpdate: (update) => wsServer?.publishProjectUpdate(update),
+  });
+  await projectIconWatcher.start();
   void workspaceReconciliation.reconcileNow().catch((error) => {
     logger.warn({ err: error }, "Initial workspace reconciliation failed");
   });
@@ -2123,6 +2131,7 @@ export async function createPaseoDaemon(
     unsubscribePluginProviders();
     await hubRelationships.stop();
     workspaceReconciliation.dispose();
+    projectIconWatcher.dispose();
     scriptHealthMonitor.stop();
     unsubscribeIdleRuntimeCleanup();
     await idleRuntimeCleanup.close();
