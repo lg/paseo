@@ -42,7 +42,7 @@ describe("window chrome", () => {
     expect(
       resolveWindowChromeObstruction({ mode: "native-mac", isFullscreen: false, topBand: null }),
     ).toEqual({
-      topLeft: { width: 92, height: 45 },
+      topLeft: { width: 82, height: 45 },
       topRight: null,
     });
     expect(
@@ -50,10 +50,10 @@ describe("window chrome", () => {
         mode: "native-mac",
         isFullscreen: false,
         topBand: null,
-        macTitlebarObstruction: { width: 100, height: 49 },
+        macTitlebarObstruction: { width: 90, height: 49 },
       }),
     ).toEqual({
-      topLeft: { width: 100, height: 49 },
+      topLeft: { width: 90, height: 49 },
       topRight: null,
     });
     expect(
@@ -61,7 +61,7 @@ describe("window chrome", () => {
         mode: "native-mac",
         isFullscreen: true,
         topBand: null,
-        macTitlebarObstruction: { width: 100, height: 49 },
+        macTitlebarObstruction: { width: 90, height: 49 },
       }),
     ).toEqual({
       topLeft: null,
@@ -72,7 +72,7 @@ describe("window chrome", () => {
         mode: "custom-windows",
         isFullscreen: false,
         topBand: null,
-        macTitlebarObstruction: { width: 100, height: 49 },
+        macTitlebarObstruction: { width: 90, height: 49 },
       }),
     ).toEqual({ topLeft: null, topRight: { width: 138, height: 36 } });
     expect(
@@ -93,15 +93,15 @@ describe("window chrome", () => {
     ).toBeNull();
     expect(
       readWindowControlsOverlayObstruction(createOverlay({ visible: true, x: 84, height: 32 })),
-    ).toEqual({ width: 84, height: 45 });
+    ).toEqual({ width: 74, height: 45 });
     expect(
       readWindowControlsOverlayObstruction(createOverlay({ visible: true, x: 92, height: 34 })),
-    ).toEqual({ width: 92, height: 45 });
+    ).toEqual({ width: 82, height: 45 });
     expect(
       readWindowControlsOverlayObstruction(
         createOverlay({ visible: true, x: 99.99, height: 48.2 }),
       ),
-    ).toEqual({ width: 100, height: 49 });
+    ).toEqual({ width: 90, height: 49 });
   });
 
   // Measured: iPhone Duo inner screen, portrait. The top bar ends at x 525, where the status

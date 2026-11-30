@@ -27,8 +27,8 @@ export const SETTINGS_DESKTOP_SPLIT_MIN_WIDTH =
   SETTINGS_DESKTOP_SIDEBAR_WIDTH + SETTINGS_DESKTOP_DETAIL_MIN_WIDTH;
 
 // Fallback macOS traffic light safe area when Window Controls Overlay geometry is unavailable
-// (16pt left inset + 60pt macOS 26+ traffic light group + 16pt trailing margin).
-export const DESKTOP_TRAFFIC_LIGHT_WIDTH = 92;
+// (16pt left inset + 60pt macOS 26+ traffic light group + 6pt trailing clearance).
+export const DESKTOP_TRAFFIC_LIGHT_WIDTH = 82;
 export const DESKTOP_TRAFFIC_LIGHT_HEIGHT = 45;
 
 // Custom desktop window controls (minimize/maximize/close) — top-right

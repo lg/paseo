@@ -1104,7 +1104,7 @@ const layoutStyles = StyleSheet.create((theme) => ({
   },
   windowSidebarToggle: {
     position: "absolute",
-    top: 1,
+    top: 0,
     left: 0,
     zIndex: 20,
     height: HEADER_INNER_HEIGHT,
