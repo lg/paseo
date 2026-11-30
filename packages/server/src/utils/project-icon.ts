@@ -264,6 +264,21 @@ function getMimeType(filename: string): string {
   }
 }
 
+const ICON_PATTERN_MATCHERS: ReadonlyArray<(filename: string) => boolean> = ICON_PATTERNS.map(
+  (pattern) => {
+    if (pattern.includes("*")) {
+      const regexPattern = pattern.replace(/\./g, "\\.").replace(/\*/g, ".*");
+      const regex = new RegExp(`^${regexPattern}$`);
+      return (filename: string) => regex.test(filename);
+    }
+    return (filename: string) => filename === pattern;
+  },
+);
+
+export function isProjectIconFilename(filename: string): boolean {
+  return ICON_PATTERN_MATCHERS.some((matches) => matches(filename));
+}
+
 function matchesPattern(filename: string, pattern: string): boolean {
   if (pattern.includes("*")) {
     // Convert glob pattern to regex
