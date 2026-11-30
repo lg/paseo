@@ -2,7 +2,7 @@ import type { Logger } from "pino";
 
 import type { AgentProvider } from "./agent-sdk-types.js";
 import type { AgentManager, ManagedAgent } from "./agent-manager.js";
-import type { AgentStorage } from "./agent-storage.js";
+import type { AgentStorage, StoredAgentRecord } from "./agent-storage.js";
 import {
   buildConfigOverrides,
   extractAttention,
@@ -67,6 +67,58 @@ export async function ensureUnarchivedAgentLoaded(
   return agent;
 }
 
+async function loadStoredAgentOnce(
+  agentId: string,
+  deps: EnsureAgentLoadedDeps,
+  pendingOptions: { broadcastTimeline: boolean },
+): Promise<{ record: StoredAgentRecord; snapshot: ManagedAgent }> {
+  const record = await deps.agentStorage.get(agentId);
+  if (!record) {
+    throw new AgentNotFoundError(agentId);
+  }
+
+  const validProviders = deps.validProviders ?? deps.agentManager.getRegisteredProviderIds();
+  if (!isStoredAgentProviderAvailable(record, validProviders)) {
+    throw new Error(`Agent ${agentId} references unavailable provider '${record.provider}'`);
+  }
+
+  const handle = toAgentPersistenceHandle(validProviders, record.persistence);
+
+  let snapshot: ManagedAgent;
+  if (handle) {
+    snapshot = await deps.agentManager.resumeAgentFromPersistence(
+      handle,
+      buildConfigOverrides(record),
+      agentId,
+      { ...extractTimestamps(record), attention: extractAttention(record) },
+      deps.purpose ? { purpose: deps.purpose } : undefined,
+    );
+    deps.logger.info({ agentId, provider: record.provider }, "Agent resumed from persistence");
+  } else {
+    // No provider handle to resume: this starts the agent's first session rather than
+    // bringing one back, so it stamps activity and carries no stored attention. Records
+    // without a handle never got far enough to accumulate either. The manager rereads the
+    // record inside the agent's lane, so a write that lands after this read is not lost.
+    snapshot = await deps.agentManager.createAgentFromRecord(agentId);
+    deps.logger.info({ agentId, provider: record.provider }, "Agent created from stored config");
+  }
+
+  if (deps.agentManager.getAgent(agentId)) {
+    try {
+      await deps.agentManager.hydrateTimelineFromProvider(agentId, {
+        broadcast: () => pendingOptions.broadcastTimeline,
+      });
+    } catch (error) {
+      // A concurrent archive or unarchive can close the runtime right after resume
+      // releases the lifecycle lane. Only rethrow if the agent is still loaded.
+      if (deps.agentManager.getAgent(agentId)) {
+        throw error;
+      }
+    }
+  }
+  return { record, snapshot };
+}
+
 export async function ensureAgentLoaded(
   agentId: string,
   deps: EnsureAgentLoadedDeps,
@@ -99,41 +151,30 @@ export async function ensureAgentLoaded(
     broadcastTimeline: deps.broadcastTimeline === true,
   };
   const initPromise = (async () => {
-    const record = await deps.agentStorage.get(agentId);
-    if (!record) {
-      throw new AgentNotFoundError(agentId);
+    const first = await loadStoredAgentOnce(agentId, deps, pendingOptions);
+    const live = deps.agentManager.getAgent(agentId);
+    if (live) {
+      return live;
     }
 
-    const validProviders = deps.validProviders ?? deps.agentManager.getRegisteredProviderIds();
-    if (!isStoredAgentProviderAvailable(record, validProviders)) {
-      throw new Error(`Agent ${agentId} references unavailable provider '${record.provider}'`);
+    // Restoring an archived workspace closes an archived history runtime so native
+    // unarchive can run cleanly. If that happened while this archived load was in
+    // flight, wait for the restore to finish and reload the now-unarchived agent
+    // instead of returning a closed snapshot.
+    if (first.record.archivedAt) {
+      await deps.agentManager.waitForAgentClose?.(agentId);
+      const existingAfterClose = deps.agentManager.getAgent(agentId);
+      if (existingAfterClose) {
+        return existingAfterClose;
+      }
+      const latestRecord = await deps.agentStorage.get(agentId);
+      if (latestRecord && !latestRecord.archivedAt) {
+        const reloaded = await loadStoredAgentOnce(agentId, deps, pendingOptions);
+        return deps.agentManager.getAgent(agentId) ?? reloaded.snapshot;
+      }
     }
 
-    const handle = toAgentPersistenceHandle(validProviders, record.persistence);
-
-    let snapshot: ManagedAgent;
-    if (handle) {
-      snapshot = await deps.agentManager.resumeAgentFromPersistence(
-        handle,
-        buildConfigOverrides(record),
-        agentId,
-        { ...extractTimestamps(record), attention: extractAttention(record) },
-        deps.purpose ? { purpose: deps.purpose } : undefined,
-      );
-      deps.logger.info({ agentId, provider: record.provider }, "Agent resumed from persistence");
-    } else {
-      // No provider handle to resume: this starts the agent's first session rather than
-      // bringing one back, so it stamps activity and carries no stored attention. Records
-      // without a handle never got far enough to accumulate either. The manager rereads the
-      // record inside the agent's lane, so a write that lands after this read is not lost.
-      snapshot = await deps.agentManager.createAgentFromRecord(agentId);
-      deps.logger.info({ agentId, provider: record.provider }, "Agent created from stored config");
-    }
-
-    await deps.agentManager.hydrateTimelineFromProvider(agentId, {
-      broadcast: () => pendingOptions.broadcastTimeline,
-    });
-    return deps.agentManager.getAgent(agentId) ?? snapshot;
+    return first.snapshot;
   })();
 
   const pending: PendingAgentInitialization = { promise: initPromise, options: pendingOptions };

@@ -471,3 +471,152 @@ test.each(["mode", "thinking", "rewind"])(
   },
   30000,
 );
+
+test("timeline fetch succeeds when unarchiveSnapshot closes an archived history load mid-flight", async () => {
+  const base = createTestAgentClients().codex!;
+  const resumePurposes: Array<AgentResumeSessionOptions | undefined> = [];
+  let firstResumeStarted!: () => void;
+  const firstResumeEntered = new Promise<void>((resolve) => {
+    firstResumeStarted = resolve;
+  });
+  let releaseFirstResume!: () => void;
+  const firstResumeGate = new Promise<void>((resolve) => {
+    releaseFirstResume = resolve;
+  });
+  let resumeCount = 0;
+
+  const client: AgentClient = {
+    provider: base.provider,
+    capabilities: base.capabilities,
+    createSession: (config, context) => base.createSession(config, context),
+    resumeSession: async (handle, overrides, context, options) => {
+      resumePurposes.push(options);
+      resumeCount += 1;
+      if (resumeCount === 1) {
+        firstResumeStarted();
+        await firstResumeGate;
+      }
+      const session = await base.resumeSession(handle, overrides, context, options);
+      if (resumeCount === 1) {
+        // Yield during streamHistory so a queued unarchiveSnapshot closes the runtime
+        // before hydrateTimelineFromProvider finishes.
+        const originalStreamHistory = session.streamHistory.bind(session);
+        session.streamHistory = async function* () {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          yield* originalStreamHistory();
+        };
+      }
+      return session;
+    },
+    fetchCatalog: (options) => base.fetchCatalog(options),
+    isAvailable: () => base.isAvailable(),
+  };
+
+  const ctx = await createDaemonTestContext({ agentClients: { codex: client } });
+  const cwd = await mkdtemp(path.join(tmpdir(), "timeline-unarchive-race-"));
+  try {
+    const agent = await ctx.client.createAgent({ provider: "codex", cwd });
+    await ctx.client.sendMessage(agent.id, "remember this before archive");
+    await ctx.client.waitForFinish(agent.id, 15000);
+    const before = await ctx.client.fetchAgentTimeline(agent.id);
+    expect(before.entries.length).toBeGreaterThan(0);
+
+    const manager = ctx.daemon.daemon.agentManager;
+    await manager.archiveAgent(agent.id);
+    await manager.flush();
+
+    const timelinePromise = ctx.client.fetchAgentTimeline(agent.id);
+    await firstResumeEntered;
+    const unarchivePromise = manager.unarchiveSnapshot(agent.id);
+    releaseFirstResume();
+
+    const [after, unarchived] = await Promise.all([timelinePromise, unarchivePromise]);
+    expect(unarchived).toBe(true);
+    expect(after.error).toBeNull();
+    expect(
+      after.entries.some(
+        (entry) => entry.item.type === "assistant_message" && entry.item.text.length > 0,
+      ),
+    ).toBe(true);
+    expect(after.agent?.archivedAt ?? null).toBeNull();
+    expect(resumePurposes).toEqual([{ purpose: "history" }, { purpose: "interactive" }]);
+  } finally {
+    releaseFirstResume();
+    await ctx.cleanup();
+    await rm(cwd, { recursive: true, force: true });
+  }
+}, 30000);
+
+test("timeline fetch succeeds when unarchiveSnapshot closes an archived runtime right after resume", async () => {
+  const base = createTestAgentClients().codex!;
+  let firstResumeStarted!: () => void;
+  const firstResumeEntered = new Promise<void>((resolve) => {
+    firstResumeStarted = resolve;
+  });
+  let releaseFirstResume!: () => void;
+  const firstResumeGate = new Promise<void>((resolve) => {
+    releaseFirstResume = resolve;
+  });
+  let resumeCount = 0;
+
+  const client: AgentClient = {
+    provider: base.provider,
+    capabilities: base.capabilities,
+    createSession: (config, context) => base.createSession(config, context),
+    resumeSession: async (handle, overrides, context, options) => {
+      resumeCount += 1;
+      if (resumeCount === 1) {
+        firstResumeStarted();
+        await firstResumeGate;
+      }
+      return base.resumeSession(handle, overrides, context, options);
+    },
+    fetchCatalog: (options) => base.fetchCatalog(options),
+    isAvailable: () => base.isAvailable(),
+  };
+
+  const ctx = await createDaemonTestContext({ agentClients: { codex: client } });
+  const cwd = await mkdtemp(path.join(tmpdir(), "timeline-unarchive-post-resume-"));
+  try {
+    const agent = await ctx.client.createAgent({ provider: "codex", cwd });
+    await ctx.client.sendMessage(agent.id, "kept across restore");
+    await ctx.client.waitForFinish(agent.id, 15000);
+    const before = await ctx.client.fetchAgentTimeline(agent.id);
+    expect(before.entries.length).toBeGreaterThan(0);
+
+    const manager = ctx.daemon.daemon.agentManager;
+    await manager.archiveAgent(agent.id);
+    await manager.flush();
+
+    // Delay storage.get during buildAgentPayload / post-resume so unarchiveSnapshot closes
+    // the history runtime before fetch_agent_timeline_request completes.
+    const storage = ctx.daemon.daemon.agentStorage;
+    const originalGet = storage.get.bind(storage);
+    let delayStorageGet = false;
+    storage.get = async (id) => {
+      if (delayStorageGet && id === agent.id) {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+      return originalGet(id);
+    };
+
+    const timelinePromise = ctx.client.fetchAgentTimeline(agent.id);
+    await firstResumeEntered;
+    delayStorageGet = true;
+    const unarchivePromise = manager.unarchiveSnapshot(agent.id);
+    releaseFirstResume();
+
+    const [after, unarchived] = await Promise.all([timelinePromise, unarchivePromise]);
+    expect(unarchived).toBe(true);
+    expect(after.error).toBeNull();
+    expect(
+      after.entries.some(
+        (entry) => entry.item.type === "assistant_message" && entry.item.text.length > 0,
+      ),
+    ).toBe(true);
+  } finally {
+    releaseFirstResume();
+    await ctx.cleanup();
+    await rm(cwd, { recursive: true, force: true });
+  }
+}, 30000);
