@@ -29,7 +29,7 @@ Always pass through `--remote <name>` and `--branch <name>` if the user specifie
 Parse any user arguments before starting:
 
 - `--no-archive` (or phrases like "keep open", "don't archive"): run commit, rebase, and push, then leave the Paseo workspace open.
-- `--deploy` / `--land`: run the project's deploy or land command without asking first.
+- `--deploy` / `--land`: run the project's deploy or land command without asking first (alias: `/land-and-archive`).
 - `--no-deploy`: skip the project's deploy or land command without asking first.
 - `--remote <name>` / `--branch <name>`: override the detected target remote or branch.
 - Any remaining text: guidance for the commit message or scope.
@@ -59,11 +59,11 @@ If the project has a dedicated deploy or land command (such as `bun .lg/cli.ts l
   2. Do a plain commit, rebase, push, and archive without deploying.
 - Wait for their answer before making changes or pushing.
 
-If the user chooses a self-contained land command that handles rebase, checks, push, and deploy together (such as `bun .lg/cli.ts land` in `paseo-lg`):
+If the user chooses (or passed `--land` / `--deploy` for) a self-contained land command that handles rebase, checks, push, and deploy together (such as `bun .lg/cli.ts land` in `paseo-lg`):
 
 1. Commit any uncommitted work first (Step 3).
-2. If `incomingCommits` was empty before starting, run the land command (unsetting `PASEO_HOME` and `PASEO_AGENT_ID` when running `.lg/cli.ts`). If `land` fails, stop and report the error without archiving.
-3. If `land` reports it pulled in new commits or needs a manual step (such as `paseo daemon restart`), report it clearly. Only archive when `land` succeeds completely.
+2. Run the land command directly — even if `incomingCommits` is non-empty, since `land` itself rebases, rebuilds, checks, pushes, and stages (unset `PASEO_HOME` and `PASEO_AGENT_ID` when running `.lg/cli.ts`). If `land` fails, stop and report the error without archiving.
+3. When `land` succeeds completely, proceed directly to Step 7 (Archive) and report any pulled-in commits or manual follow-ups `land` printed (such as `paseo daemon restart` when asked for, or `bun .lg/cli.ts ios`).
 
 Otherwise continue with Steps 3 through 7.
 
@@ -84,7 +84,8 @@ Record `didCommit = true` if you created a commit, or `false` if the working tre
 1. Run `node "$SCRIPT" rebase` (with any `--remote` / `--branch` overrides).
 2. **If `ok` is `false`**: stop immediately. Report `stage`, `error`, and any `conflictedFiles` (the script aborts the failed rebase automatically so the branch stays clean). Do not push or archive.
 3. **If `pulledInCommits.length > 0`** (one or more commits were pulled in from the target branch):
-   - **Stop before pushing and do not archive.**
+   - If the user already passed `--deploy` or `--land`, do **not** stop — record `pulledInCommits` for the final summary and continue to Steps 5 through 7 (checks will run because commits were pulled in).
+   - Otherwise, **stop before pushing and do not archive.**
    - List the pulled-in commits (`hash` and `subject`).
    - Ask the user whether they want to rebuild and deploy (naming the project's build/deploy command if one exists) and run checks before pushing and archiving, or push and archive as-is.
    - End the turn and wait for the user's response.
