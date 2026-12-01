@@ -10,7 +10,6 @@ import {
   View,
   Platform,
   Text,
-  useWindowDimensions,
   NativeSyntheticEvent,
   TextInputKeyPressEventData,
   TextInputSelectionChangeEventData,
@@ -239,11 +238,12 @@ export interface MessageInputRef {
   getNativeElement?: () => HTMLElement | null;
 }
 
-const MIN_INPUT_HEIGHT_MOBILE = 30;
-const MIN_INPUT_HEIGHT_DESKTOP = 46;
-const DEFAULT_MAX_INPUT_HEIGHT = 160;
-const MAX_INPUT_VIEWPORT_RATIO = 0.5;
-const MIN_INPUT_HEIGHT = isWeb ? MIN_INPUT_HEIGHT_DESKTOP : MIN_INPUT_HEIGHT_MOBILE;
+const COMPOSER_MIN_ROWS = 1;
+const COMPOSER_MAX_ROWS_DESKTOP = 5;
+const COMPOSER_MAX_ROWS_MOBILE = 3;
+// Native TextInput uses the font's natural line box (see styles.textInput); iOS SF Pro runs
+// tighter (~1.2x) than Android Roboto and web CSS (1.4x).
+const COMPOSER_LINE_HEIGHT_MULTIPLIER = Platform.OS === "ios" ? 1.25 : 1.4;
 type WebTextInputKeyPressEvent = NativeSyntheticEvent<
   TextInputKeyPressEventData & {
     metaKey?: boolean;
@@ -785,6 +785,7 @@ function ComposerTextSurface(props: ComposerTextSurfaceProps): React.ReactElemen
         onBlur={props.onBlur}
         style={textInputStyle}
         multiline
+        numberOfLines={isWeb ? COMPOSER_MIN_ROWS : undefined}
         scrollEnabled={props.scrollEnabled}
         editable={props.editable}
         onKeyPress={props.onKeyPress}
@@ -1117,10 +1118,8 @@ function computeIsDictationStartEnabled(
   return (isReadyForDictation ?? isConnected) && !disabled;
 }
 
-function resolveMaxInputHeight(windowHeight: number, compact: boolean): number {
-  if (compact) return DEFAULT_MAX_INPUT_HEIGHT;
-  if (!Number.isFinite(windowHeight) || windowHeight <= 0) return DEFAULT_MAX_INPUT_HEIGHT;
-  return Math.max(DEFAULT_MAX_INPUT_HEIGHT, Math.floor(windowHeight * MAX_INPUT_VIEWPORT_RATIO));
+function resolveMaxInputRows(compact: boolean): number {
+  return compact ? COMPOSER_MAX_ROWS_MOBILE : COMPOSER_MAX_ROWS_DESKTOP;
 }
 
 function isTextAreaLike(v: unknown): v is TextAreaHandle {
@@ -1354,11 +1353,10 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
     const mode = resolveComposerInputMode(inputMode);
     const { t } = useTranslation();
     const isCompact = useIsCompactFormFactor();
-    const { height: windowHeight } = useWindowDimensions();
     const editingSession = useComposerEditingSession(inputMode, props.editingSession);
     const isFullscreen = useComposerFullscreen(editingSession);
     const [renderedLines, setRenderedLines] = useState(1);
-    const maxInputHeight = resolveMaxInputHeight(windowHeight, isCompact);
+    const maxInputRows = resolveMaxInputRows(isCompact);
     const controlSizing = controlSizingForLayout(isCompact);
     const toolbarGlyph = toolbarGlyphsFor(controlSizing).icon;
     const discGlyphSize = TOOLBAR_DISC_GLYPH_SIZES[controlSizing];
@@ -1451,8 +1449,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
     const composerHeight = useComposerHeight({
       getText: getLiveText,
       textareaRef: webTextareaRef,
-      minHeight: MIN_INPUT_HEIGHT,
-      maxHeight: maxInputHeight,
+      maxRows: maxInputRows,
       onRenderedLinesChange: setRenderedLines,
       presentationKey: isFullscreen,
     });
@@ -2053,14 +2050,16 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
     // `.css-textinput-*` class and loses on source order — so a themed
     // `fontFamily` here is silently dropped while every other property lands.
     // An inline style outranks both classes. See docs/unistyles.md.
+    const inlineHeightStyle = isCompact ? styles.textInputInlineCompact : styles.textInputInline;
     const textInputStyle = useMemo(
       () => [
         styles.textInput,
         mode.isMonospace && styles.textInputMonospace,
-        isFullscreen ? styles.fullscreenTextInput : composerHeightStyle,
+        isFullscreen ? styles.fullscreenTextInput : inlineHeightStyle,
+        !isFullscreen && composerHeightStyle,
         isCompact && !isFullscreen && styles.compactTextInput,
       ],
-      [composerHeightStyle, mode.isMonospace, isFullscreen, isCompact],
+      [composerHeightStyle, inlineHeightStyle, mode.isMonospace, isFullscreen, isCompact],
     );
     // Static content has no textarea to mirror, so it grows with its own text
     // instead of the measured input height.
@@ -2423,7 +2422,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
     ...(Platform.OS === "ios" ? { overflow: "hidden" as const } : {}),
     flexShrink: 1,
     flexDirection: "column",
-    gap: theme.spacing[3],
+    gap: theme.spacing[1.5],
     backgroundColor: theme.colors.surface1,
     borderWidth: theme.borderWidth[1],
     borderColor: theme.colors.borderAccent,
@@ -2499,11 +2498,29 @@ const styles = StyleSheet.create((theme: Theme) => ({
         } as object)
       : {}),
   },
+  textInputInline: {
+    minHeight: Math.ceil(
+      theme.fontSize.content * COMPOSER_LINE_HEIGHT_MULTIPLIER * COMPOSER_MIN_ROWS,
+    ),
+    maxHeight: Math.ceil(
+      theme.fontSize.content * COMPOSER_LINE_HEIGHT_MULTIPLIER * COMPOSER_MAX_ROWS_DESKTOP,
+    ),
+  },
+  textInputInlineCompact: {
+    minHeight: Math.ceil(
+      theme.fontSize.content * COMPOSER_LINE_HEIGHT_MULTIPLIER * COMPOSER_MIN_ROWS,
+    ),
+    maxHeight: Math.ceil(
+      theme.fontSize.content * COMPOSER_LINE_HEIGHT_MULTIPLIER * COMPOSER_MAX_ROWS_MOBILE,
+    ),
+  },
   textInputMonospace: {
     fontFamily: theme.fontFamily.mono,
   },
   readOnlyText: {
-    minHeight: MIN_INPUT_HEIGHT,
+    minHeight: Math.ceil(
+      theme.fontSize.content * COMPOSER_LINE_HEIGHT_MULTIPLIER * COMPOSER_MIN_ROWS,
+    ),
     color: theme.colors.foregroundMuted,
   },
   hiddenToolbar: { display: "none" },

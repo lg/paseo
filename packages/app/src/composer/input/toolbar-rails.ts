@@ -16,7 +16,7 @@ export type ComposerToolbarEdge = "attach" | "label" | "disc" | "none";
  */
 const COMPOSER_PADDING = {
   touch: { top: 12, horizontal: 16, bottom: 4 },
-  pointer: { top: 16, horizontal: 16, bottom: 12 },
+  pointer: { top: 12, horizontal: 16, bottom: 8 },
 } as const;
 
 export const COMPOSER_PADDING_TOP = bySizing({

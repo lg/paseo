@@ -1,14 +1,21 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
+import type { TextStyle } from "react-native";
 import type { ComposerHeightResult } from "./height.types";
 
 interface ComposerHeightArgs {
   getText: () => string;
   textareaRef: RefObject<HTMLElement | null>;
-  minHeight: number;
-  maxHeight: number;
+  maxRows: number;
   onRenderedLinesChange?: (lines: number) => void;
   presentationKey?: boolean;
+}
+
+interface MeasuredComposerHeight {
+  height: number;
+  minHeight: number;
+  maxHeight: number;
+  scrollEnabled: boolean;
 }
 
 const COPIED_STYLES = [
@@ -36,52 +43,68 @@ const COPIED_STYLES = [
 export function useComposerHeight({
   getText,
   textareaRef,
-  minHeight,
-  maxHeight,
+  maxRows,
   onRenderedLinesChange,
   presentationKey,
 }: ComposerHeightArgs): ComposerHeightResult {
-  const [height, setHeight] = useState(minHeight);
-  const heightRef = useRef(minHeight);
-  const paramsRef = useRef({ getText, minHeight, maxHeight, onRenderedLinesChange });
-  paramsRef.current = { getText, minHeight, maxHeight, onRenderedLinesChange };
+  const [measured, setMeasured] = useState<MeasuredComposerHeight | null>(null);
+  const measuredRef = useRef<MeasuredComposerHeight | null>(null);
+  const paramsRef = useRef({ getText, maxRows, onRenderedLinesChange });
+  paramsRef.current = { getText, maxRows, onRenderedLinesChange };
   const mirrorRef = useRef<HTMLTextAreaElement | null>(null);
 
-  const setBoundedHeight = useCallback((nextHeight: number) => {
-    const { minHeight: currentMin, maxHeight: currentMax } = paramsRef.current;
-    const bounded = Math.max(currentMin, Math.min(currentMax, nextHeight));
-    if (Math.abs(heightRef.current - bounded) < 1) return;
-    heightRef.current = bounded;
-    setHeight(bounded);
+  const commitMeasured = useCallback((next: MeasuredComposerHeight) => {
+    const previous = measuredRef.current;
+    if (
+      previous &&
+      Math.abs(previous.height - next.height) < 1 &&
+      Math.abs(previous.minHeight - next.minHeight) < 1 &&
+      Math.abs(previous.maxHeight - next.maxHeight) < 1 &&
+      previous.scrollEnabled === next.scrollEnabled
+    ) {
+      return;
+    }
+    measuredRef.current = next;
+    setMeasured(next);
   }, []);
 
   const measure = useCallback(
-    (text: string) => {
+    (text: string): boolean => {
       const mirror = mirrorRef.current;
       const source = textareaRef.current;
-      if (!mirror || !source || typeof window === "undefined") return;
+      if (!mirror || !source || typeof window === "undefined") return false;
       const sourceWidth = source.clientWidth;
-      if (sourceWidth <= 0) return;
+      if (sourceWidth <= 0) return false;
 
       const computedStyle = window.getComputedStyle(source);
       for (const property of COPIED_STYLES) {
         mirror.style[property] = computedStyle[property];
       }
       mirror.style.width = `${sourceWidth}px`;
-      mirror.value = text.endsWith("\n") ? `${text} ` : text;
       const padding =
         parseFloat(computedStyle.paddingTop) + parseFloat(computedStyle.paddingBottom);
-      const lineHeight = parseFloat(computedStyle.lineHeight);
-      if (lineHeight > 0)
-        paramsRef.current.onRenderedLinesChange?.(
-          Math.round((mirror.scrollHeight - padding) / lineHeight),
-        );
-      setBoundedHeight(mirror.scrollHeight);
+      const parsedLineHeight = parseFloat(computedStyle.lineHeight);
+      let lineHeight = parsedLineHeight;
+      if (!(lineHeight > 0)) {
+        mirror.value = "";
+        lineHeight = Math.max(1, mirror.scrollHeight - padding);
+      }
+      mirror.value = text.endsWith("\n") ? `${text} ` : text;
+
+      paramsRef.current.onRenderedLinesChange?.(
+        Math.max(1, Math.round((mirror.scrollHeight - padding) / lineHeight)),
+      );
+      const minHeight = Math.ceil(lineHeight + padding);
+      const maxHeight = Math.ceil(lineHeight * paramsRef.current.maxRows + padding);
+      const height = Math.max(minHeight, Math.min(maxHeight, mirror.scrollHeight));
+      const scrollEnabled = mirror.scrollHeight > maxHeight;
+      commitMeasured({ height, minHeight, maxHeight, scrollEnabled });
+      return true;
     },
-    [setBoundedHeight, textareaRef],
+    [commitMeasured, textareaRef],
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (typeof document === "undefined") return;
     const mirror = document.createElement("textarea");
     mirror.setAttribute("aria-hidden", "true");
@@ -112,7 +135,7 @@ export function useComposerHeight({
 
   useLayoutEffect(() => {
     measure(getText());
-  }, [maxHeight, minHeight, getText, measure, presentationKey]);
+  }, [maxRows, getText, measure, presentationKey]);
 
   useEffect(() => {
     const source = textareaRef.current;
@@ -130,16 +153,34 @@ export function useComposerHeight({
   }, [measure, textareaRef, presentationKey]);
 
   const onTextChange = useCallback(
-    (_previousText: string, nextText: string) => measure(nextText),
+    (_previousText: string, nextText: string) => {
+      measure(nextText);
+    },
     [measure],
   );
-  const reset = useCallback(() => setBoundedHeight(minHeight), [minHeight, setBoundedHeight]);
-  const style = useMemo(() => ({ height, minHeight, maxHeight }), [height, maxHeight, minHeight]);
+  const reset = useCallback(() => {
+    if (measure("")) return;
+    const previous = measuredRef.current;
+    if (!previous) return;
+    commitMeasured({ ...previous, height: previous.minHeight, scrollEnabled: false });
+  }, [commitMeasured, measure]);
+  const style = useMemo(
+    () =>
+      measured
+        ? ({
+            height: measured.height,
+            minHeight: measured.minHeight,
+            maxHeight: measured.maxHeight,
+            overflowY: measured.scrollEnabled ? "auto" : "hidden",
+          } as TextStyle)
+        : undefined,
+    [measured],
+  );
 
   return {
     mode: "measured",
     style,
-    scrollEnabled: height >= maxHeight,
+    scrollEnabled: measured?.scrollEnabled ?? false,
     onTextChange,
     reset,
   };

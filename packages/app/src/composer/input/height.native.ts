@@ -1,20 +1,20 @@
-import { useMemo } from "react";
 import type { RefObject } from "react";
 import type { ComposerHeightResult } from "./height.types";
 
 interface ComposerHeightArgs {
   getText: () => string;
   textareaRef: RefObject<unknown>;
-  minHeight: number;
-  maxHeight: number;
+  maxRows: number;
   onRenderedLinesChange?: (lines: number) => void;
   presentationKey?: boolean;
 }
 
-export function useComposerHeight({
-  minHeight,
-  maxHeight,
-}: ComposerHeightArgs): ComposerHeightResult {
-  const style = useMemo(() => ({ minHeight, maxHeight }), [maxHeight, minHeight]);
-  return { mode: "intrinsic", style, scrollEnabled: true };
+const INTRINSIC_HEIGHT_RESULT: ComposerHeightResult = {
+  mode: "intrinsic",
+  style: undefined,
+  scrollEnabled: true,
+};
+
+export function useComposerHeight(_args: ComposerHeightArgs): ComposerHeightResult {
+  return INTRINSIC_HEIGHT_RESULT;
 }
