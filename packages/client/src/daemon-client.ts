@@ -102,6 +102,7 @@ import type {
   ProjectIconSource,
   ProjectIconResponse,
   ProjectIconGetResponse,
+  NetworkResolveHostsResponse,
   ProjectAddResponse,
   ProjectCreateDirectoryResponse,
   OpenProjectResponseMessage,
@@ -6075,6 +6076,16 @@ export class DaemonClient {
     return this.sendNamespacedCorrelatedSessionRequest<"project.icon.get.response">({
       requestId,
       message: { type: "project.icon.get.request", projectId },
+    });
+  }
+
+  async resolveHosts(
+    hosts: string[],
+    requestId?: string,
+  ): Promise<NetworkResolveHostsResponse["payload"]> {
+    return this.sendNamespacedCorrelatedSessionRequest<"network.resolve_hosts.response">({
+      requestId,
+      message: { type: "network.resolve_hosts.request", hosts },
     });
   }
 

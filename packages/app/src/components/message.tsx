@@ -18,6 +18,7 @@ import {
   useRewindAgentMutation,
   type RewindMode,
 } from "@/components/rewind";
+import { areShellTargetHopsEqual, ShellTargetPill } from "@/components/shell-target-pill";
 import { TaskListRow } from "@/components/task-list-row";
 import { ToolCallShimmerPulse } from "@/components/tool-call-shimmer-pulse";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -27,6 +28,8 @@ import { useRevealedText, type MarkdownPhase } from "@/hooks/use-revealed-text";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
 import { buildToolCallPresentation } from "@/tool-calls/presentation";
+import type { ShellTargetHop } from "@/tool-calls/shell-command-summary";
+import { useResolvedShellTargetHops } from "@/tool-calls/shell-host-resolution";
 import type { TaskActivity, TodoEntry, UserMessageImageAttachment } from "@/types/stream";
 import { setAssistantMessageHeight } from "@/utils/assistant-message-height-estimate";
 import { isRenderProfileEnabled } from "@/utils/render-profiler";
@@ -1050,9 +1053,11 @@ const expandableBadgeStylesheet = StyleSheet.create((theme) => ({
   },
 }));
 
+type ExpandableBadgeTagValue = string | readonly ShellTargetHop[];
+
 interface NativeExpandableBadgeShimmerProps {
   label: string;
-  tag?: string;
+  tag?: ExpandableBadgeTagValue;
   secondaryLabel?: string;
   rowWidth: number;
   rowHeight: number;
@@ -1556,7 +1561,7 @@ export const TodoListCard = memo(function TodoListCard({
 interface ExpandableBadgeProps {
   label: string;
   /** A short tag between the label and the secondary label, like the host a command runs on. */
-  tag?: string;
+  tag?: ExpandableBadgeTagValue;
   secondaryLabel?: string;
   icon?: ComponentType<{ size?: number; color?: string }>;
   isExpanded: boolean;
@@ -1592,9 +1597,18 @@ function ExpandableBadgeSecondaryLabel({
 }
 
 // The shimmer overlays repeat the row's layout, so they render the tag as invisible spacing.
-function ExpandableBadgeTag({ tag, placeholder = false }: { tag?: string; placeholder?: boolean }) {
+function ExpandableBadgeTag({
+  tag,
+  placeholder = false,
+}: {
+  tag?: ExpandableBadgeTagValue;
+  placeholder?: boolean;
+}) {
   if (!tag) {
     return null;
+  }
+  if (typeof tag !== "string") {
+    return <ShellTargetPill hops={tag} placeholder={placeholder} />;
   }
   return (
     <View
@@ -1612,7 +1626,7 @@ function ExpandableBadgeTag({ tag, placeholder = false }: { tag?: string; placeh
 
 interface ExpandableBadgeWebShimmerOverlayProps {
   label: string;
-  tag?: string;
+  tag?: ExpandableBadgeTagValue;
   secondaryLabel?: string;
   shimmerLabelTextStyle: StyleProp<TextStyle>;
   shimmerSecondaryTextStyle: StyleProp<TextStyle>;
@@ -1648,7 +1662,7 @@ function ExpandableBadgeWebShimmerOverlay({
 
 interface ExpandableBadgeLabelRowProps {
   label: string;
-  tag?: string;
+  tag?: ExpandableBadgeTagValue;
   labelStyle: StyleProp<TextStyle>;
   secondaryLabel?: string;
   secondaryLabelStyle: StyleProp<TextStyle>;
@@ -2086,9 +2100,25 @@ export const ExpandableBadge = memo(function ExpandableBadge({
   );
 }, areExpandableBadgePropsEqual);
 
+function areExpandableBadgeTagsEqual(
+  previous: ExpandableBadgeTagValue | undefined,
+  next: ExpandableBadgeTagValue | undefined,
+): boolean {
+  if (previous === next) return true;
+  if (
+    previous !== undefined &&
+    next !== undefined &&
+    typeof previous !== "string" &&
+    typeof next !== "string"
+  ) {
+    return areShellTargetHopsEqual(previous, next);
+  }
+  return false;
+}
+
 function areExpandableBadgePropsEqual(previous: ExpandableBadgeProps, next: ExpandableBadgeProps) {
   if (previous.label !== next.label) return false;
-  if (previous.tag !== next.tag) return false;
+  if (!areExpandableBadgeTagsEqual(previous.tag, next.tag)) return false;
   if (previous.secondaryLabel !== next.secondaryLabel) return false;
   if (previous.icon !== next.icon) return false;
   if (previous.isExpanded !== next.isExpanded) return false;
@@ -2117,8 +2147,6 @@ interface ToolCallProps {
   cwd?: string;
   metadata?: Record<string, unknown>;
   isLastInSequence?: boolean;
-  /** The previous shell row ran on the same machine, so this row leaves its host out. */
-  hideShellTarget?: boolean;
   disableOuterSpacing?: boolean;
   onInlineDetailsExpandedChange?: (expanded: boolean) => void;
   onOpenFilePath?: (filePath: string) => void;
@@ -2142,7 +2170,6 @@ export const ToolCall = memo(function ToolCall({
   cwd,
   metadata,
   isLastInSequence = false,
-  hideShellTarget = false,
   disableOuterSpacing,
   onInlineDetailsExpandedChange,
   onOpenFilePath,
@@ -2192,6 +2219,10 @@ export const ToolCall = memo(function ToolCall({
         resolveIcon: resolveToolCallIcon,
       }),
     [toolName, status, error, effectiveDetail, metadata, cwd, agentMessage, targetAgentTitle],
+  );
+  const resolvedShellTargetHops = useResolvedShellTargetHops(
+    serverId,
+    presentation.shellTargetHops,
   );
   const handleOpenFile = useMemo(() => {
     const openFilePath = presentation.openFilePath;
@@ -2285,7 +2316,7 @@ export const ToolCall = memo(function ToolCall({
     <ExpandableBadge
       testID="tool-call-badge"
       label={presentation.displayName}
-      tag={hideShellTarget ? undefined : presentation.shellTarget}
+      tag={resolvedShellTargetHops}
       secondaryLabel={presentation.summary}
       icon={presentation.icon}
       isExpanded={shouldRenderInline && isExpanded}
@@ -2312,7 +2343,6 @@ function areToolCallPropsEqual(previous: ToolCallProps, next: ToolCallProps) {
   if (previous.cwd !== next.cwd) return false;
   if (previous.metadata !== next.metadata) return false;
   if (previous.isLastInSequence !== next.isLastInSequence) return false;
-  if (previous.hideShellTarget !== next.hideShellTarget) return false;
   if (previous.disableOuterSpacing !== next.disableOuterSpacing) return false;
   if (previous.onOpenFilePath !== next.onOpenFilePath) return false;
   if (previous.defaultExpanded !== next.defaultExpanded) return false;
