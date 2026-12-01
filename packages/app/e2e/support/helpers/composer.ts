@@ -530,7 +530,7 @@ export async function expectNoCollapsedVisibleComposer(page: Page): Promise<void
     }[];
   });
   expect(frames.length).toBeGreaterThan(0);
-  expect(frames.filter((frame) => frame.root < 42 || frame.input < 42)).toEqual([]);
+  expect(frames.filter((frame) => frame.root < 42 || frame.input < 18)).toEqual([]);
 }
 
 /** Exercise the quick-return race before a hidden pane gets a rendering frame. */

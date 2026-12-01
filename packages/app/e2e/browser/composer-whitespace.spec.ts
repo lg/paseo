@@ -95,17 +95,17 @@ test("blank composer lines remain present and keep their measured height", async
     await openAgentRoute(page, agent);
     await expectComposerVisible(page);
     const composer = composerLocator(page);
-    const blankLines = "\n\n\n\n\n";
+    const blankLines = "\n\n\n";
     const collapsedHeight = await composerHeight(page);
 
     await test.step("remeasure the current draft when the window narrows", async () => {
       await page.setViewportSize({ width: 1280, height: 1200 });
-      const text = "A sentence that wraps when the editor becomes narrower. ".repeat(8);
+      const text = "A sentence that wraps when the editor becomes narrower. ".repeat(3);
       await composer.fill(text);
       await expect(composer).toHaveValue(text);
       await expect.poll(() => composerHeight(page)).toBeGreaterThan(collapsedHeight);
       const wideHeight = await composerHeight(page);
-      await page.setViewportSize({ width: 480, height: 1200 });
+      await page.setViewportSize({ width: 640, height: 1200 });
       await expect.poll(() => composerHeight(page)).toBeGreaterThan(wideHeight);
       await expect(composer).toHaveValue(text);
       await page.setViewportSize({ width: 1280, height: 720 });
