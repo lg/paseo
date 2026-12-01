@@ -2252,6 +2252,8 @@ export class VoiceAssistantWebSocketServer {
         // COMPAT(relayProtectedSecurity): added in v0.13.0, remove gate after 2027-04-21.
         relayProtectedSecurity: true,
         providerInstallation: true,
+        // COMPAT(shellHostResolution): added after v0.18.1, remove gate after 2027-05-30.
+        shellHostResolution: true,
         ownedSubscriptions: true,
         providerOptionControls: true,
         entityMetadata: true,

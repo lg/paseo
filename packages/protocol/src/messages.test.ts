@@ -290,6 +290,35 @@ describe("agent detach RPC", () => {
     expect(parse({ stage: head })?.stage).toEqual(head);
     expect(parse({})?.stage).toBeUndefined();
   });
+
+  test("parses the shellHostResolution feature gate and network.resolve_hosts messages", () => {
+    const serverInfo = parseServerInfoStatusPayload({
+      status: "server_info",
+      serverId: "srv-test",
+      features: { shellHostResolution: true },
+    });
+    expect(serverInfo?.features?.shellHostResolution).toBe(true);
+
+    const request = SessionInboundMessageSchema.parse({
+      type: "network.resolve_hosts.request",
+      hosts: ["kahiliholo-key", "10.0.1.213"],
+      requestId: "req-resolve",
+    });
+    expect(request.type).toBe("network.resolve_hosts.request");
+
+    const response = SessionOutboundMessageSchema.parse({
+      type: "network.resolve_hosts.response",
+      payload: {
+        resolved: {
+          "kahiliholo-key": { name: "kahiliholo" },
+          router: { name: "udm", jumpHosts: ["kahiliholo"] },
+        },
+        error: null,
+        requestId: "req-resolve",
+      },
+    });
+    expect(response.type).toBe("network.resolve_hosts.response");
+  });
 });
 
 describe("agent setting action responses", () => {

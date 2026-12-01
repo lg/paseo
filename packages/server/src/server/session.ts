@@ -343,6 +343,7 @@ import {
   ProjectDirectoryRequestError,
 } from "./project-directory-service.js";
 import { runGitCommand } from "../utils/run-git-command.js";
+import { defaultShellHostResolver } from "../utils/shell-host-resolver.js";
 import { CreateAgentLifecycleDispatch } from "./agent/create-agent-lifecycle-dispatch.js";
 import { resolveWorktreeSourceCwd } from "./workspace-source.js";
 
@@ -3708,6 +3709,8 @@ export class Session {
         return this.workspaceFilesSession.handleProjectIconRequest(msg);
       case "project.icon.get.request":
         return this.handleProjectIconGetRequest(msg.projectId, msg.requestId);
+      case "network.resolve_hosts.request":
+        return this.handleNetworkResolveHostsRequest(msg.hosts, msg.requestId);
       case "file_download_token_request":
         return this.workspaceFilesSession.handleFileDownloadTokenRequest(msg);
       case "file.upload.request":
@@ -4366,6 +4369,24 @@ export class Session {
       this.emit({
         type: "project.icon.get.response",
         payload: { projectId, icon: null, error: getErrorMessage(error), requestId },
+      });
+    }
+  }
+
+  private async handleNetworkResolveHostsRequest(
+    hosts: readonly string[],
+    requestId: string,
+  ): Promise<void> {
+    try {
+      const resolved = await defaultShellHostResolver.resolveHosts(hosts);
+      this.emit({
+        type: "network.resolve_hosts.response",
+        payload: { resolved, error: null, requestId },
+      });
+    } catch (error) {
+      this.emit({
+        type: "network.resolve_hosts.response",
+        payload: { resolved: {}, error: getErrorMessage(error), requestId },
       });
     }
   }

@@ -168,6 +168,7 @@ it("shows a remote shell command without its ssh wrapper and names the host", ()
   expect(presentation).toMatchObject({
     displayName: "Shell",
     shellTarget: "10.0.1.240",
+    shellTargetHops: [{ kind: "ssh", label: "10.0.1.240" }],
     summary: "grep -n kv_unified server.cpp",
   });
 });

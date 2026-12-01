@@ -3342,6 +3342,12 @@ export const NetworkTunnelCreateTicketRequestSchema = z.object({
   requestId: z.string(),
 });
 
+export const NetworkResolveHostsRequestSchema = z.object({
+  type: z.literal("network.resolve_hosts.request"),
+  hosts: z.array(z.string().min(1)).max(128),
+  requestId: z.string(),
+});
+
 export const FileUploadRequestSchema = z.object({
   type: z.literal("file.upload.request"),
   fileName: z.string().min(1),
@@ -3914,6 +3920,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   FileEntryDeleteRequestSchema,
   ProjectIconRequestSchema,
   ProjectIconGetRequestSchema,
+  NetworkResolveHostsRequestSchema,
   FileDownloadTokenRequestSchema,
   FileUploadRequestSchema,
   ClearAgentAttentionMessageSchema,
@@ -4166,6 +4173,8 @@ export const ServerInfoStatusPayloadSchema = z
         hostMultiplexing: z.boolean().optional(),
         // COMPAT(providerInstallation): added in v0.17.0, remove gate after 2027-05-13.
         providerInstallation: z.boolean().optional(),
+        // COMPAT(shellHostResolution): added after v0.18.1, remove gate after 2027-05-30.
+        shellHostResolution: z.boolean().optional(),
         // COMPAT(providersSnapshotCwd): added in v0.3.2, remove gate after 2027-02-10.
         providersSnapshotCwd: z.boolean().optional(),
         // COMPAT(directorySync): added in v0.3.x, remove gate after 2027-02-12.
@@ -7013,6 +7022,20 @@ export const ProjectIconGetResponseSchema = z.object({
   }),
 });
 
+export const ResolvedShellHostSchema = z.object({
+  name: z.string().min(1),
+  jumpHosts: z.array(z.string().min(1)).optional(),
+});
+
+export const NetworkResolveHostsResponseSchema = z.object({
+  type: z.literal("network.resolve_hosts.response"),
+  payload: z.object({
+    resolved: z.record(z.string(), ResolvedShellHostSchema),
+    error: z.string().nullable(),
+    requestId: z.string(),
+  }),
+});
+
 export const FileDownloadTokenResponseSchema = z.object({
   type: z.literal("file_download_token_response"),
   payload: z.object({
@@ -8071,6 +8094,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   FileUpdateSchema,
   ProjectIconResponseSchema,
   ProjectIconGetResponseSchema,
+  NetworkResolveHostsResponseSchema,
   FileDownloadTokenResponseSchema,
   FileUploadResponseSchema,
   ListProviderModelsResponseMessageSchema,
@@ -8573,6 +8597,10 @@ export type NetworkTunnelCreateTicketResponse = z.infer<
   typeof NetworkTunnelCreateTicketResponseSchema
 >;
 export type NetworkTunnelCreateTicketPayload = NetworkTunnelCreateTicketResponse["payload"];
+export type ResolvedShellHost = z.infer<typeof ResolvedShellHostSchema>;
+export type NetworkResolveHostsRequest = z.infer<typeof NetworkResolveHostsRequestSchema>;
+export type NetworkResolveHostsResponse = z.infer<typeof NetworkResolveHostsResponseSchema>;
+export type NetworkResolveHostsPayload = NetworkResolveHostsResponse["payload"];
 export type FileUploadRequest = z.infer<typeof FileUploadRequestSchema>;
 export type FileUploadResponse = z.infer<typeof FileUploadResponseSchema>;
 export type RestartServerRequestMessage = z.infer<typeof RestartServerRequestMessageSchema>;
