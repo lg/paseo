@@ -29,6 +29,7 @@ import { resolveWorkspaceIdForPath } from "../resolve-workspace-id-for-path.js";
 import { createNoopWorkspaceGitService } from "../test-utils/workspace-git-service-stub.js";
 import {
   type PersistedWorkspaceRecord,
+  createPersistedWorkspaceRecord,
   FileBackedProjectRegistry,
   FileBackedWorkspaceRegistry,
 } from "../workspace-registry.js";
@@ -4106,5 +4107,157 @@ describe("ScheduleService", () => {
       type: "new-agent",
       config: { cwd: tempDir },
     });
+  });
+
+  test("keeps a snoozed workspace snoozed when a heartbeat turn calls stay_snoozed, and wakes it otherwise", async () => {
+    const logger = createTestLogger();
+    const nowIso = now.toISOString();
+    const workspaceRegistry = new FileBackedWorkspaceRegistry(
+      join(tempDir, "workspaces.json"),
+      logger,
+    );
+    await workspaceRegistry.initialize();
+    const workspace = createPersistedWorkspaceRecord({
+      workspaceId: "wks_quiet_test_1",
+      projectId: "proj_quiet_test",
+      cwd: tempDir,
+      kind: "directory",
+      displayName: "test-workspace",
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      scheduleSnooze: {
+        snoozedAt: nowIso,
+        wokeAt: null,
+        wakeReason: null,
+        requiresAttention: false,
+        notifiedAt: null,
+      },
+    });
+    await workspaceRegistry.upsert(workspace);
+
+    const manager = new AgentManager({
+      logger,
+      clients: createTestAgentClients(),
+      registry: agentStorage,
+    });
+    const agent = await manager.createAgent({ provider: "claude", cwd: tempDir }, undefined, {
+      workspaceId: workspace.workspaceId,
+    });
+
+    const quietCheckChanges: string[] = [];
+    const service = createScheduleService({
+      paseoHome: tempDir,
+      logger,
+      agentManager: manager,
+      agentStorage,
+      workspaceRegistry,
+      onQuietCheckChange: (workspaceId) => quietCheckChanges.push(workspaceId),
+      providerSnapshotManager: NO_UNATTENDED_SCHEDULE_POLICY,
+      now: () => now,
+    });
+
+    const heartbeat = await service.create({
+      name: "Hourly ticket check",
+      prompt: "Check the five tickets",
+      cadence: { type: "cron", expression: "0 * * * *" },
+      target: { type: "agent", agentId: agent.id },
+    });
+
+    const prompts: string[] = [];
+    let shouldStaySnoozed = true;
+    vi.spyOn(manager, "streamAgent").mockImplementation(async function* (agentId, prompt) {
+      prompts.push(typeof prompt === "string" ? prompt : "");
+      expect(manager.isQuietScheduledTurn(agentId)).toBe(true);
+      if (shouldStaySnoozed) {
+        manager.markQuietScheduledTurnStaySnoozed(agentId, "All 5 tickets unchanged");
+      }
+      yield {
+        type: "turn_completed",
+        provider: "claude",
+      } as AgentStreamEvent;
+    });
+    vi.spyOn(manager, "waitForAgentEvent").mockResolvedValue({
+      status: "idle",
+      lastMessage: "Ticket check complete",
+      permission: null,
+    });
+
+    const quietRun = await service.runOnce(heartbeat.id);
+    expect(prompts[0]).toContain("stay_snoozed");
+    expect(quietRun.runs.at(-1)?.output).toBe("All 5 tickets unchanged");
+    expect(manager.isQuietScheduledTurn(agent.id)).toBe(false);
+    expect(quietCheckChanges).toEqual([workspace.workspaceId, workspace.workspaceId]);
+
+    const afterQuiet = await workspaceRegistry.get(workspace.workspaceId);
+    expect(afterQuiet?.scheduleSnooze?.wokeAt).toBeNull();
+    expect(afterQuiet?.scheduleSnooze?.requiresAttention).toBe(false);
+
+    // Next check does NOT call stay_snoozed -> workspace wakes into Ready to review.
+    shouldStaySnoozed = false;
+    await service.runOnce(heartbeat.id);
+    const afterWake = await workspaceRegistry.get(workspace.workspaceId);
+    expect(afterWake?.scheduleSnooze?.wokeAt).toBe(nowIso);
+    expect(afterWake?.scheduleSnooze?.requiresAttention).toBe(true);
+    expect(afterWake?.scheduleSnooze?.wakeReason).toBe("Hourly ticket check");
+  });
+
+  test("clears pending scheduleSnooze when the last active heartbeat on a workspace is deleted", async () => {
+    const logger = createTestLogger();
+    const nowIso = now.toISOString();
+    const workspaceRegistry = new FileBackedWorkspaceRegistry(
+      join(tempDir, "workspaces.json"),
+      logger,
+    );
+    await workspaceRegistry.initialize();
+    const workspace = createPersistedWorkspaceRecord({
+      workspaceId: "wks_quiet_test_2",
+      projectId: "proj_quiet_test",
+      cwd: tempDir,
+      kind: "directory",
+      displayName: "test-workspace",
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      scheduleSnooze: {
+        snoozedAt: nowIso,
+        wokeAt: null,
+        wakeReason: null,
+        requiresAttention: false,
+        notifiedAt: null,
+      },
+    });
+    await workspaceRegistry.upsert(workspace);
+
+    const manager = new AgentManager({
+      logger,
+      clients: createTestAgentClients(),
+      registry: agentStorage,
+    });
+    const agent = await manager.createAgent({ provider: "claude", cwd: tempDir }, undefined, {
+      workspaceId: workspace.workspaceId,
+    });
+    const quietCheckChanges: string[] = [];
+    const service = createScheduleService({
+      paseoHome: tempDir,
+      logger,
+      agentManager: manager,
+      agentStorage,
+      workspaceRegistry,
+      onQuietCheckChange: (workspaceId) => quietCheckChanges.push(workspaceId),
+      providerSnapshotManager: NO_UNATTENDED_SCHEDULE_POLICY,
+      now: () => now,
+    });
+
+    const heartbeat = await service.create({
+      name: "Hourly ticket check",
+      prompt: "Check the five tickets",
+      cadence: { type: "cron", expression: "0 * * * *" },
+      target: { type: "agent", agentId: agent.id },
+    });
+
+    await service.delete(heartbeat.id);
+    const updated = await workspaceRegistry.get(workspace.workspaceId);
+    expect(updated?.scheduleSnooze?.wokeAt).toBe(nowIso);
+    expect(updated?.scheduleSnooze?.requiresAttention).toBe(false);
+    expect(quietCheckChanges).toContain(workspace.workspaceId);
   });
 });

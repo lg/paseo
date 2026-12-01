@@ -15,7 +15,11 @@ import {
 import { getParentAgentIdFromLabels } from "@getpaseo/protocol/agent-labels";
 import { SortablePager } from "./pagination/sortable-pager.js";
 import type { PersistedProjectRecord, PersistedWorkspaceRecord } from "./workspace-registry.js";
-import { hasUnacknowledgedSnoozeWake, resolveProjectDisplayName } from "./workspace-registry.js";
+import {
+  hasUnacknowledgedScheduleSnoozeWake,
+  hasUnacknowledgedSnoozeWake,
+  resolveProjectDisplayName,
+} from "./workspace-registry.js";
 import {
   deriveTerminalActivityStatusBucket,
   type TerminalActivity,
@@ -89,6 +93,7 @@ export interface WorkspaceDirectoryDeps {
     Array<{ cwd: string; workspaceId?: string; activity: TerminalActivity | null }>
   >;
   isProviderVisibleToClient(provider: string): boolean;
+  isQuietScheduledTurn?(agentId: string): boolean;
   buildWorkspaceDescriptor(input: {
     workspace: PersistedWorkspaceRecord;
     projectRecord?: PersistedProjectRecord | null;
@@ -411,6 +416,10 @@ export class WorkspaceDirectory {
       if (!existing) {
         continue;
       }
+      if (bucket === "running" && this.deps.isQuietScheduledTurn?.(workspaceAgent.id)) {
+        existing.scheduledCheckRunning = true;
+        continue;
+      }
       if (
         getWorkspaceStateBucketPriority(bucket) < getWorkspaceStateBucketPriority(existing.status)
       ) {
@@ -460,7 +469,13 @@ export class WorkspaceDirectory {
     activityEntriesByWorkspaceId: Map<string, WorkspaceBucketTimestampEntry[]>;
   }): void {
     for (const workspace of params.workspaces) {
-      if (!hasUnacknowledgedSnoozeWake(workspace.changeRequestSnooze)) {
+      let wokeAt: string | null = null;
+      if (hasUnacknowledgedSnoozeWake(workspace.changeRequestSnooze)) {
+        wokeAt = workspace.changeRequestSnooze.wokeAt;
+      } else if (hasUnacknowledgedScheduleSnoozeWake(workspace.scheduleSnooze)) {
+        wokeAt = workspace.scheduleSnooze.wokeAt;
+      }
+      if (!wokeAt) {
         continue;
       }
       const descriptor = params.descriptorsByWorkspaceId.get(workspace.workspaceId);
@@ -474,7 +489,7 @@ export class WorkspaceDirectory {
         descriptor.status = "attention";
       }
       const entries = params.activityEntriesByWorkspaceId.get(workspace.workspaceId) ?? [];
-      entries.push({ bucket: "attention", changedAtIso: workspace.changeRequestSnooze.wokeAt });
+      entries.push({ bucket: "attention", changedAtIso: wokeAt });
       params.activityEntriesByWorkspaceId.set(workspace.workspaceId, entries);
     }
   }

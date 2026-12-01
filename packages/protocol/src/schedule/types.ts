@@ -76,6 +76,10 @@ export type StoredSchedule = z.infer<typeof StoredScheduleSchema>;
 
 export const ScheduleSummarySchema = StoredScheduleSchema.omit({
   runs: true,
+}).extend({
+  // COMPAT(scheduleRunSummary): added in v0.18.x, remove optional after 2027-06-01.
+  running: z.boolean().optional(),
+  lastRunSummary: z.string().nullable().optional(),
 });
 export type ScheduleSummary = z.infer<typeof ScheduleSummarySchema>;
 

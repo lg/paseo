@@ -29,6 +29,7 @@ import { SCRIM_WIDTH, TrailingActionScrim } from "@/components/ui/trailing-actio
 import {
   ARCHIVE_BUTTON_FOOTPRINT,
   SidebarWorkspaceArchiveButton,
+  SidebarWorkspaceSnoozeButton,
 } from "@/components/sidebar/sidebar-workspace-menu";
 import { useWorkspaceLabelDefinitions } from "@/workspace-labels";
 
@@ -142,31 +143,44 @@ function SidebarWorkspaceLeadingVisual({
   );
 }
 
-export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowContent({
-  workspace,
-  hostBadge,
-  leadingProjectName = null,
-  leadingProjectIconDataUri = null,
-  serviceSummary = null,
-  backdrop,
-  isHovered,
-  isLoading,
-  isCreating = false,
-  isSelectionMode = false,
-  isBulkSelected = false,
-  shortcutNumber = null,
-  showShortcutBadge = false,
-  reserveIdleStatusIndicatorSpace = true,
-  titleEditor = null,
-  trailingCentered = false,
-  children,
-}: {
+function resolveRowContentProps(props: {
+  leadingProjectName?: string | null;
+  leadingProjectIconDataUri?: string | null;
+  serviceSummary?: WorkspaceServiceSummary | null;
+  scheduledHint?: string | null;
+  isCreating?: boolean;
+  isSelectionMode?: boolean;
+  isBulkSelected?: boolean;
+  shortcutNumber?: number | null;
+  showShortcutBadge?: boolean;
+  reserveIdleStatusIndicatorSpace?: boolean;
+  titleEditor?: ReactNode;
+  trailingCentered?: boolean;
+}) {
+  return {
+    leadingProjectName: props.leadingProjectName ?? null,
+    leadingProjectIconDataUri: props.leadingProjectIconDataUri ?? null,
+    serviceSummary: props.serviceSummary ?? null,
+    scheduledHint: props.scheduledHint ?? null,
+    isCreating: props.isCreating ?? false,
+    isSelectionMode: props.isSelectionMode ?? false,
+    isBulkSelected: props.isBulkSelected ?? false,
+    shortcutNumber: props.shortcutNumber ?? null,
+    showShortcutBadge: props.showShortcutBadge ?? false,
+    reserveIdleStatusIndicatorSpace: props.reserveIdleStatusIndicatorSpace ?? true,
+    titleEditor: props.titleEditor ?? null,
+    trailingCentered: props.trailingCentered ?? false,
+  };
+}
+
+export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowContent(props: {
   workspace: SidebarWorkspaceEntry;
   hostBadge?: HostBadgeModel | null;
   /** Hoisted rows use their project icon as the leading visual because no project row contains them. */
   leadingProjectName?: string | null;
   leadingProjectIconDataUri?: string | null;
   serviceSummary?: WorkspaceServiceSummary | null;
+  scheduledHint?: string | null;
   /** The row's current background, so the project status badge can knock out of it. */
   backdrop: SidebarSurfaceBackdrop;
   isHovered: boolean;
@@ -187,6 +201,21 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   trailingCentered?: boolean;
   children?: ReactNode;
 }) {
+  const { workspace, hostBadge, backdrop, isHovered, isLoading, children } = props;
+  const {
+    leadingProjectName,
+    leadingProjectIconDataUri,
+    serviceSummary,
+    scheduledHint,
+    isCreating,
+    isSelectionMode,
+    isBulkSelected,
+    shortcutNumber,
+    showShortcutBadge,
+    reserveIdleStatusIndicatorSpace,
+    titleEditor,
+    trailingCentered,
+  } = resolveRowContentProps(props);
   // The workspace carries label names; their colors live in its host's catalog, so the row is
   // where the two meet — the meta line is handed finished definitions.
   const labels = useWorkspaceLabelDefinitions(workspace.serverId, workspace.labels);
@@ -197,6 +226,11 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
       isCreating && styles.workspaceBranchTextCreating,
     ],
     [isHovered, isBulkSelected, isCreating],
+  );
+
+  const showShortcutOverlay = !isSelectionMode && showShortcutBadge && shortcutNumber !== null;
+  const trailingSlot = trailingCentered ? null : (
+    <View style={sidebarWorkspaceRowStyles.rowRight}>{children}</View>
   );
 
   return (
@@ -225,9 +259,7 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
                 {workspace.name}
               </Text>
             )}
-            {trailingCentered ? null : (
-              <View style={sidebarWorkspaceRowStyles.rowRight}>{children}</View>
-            )}
+            {trailingSlot}
           </View>
           <WorkspaceMetaRow
             backdrop={backdrop}
@@ -235,6 +267,7 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
             hostBadge={hostBadge ?? null}
             prHint={workspace.prHint}
             serviceSummary={serviceSummary}
+            scheduledHint={scheduledHint}
             labels={labels}
             workspace={workspace}
           />
@@ -243,7 +276,7 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
           <View style={styles.trailingCentered}>{children}</View>
         ) : null}
       </View>
-      {!isSelectionMode && showShortcutBadge && shortcutNumber !== null ? (
+      {showShortcutOverlay ? (
         <View style={styles.shortcutBadgeOverlay} pointerEvents="none">
           <SidebarWorkspaceShortcutBadge number={shortcutNumber} />
         </View>
@@ -529,6 +562,7 @@ export function SidebarWorkspaceTrailingActionOverlay({
   scrimBackdrop,
   workspaceKey,
   onArchiveButtonPress,
+  onSnoozeButtonPress,
   children,
 }: {
   visible: boolean;
@@ -540,25 +574,36 @@ export function SidebarWorkspaceTrailingActionOverlay({
    * the scrim widens to cover it rather than the slot reserving its width.
    */
   onArchiveButtonPress?: () => void;
+  /**
+   * Replaces the hover archive button with a one-click snooze button on workspaces that have an
+   * active scheduled task.
+   */
+  onSnoozeButtonPress?: () => void;
   children: ReactNode;
 }) {
   if (!visible || !children) return null;
+  const hasQuickAction = Boolean(onSnoozeButtonPress || onArchiveButtonPress);
+  let quickActionButton: ReactNode = null;
+  if (onSnoozeButtonPress) {
+    quickActionButton = (
+      <SidebarWorkspaceSnoozeButton workspaceKey={workspaceKey} onSnooze={onSnoozeButtonPress} />
+    );
+  } else if (onArchiveButtonPress) {
+    quickActionButton = (
+      <SidebarWorkspaceArchiveButton workspaceKey={workspaceKey} onArchive={onArchiveButtonPress} />
+    );
+  }
   return (
     <>
       {scrimBackdrop ? (
         <TrailingActionScrim
           backdrop={scrimBackdrop}
-          width={onArchiveButtonPress ? SCRIM_WIDTH + ARCHIVE_BUTTON_FOOTPRINT : SCRIM_WIDTH}
+          width={hasQuickAction ? SCRIM_WIDTH + ARCHIVE_BUTTON_FOOTPRINT : SCRIM_WIDTH}
           testID="sidebar-workspace-trailing-scrim"
         />
       ) : null}
       <View style={sidebarWorkspaceRowStyles.trailingActionOverlay}>
-        {onArchiveButtonPress ? (
-          <SidebarWorkspaceArchiveButton
-            workspaceKey={workspaceKey}
-            onArchive={onArchiveButtonPress}
-          />
-        ) : null}
+        {quickActionButton}
         {children}
       </View>
     </>

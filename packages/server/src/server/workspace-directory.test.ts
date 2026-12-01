@@ -1080,3 +1080,84 @@ test("scoped descriptor builds allocate independently of archived history", asyn
     await rm(home, { recursive: true, force: true });
   }
 }, 30000);
+
+test("quiet scheduled checks keep the workspace in done and flag scheduledCheckRunning", async () => {
+  const quietAgentIds = new Set(["quiet-agent"]);
+  const ws = createPersistedWorkspaceRecord({
+    workspaceId: "w-quiet",
+    projectId: "p1",
+    cwd: "/workspace/quiet",
+    kind: "local_checkout",
+    displayName: "quiet",
+    createdAt: NOW,
+    updatedAt: NOW,
+    scheduleSnooze: {
+      snoozedAt: NOW,
+      wokeAt: null,
+      wakeReason: null,
+      requiresAttention: false,
+      notifiedAt: null,
+    },
+  });
+  const directory = new WorkspaceDirectory({
+    getArchivingAt: () => null,
+    logger: createTestLogger(),
+    projectRegistry: {
+      list: async () => [
+        {
+          projectId: "p1",
+          rootPath: "/workspace/quiet",
+          kind: "git",
+          displayName: "quiet",
+          customName: null,
+          createdAt: NOW,
+          updatedAt: NOW,
+          archivedAt: null,
+        },
+      ],
+    },
+    workspaceRegistry: {
+      listActive: async () => [ws],
+      get: async (id) => (id === "w-quiet" ? ws : null),
+    },
+    listAgentPayloads: async () => [
+      {
+        id: "quiet-agent",
+        provider: "claude",
+        cwd: "/workspace/quiet",
+        workspaceId: "w-quiet",
+        status: "running",
+        createdAt: NOW,
+        updatedAt: NOW,
+        requiresAttention: false,
+        pendingPermissions: [],
+        labels: {},
+      } as unknown as AgentSnapshotPayload,
+    ],
+    workspaceLastUserMessageTimes: async () => new Map(),
+    listProviderSubagentActivity: async () => [],
+    listTerminalActivityContributions: async () => [],
+    isProviderVisibleToClient: () => true,
+    isQuietScheduledTurn: (agentId) => quietAgentIds.has(agentId),
+    buildWorkspaceDescriptor: async ({ workspace: record }) => ({
+      id: record.workspaceId,
+      projectId: record.projectId,
+      projectDisplayName: "quiet",
+      projectRootPath: record.cwd,
+      projectKind: "git",
+      workspaceDirectory: record.cwd,
+      workspaceKind: record.kind,
+      name: record.displayName,
+      status: "done",
+      activityAt: null,
+      diffStat: null,
+      scripts: [],
+      gitRuntime: null,
+      githubRuntime: null,
+    }),
+  });
+
+  const descriptors = await directory.buildDescriptorMap({ includeGitData: false });
+  expect(descriptors.get("w-quiet")?.status).toBe("done");
+  expect(descriptors.get("w-quiet")?.scheduledCheckRunning).toBe(true);
+});

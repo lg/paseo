@@ -1,18 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
-import type { WorkspaceChangeRequestSnoozePayload } from "@getpaseo/protocol/messages";
+import type {
+  WorkspaceChangeRequestSnoozePayload,
+  WorkspaceScheduleSnoozePayload,
+} from "@getpaseo/protocol/messages";
 import { isWeb } from "@/constants/platform";
 import { getIsAppActivelyVisible } from "@/utils/app-visibility";
 
 /**
- * Clears workspace-level attention from a woken PR/MR snooze once the user views the workspace
- * while the app is visible. Deduplicates in-flight clears per wake timestamp.
+ * Clears workspace-level attention from a woken PR/MR or schedule snooze once the user views the
+ * workspace while the app is visible. Deduplicates in-flight clears per wake timestamp.
  */
 export function useWorkspaceSnoozeAttentionClear(input: {
   workspaceId: string;
   workspace:
-    | { changeRequestSnooze?: WorkspaceChangeRequestSnoozePayload | null }
+    | {
+        changeRequestSnooze?: WorkspaceChangeRequestSnoozePayload | null;
+        scheduleSnooze?: WorkspaceScheduleSnoozePayload | null;
+      }
     | null
     | undefined;
   client: DaemonClient | null;
@@ -21,13 +27,17 @@ export function useWorkspaceSnoozeAttentionClear(input: {
 }): void {
   const { workspaceId, workspace, client, isConnected, isWorkspaceFocused } = input;
   const changeRequestSnooze = workspace?.changeRequestSnooze;
+  const scheduleSnooze = workspace?.scheduleSnooze;
   const [visibilityRevision, setVisibilityRevision] = useState(0);
   const clearedWakeKeyRef = useRef<string | null>(null);
 
-  const wakeKey =
-    changeRequestSnooze && changeRequestSnooze.requiresAttention && changeRequestSnooze.wokeAt
-      ? `${workspaceId}:${changeRequestSnooze.wokeAt}`
-      : null;
+  let wakeAt: string | null = null;
+  if (changeRequestSnooze?.requiresAttention && changeRequestSnooze.wokeAt) {
+    wakeAt = changeRequestSnooze.wokeAt;
+  } else if (scheduleSnooze?.requiresAttention && scheduleSnooze.wokeAt) {
+    wakeAt = scheduleSnooze.wokeAt;
+  }
+  const wakeKey = wakeAt ? `${workspaceId}:${wakeAt}` : null;
 
   useEffect(() => {
     if (!wakeKey) {

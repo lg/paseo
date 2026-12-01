@@ -1,4 +1,7 @@
-import type { WorkspaceChangeRequestSnoozePayload } from "@getpaseo/protocol/messages";
+import type {
+  WorkspaceChangeRequestSnoozePayload,
+  WorkspaceScheduleSnoozePayload,
+} from "@getpaseo/protocol/messages";
 import type { WorkspaceDescriptor } from "@/stores/session-store";
 
 type WorkspaceStatus = WorkspaceDescriptor["status"];
@@ -16,7 +19,7 @@ export interface SnoozePreset {
   until: Date;
 }
 
-export type WorkspaceSnoozeChoice = Date | { changeRequestUrl: string };
+export type WorkspaceSnoozeChoice = Date | { changeRequestUrl: string } | { untilWake: true };
 
 export interface WorkspaceSnoozeChangeRequestOption {
   url: string;
@@ -30,21 +33,32 @@ export function isPendingChangeRequestWorkspaceSnooze(
   return Boolean(changeRequestSnooze && !changeRequestSnooze.wokeAt);
 }
 
+export function isPendingScheduleWorkspaceSnooze(
+  scheduleSnooze: WorkspaceScheduleSnoozePayload | null | undefined,
+): scheduleSnooze is WorkspaceScheduleSnoozePayload {
+  return Boolean(scheduleSnooze && !scheduleSnooze.wokeAt);
+}
+
 /**
- * A done workspace snoozed until a time still ahead or until a watched PR/MR updates. The sidebar
- * lists it under Scheduled instead of Done. Any other status shows as usual: the daemon drops a
- * pending snooze when the workspace leaves Done, and the status gets there first.
+ * A done workspace snoozed until a time still ahead, until a watched PR/MR updates, or until
+ * woken by an attached scheduled task. The sidebar lists it under Scheduled instead of Done.
+ * Any other status shows as usual: the daemon drops a pending snooze when the workspace leaves
+ * Done, and the status gets there first.
  */
 export function isWorkspaceSnoozed(
   workspace: {
     statusBucket: WorkspaceStatus;
     snoozedUntil: string | null;
     changeRequestSnooze?: WorkspaceChangeRequestSnoozePayload | null;
+    scheduleSnooze?: WorkspaceScheduleSnoozePayload | null;
   },
   now: Date,
 ): boolean {
   if (workspace.statusBucket !== "done") return false;
   if (isPendingChangeRequestWorkspaceSnooze(workspace.changeRequestSnooze)) {
+    return true;
+  }
+  if (isPendingScheduleWorkspaceSnooze(workspace.scheduleSnooze)) {
     return true;
   }
   if (!workspace.snoozedUntil) return false;
@@ -60,9 +74,11 @@ export function resolveSnoozedStatusEnteredAt(input: {
   enteredAt: Date | null;
   snoozedUntil: string | null;
   changeRequestSnooze?: WorkspaceChangeRequestSnoozePayload | null;
+  scheduleSnooze?: WorkspaceScheduleSnoozePayload | null;
 }): Date | null {
   if (input.status !== "done") return input.enteredAt;
-  const rawWake = input.changeRequestSnooze?.wokeAt ?? input.snoozedUntil;
+  const rawWake =
+    input.scheduleSnooze?.wokeAt ?? input.changeRequestSnooze?.wokeAt ?? input.snoozedUntil;
   if (!rawWake) return input.enteredAt;
   const wokeAt = Date.parse(rawWake);
   if (!Number.isFinite(wokeAt)) return input.enteredAt;
@@ -76,6 +92,7 @@ export function nextSnoozeWakeTime(
     statusBucket: WorkspaceStatus;
     snoozedUntil: string | null;
     changeRequestSnooze?: WorkspaceChangeRequestSnoozePayload | null;
+    scheduleSnooze?: WorkspaceScheduleSnoozePayload | null;
   }>,
   now: Date,
 ): number | null {
@@ -83,6 +100,7 @@ export function nextSnoozeWakeTime(
   for (const workspace of workspaces) {
     if (!isWorkspaceSnoozed(workspace, now)) continue;
     if (isPendingChangeRequestWorkspaceSnooze(workspace.changeRequestSnooze)) continue;
+    if (isPendingScheduleWorkspaceSnooze(workspace.scheduleSnooze)) continue;
     const until = Date.parse(workspace.snoozedUntil ?? "");
     if (!Number.isFinite(until)) continue;
     if (next === null || until < next) next = until;

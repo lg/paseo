@@ -382,6 +382,12 @@ export const PASEO_TOOL_CATALOG = {
     context: field("id"),
     detail: { inputOrder: ["id"] },
   },
+  stay_snoozed: {
+    label: "Stay snoozed",
+    completedLabel: "Stayed snoozed",
+    context: field("summary"),
+    detail: { inputOrder: ["summary"] },
+  },
 
   // Providers
   list_providers: { label: "List providers", completedLabel: "Listed providers" },

@@ -11,7 +11,10 @@ import type { ToggleSidebarWorkspacePin } from "@/hooks/use-sidebar-workspace-pi
 import { useWorkspaceClipboardActions } from "@/hooks/use-workspace-clipboard-actions";
 import { useWorkspaceReadState } from "@/hooks/use-workspace-read-state";
 import { useHostFeature } from "@/runtime/host-features";
+import { formatScheduledRunTime } from "@/schedules/sidebar-scheduled";
+import { useWorkspaceHeartbeats } from "@/schedules/workspace-heartbeats";
 import { useWorkspaceFields } from "@/stores/session-store-hooks";
+import { confirmDialog } from "@/utils/confirm-dialog";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 import { redirectIfArchivingActiveWorkspace } from "@/utils/sidebar-workspace-archive-redirect";
 import { useWorkspaceArchive } from "@/workspace/use-workspace-archive";
@@ -33,8 +36,14 @@ export interface SidebarWorkspaceMenuActions {
   onDelete?: () => void;
   isPinned: boolean;
   onTogglePin?: () => void;
-  /** Only for a done, unpinned workspace on a host that can snooze. */
+  /** Only for a done (or heartbeat-watching ready) unpinned workspace on a host that can snooze. */
   onSnooze?: (choice: WorkspaceSnoozeChoice) => void;
+  /** One-click snooze until scheduled update, replacing hover archive when a heartbeat is active. */
+  onSnoozeUntilUpdate?: () => void;
+  /** Whether the Snooze menu should include "Until scheduled update". */
+  snoozeUntilUpdate?: boolean;
+  /** Quiet meta-line hint shown on an active workspace that owns a scheduled task. */
+  scheduledHint?: string | null;
   /** Open PR/MR that this workspace can snooze on until it updates. */
   snoozeChangeRequest?: WorkspaceSnoozeChangeRequestOption | null;
 }
@@ -109,10 +118,26 @@ export function useSidebarWorkspaceMenuActions({
     beforeHide: collapseIntoArchived,
   });
 
+  const heartbeats = useWorkspaceHeartbeats(workspace.serverId, workspace.workspaceId);
+  const primaryHeartbeat = heartbeats[0] ?? null;
+  const hasActiveHeartbeat = heartbeats.some((schedule) => schedule.status === "active");
+
   const handleArchive = useCallback(() => {
     if (isArchiving) return;
+    if (hasActiveHeartbeat) {
+      void (async () => {
+        const confirmed = await confirmDialog({
+          title: t("workspaceSnooze.archiveHeartbeatConfirmTitle"),
+          message: t("workspaceSnooze.archiveHeartbeatConfirmMessage"),
+          confirmLabel: t("sidebar.workspace.actions.archive"),
+          destructive: true,
+        });
+        if (confirmed) archiveController.archive();
+      })();
+      return;
+    }
     archiveController.archive();
-  }, [archiveController, isArchiving]);
+  }, [archiveController, hasActiveHeartbeat, isArchiving, t]);
 
   const handleDelete = useCallback(() => {
     if (isArchiving) return;
@@ -142,9 +167,14 @@ export function useSidebarWorkspaceMenuActions({
     workspace.serverId,
     "workspaceSnoozeChangeRequest",
   );
+  const supportsSnoozeSchedule = useHostFeature(workspace.serverId, "workspaceSnoozeSchedule");
   const snooze = useWorkspaceSnooze();
   const canSnooze =
-    supportsSnooze && workspace.statusBucket === "done" && workspace.pinnedAt == null;
+    supportsSnooze &&
+    workspace.pinnedAt == null &&
+    (workspace.statusBucket === "done" ||
+      (supportsSnoozeSchedule && hasActiveHeartbeat && workspace.statusBucket === "attention"));
+  const snoozeUntilUpdate = Boolean(canSnooze && supportsSnoozeSchedule && hasActiveHeartbeat);
   const snoozeChangeRequest = useMemo<WorkspaceSnoozeChangeRequestOption | null>(() => {
     if (!canSnooze || !supportsSnoozeChangeRequest || workspace.prHint?.state !== "open") {
       return null;
@@ -164,6 +194,20 @@ export function useSidebarWorkspaceMenuActions({
     },
     [snooze, workspace],
   );
+  const handleSnoozeUntilUpdate = useCallback(() => {
+    handleSnooze({ untilWake: true });
+  }, [handleSnooze]);
+  const scheduledHint = useMemo(() => {
+    if (!primaryHeartbeat) return null;
+    if (workspace.scheduledCheckRunning || heartbeats.some((schedule) => schedule.running)) {
+      return t("workspaceSnooze.checking");
+    }
+    if (primaryHeartbeat.status === "paused") {
+      return t("workspaceSnooze.scheduledPaused");
+    }
+    const nextTime = formatScheduledRunTime(primaryHeartbeat.nextRunAt, new Date());
+    return nextTime ? t("workspaceSnooze.checksAt", { time: nextTime }) : null;
+  }, [heartbeats, primaryHeartbeat, t, workspace.scheduledCheckRunning]);
 
   const archiveShortcutKeys = useShortcutKeys("archive-workspace");
   const { hasClearableAttention, canMarkUnread, clearAttention, markUnread } =
@@ -198,13 +242,19 @@ export function useSidebarWorkspaceMenuActions({
       isPinned: workspace.pinnedAt != null,
       onTogglePin: onToggleWorkspacePin ? handleTogglePin : undefined,
       onSnooze: canSnooze ? handleSnooze : undefined,
+      onSnoozeUntilUpdate: snoozeUntilUpdate ? handleSnoozeUntilUpdate : undefined,
+      snoozeUntilUpdate,
+      scheduledHint,
       snoozeChangeRequest,
     }),
     [
       archiveShortcutKeys,
       canSnooze,
       handleSnooze,
+      handleSnoozeUntilUpdate,
+      scheduledHint,
       snoozeChangeRequest,
+      snoozeUntilUpdate,
       canCopyWorkspaceName,
       canMarkUnread,
       handleArchive,

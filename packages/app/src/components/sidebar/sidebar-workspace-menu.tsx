@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { GestureResponderEvent, PressableStateCallbackType } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
+  AlarmClock,
   Archive,
   CheckSquare,
   Circle,
@@ -59,6 +60,7 @@ const foregroundMutedColorMapping = (theme: Theme) => ({
 
 const ThemedMoreVertical = withUnistyles(MoreVertical);
 const ThemedCopy = withUnistyles(Copy);
+const ThemedAlarmClock = withUnistyles(AlarmClock);
 const ThemedArchive = withUnistyles(Archive);
 const ThemedCheckSquare = withUnistyles(CheckSquare);
 const ThemedCircle = withUnistyles(Circle);
@@ -99,6 +101,10 @@ function renderArchiveIcon({ hovered }: PressableStateCallbackType & { hovered?:
   return <ThemedArchive uniProps={hovered ? triggerIconHoveredProps : triggerIconProps} />;
 }
 
+function renderSnoozeIcon({ hovered }: PressableStateCallbackType & { hovered?: boolean }) {
+  return <ThemedAlarmClock uniProps={hovered ? triggerIconHoveredProps : triggerIconProps} />;
+}
+
 /** One-click archive beside the kebab, for pointer rows that reveal it on hover. */
 export function SidebarWorkspaceArchiveButton({
   workspaceKey,
@@ -118,6 +124,32 @@ export function SidebarWorkspaceArchiveButton({
       testID={`sidebar-workspace-archive-button-${workspaceKey}`}
     >
       {renderArchiveIcon}
+    </PressHighlight>
+  );
+}
+
+/**
+ * One-click snooze beside the kebab, replacing archive on workspaces with an active scheduled
+ * task so hovering does not invite stopping the schedule by accident.
+ */
+export function SidebarWorkspaceSnoozeButton({
+  workspaceKey,
+  onSnooze,
+}: {
+  workspaceKey: string;
+  onSnooze: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <PressHighlight
+      hitSlop={4}
+      style={archiveButtonStyle}
+      onPress={onSnooze}
+      accessibilityRole={isWeb ? undefined : "button"}
+      accessibilityLabel={t("workspaceSnooze.snoozeUntilUpdate")}
+      testID={`sidebar-workspace-snooze-button-${workspaceKey}`}
+    >
+      {renderSnoozeIcon}
     </PressHighlight>
   );
 }
@@ -143,6 +175,7 @@ export interface SidebarWorkspaceMenuProps {
   onTogglePin?: () => void;
   onSnooze?: (choice: WorkspaceSnoozeChoice) => void;
   snoozeChangeRequest?: WorkspaceSnoozeChangeRequestOption | null;
+  snoozeUntilUpdate?: boolean;
   openInFileManagerPath?: string | null;
   /**
    * Lifted so the row that reveals the kebab can keep it mounted while its menu is up. See
@@ -426,6 +459,7 @@ export function SidebarWorkspaceMenu({
   onTogglePin,
   onSnooze,
   snoozeChangeRequest,
+  snoozeUntilUpdate,
   openInFileManagerPath,
   open,
   onOpenChange,
@@ -436,7 +470,12 @@ export function SidebarWorkspaceMenu({
       serverId && workspaceId ? { serverId, workspaceId, labels: workspaceLabels ?? [] } : null,
     [serverId, workspaceId, workspaceLabels],
   );
-  const pages = useWorkspaceMenuPages(workspaceTarget, onSnooze, snoozeChangeRequest);
+  const pages = useWorkspaceMenuPages(
+    workspaceTarget,
+    onSnooze,
+    snoozeChangeRequest,
+    snoozeUntilUpdate,
+  );
   return (
     <DropdownMenu compactMode="sheet" open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger
@@ -512,6 +551,7 @@ export function SidebarWorkspaceContextMenu({
   onTogglePin,
   onSnooze,
   snoozeChangeRequest,
+  snoozeUntilUpdate,
   openInFileManagerPath,
   accessibilityLabel,
   highlightStyle,
@@ -553,7 +593,12 @@ export function SidebarWorkspaceContextMenu({
     }),
     [workspace],
   );
-  const pages = useWorkspaceMenuPages(workspaceTarget, onSnooze, snoozeChangeRequest);
+  const pages = useWorkspaceMenuPages(
+    workspaceTarget,
+    onSnooze,
+    snoozeChangeRequest,
+    snoozeUntilUpdate,
+  );
   const checkboxSpaceKeyProps = useMemo(() => {
     if (!isWeb || triggerProps.accessibilityRole !== "checkbox" || !triggerProps.onPress) {
       return {};
@@ -630,9 +675,10 @@ export function useWorkspaceMenuPages(
   labelTarget: WorkspaceLabelTarget | null,
   onSnooze: ((choice: WorkspaceSnoozeChoice) => void) | undefined,
   snoozeChangeRequest?: WorkspaceSnoozeChangeRequestOption | null,
+  snoozeUntilUpdate?: boolean,
 ): readonly MenuPageDefinition[] {
   const labelPages = useWorkspaceLabelMenuPages(labelTarget);
-  const snoozePages = useWorkspaceSnoozeMenuPages(onSnooze, snoozeChangeRequest);
+  const snoozePages = useWorkspaceSnoozeMenuPages(onSnooze, snoozeChangeRequest, snoozeUntilUpdate);
   return useMemo(() => [...labelPages, ...snoozePages], [labelPages, snoozePages]);
 }
 

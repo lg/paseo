@@ -77,6 +77,35 @@ describe("listScheduledItemsForSidebar", () => {
       items.map((item) => (item.kind === "schedule" ? item.schedule.id : item.workspace.id)),
     ).toEqual(["soon", "noon", "pr-wait", "paused"]);
   });
+
+  it("hides workspace-owned heartbeats and sorts schedule-snoozed workspaces by their next check", () => {
+    const heartbeat = schedule("hb-1", {
+      nextRunAt: new Date(2026, 9, 31, 11, 30).toISOString(),
+    });
+    const standalone = schedule("daily", {
+      nextRunAt: new Date(2026, 9, 31, 12, 0).toISOString(),
+    });
+    const items = listScheduledItemsForSidebar(
+      [heartbeat, standalone],
+      [
+        {
+          id: "ws-hb",
+          workspaceKey: "srv-1:ws-hb",
+          snoozedUntil: null,
+          scheduleSnooze: { wokeAt: null },
+        },
+      ],
+      NOW,
+      {
+        hiddenScheduleKeys: new Set([`${heartbeat.serverId}:${heartbeat.id}`]),
+        heartbeatsByWorkspaceKey: new Map([["srv-1:ws-hb", [heartbeat]]]),
+      },
+    );
+
+    expect(
+      items.map((item) => (item.kind === "schedule" ? item.schedule.id : item.workspace.id)),
+    ).toEqual(["ws-hb", "daily"]);
+  });
 });
 
 describe("listScheduledForSidebar", () => {

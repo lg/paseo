@@ -40,6 +40,10 @@ export function useWorkspaceSnooze(): (
         await client.setWorkspaceSnooze(target.workspaceId, choice.toISOString());
         return;
       }
+      if ("untilWake" in choice) {
+        await client.setWorkspaceSnooze(target.workspaceId, null, { untilWake: true });
+        return;
+      }
       await client.setWorkspaceSnooze(target.workspaceId, null, {
         changeRequestUrl: choice.changeRequestUrl,
       });

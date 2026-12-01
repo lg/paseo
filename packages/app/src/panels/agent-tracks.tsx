@@ -8,6 +8,8 @@ import { useIsCompactFormFactor } from "@/constants/layout";
 import { usePaneContext } from "@/panels/pane-context";
 import { useSettings } from "@/hooks/use-settings";
 import { PluginComposerPills } from "@/plugins";
+import { ScheduledWorkTrack } from "@/schedules/scheduled-work-track";
+import { useAgentHeartbeats } from "@/schedules/workspace-heartbeats";
 import { useSessionStore } from "@/stores/session-store";
 import {
   useArchiveFinishedSubagents,
@@ -52,11 +54,16 @@ export const AgentTracks = memo(function AgentTracks({
     rows: subagentRows,
   });
   const { tabId } = usePaneContext();
+  const agentHeartbeats = useAgentHeartbeats(serverId, agentId);
+  const activeHeartbeatCount = agentHeartbeats.filter(
+    (schedule) => schedule.status === "active",
+  ).length;
   const backgroundWorkCount = useSessionStore((state) => {
     const session = state.sessions[serverId];
     const agent = session?.agents.get(agentId) ?? session?.agentDetails.get(agentId);
     return agent?.backgroundWork?.count ?? 0;
   });
+  const nonHeartbeatBackgroundCount = Math.max(0, backgroundWorkCount - activeHeartbeatCount);
   const backgroundModel = useMemo(
     () => createHostBackgroundWorkModel(serverId, agentId),
     [serverId, agentId],
@@ -121,7 +128,8 @@ export const AgentTracks = memo(function AgentTracks({
 
   return (
     <ComposerTrackBar>
-      <BackgroundWorkTrack model={backgroundModel} count={backgroundWorkCount} />
+      <ScheduledWorkTrack serverId={serverId} heartbeats={agentHeartbeats} />
+      <BackgroundWorkTrack model={backgroundModel} count={nonHeartbeatBackgroundCount} />
       {parentAgentId ? <ParentAgentPill serverId={serverId} parentAgentId={parentAgentId} /> : null}
       <AgentTaskList tasks={tasks} />
       <SubagentsTrack

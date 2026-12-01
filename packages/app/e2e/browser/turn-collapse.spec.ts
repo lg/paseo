@@ -769,8 +769,11 @@ test("a scheduled heartbeat opens a separate turn without reopening the previous
     expect(created.error).toBeNull();
     scheduleId = created.schedule!.id;
     const running = page.getByRole("status", { name: "Working", exact: true });
-    const tasks = page.getByRole("button", { name: "1 background task", exact: true });
-    await expect(tasks).toBeVisible();
+    const scheduledPill = page.getByTestId("scheduled-work");
+    await expect(scheduledPill).toBeVisible();
+    await expect(page.getByRole("button", { name: "1 background task", exact: true })).toHaveCount(
+      0,
+    );
     await expect(running).toHaveCount(0);
 
     const [fired] = await Promise.all([
@@ -793,11 +796,12 @@ test("a scheduled heartbeat opens a separate turn without reopening the previous
     await expect(page.getByRole("button", { name: /^Worked for/ })).toHaveCount(2);
     await expect(running).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Stop agent", exact: true })).toHaveCount(0);
-    await tasks.click();
-    const panel = page.getByTestId("background-work-panel");
-    await expect(panel).toContainText("Heartbeat");
-    await panel.getByRole("button", { name: "Stop Check the completed work" }).click();
-    await expect(tasks).toHaveCount(0);
+    await scheduledPill.click();
+    const panel = page.getByTestId("scheduled-work-panel");
+    await expect(panel).toContainText("Check the completed work");
+    page.once("dialog", (dialog) => dialog.accept());
+    await panel.getByTestId(`scheduled-work-cancel-${scheduleId}`).click();
+    await expect(scheduledPill).toHaveCount(0);
     await expect(running).toHaveCount(0);
     const remaining = await schedules.scheduleList();
     expect(remaining.error).toBeNull();

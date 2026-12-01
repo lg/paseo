@@ -1169,15 +1169,25 @@ export type WorkspaceChangeRequestSnoozePayload = z.infer<
   typeof WorkspaceChangeRequestSnoozePayloadSchema
 >;
 
-// `until` null wakes the workspace now unless `changeRequestUrl` is set, which snoozes until
-// that change request has an actionable update (merged, closed, failed check, changes requested,
-// or new comment/review).
+export const WorkspaceScheduleSnoozePayloadSchema = z.object({
+  snoozedAt: z.string(),
+  wokeAt: z.string().nullable().optional(),
+  wakeReason: z.string().nullable().optional(),
+  requiresAttention: z.boolean().optional(),
+});
+export type WorkspaceScheduleSnoozePayload = z.infer<typeof WorkspaceScheduleSnoozePayloadSchema>;
+
+// `until` null wakes the workspace now unless `changeRequestUrl` or `untilWake` is set.
+// `changeRequestUrl` snoozes until that change request has an actionable update.
+// `untilWake` snoozes until a scheduled task wakes the workspace (or the user wakes it manually).
 export const WorkspaceSnoozeSetRequestSchema = z.object({
   type: z.literal("workspace.snooze.set.request"),
   workspaceId: z.string(),
   until: z.string().nullable(),
   // COMPAT(workspaceSnoozeChangeRequest): added in v0.16.x, remove optional after 2027-05-24.
   changeRequestUrl: z.string().nullable().optional(),
+  // COMPAT(workspaceSnoozeSchedule): added in v0.18.x, remove optional after 2027-06-01.
+  untilWake: z.boolean().optional(),
   requestId: z.string(),
 });
 
@@ -2456,6 +2466,8 @@ export const WorkspaceSnoozeSetResponsePayloadSchema = z.object({
   snoozedUntil: z.string().nullable(),
   // COMPAT(workspaceSnoozeChangeRequest): added in v0.16.x, remove optional after 2027-05-24.
   changeRequestSnooze: WorkspaceChangeRequestSnoozePayloadSchema.nullable().optional(),
+  // COMPAT(workspaceSnoozeSchedule): added in v0.18.x, remove optional after 2027-06-01.
+  scheduleSnooze: WorkspaceScheduleSnoozePayloadSchema.nullable().optional(),
   error: z.string().nullable(),
 });
 
@@ -4264,6 +4276,8 @@ export const ServerInfoStatusPayloadSchema = z
         workspaceSnooze: z.boolean().optional(),
         // COMPAT(workspaceSnoozeChangeRequest): added in v0.16.x, remove gate after 2027-05-24.
         workspaceSnoozeChangeRequest: z.boolean().optional(),
+        // COMPAT(workspaceSnoozeSchedule): added in v0.18.x, remove gate after 2027-06-01.
+        workspaceSnoozeSchedule: z.boolean().optional(),
         // COMPAT(workspaceMarkUnread): added in v0.5.0, remove after 2027-08-20.
         workspaceMarkUnread: z.boolean().optional(),
         // COMPAT(hubRelationship): added in v0.1.X, drop the gate when floor >= v0.1.X.
@@ -4694,6 +4708,11 @@ export const WorkspaceDescriptorPayloadSchema = z
     // COMPAT(workspaceSnoozeChangeRequest): added in v0.16.x, remove optional after 2027-05-24.
     // Carries state for a workspace snoozed until a watched PR/MR has an actionable update.
     changeRequestSnooze: WorkspaceChangeRequestSnoozePayloadSchema.nullable().optional(),
+    // COMPAT(workspaceSnoozeSchedule): added in v0.18.x, remove optional after 2027-06-01.
+    // Carries state for a workspace snoozed until woken by an attached scheduled task.
+    scheduleSnooze: WorkspaceScheduleSnoozePayloadSchema.nullable().optional(),
+    // True while a quiet scheduled check is running on this snoozed workspace.
+    scheduledCheckRunning: z.boolean().optional(),
     // COMPAT(workspaceLabels): added in v0.5.0, remove optional after 2027-08-14.
     labels: z.array(z.string()).optional(),
     metadata: EntityMetadataSchema.optional(),

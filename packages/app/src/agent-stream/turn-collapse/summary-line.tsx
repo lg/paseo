@@ -1,6 +1,6 @@
 import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { Summary } from "lucide-react-native";
+import { Clock, Summary } from "lucide-react-native";
 import { useDisclosureHold } from "@/agent-stream/disclosure";
 import { ExpandableBadge } from "@/components/message";
 import { useOverviewSummaryLabel } from "@/tool-calls/detail-level/overview/label";
@@ -18,7 +18,9 @@ export const TurnSummaryLine = memo(function TurnSummaryLine({
   onExpandedChange: (hostId: string, expanded: boolean) => void;
 }) {
   const { t } = useTranslation();
-  const label = useOverviewSummaryLabel(item.tools) || t("turnSummary.details");
+  const overviewLabel = useOverviewSummaryLabel(item.tools) || t("turnSummary.details");
+  const label = item.quietCheckLabel ?? overviewLabel;
+  const icon = item.quietCheckLabel ? Clock : Summary;
   const hold = useDisclosureHold();
   const toggle = useCallback(
     () => hold(() => onExpandedChange(item.hostId, !item.expanded)),
@@ -27,9 +29,9 @@ export const TurnSummaryLine = memo(function TurnSummaryLine({
 
   return (
     <ExpandableBadge
-      testID="turn-summary"
+      testID={item.quietCheckLabel ? "quiet-check-summary" : "turn-summary"}
       label={label}
-      icon={Summary}
+      icon={icon}
       isExpanded={item.expanded}
       onToggle={toggle}
       borderlessWhenExpanded
