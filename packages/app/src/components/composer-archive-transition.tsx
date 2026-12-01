@@ -87,11 +87,14 @@ interface TransitionState {
 export function ComposerArchiveTransition({
   agentKey,
   targetMode,
+  fullscreen = false,
   onBeforeSwap,
   renderSlot,
 }: {
   agentKey: string;
   targetMode: AgentFooterMode;
+  /** Fills the dock's fullscreen slot instead of sizing to inline content. */
+  fullscreen?: boolean;
   onBeforeSwap?: () => void;
   renderSlot: (mode: AgentFooterMode) => ReactNode;
 }) {
@@ -235,8 +238,12 @@ export function ComposerArchiveTransition({
     }, COMPOSER_ARCHIVE_ENTER_MS);
   }, [clearTimer, lockedMinHeight, opacity, transition.phase, transition.renderedMode, translateY]);
 
+  const isAnimating = transition.phase !== "idle";
+  const fillFullscreen = fullscreen && transition.renderedMode === "composer" && !isAnimating;
+
   const handleContentLayout = useCallback(
     (event: LayoutChangeEvent) => {
+      if (fillFullscreen) return;
       const nextHeight = event.nativeEvent.layout.height;
       if (nextHeight <= 0) return;
       measuredHeightRef.current = nextHeight;
@@ -249,7 +256,7 @@ export function ComposerArchiveTransition({
         lockedMinHeight.value = withTiming(nextHeight, ENTER_TIMING);
       }
     },
-    [lockedMinHeight, transition.phase],
+    [fillFullscreen, lockedMinHeight, transition.phase],
   );
 
   const outerAnimatedStyle = useAnimatedStyle(() =>
@@ -264,7 +271,6 @@ export function ComposerArchiveTransition({
     () => ({ phase: transition.phase, mode: transition.renderedMode }),
     [transition.phase, transition.renderedMode],
   );
-  const isAnimating = transition.phase !== "idle";
   const content = renderSlot(transition.renderedMode);
   if (content === null && !isAnimating) {
     return null;
@@ -274,6 +280,7 @@ export function ComposerArchiveTransition({
     <Animated.View
       style={[
         staticStyles.outer,
+        fillFullscreen && staticStyles.fullscreenFill,
         isAnimating ? staticStyles.outerClipped : staticStyles.outerVisible,
         outerAnimatedStyle,
       ]}
@@ -281,8 +288,17 @@ export function ComposerArchiveTransition({
       testID="composer-archive-transition"
       dataSet={dataSet}
     >
-      <Animated.View style={[staticStyles.inner, innerAnimatedStyle]}>
-        <View style={staticStyles.measure} onLayout={handleContentLayout}>
+      <Animated.View
+        style={[
+          staticStyles.inner,
+          fillFullscreen && staticStyles.fullscreenFill,
+          innerAnimatedStyle,
+        ]}
+      >
+        <View
+          style={[staticStyles.measure, fillFullscreen && staticStyles.fullscreenFill]}
+          onLayout={handleContentLayout}
+        >
           {content}
         </View>
       </Animated.View>
@@ -293,6 +309,7 @@ export function ComposerArchiveTransition({
 const staticStyles = RNStyleSheet.create({
   outer: {
     width: "100%",
+    flexShrink: 1,
     justifyContent: "flex-end",
   },
   outerClipped: {
@@ -303,8 +320,14 @@ const staticStyles = RNStyleSheet.create({
   },
   inner: {
     width: "100%",
+    flexShrink: 1,
   },
   measure: {
     width: "100%",
+    flexShrink: 1,
+  },
+  fullscreenFill: {
+    flex: 1,
+    minHeight: 0,
   },
 });
