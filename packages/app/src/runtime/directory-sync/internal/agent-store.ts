@@ -6,6 +6,7 @@ import { buildAgentDirectoryState, type AgentDirectoryDelta } from "@/utils/agen
 import { derivePendingPermissionKey, normalizeAgentSnapshot } from "@/utils/agent-snapshots";
 import { resolveProjectPlacement } from "@/utils/project-placement";
 import { clearArchiveAgentPending } from "@/hooks/use-archive-agent";
+import { isWorkspaceArchivePending } from "@/contexts/session-workspace-upserts";
 import { clearUnarchiveAgentPending } from "@/stores/unarchive-agent-store";
 import { queryClient } from "@/data/query-client";
 import { buildDraftStoreKey } from "@/stores/draft-keys";
@@ -181,13 +182,35 @@ export class AgentStoreProjection {
 
   removeFromDirectory(agentId: string): void {
     const store = useSessionStore.getState();
+    const session = store.sessions[this.serverId];
+    const departing = session?.agents.get(agentId);
+    const departingWorkspace = departing?.workspaceId
+      ? session?.workspaces.get(departing.workspaceId)
+      : undefined;
+    const retainForWorkspaceArchive = Boolean(
+      departing &&
+      departing.workspaceId &&
+      (departingWorkspace?.archivingAt != null ||
+        isWorkspaceArchivePending({
+          serverId: this.serverId,
+          workspaceId: departing.workspaceId,
+        })),
+    );
     const removeKey = withoutAgent(agentId);
     clearArchiveAgentPending({ queryClient, serverId: this.serverId, agentId });
     store.setAgents(this.serverId, removeKey);
     // Leaving the active directory (for example an archived agent loaded for history) must not
-    // wipe an archived detail snapshot that an open pane is currently displaying.
+    // wipe an archived detail snapshot that an open pane is currently displaying. While the
+    // owning workspace is actively archiving, preserve the departing snapshot in `agentDetails`
+    // so the composer's controls stay steady until the workspace removal settles and animates out.
     store.setAgentDetails(this.serverId, (current) => {
       const existing = current.get(agentId);
+      if (retainForWorkspaceArchive && departing) {
+        if (existing?.archivedAt != null) return current;
+        const next = new Map(current);
+        next.set(agentId, departing);
+        return next;
+      }
       if (!existing || existing.archivedAt != null) return current;
       const next = new Map(current);
       next.delete(agentId);

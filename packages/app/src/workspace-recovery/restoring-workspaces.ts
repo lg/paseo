@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { queryClient } from "@/data/query-client";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import { restoreWorkspaceAgent } from "./restore-agent";
 
@@ -39,6 +40,9 @@ export async function unarchiveWorkspaceAgent(
   setRestoring(key, true);
   try {
     await restoreWorkspaceAgent(client, input);
+    void queryClient.invalidateQueries({
+      queryKey: ["workspaceRecovery", input.serverId, input.workspaceId],
+    });
   } finally {
     setRestoring(key, false);
   }

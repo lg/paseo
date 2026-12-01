@@ -224,6 +224,24 @@ export function markWorkspaceArchivedInCaches(
   );
 }
 
+/**
+ * Inserts an authoritative archived workspace payload received on a `workspace_update` removal
+ * into the archived-list and history caches in the same commit that removes the live row.
+ */
+export function upsertArchivedWorkspacePayloadInCaches(
+  queryClient: QueryClient,
+  serverId: string,
+  payload: ArchivedWorkspacePayload,
+): void {
+  markWorkspaceArchivedInCaches(queryClient, {
+    serverId,
+    workspaceId: payload.workspaceId,
+    archivedAt: new Date(payload.archivedAt),
+    placement: payload.placement,
+    agentId: payload.agentId,
+  });
+}
+
 /** Takes a deleted workspace's row out of the archived list and its agents out of History. */
 export function removeWorkspaceFromArchivedCaches(
   queryClient: QueryClient,

@@ -9,6 +9,7 @@ import React, {
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -27,7 +28,14 @@ import {
   ArchivedAgentCallout,
   ArchivedWorkspaceCallout,
 } from "@/components/archived-agent-callout";
+import {
+  type AgentFooterMode,
+  ComposerArchiveTransition,
+  resolveAgentFooterMode,
+} from "@/components/composer-archive-transition";
 import { useHasHydratedWorkspaces, useWorkspaceExists } from "@/stores/session-store-hooks";
+import { useIsWorkspaceArchiveSettling } from "@/workspace-recovery/archive-settling-context";
+import { useIsWorkspaceRestoring } from "@/workspace-recovery/restoring-workspaces";
 import { ComposerDock } from "@/composer/dock";
 import { FileDropZone } from "@/components/file-drop/file-drop-zone";
 import { useRetainedPanelActive } from "@/components/retained-panel";
@@ -260,6 +268,53 @@ function AgentLoadErrorView({
       ) : null}
     </View>
   );
+}
+
+function resolveReadyAgentCwd(
+  agentStateCwd: string | null,
+  effectiveAgent: AgentScreenAgent | null,
+): string | null {
+  return agentStateCwd ?? effectiveAgent?.cwd ?? null;
+}
+
+function useAgentComposerArchiveState(input: {
+  serverId: string;
+  workspaceId: string;
+  archivedAt: Date | null;
+  isArchivingCurrentAgent: boolean;
+  streamViewRef: React.RefObject<AgentStreamViewHandle | null>;
+}): {
+  isWorkspaceArchiveSettling: boolean;
+  isWorkspaceRestoring: boolean;
+  showArchivedWorkspaceCallout: boolean;
+  hasActiveComposer: boolean;
+} {
+  const isWorkspaceArchiveSettling = useIsWorkspaceArchiveSettling();
+  const isWorkspaceRestoring = useIsWorkspaceRestoring(input.serverId, input.workspaceId);
+  const hasHydratedWorkspaces = useHasHydratedWorkspaces(input.serverId);
+  const workspaceExists = useWorkspaceExists(input.serverId, input.workspaceId || null);
+  const isWorkspaceArchived = Boolean(
+    input.workspaceId && hasHydratedWorkspaces && !workspaceExists,
+  );
+  const showArchivedWorkspaceCallout =
+    !isWorkspaceArchiveSettling &&
+    (isWorkspaceArchived || (isWorkspaceRestoring && input.archivedAt !== null));
+  const hasActiveComposer =
+    isWorkspaceArchiveSettling ||
+    (!showArchivedWorkspaceCallout && !input.archivedAt && !input.isArchivingCurrentAgent);
+  const previousArchivedCalloutRef = useRef(showArchivedWorkspaceCallout);
+  useLayoutEffect(() => {
+    if (previousArchivedCalloutRef.current !== showArchivedWorkspaceCallout) {
+      previousArchivedCalloutRef.current = showArchivedWorkspaceCallout;
+      input.streamViewRef.current?.prepareForViewportChange();
+    }
+  }, [input.streamViewRef, showArchivedWorkspaceCallout]);
+  return {
+    isWorkspaceArchiveSettling,
+    isWorkspaceRestoring,
+    showArchivedWorkspaceCallout,
+    hasActiveComposer,
+  };
 }
 
 /** A draft has no agent to wait for; an agent shows its loading and error states until ready. */
@@ -576,6 +631,7 @@ function AgentPanelBody({
     useShallow((state) => selectChatAgentState(state, serverId, agentId)),
   );
   const [lookupState, setLookupState] = useState<AgentLookupState>({ tag: "idle" });
+  const [loadedAgentKey, setLoadedAgentKey] = useState<string | null>(null);
   const lookupAttemptTokenRef = useRef(0);
   const retryAgentLookup = useCallback(() => setLookupState({ tag: "idle" }), []);
 
@@ -678,7 +734,15 @@ function AgentPanelBody({
         }
       : null;
 
-  if (target.kind === "agent" && !agent) {
+  const agentKey = agentId ? `${serverId}:${agentId}` : null;
+  if (agent && agentKey && loadedAgentKey !== agentKey) {
+    setLoadedAgentKey(agentKey);
+  } else if (!agentKey && loadedAgentKey !== null) {
+    setLoadedAgentKey(null);
+  }
+  const hasLoadedAgent = agentKey !== null && loadedAgentKey === agentKey;
+
+  if (target.kind === "agent" && !agent && !hasLoadedAgent) {
     return (
       <View style={styles.container} testID="agent-loading">
         <View style={styles.errorContainer}>
@@ -1034,10 +1098,11 @@ function ChatAgentContent({
         : null,
     [tabId, target, workspaceId],
   );
+  const readyAgentCwd = resolveReadyAgentCwd(agentState.cwd, effectiveAgent);
   const nonReadyView = renderConversationNonReadyView({
     draft,
     agentId,
-    cwd: agentState.cwd,
+    cwd: readyAgentCwd,
     viewState,
     effectiveAgent,
     t,
@@ -1078,7 +1143,7 @@ function ChatAgentContent({
       showHistorySyncOverlay={showHistorySyncOverlay}
       showHistorySyncError={showHistorySyncError}
       isRetryingHistorySync={isRetryingHistorySync}
-      cwd={agentState.cwd ?? ""}
+      cwd={readyAgentCwd ?? ""}
       retryTimelineSync={retryTimelineSync}
       onAttentionInputFocus={attentionController.clearOnInputFocus}
       onAttentionPromptSend={attentionController.clearOnPromptSend}
@@ -1150,8 +1215,18 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   // The dock lays out fullscreen for the same session the composer edits in.
   const composerEditingSession = useComposerEditingSession("chat");
   const isComposerFullscreen = useComposerFullscreen(composerEditingSession);
-  const isWorkspaceRestoring = false;
-  const hasActiveComposer = !agentState.archivedAt && !isArchivingCurrentAgent;
+  const {
+    isWorkspaceArchiveSettling,
+    isWorkspaceRestoring,
+    showArchivedWorkspaceCallout,
+    hasActiveComposer,
+  } = useAgentComposerArchiveState({
+    serverId,
+    workspaceId,
+    archivedAt: agentState.archivedAt,
+    isArchivingCurrentAgent,
+    streamViewRef,
+  });
   const focusRestoredComposer = useStableEvent(() => {
     if (isPaneFocused && showsComposer && hasActiveComposer) {
       composerEditingSession.focus();
@@ -1220,6 +1295,9 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   const parentCallout = parentAgentId ? (
     <ParentAgentCallout serverId={serverId} parentAgentId={parentAgentId} />
   ) : null;
+  const prepareStreamForFooterSwap = useCallback(() => {
+    streamViewRef.current?.prepareForViewportChange();
+  }, [streamViewRef]);
   const agentComposerSection = showsComposer ? (
     <RenderProfile id={`AgentComposerSection:${agentId}`}>
       <AgentComposerSection
@@ -1228,12 +1306,15 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
         workspaceId={workspaceId}
         isPaneFocused={isPaneFocused}
         isArchivingCurrentAgent={isArchivingCurrentAgent}
+        isWorkspaceArchiveSettling={isWorkspaceArchiveSettling}
+        showArchivedWorkspaceCallout={showArchivedWorkspaceCallout}
         isWorkspaceRestoring={isWorkspaceRestoring}
         archivedAt={agentState.archivedAt}
         cwd={cwd}
         isSubmitLoading={false}
         agentInputDraft={agentInputDraft}
         editingSession={composerEditingSession}
+        onBeforeSwap={prepareStreamForFooterSwap}
         onAttentionInputFocus={onAttentionInputFocus}
         onAttentionPromptSend={onAttentionPromptSend}
         onComposerHeightChange={handleComposerHeightChange}
@@ -1621,12 +1702,15 @@ const AgentComposerSection = memo(function AgentComposerSection({
   workspaceId,
   isPaneFocused,
   isArchivingCurrentAgent,
+  isWorkspaceArchiveSettling,
+  showArchivedWorkspaceCallout,
   isWorkspaceRestoring,
   archivedAt,
   cwd,
   isSubmitLoading,
   agentInputDraft,
   editingSession,
+  onBeforeSwap,
   onAttentionInputFocus,
   onAttentionPromptSend,
   onComposerHeightChange,
@@ -1637,55 +1721,93 @@ const AgentComposerSection = memo(function AgentComposerSection({
   workspaceId: string;
   isPaneFocused: boolean;
   isArchivingCurrentAgent: boolean;
+  isWorkspaceArchiveSettling: boolean;
+  showArchivedWorkspaceCallout: boolean;
   isWorkspaceRestoring: boolean;
   archivedAt: Date | null;
   cwd: string;
   isSubmitLoading: boolean;
   agentInputDraft: AgentInputDraft;
   editingSession: ComposerEditingSession;
+  onBeforeSwap: () => void;
   onAttentionInputFocus: () => void;
   onAttentionPromptSend: () => void;
   onComposerHeightChange: (height: number) => void;
   onMessageSent: () => void;
 }) {
-  // The workspace screen only mounts panes for listed workspaces, except the archived workspace
-  // view, so an unlisted workspace here is an archived one.
-  const hasHydratedWorkspaces = useHasHydratedWorkspaces(serverId);
-  const workspaceExists = useWorkspaceExists(serverId, workspaceId || null);
+  const targetMode = resolveAgentFooterMode({
+    agentId,
+    isWorkspaceArchiveSettling,
+    showArchivedWorkspaceCallout,
+    archivedAt,
+    isArchivingCurrentAgent,
+  });
+  const renderSlot = useCallback(
+    (mode: AgentFooterMode) => {
+      if (!agentId || mode === "none") {
+        return null;
+      }
+      if (mode === "archived-workspace") {
+        return (
+          <ArchivedWorkspaceCallout
+            serverId={serverId}
+            workspaceId={workspaceId}
+            agentId={agentId}
+          />
+        );
+      }
+      if (mode === "archived-agent") {
+        return (
+          <ArchivedAgentCallout
+            serverId={serverId}
+            agentId={agentId}
+            isWorkspaceRestoring={isWorkspaceRestoring}
+          />
+        );
+      }
+      return (
+        <ActiveAgentComposer
+          agentId={agentId}
+          serverId={serverId}
+          isPaneFocused={isPaneFocused}
+          cwd={cwd}
+          isSubmitLoading={isSubmitLoading}
+          agentInputDraft={agentInputDraft}
+          editingSession={editingSession}
+          onAttentionInputFocus={onAttentionInputFocus}
+          onAttentionPromptSend={onAttentionPromptSend}
+          onComposerHeightChange={onComposerHeightChange}
+          onMessageSent={onMessageSent}
+        />
+      );
+    },
+    [
+      agentId,
+      agentInputDraft,
+      cwd,
+      editingSession,
+      isPaneFocused,
+      isSubmitLoading,
+      isWorkspaceRestoring,
+      onAttentionInputFocus,
+      onAttentionPromptSend,
+      onComposerHeightChange,
+      onMessageSent,
+      serverId,
+      workspaceId,
+    ],
+  );
+
   if (!agentId) {
-    return null;
-  }
-  if (workspaceId && hasHydratedWorkspaces && !workspaceExists) {
-    return (
-      <ArchivedWorkspaceCallout serverId={serverId} workspaceId={workspaceId} agentId={agentId} />
-    );
-  }
-  if (archivedAt) {
-    return (
-      <ArchivedAgentCallout
-        serverId={serverId}
-        agentId={agentId}
-        isWorkspaceRestoring={isWorkspaceRestoring}
-      />
-    );
-  }
-  if (isArchivingCurrentAgent) {
     return null;
   }
 
   return (
-    <ActiveAgentComposer
-      agentId={agentId}
-      serverId={serverId}
-      isPaneFocused={isPaneFocused}
-      cwd={cwd}
-      isSubmitLoading={isSubmitLoading}
-      agentInputDraft={agentInputDraft}
-      editingSession={editingSession}
-      onAttentionInputFocus={onAttentionInputFocus}
-      onAttentionPromptSend={onAttentionPromptSend}
-      onComposerHeightChange={onComposerHeightChange}
-      onMessageSent={onMessageSent}
+    <ComposerArchiveTransition
+      agentKey={`${serverId}:${agentId}`}
+      targetMode={targetMode}
+      onBeforeSwap={onBeforeSwap}
+      renderSlot={renderSlot}
     />
   );
 });

@@ -345,10 +345,14 @@ unarchive hook before interactive resume and history hydration.
 
 The timeline view prefers an explicit agent open intent (`?open=agent:<id>`, kept unconsumed until
 the workspace is listed). When an open workspace is archived out of band and has no pending open
-intent, the route still inspects recovery and falls back to the workspace's focused or open agent
-tab, then its latest archived agent. Only an archived workspace with no agent shows the plain
-recovery screen. While the sidebar's Archived drawer is collapsed, the selected archived workspace
-stays visible under the Archived header.
+intent, the route holds the live single-pane agent view mounted while the archive and recovery check
+settle, then hides workspace chrome, slides the composer down, and slides **Unarchive** or
+**Restore** up in its place without unmounting the timeline. The daemon includes an optional
+`archivedWorkspace` payload on `workspace_update` removals so clients move the sidebar row into
+Archived in the same commit instead of waiting for an archived-list refetch. Multi-pane or non-agent
+views fall back to the workspace's open agent tab, then its latest archived agent; only an archived
+workspace with no agent shows the plain recovery screen. While the sidebar's Archived drawer is
+collapsed, the selected archived workspace stays visible under the Archived header.
 
 Opening an agent is a navigation choice, independent of whether its details are cached. The
 layout retains that choice across reload while the panel fetches the agent from the daemon.

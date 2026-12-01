@@ -135,3 +135,38 @@ export function resolveArchivedViewAgentId(input: {
   }
   return input.focusedPaneAgentId ?? input.layoutAgentId ?? input.archivedWorkspaceAgentId ?? null;
 }
+
+export type WorkspaceArchivePresentation = "none" | "settling" | "archived";
+
+/**
+ * Keeps a live workspace mounted in place while an out-of-band archive runs and recovery
+ * inspection settles, then switches to an in-place archived presentation for a single-pane agent
+ * view so the timeline stays mounted without flashing.
+ */
+export function resolveWorkspaceArchivePresentation(input: {
+  hadLiveWorkspace: boolean;
+  hasActiveWorkspace: boolean;
+  isWorkspaceArchiving: boolean;
+  routeState: WorkspaceRouteState;
+  focusedPaneAgentId: string | null;
+  workspaceHasMultiplePanes: boolean;
+}): WorkspaceArchivePresentation {
+  if (!input.hadLiveWorkspace) {
+    return "none";
+  }
+  if (input.hasActiveWorkspace) {
+    return input.isWorkspaceArchiving ? "settling" : "none";
+  }
+  if (input.routeState.kind === "loading") {
+    return "settling";
+  }
+  if (
+    input.routeState.kind === "archived" &&
+    input.routeState.recovery.phase !== "restoring" &&
+    input.focusedPaneAgentId !== null &&
+    !input.workspaceHasMultiplePanes
+  ) {
+    return "archived";
+  }
+  return "none";
+}

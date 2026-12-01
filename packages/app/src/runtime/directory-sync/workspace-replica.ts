@@ -17,6 +17,8 @@ import {
   shouldSuppressWorkspaceRemovalForLocalUndo,
 } from "@/contexts/session-workspace-upserts";
 import { resolveWorkspaceMapKeyByIdentity } from "@/utils/workspace-identity";
+import { queryClient } from "@/data/query-client";
+import { upsertArchivedWorkspacePayloadInCaches } from "@/workspace/archived-workspaces";
 import type { DirectoryReplicaMutation } from "@/runtime/replica-cache";
 
 export type WorkspaceDirectoryDelta =
@@ -188,6 +190,19 @@ export class WorkspaceDirectoryReplica {
       shouldSuppressWorkspaceRemovalForLocalUndo({ serverId: this.serverId, workspaceId: delta.id })
     ) {
       return [];
+    }
+    if (delta.archivedWorkspace) {
+      upsertArchivedWorkspacePayloadInCaches(queryClient, this.serverId, delta.archivedWorkspace);
+      const archivedAt = new Date(delta.archivedWorkspace.archivedAt);
+      useSessionStore.getState().setAgentDetails(this.serverId, (current) => {
+        let next: typeof current | null = null;
+        for (const [agentId, agent] of current) {
+          if (agent.workspaceId !== delta.id || agent.archivedAt !== null) continue;
+          next ??= new Map(current);
+          next.set(agentId, { ...agent, archivedAt });
+        }
+        return next ?? current;
+      });
     }
     this.deleteWorkspace(delta.id);
     const mutations: DirectoryReplicaMutation[] = [

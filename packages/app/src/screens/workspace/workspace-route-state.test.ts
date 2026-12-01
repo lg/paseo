@@ -3,6 +3,7 @@ import type { WorkspaceDescriptor } from "@/stores/session-store";
 import type { WorkspaceRecoveryModel } from "@/workspace-recovery/model";
 import {
   resolveArchivedViewAgentId,
+  resolveWorkspaceArchivePresentation,
   resolveWorkspaceRouteState,
   shouldInspectWorkspaceRecovery,
   type WorkspaceRouteState,
@@ -324,6 +325,128 @@ describe("resolveArchivedViewAgentId", () => {
         archivedWorkspaceAgentId: null,
       }),
     ).toBeNull();
+  });
+});
+
+describe("resolveWorkspaceArchivePresentation", () => {
+  const archivedState: WorkspaceRouteState = {
+    kind: "archived",
+    hostName: "Laptop",
+    recovery: recoverable,
+  };
+
+  it("returns none when the route never displayed a live workspace", () => {
+    expect(
+      resolveWorkspaceArchivePresentation({
+        hadLiveWorkspace: false,
+        hasActiveWorkspace: false,
+        isWorkspaceArchiving: false,
+        routeState: archivedState,
+        focusedPaneAgentId: "agent-1",
+        workspaceHasMultiplePanes: false,
+      }),
+    ).toBe("none");
+  });
+
+  it("holds settling while an active workspace is archiving or waiting on recovery inspection", () => {
+    expect(
+      resolveWorkspaceArchivePresentation({
+        hadLiveWorkspace: true,
+        hasActiveWorkspace: true,
+        isWorkspaceArchiving: true,
+        routeState: { kind: "ready" },
+        focusedPaneAgentId: "agent-1",
+        workspaceHasMultiplePanes: false,
+      }),
+    ).toBe("settling");
+
+    expect(
+      resolveWorkspaceArchivePresentation({
+        hadLiveWorkspace: true,
+        hasActiveWorkspace: false,
+        isWorkspaceArchiving: false,
+        routeState: { kind: "loading", hostName: "Laptop" },
+        focusedPaneAgentId: "agent-1",
+        workspaceHasMultiplePanes: false,
+      }),
+    ).toBe("settling");
+  });
+
+  it("switches to archived in place for a single-pane focused agent once recovery resolves", () => {
+    expect(
+      resolveWorkspaceArchivePresentation({
+        hadLiveWorkspace: true,
+        hasActiveWorkspace: false,
+        isWorkspaceArchiving: false,
+        routeState: archivedState,
+        focusedPaneAgentId: "agent-1",
+        workspaceHasMultiplePanes: false,
+      }),
+    ).toBe("archived");
+  });
+
+  it("falls back to none for restoring, multi-pane, non-agent, active, or error states", () => {
+    expect(
+      resolveWorkspaceArchivePresentation({
+        hadLiveWorkspace: true,
+        hasActiveWorkspace: true,
+        isWorkspaceArchiving: false,
+        routeState: { kind: "ready" },
+        focusedPaneAgentId: "agent-1",
+        workspaceHasMultiplePanes: false,
+      }),
+    ).toBe("none");
+
+    expect(
+      resolveWorkspaceArchivePresentation({
+        hadLiveWorkspace: true,
+        hasActiveWorkspace: false,
+        isWorkspaceArchiving: false,
+        routeState: {
+          ...archivedState,
+          recovery: { ...recoverable, phase: "restoring" },
+        },
+        focusedPaneAgentId: "agent-1",
+        workspaceHasMultiplePanes: false,
+      }),
+    ).toBe("none");
+
+    expect(
+      resolveWorkspaceArchivePresentation({
+        hadLiveWorkspace: true,
+        hasActiveWorkspace: false,
+        isWorkspaceArchiving: false,
+        routeState: archivedState,
+        focusedPaneAgentId: null,
+        workspaceHasMultiplePanes: false,
+      }),
+    ).toBe("none");
+
+    expect(
+      resolveWorkspaceArchivePresentation({
+        hadLiveWorkspace: true,
+        hasActiveWorkspace: false,
+        isWorkspaceArchiving: false,
+        routeState: archivedState,
+        focusedPaneAgentId: "agent-1",
+        workspaceHasMultiplePanes: true,
+      }),
+    ).toBe("none");
+
+    expect(
+      resolveWorkspaceArchivePresentation({
+        hadLiveWorkspace: true,
+        hasActiveWorkspace: false,
+        isWorkspaceArchiving: false,
+        routeState: {
+          kind: "recoveryUnavailable",
+          hostName: "Laptop",
+          message: "Missing directory",
+        },
+        focusedPaneAgentId: "agent-1",
+        workspaceHasMultiplePanes: false,
+      }),
+    ).toBe("none");
   });
 });
 

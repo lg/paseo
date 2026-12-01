@@ -4925,6 +4925,11 @@ export const WorkspaceUpdateMessageSchema = z.object({
       // it; old clients ignore it and surface the project on their next
       // workspace fetch instead.
       emptyProject: WorkspaceProjectDescriptorPayloadSchema.optional(),
+      // When archiving removes this workspace from the active list, the daemon
+      // carries its archived row payload so clients move it into Archived in
+      // the same commit without waiting for an archived-list refetch. Old
+      // clients ignore it; old daemons omit it.
+      archivedWorkspace: ArchivedWorkspacePayloadSchema.optional(),
       // Project removal is represented on the existing workspace update channel
       // so old clients can still parse the message and ignore the extra field.
       removedProjectId: z.string().optional(),

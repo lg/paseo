@@ -190,6 +190,18 @@ export function ArchivedWorkspaceCallout({
     }
   }, [agentId, client, isConnected, serverId, workspaceId]);
 
+  if (isRestoring) {
+    return (
+      <CalloutFrame
+        actionLabel={t("workspace.route.recovery.restoringAction")}
+        onAction={handleRestore}
+        actionDisabled={true}
+        actionTestID="workspace-recovery-action"
+        error={restoreError}
+        errorTestID="workspace-recovery-error"
+      />
+    );
+  }
   if (state.kind === "unavailable") {
     return <CalloutFrame text={state.recovery.message} />;
   }
@@ -208,9 +220,9 @@ export function ArchivedWorkspaceCallout({
   const copy = describeWorkspaceRecovery(state.recovery, t);
   return (
     <CalloutFrame
-      actionLabel={isRestoring ? t("workspace.route.recovery.restoringAction") : copy.actionLabel}
+      actionLabel={copy.actionLabel}
       onAction={handleRestore}
-      actionDisabled={!isConnected || isRestoring}
+      actionDisabled={!isConnected}
       actionTestID="workspace-recovery-action"
       error={restoreError}
       errorTestID="workspace-recovery-error"

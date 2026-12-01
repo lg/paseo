@@ -92,7 +92,8 @@ export function TurnCostLabel({ serverId, agentId }: { serverId: string; agentId
   const { t } = useTranslation();
   const { turnCostUsd, sessionCostUsd, model, isFastModeOn } = useSessionStore(
     useShallow((state) => {
-      const agent = state.sessions[serverId]?.agents?.get(agentId);
+      const session = state.sessions[serverId];
+      const agent = session?.agents?.get(agentId) ?? session?.agentDetails?.get(agentId);
       return {
         turnCostUsd: agent?.lastUsage?.turnCostUsd ?? 0,
         sessionCostUsd: agent?.lastUsage?.sessionCostUsd ?? 0,

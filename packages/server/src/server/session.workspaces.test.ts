@@ -4040,6 +4040,76 @@ test("archiving the last workspace emits a remove carrying the now-empty project
   });
 });
 
+test("workspace_update remove includes archivedWorkspace when archiving a workspace with an agent", async () => {
+  const emitted: SessionOutboundMessage[] = [];
+  const session = createSessionForWorkspaceTests({
+    onMessage: (message) => emitted.push(message),
+  });
+
+  const project = createPersistedProjectRecord({
+    projectId: "proj-archived-payload",
+    rootPath: REPO_CWD,
+    kind: "git",
+    displayName: "repo",
+    createdAt: "2026-03-01T12:00:00.000Z",
+    updatedAt: "2026-03-01T12:00:00.000Z",
+  });
+  const archivedWorkspace = createPersistedWorkspaceRecord({
+    workspaceId: "ws-archived-payload",
+    projectId: project.projectId,
+    cwd: REPO_CWD,
+    kind: "local_checkout",
+    displayName: "repo",
+    createdAt: "2026-03-01T12:00:00.000Z",
+    updatedAt: "2026-03-01T12:00:00.000Z",
+    archivedAt: null,
+  });
+
+  session.projectRegistry.list = async () => [project];
+  session.projectRegistry.get = async (projectId: string) =>
+    projectId === project.projectId ? project : null;
+  session.workspaceRegistry.listAll = session.workspaceRegistry.listActive = async () => [
+    archivedWorkspace,
+  ];
+  session.workspaceRegistry.get = async (workspaceId: string) =>
+    workspaceId === archivedWorkspace.workspaceId ? archivedWorkspace : null;
+  session.agentStorage.listAll = async () => [
+    {
+      id: "agent-latest",
+      workspaceId: archivedWorkspace.workspaceId,
+      updatedAt: "2026-03-02T11:59:00.000Z",
+      internal: false,
+    },
+  ];
+
+  await session.handleMessage({
+    type: "fetch_workspaces_request",
+    requestId: "sub-1",
+    subscribe: { subscriptionId: "sub-1" },
+  });
+  archivedWorkspace.archivedAt = "2026-03-02T12:00:00.000Z";
+  session.buildWorkspaceDescriptorMap = async () => new Map();
+
+  await session.emitWorkspaceUpdatesForWorkspaceIds([archivedWorkspace.workspaceId]);
+
+  const removeUpdate = filterByType(emitted, "workspace_update").find(
+    (message) => message.payload.kind === "remove",
+  );
+  expect(removeUpdate?.payload).toMatchObject({
+    kind: "remove",
+    id: archivedWorkspace.workspaceId,
+    archivedWorkspace: {
+      workspaceId: archivedWorkspace.workspaceId,
+      archivedAt: "2026-03-02T12:00:00.000Z",
+      agentId: "agent-latest",
+      placement: {
+        projectKey: project.projectId,
+        projectName: "repo",
+      },
+    },
+  });
+});
+
 test("project.remove.request archives active workspaces and removes the project record", async () => {
   const emitted: SessionOutboundMessage[] = [];
   const session = createSessionForWorkspaceTests({
