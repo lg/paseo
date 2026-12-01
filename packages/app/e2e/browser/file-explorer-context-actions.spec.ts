@@ -523,6 +523,11 @@ test("keeps the app open and shows the error when the host rejects a download", 
   expect(page.url()).toBe(workspaceUrl);
 });
 
+const TINY_VP9_MP4 = Buffer.from(
+  "AAAAHGZ0eXBpc29tAAACAGlzb21pc28ybXA0MQAAAx5tb292AAAAbG12aGQAAAAAAAAAAAAAAAAAAAPoAAABLAABAAABAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAACSXRyYWsAAABcdGtoZAAAAAMAAAAAAAAAAAAAAAEAAAAAAAABLAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAEAAAABAAAAAAACRlZHRzAAAAHGVsc3QAAAAAAAAAAQAAASwAAAAAAAEAAAAAAcFtZGlhAAAAIG1kaGQAAAAAAAAAAAAAAAAAACgAAAAMAFXEAAAAAAAtaGRscgAAAAAAAAAAdmlkZQAAAAAAAAAAAAAAAFZpZGVvSGFuZGxlcgAAAAFsbWluZgAAABR2bWhkAAAAAQAAAAAAAAAAAAAAJGRpbmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAABLHN0YmwAAACoc3RzZAAAAAAAAAABAAAAmHZwMDkAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAEAAQAEgAAABIAAAAAAAAAAEXTGF2YzYzLjEuMTAyIGxpYnZweC12cDkAAAAAAAAAAAAY//8AAAAUdnBjQwEAAAAACoICAgIAAAAAAApmaWVsAQAAAAAQcGFzcAAAAAEAAAABAAAAFGJ0cnQAAAAAAAAHMAAAAAAAAAAYc3R0cwAAAAAAAAABAAAAAwAABAAAAAAUc3RzcwAAAAAAAAABAAAAAQAAABxzdHNjAAAAAAAAAAEAAAABAAAAAwAAAAEAAAAgc3RzegAAAAAAAAAAAAAAAwAAACcAAAAPAAAADwAAABRzdGNvAAAAAAAAAAEAAANKAAAAYXVkdGEAAABZbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAsaWxzdAAAACSpdG9vAAAAHGRhdGEAAAABAAAAAExhdmY2My4xLjEwMgAAAAhmcmVlAAAATW1kYXSCSYNCAADwAPYAOCQcGEoAADBgAAAQv//8ELH/////Iqz///5/wACGAECSnABQAAADIAAAQkCGAECSnABO4AADIAAAQkA=",
+  "base64",
+);
+
 test("downloads an unsupported binary from its preview with original filename and bytes", async ({
   page,
 }, testInfo) => {
@@ -539,4 +544,43 @@ test("downloads an unsupported binary from its preview with original filename an
   await downloaded.saveAs(savedFile);
   expect(await downloaded.failure()).toBeNull();
   expect(await readFile(savedFile)).toEqual(source);
+});
+
+test("previews an mp4 file inline in the tab viewer and falls back to download on playback error", async ({
+  page,
+}, testInfo) => {
+  const playableName = "demo.mp4";
+  const brokenName = "broken.mp4";
+  const brokenBytes = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0xff]);
+  await writeFile(path.join(workspace.workspaceDirectory, playableName), TINY_VP9_MP4);
+  await writeFile(path.join(workspace.workspaceDirectory, brokenName), brokenBytes);
+  await gotoWorkspace(page, workspace.workspaceId);
+  await openFileExplorer(page);
+
+  await openFileFromExplorer(page, playableName);
+  const video = page.getByTestId("video-file-preview");
+  await expect(video).toBeVisible({ timeout: 30_000 });
+  await expect(video).toHaveAttribute("src", /^blob:/);
+  await expect
+    .poll(() =>
+      video.evaluate((element) => {
+        const media = element as HTMLVideoElement;
+        return { readyState: media.readyState, width: media.videoWidth, height: media.videoHeight };
+      }),
+    )
+    .toMatchObject({ width: 16, height: 16 });
+  await expect(page.getByText("Binary preview unavailable", { exact: true })).toHaveCount(0);
+
+  await openFileFromExplorer(page, brokenName);
+  await expect(page.getByText("Video preview unavailable", { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  const downloaded = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download", exact: true }).click();
+  const download = await downloaded;
+  expect(download.suggestedFilename()).toBe(brokenName);
+  const savedFile = testInfo.outputPath(brokenName);
+  await download.saveAs(savedFile);
+  expect(await download.failure()).toBeNull();
+  expect(await readFile(savedFile)).toEqual(brokenBytes);
 });

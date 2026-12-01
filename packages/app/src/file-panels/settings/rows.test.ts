@@ -7,6 +7,7 @@ type HostedCandidate = FilePanelCandidate & { serverId?: string };
 
 const builtinMarkdown: HostedCandidate = filePanelCatalog([])[0];
 const builtinImage: HostedCandidate = filePanelCatalog([])[2];
+const builtinVideo: HostedCandidate = filePanelCatalog([])[3];
 const source: HostedCandidate = sourceFilePanel;
 
 /** What Settings reads: the built-ins and every host's plugin panels, in catalog order. */
@@ -71,6 +72,17 @@ describe("buildFilePanelSettingsRows", () => {
     };
     expect(rows(catalog(viewer))).toEqual([
       { selectorKey: "ext:png", candidates: [builtinImage, viewer], associatedPanelId: null },
+    ]);
+  });
+
+  it("does not offer Source on a key the built-in video panel claims", () => {
+    const viewer: HostedCandidate = {
+      id: "plugin:viewer/mp4",
+      builtin: false,
+      files: { extensions: ["mp4"] },
+    };
+    expect(rows(catalog(viewer))).toEqual([
+      { selectorKey: "ext:mp4", candidates: [builtinVideo, viewer], associatedPanelId: null },
     ]);
   });
 

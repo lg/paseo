@@ -5,8 +5,20 @@ import {
   releaseAttachmentPreviewUrl,
   resolveAttachmentPreviewUrl,
 } from "@/attachments/service";
-import { createPreviewAttachmentId, getFileNameFromPath } from "@/attachments/utils";
+import {
+  createPreviewAttachmentId,
+  getFileExtensionFromName,
+  getFileNameFromPath,
+} from "@/attachments/utils";
 import type { FileKind, FileObservation, FileSession } from "./handle";
+
+const VIDEO_MIME_TYPES: Record<string, string> = {
+  ".mp4": "video/mp4",
+  ".m4v": "video/mp4",
+  ".webm": "video/webm",
+  ".mov": "video/quicktime",
+  ".ogv": "video/ogg",
+};
 
 export interface DaemonFileFeatures {
   // COMPAT(workspaceFileEditing): added in v0.2.0, remove after 2027-01-18 once daemon floor >= v0.2.0.
@@ -73,16 +85,18 @@ export function createDaemonFileSession(
       });
     },
     async createUrl({ target, bytes, mimeType }) {
+      const fileName = getFileNameFromPath(target.path);
+      const resolvedMimeType = normalizePreviewMimeType(fileName, mimeType);
       const attachment = await persistAttachmentFromBytes({
         id: createPreviewAttachmentId({
-          mimeType,
+          mimeType: resolvedMimeType,
           path: `${target.cwd}/${target.path}`,
           contentLength: bytes.byteLength,
           contentKey: String(Date.now()),
         }),
         bytes,
-        mimeType,
-        fileName: getFileNameFromPath(target.path),
+        mimeType: resolvedMimeType,
+        fileName,
       });
       const url = await resolveAttachmentPreviewUrl(attachment);
       return {
@@ -104,6 +118,12 @@ function statFromRead(file: FileReadResult): Extract<FileObservation, { status: 
     kind: file.kind,
     mimeType: file.mime,
   };
+}
+
+function normalizePreviewMimeType(fileName: string | null, mimeType: string): string {
+  if (mimeType && mimeType !== "application/octet-stream") return mimeType;
+  const extension = getFileExtensionFromName(fileName).toLowerCase();
+  return VIDEO_MIME_TYPES[extension] ?? mimeType;
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
