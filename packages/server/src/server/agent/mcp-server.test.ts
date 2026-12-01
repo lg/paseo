@@ -997,16 +997,7 @@ describe("bundled Paseo skill", () => {
     }
   });
 
-  it.each([
-    [
-      "create_agent",
-      "Hide the agent from the UI. Inherits your visibility when omitted. Omit unless the user asks for a specific value.",
-    ],
-    [
-      "create_workspace",
-      "Hide the workspace from the UI. Inherits your visibility when omitted. Omit unless the user asks for a specific value.",
-    ],
-  ])("describes %s background without suggesting when to set it", async (name, description) => {
+  it("describes create_agent background without suggesting when to set it", async () => {
     const server = await createAgentMcpServer({
       agentManager: new BoundaryAgentManagerFake() as AgentManager,
       agentStorage: new BoundaryAgentStorageFake() as AgentStorage,
@@ -1018,8 +1009,34 @@ describe("bundled Paseo skill", () => {
 
     try {
       const { tools } = await client.listTools();
-      const tool = tools.find((entry) => entry.name === name)!;
-      expect(tool.inputSchema.properties!.background).toMatchObject({ description });
+      const tool = tools.find((entry) => entry.name === "create_agent")!;
+      expect(tool.inputSchema.properties!.background).toMatchObject({
+        description:
+          "Hide the agent from the UI. Inherits your visibility when omitted. Omit unless the user asks for a specific value.",
+      });
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
+  it("describes create_workspace background for agentless scratch workspaces", async () => {
+    const server = await createAgentMcpServer({
+      agentManager: new BoundaryAgentManagerFake() as AgentManager,
+      agentStorage: new BoundaryAgentStorageFake() as AgentStorage,
+      providerSnapshotManager:
+        new BoundaryProviderSnapshotManagerFake() as unknown as ProviderSnapshotManager,
+      logger: createTestLogger(),
+    });
+    const client = await connectInMemoryMcpClient(server);
+
+    try {
+      const { tools } = await client.listTools();
+      const tool = tools.find((entry) => entry.name === "create_workspace")!;
+      expect(tool.inputSchema.properties!.background).toMatchObject({
+        description:
+          "Hide the workspace from the UI. Inherits your visibility when omitted. Pass true when creating a workspace you will not spawn an agent in (for example a scratch worktree you edit directly or over SSH), and archive it with archive_workspace when done. Otherwise omit unless the user asks for a specific value.",
+      });
     } finally {
       await client.close();
       await server.close();

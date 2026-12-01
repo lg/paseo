@@ -1735,6 +1735,49 @@ test(
       type: "claude",
       workspaceId: remoteProjectWorkspace.workspaceId,
     });
+    const remoteScratchWorkspace = await call("create_workspace", {
+      serverId,
+      isolation: "local",
+      path: String(remoteProject.path),
+      projectId: String(remoteProject.projectId),
+      title: "Remote scratch workspace",
+      background: true,
+    });
+    expect(remoteScratchWorkspace).toMatchObject({
+      serverId,
+      background: true,
+    });
+    expect(
+      (
+        (await call("list_workspaces", { serverId })).workspaces as Array<{
+          workspaceId: string;
+        }>
+      ).map((entry) => entry.workspaceId),
+    ).not.toContain(remoteScratchWorkspace.workspaceId);
+    expect(
+      (
+        (await call("list_workspaces", { serverId, includeBackground: true })).workspaces as Array<{
+          workspaceId: string;
+        }>
+      ).map((entry) => entry.workspaceId),
+    ).toContain(remoteScratchWorkspace.workspaceId);
+    expect(
+      await call("archive_workspace", {
+        serverId,
+        workspaceId: remoteScratchWorkspace.workspaceId,
+      }),
+    ).toMatchObject({
+      serverId,
+      workspaceId: remoteScratchWorkspace.workspaceId,
+      archivedAt: expect.any(String),
+    });
+    expect(
+      (
+        (await call("list_workspaces", { serverId, includeBackground: true })).workspaces as Array<{
+          workspaceId: string;
+        }>
+      ).map((entry) => entry.workspaceId),
+    ).not.toContain(remoteScratchWorkspace.workspaceId);
     expect(JSON.stringify(await aClient.fetchAgentTimeline(String(remote.agentId)))).not.toContain(
       "REMOTE_FOLLOWUP_MARKER",
     );
