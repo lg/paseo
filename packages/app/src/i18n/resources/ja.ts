@@ -2709,6 +2709,12 @@ export const ja: TranslationResources = {
       theme: {
         title: "テーマ",
         accessibilityLabel: "テーマ: {{value}}",
+        mode: {
+          title: "モード",
+          hint: "システムの外観に従うか、ライトまたはダークに固定します",
+        },
+        lightTheme: "ライトテーマ",
+        darkTheme: "ダークテーマ",
         options: {
           light: "ライト",
           dark: "ダーク",

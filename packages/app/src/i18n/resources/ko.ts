@@ -2698,6 +2698,12 @@ export const ko: TranslationResources = {
       theme: {
         title: "테마",
         accessibilityLabel: "테마: {{value}}",
+        mode: {
+          title: "모드",
+          hint: "시스템 외관을 따르거나 라이트 또는 다크로 고정합니다",
+        },
+        lightTheme: "라이트 테마",
+        darkTheme: "다크 테마",
         options: {
           light: "라이트",
           dark: "다크",

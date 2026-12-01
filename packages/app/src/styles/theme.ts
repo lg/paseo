@@ -787,109 +787,94 @@ export const lightTheme = buildLightTheme(lightSemanticColors);
 // Keep compatibility with existing code
 export const theme = darkTheme;
 
-export const THEME_OPTIONS = [
+export const LIGHT_THEME_OPTIONS = [
   {
     name: "light",
     group: "primary",
-    unistylesName: "light",
     theme: lightTheme,
     swatch: "#ffffff",
   },
+] as const;
+
+export const DARK_THEME_OPTIONS = [
   {
     name: "dark",
     group: "primary",
-    unistylesName: "dark",
     theme: darkTheme,
     swatch: "#2D8B62",
   },
-  { name: "auto", group: "primary" },
   {
     name: "zinc",
     group: "variant",
-    unistylesName: "darkZinc",
     theme: darkZincTheme,
     swatch: "#808080",
   },
   {
     name: "midnight",
     group: "variant",
-    unistylesName: "darkMidnight",
     theme: darkMidnightTheme,
     swatch: "#4A6BA8",
   },
   {
     name: "claude",
     group: "variant",
-    unistylesName: "darkClaude",
     theme: darkClaudeTheme,
     swatch: "#D97757",
   },
   {
     name: "ghostty",
     group: "variant",
-    unistylesName: "darkGhostty",
     theme: darkGhosttyTheme,
     swatch: "#8caaee",
   },
   {
     name: "pureBlack",
     group: "variant",
-    unistylesName: "darkPureBlack",
     theme: darkPureBlackTheme,
     swatch: "#000000",
   },
 ] as const;
 
-export const PLUGIN_THEME_PREFERENCE = "plugin";
-export const PLUGIN_THEME_NAMES = {
-  light: "pluginLight",
-  dark: "pluginDark",
-} as const;
+export const THEME_MODES = ["auto", "light", "dark"] as const;
+export type ThemeMode = (typeof THEME_MODES)[number];
+export const DEFAULT_THEME_MODE: ThemeMode = "auto";
+export const DEFAULT_LIGHT_THEME_ID = "light" as const;
+export const DEFAULT_DARK_THEME_ID = "dark" as const;
 
-export type ThemePreference =
-  | (typeof THEME_OPTIONS)[number]["name"]
-  | typeof PLUGIN_THEME_PREFERENCE;
-export type ThemeName = Exclude<ThemePreference, "auto" | typeof PLUGIN_THEME_PREFERENCE>;
-type ConcreteThemeOption = Exclude<(typeof THEME_OPTIONS)[number], { name: "auto" }>;
-export type Theme = ConcreteThemeOption["theme"];
+export const THEME_OPTIONS = [
+  LIGHT_THEME_OPTIONS[0],
+  DARK_THEME_OPTIONS[0],
+  { name: "auto", group: "primary" },
+  ...DARK_THEME_OPTIONS.slice(1),
+] as const;
 
-const CONCRETE_THEME_OPTIONS = THEME_OPTIONS.filter(
-  (option): option is ConcreteThemeOption => option.name !== "auto",
-);
-
-type ThemeToUnistyles = {
-  [Name in ThemeName]: Extract<ConcreteThemeOption, { name: Name }>["unistylesName"];
-};
-
-type ThemeSwatches = {
-  [Name in ThemeName]: Extract<ConcreteThemeOption, { name: Name }>["swatch"];
-};
-
-type RegisteredThemes = {
-  [Option in ConcreteThemeOption as Option["unistylesName"]]: Option["theme"];
-} & {
-  pluginLight: typeof lightTheme;
-  pluginDark: typeof darkTheme;
-};
-
-export const THEME_TO_UNISTYLES = Object.fromEntries(
-  CONCRETE_THEME_OPTIONS.map((option) => [option.name, option.unistylesName]),
-) as ThemeToUnistyles;
-
-export const THEME_SWATCHES = Object.fromEntries(
-  CONCRETE_THEME_OPTIONS.map((option) => [option.name, option.swatch]),
-) as ThemeSwatches;
+export type LightTheme = typeof lightTheme;
+export type DarkTheme = typeof darkTheme;
+export type Theme = LightTheme | DarkTheme;
+export type BuiltInLightThemeName = (typeof LIGHT_THEME_OPTIONS)[number]["name"];
+export type BuiltInDarkThemeName = (typeof DARK_THEME_OPTIONS)[number]["name"];
 
 export const REGISTERED_THEMES = {
-  ...Object.fromEntries(
-    CONCRETE_THEME_OPTIONS.map((option) => [option.unistylesName, option.theme]),
-  ),
-  [PLUGIN_THEME_NAMES.light]: lightTheme,
-  [PLUGIN_THEME_NAMES.dark]: darkTheme,
-} as RegisteredThemes;
+  light: lightTheme,
+  dark: darkTheme,
+};
 
-export function getNextThemePreference(current: ThemePreference): ThemePreference {
-  const currentIndex = THEME_OPTIONS.findIndex((option) => option.name === current);
-  const nextIndex = (currentIndex + 1) % THEME_OPTIONS.length;
-  return THEME_OPTIONS[nextIndex]?.name ?? THEME_OPTIONS[0].name;
+export function findBuiltInLightTheme(id: string): LightTheme | null {
+  const match = LIGHT_THEME_OPTIONS.find((option) => option.name === id);
+  return match ? match.theme : null;
+}
+
+export function findBuiltInDarkTheme(id: string): DarkTheme | null {
+  const match = DARK_THEME_OPTIONS.find((option) => option.name === id);
+  return match ? match.theme : null;
+}
+
+export function getNextThemeMode(current: ThemeMode, colorScheme?: "light" | "dark"): ThemeMode {
+  if (current === "auto") {
+    return colorScheme === "dark" ? "light" : "dark";
+  }
+  if (colorScheme === "dark") {
+    return current === "light" ? "dark" : "auto";
+  }
+  return current === "dark" ? "light" : "auto";
 }

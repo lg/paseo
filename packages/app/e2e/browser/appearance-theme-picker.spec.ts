@@ -4,20 +4,59 @@ import { seedWorkspace } from "../support/helpers/seed-client";
 import { getServerId } from "../support/helpers/server-id";
 import { openSettingsSection } from "../support/helpers/settings";
 
-test("shows Pure black in the appearance picker", async ({ page }, testInfo) => {
+test("shows mode and separate light and dark theme pickers", async ({ page }, testInfo) => {
   await page.goto("/settings");
   await expect(page.getByTestId("settings-sidebar")).toBeVisible();
   await openSettingsSection(page, "appearance");
 
-  await expect(page.getByRole("radio", { name: "System", exact: true })).toBeChecked();
-  await expect(
-    page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio").first(),
-  ).toHaveAccessibleName("System");
-  await expect(page.getByRole("radio", { name: "Pure black", exact: true })).toBeVisible();
+  const modeGroup = page.getByTestId("theme-mode-options");
+  await expect(modeGroup.getByRole("button", { name: "System", exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  const lightGroup = page.getByRole("radiogroup", { name: "Light theme" });
+  const darkGroup = page.getByRole("radiogroup", { name: "Dark theme" });
+  await expect(lightGroup.getByRole("radio", { name: "Light", exact: true })).toBeChecked();
+  await expect(darkGroup.getByRole("radio", { name: "Dark", exact: true })).toBeChecked();
+  await expect(darkGroup.getByRole("radio", { name: "Pure black", exact: true })).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath("appearance-theme-picker.png"),
     fullPage: true,
   });
+});
+
+test("uses the selected dark theme when System mode switches to dark", async ({ page }) => {
+  await page.goto("/settings");
+  await expect(page.getByTestId("settings-sidebar")).toBeVisible();
+  await openSettingsSection(page, "appearance");
+
+  const sectionTitle = page.getByText("Theme", { exact: true }).first();
+  const modeGroup = page.getByTestId("theme-mode-options");
+  const darkGroup = page.getByRole("radiogroup", { name: "Dark theme" });
+
+  // Light theme's foregroundMuted is #71717a; Midnight's is #9a9db0.
+  await expect(sectionTitle).toHaveCSS("color", "rgb(113, 113, 122)");
+
+  // Picking a dark theme while in System mode keeps System active and waits for dark mode.
+  await darkGroup.getByRole("radio", { name: "Midnight", exact: true }).click();
+  await expect(darkGroup.getByRole("radio", { name: "Midnight", exact: true })).toBeChecked();
+  await expect(modeGroup.getByRole("button", { name: "System", exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(sectionTitle).toHaveCSS("color", "rgb(113, 113, 122)");
+
+  // Switching OS appearance to dark activates the chosen Midnight theme.
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(sectionTitle).toHaveCSS("color", "rgb(154, 157, 176)");
+
+  // Locking to Light overrides OS dark mode; returning to System follows OS dark/light again.
+  await modeGroup.getByRole("button", { name: "Light", exact: true }).click();
+  await expect(sectionTitle).toHaveCSS("color", "rgb(113, 113, 122)");
+  await modeGroup.getByRole("button", { name: "System", exact: true }).click();
+  await expect(sectionTitle).toHaveCSS("color", "rgb(154, 157, 176)");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(sectionTitle).toHaveCSS("color", "rgb(113, 113, 122)");
 });
 
 test("keeps the selected workspace visible in Light", async ({ page }, testInfo) => {

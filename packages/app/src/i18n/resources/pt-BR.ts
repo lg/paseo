@@ -2730,6 +2730,12 @@ export const ptBR: TranslationResources = {
       theme: {
         title: "Tema",
         accessibilityLabel: "Tema: {{value}}",
+        mode: {
+          title: "Modo",
+          hint: "Seguir a aparência do sistema ou fixar em claro ou escuro",
+        },
+        lightTheme: "Tema claro",
+        darkTheme: "Tema escuro",
         options: {
           light: "Claro",
           dark: "Escuro",

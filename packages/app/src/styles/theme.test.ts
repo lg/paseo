@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  DARK_THEME_OPTIONS,
   darkPureBlackTheme,
   darkTheme,
   FONT_SIZE,
-  getNextThemePreference,
+  getNextThemeMode,
+  LIGHT_THEME_OPTIONS,
   lightTheme,
   THEME_OPTIONS,
 } from "./theme";
@@ -25,7 +27,16 @@ describe("Typography scale", () => {
 });
 
 describe("Theme catalog", () => {
-  it("owns the picker and shortcut order", () => {
+  it("groups built-in themes by appearance and cycles modes", () => {
+    expect(LIGHT_THEME_OPTIONS.map((option) => option.name)).toEqual(["light"]);
+    expect(DARK_THEME_OPTIONS.map((option) => option.name)).toEqual([
+      "dark",
+      "zinc",
+      "midnight",
+      "claude",
+      "ghostty",
+      "pureBlack",
+    ]);
     expect(THEME_OPTIONS.map((option) => option.name)).toEqual([
       "light",
       "dark",
@@ -36,8 +47,12 @@ describe("Theme catalog", () => {
       "ghostty",
       "pureBlack",
     ]);
-    expect(getNextThemePreference("dark")).toBe("auto");
-    expect(getNextThemePreference("pureBlack")).toBe("light");
+    expect(getNextThemeMode("auto", "light")).toBe("dark");
+    expect(getNextThemeMode("dark", "light")).toBe("light");
+    expect(getNextThemeMode("light", "light")).toBe("auto");
+    expect(getNextThemeMode("auto", "dark")).toBe("light");
+    expect(getNextThemeMode("light", "dark")).toBe("dark");
+    expect(getNextThemeMode("dark", "dark")).toBe("auto");
   });
 });
 

@@ -2735,6 +2735,12 @@ export const ru: TranslationResources = {
       theme: {
         title: "Тема",
         accessibilityLabel: "Тема: {{value}}",
+        mode: {
+          title: "Режим",
+          hint: "Следовать оформлению системы или выбрать светлый или тёмный режим",
+        },
+        lightTheme: "Светлая тема",
+        darkTheme: "Тёмная тема",
         options: {
           light: "Светлая",
           dark: "Тёмная",

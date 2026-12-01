@@ -2748,6 +2748,12 @@ export const es: TranslationResources = {
       theme: {
         title: "Tema",
         accessibilityLabel: "Tema:{{value}}",
+        mode: {
+          title: "Modo",
+          hint: "Seguir la apariencia del sistema o fijar claro u oscuro",
+        },
+        lightTheme: "Tema claro",
+        darkTheme: "Tema oscuro",
         options: {
           light: "Luz",
           dark: "Oscuro",

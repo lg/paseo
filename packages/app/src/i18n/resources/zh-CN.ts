@@ -2655,6 +2655,12 @@ export const zhCN: TranslationResources = {
       theme: {
         title: "主题",
         accessibilityLabel: "主题：{{value}}",
+        mode: {
+          title: "模式",
+          hint: "跟随系统外观，或固定为浅色或深色",
+        },
+        lightTheme: "浅色主题",
+        darkTheme: "深色主题",
         options: {
           light: "Light",
           dark: "Dark",

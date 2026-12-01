@@ -19,6 +19,7 @@ import {
   expectTailscaleSwitchDisabled,
   paseoToolsSwitch,
   pickTheme,
+  pickThemeMode,
   projectSuggestion,
   projectSuggestionRow,
   readFirstLaunch,
@@ -57,6 +58,7 @@ test("a new user is walked through setup once", async ({ page }, testInfo) => {
 
     await test.step("setup opens on Appearance and a theme applies at once", async () => {
       await expectSetupStep(page, "Welcome to Paseo");
+      await pickThemeMode(page, "Dark");
       await pickTheme(page, "Midnight");
       await expect(
         setupModal(page).getByText("Let's start by picking a look", { exact: true }),
@@ -211,8 +213,9 @@ test("changing the theme keeps the setup window in place on every step", async (
     }
 
     await goToSetupStep(page, "Appearance");
+    await pickThemeMode(page, "Dark");
     await pickTheme(page, "Midnight");
-    await pickTheme(page, "Light");
+    await pickThemeMode(page, "Light");
     expect(await setupWindow?.evaluate((node) => node.isConnected)).toBe(true);
   } finally {
     await host.close();

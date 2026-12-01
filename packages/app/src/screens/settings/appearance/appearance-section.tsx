@@ -411,9 +411,7 @@ export function AppearanceSection() {
   return (
     <View>
       <SettingsSection title={t("settings.appearance.theme.title")}>
-        <View style={[settingsStyles.card, styles.themeCard]}>
-          <ThemePicker />
-        </View>
+        <ThemePicker />
       </SettingsSection>
       <SettingsSection title={t("settings.appearance.fonts.title")}>
         <View style={settingsStyles.card}>
@@ -497,9 +495,6 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.spacing[4],
     borderTopWidth: theme.borderWidth[1],
     borderTopColor: theme.colors.border,
-  },
-  themeCard: {
-    padding: theme.spacing[3],
   },
   fontFamilyInput: {
     flexGrow: 1,

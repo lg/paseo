@@ -63,9 +63,14 @@ const MOCHA_MUTED_FOREGROUND = "rgb(166, 173, 200)";
 const LATTE_MUTED_FOREGROUND = "rgb(108, 111, 133)";
 const LATTE_RING = "rgb(156, 160, 176)";
 
-async function selectTheme(page: Page, name: string) {
+async function selectTheme(page: Page, name: string, mode: "Light" | "Dark" = "Dark") {
   await page.goto("/settings");
   await openSettingsSection(page, "appearance");
+  const modeButton = page
+    .getByTestId("theme-mode-options")
+    .getByRole("button", { name: mode, exact: true });
+  await modeButton.click();
+  await expect(modeButton).toHaveAttribute("aria-selected", "true");
   const theme = page.getByRole("radio", { name, exact: true });
   await expect(theme).toBeVisible({ timeout: 30_000 });
   await theme.click();
@@ -161,7 +166,10 @@ test("applies a contributed theme and falls back when its plugin is gone", async
     await openSettingsSection(page, "appearance");
 
     const sectionTitle = page.getByText("Theme", { exact: true }).first();
-    const mochaItem = page.getByRole("radio", { name: "Catppuccin Mocha", exact: true });
+    const lightGroup = page.getByRole("radiogroup", { name: "Light theme" });
+    const darkGroup = page.getByRole("radiogroup", { name: "Dark theme" });
+    const mochaItem = darkGroup.getByRole("radio", { name: "Catppuccin Mocha", exact: true });
+    const latteItem = lightGroup.getByRole("radio", { name: "Catppuccin Latte", exact: true });
     await expect(mochaItem).toBeVisible({ timeout: 30_000 });
     await page.screenshot({
       path: testInfo.outputPath("plugin-theme-picker.png"),
@@ -170,36 +178,42 @@ test("applies a contributed theme and falls back when its plugin is gone", async
     });
 
     await test.step("a contributed light theme uses the light palette", async () => {
-      const latteItem = page.getByRole("radio", { name: "Catppuccin Latte", exact: true });
       await latteItem.click();
       await expect(latteItem).toBeChecked();
       await expect(sectionTitle).toHaveCSS("color", LATTE_MUTED_FOREGROUND);
     });
 
     await test.step("keyboard focus draws the outline in the theme's ring color", async () => {
-      await page.getByRole("radio", { name: "Catppuccin Latte", exact: true }).click();
+      await latteItem.click();
       await page.mouse.move(0, 0);
       await page.keyboard.press("Tab");
       await expect(page.locator(":focus-visible").first()).toHaveCSS("outline-color", LATTE_RING);
     });
 
-    await mochaItem.click();
-    await expect(mochaItem).toBeChecked();
-    await expect(sectionTitle).toHaveCSS("color", MOCHA_MUTED_FOREGROUND);
-    await page.screenshot({
-      path: testInfo.outputPath("plugin-theme-applied.png"),
-      fullPage: true,
+    await test.step("selecting a dark plugin theme pairs with the light plugin theme in System mode", async () => {
+      await mochaItem.click();
+      await expect(mochaItem).toBeChecked();
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect(sectionTitle).toHaveCSS("color", MOCHA_MUTED_FOREGROUND);
+      await page.screenshot({
+        path: testInfo.outputPath("plugin-theme-applied.png"),
+        fullPage: true,
+      });
     });
 
-    await test.step("the selection survives a reload", async () => {
+    await test.step("both selections survive a reload", async () => {
       await page.reload();
+      await expect(latteItem).toBeChecked({ timeout: 30_000 });
       await expect(mochaItem).toBeChecked({ timeout: 30_000 });
       await expect(sectionTitle).toHaveCSS("color", MOCHA_MUTED_FOREGROUND);
     });
 
-    await test.step("removing the plugin falls back to the default theme", async () => {
+    await test.step("removing the plugin falls back to the built-in light and dark themes", async () => {
       await client.removePlugin(PLUGIN_ID);
-      await expect(page.getByRole("radio", { name: "System", exact: true })).toBeChecked({
+      await expect(lightGroup.getByRole("radio", { name: "Light", exact: true })).toBeChecked({
+        timeout: 30_000,
+      });
+      await expect(darkGroup.getByRole("radio", { name: "Dark", exact: true })).toBeChecked({
         timeout: 30_000,
       });
       await expect(sectionTitle).not.toHaveCSS("color", MOCHA_MUTED_FOREGROUND);

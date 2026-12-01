@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { darkHighlightColors, resolveSyntaxColors } from "@getpaseo/highlight";
-import { DEFAULT_UI_FONT_STACK, REGISTERED_THEMES, type Theme } from "@/styles/theme";
+import {
+  darkPureBlackTheme,
+  DEFAULT_UI_FONT_STACK,
+  lightTheme,
+  REGISTERED_THEMES,
+  type Theme,
+} from "@/styles/theme";
 import { applyAppearance, type AppearanceInput } from "./apply";
 
 // Override the global react-native-unistyles mock (vitest.setup.ts) so that
@@ -95,14 +101,34 @@ describe("applyAppearance", () => {
   });
 
   it("patches the active theme before inactive registry entries", () => {
-    runtime.themeName = "darkPureBlack";
+    runtime.themeName = "dark";
 
     applyAppearance(makeInput({ uiBaseFontSize: 15 }));
 
     expect(updateTheme.mock.calls.map((call) => call[0])).toEqual([
-      "darkPureBlack",
-      ...ALL_THEME_KEYS.filter((key) => key !== "darkPureBlack"),
+      "dark",
+      ...ALL_THEME_KEYS.filter((key) => key !== "dark"),
     ]);
+  });
+
+  it("replaces light and dark slot palettes when provided alongside appearance tokens", () => {
+    applyAppearance(
+      makeInput({
+        activeTheme: "dark",
+        lightTheme,
+        darkTheme: darkPureBlackTheme,
+        uiBaseFontSize: 16,
+      }),
+    );
+
+    expect(updateTheme.mock.calls.map((call) => call[0])).toEqual(["dark", "light"]);
+    const darkResult = runCapturedUpdater(0);
+    const lightResult = runCapturedUpdater(1);
+    expect(darkResult.colors.foreground).toBe(darkPureBlackTheme.colors.foreground);
+    expect((darkResult as unknown as Theme).colors.surface0).toBe("#000000");
+    expect(darkResult.fontSize.base).toBe(16);
+    expect((lightResult as unknown as Theme).colors.surface0).toBe("#ffffff");
+    expect(lightResult.fontSize.base).toBe(16);
   });
 
   it.each([

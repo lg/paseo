@@ -12,10 +12,13 @@ import type { SidebarNavPreference } from "@/sidebar-nav/model";
 import { isNative } from "@/constants/platform";
 import {
   DEFAULT_CONTENT_MAX_WIDTH,
+  DEFAULT_DARK_THEME_ID,
+  DEFAULT_LIGHT_THEME_ID,
+  DEFAULT_THEME_MODE,
   FONT_SIZE,
-  PLUGIN_THEME_PREFERENCE,
+  THEME_MODES,
   THEME_OPTIONS,
-  type ThemePreference,
+  type ThemeMode,
 } from "@/styles/theme";
 import { z } from "zod";
 import { APP_SETTINGS_KEY, LEGACY_SETTINGS_KEY } from "./keys";
@@ -33,12 +36,15 @@ export type PullRequestOpenLocation = "main" | "side" | "explorer";
 /** How much of an agent's work the chat shows between the user's message and the reply. */
 export type ChatDisplay = "full" | "collapseToolCalls" | "collapseTurns";
 
-const ThemePreferenceSchema = z.enum([
+const ThemeModeSchema = z.enum(THEME_MODES);
+const ThemeIdSchema = z.string().trim().min(1);
+// COMPAT(legacyTheme): accepts pre-split single-theme values for migration, remove after 2027-11-30.
+const LEGACY_PLUGIN_THEME_PREFERENCE = "plugin";
+const LegacyThemePreferenceSchema = z.enum([
   ...THEME_OPTIONS.map((option) => option.name),
-  PLUGIN_THEME_PREFERENCE,
+  LEGACY_PLUGIN_THEME_PREFERENCE,
 ]);
-/** Where the theme picker lands when the persisted preference cannot be honoured. */
-export const DEFAULT_THEME_PREFERENCE = "auto" satisfies ThemePreference;
+export { DEFAULT_DARK_THEME_ID, DEFAULT_LIGHT_THEME_ID, DEFAULT_THEME_MODE };
 export const DEFAULT_TERMINAL_SCROLLBACK_LINES = 10_000;
 export const MIN_TERMINAL_SCROLLBACK_LINES = 0;
 export const MAX_TERMINAL_SCROLLBACK_LINES = 1_000_000;
@@ -68,9 +74,13 @@ export type ContentWidthPreset = z.infer<typeof contentWidthPresetSchema>;
 type ContentWidth = ContentWidthPreset | number;
 
 export interface AppSettings {
-  theme: ThemePreference;
-  /** Which contributed theme `theme: "plugin"` selects. */
-  pluginThemeId: string | null;
+  themeMode: ThemeMode;
+  /** Built-in light theme name or plugin theme id (`<pluginId>/theme/<id>`). */
+  lightTheme: string;
+  /** Built-in dark theme name or plugin theme id (`<pluginId>/theme/<id>`). */
+  darkTheme: string;
+  /** COMPAT(legacyTheme): carries a pre-split `theme: "plugin"` id until plugins load. */
+  legacyPluginThemeId: string | null;
   language: AppLanguage;
   sendBehavior: SendBehavior;
   serviceUrlBehavior: ServiceUrlBehavior;
@@ -127,8 +137,10 @@ export interface Settings extends AppSettings {
 }
 
 export const DEFAULT_CLIENT_SETTINGS: AppSettings = {
-  theme: DEFAULT_THEME_PREFERENCE,
-  pluginThemeId: null,
+  themeMode: DEFAULT_THEME_MODE,
+  lightTheme: DEFAULT_LIGHT_THEME_ID,
+  darkTheme: DEFAULT_DARK_THEME_ID,
+  legacyPluginThemeId: null,
   language: "system",
   sendBehavior: "steer",
   serviceUrlBehavior: "ask",
@@ -185,10 +197,68 @@ const DEFAULT_STORED_APP_SETTINGS = {
   needsWrite: false,
 } satisfies StoredAppSettingsFallback;
 
+function resolveLegacyThemeSettings(input: {
+  themeMode: ThemeMode | undefined;
+  lightTheme: string | undefined;
+  darkTheme: string | undefined;
+  legacyPluginThemeId: string | null | undefined;
+  legacyTheme: z.infer<typeof LegacyThemePreferenceSchema> | undefined;
+  pluginThemeId: string | null | undefined;
+}): {
+  themeMode: ThemeMode;
+  lightTheme: string;
+  darkTheme: string;
+  legacyPluginThemeId: string | null;
+} {
+  if (input.themeMode !== undefined) {
+    return {
+      themeMode: input.themeMode,
+      lightTheme: input.lightTheme ?? DEFAULT_LIGHT_THEME_ID,
+      darkTheme: input.darkTheme ?? DEFAULT_DARK_THEME_ID,
+      legacyPluginThemeId: input.legacyPluginThemeId ?? null,
+    };
+  }
+  if (input.legacyTheme === "light") {
+    return {
+      themeMode: "light",
+      lightTheme: input.lightTheme ?? DEFAULT_LIGHT_THEME_ID,
+      darkTheme: input.darkTheme ?? DEFAULT_DARK_THEME_ID,
+      legacyPluginThemeId: null,
+    };
+  }
+  if (input.legacyTheme === LEGACY_PLUGIN_THEME_PREFERENCE) {
+    return {
+      themeMode: DEFAULT_THEME_MODE,
+      lightTheme: input.lightTheme ?? DEFAULT_LIGHT_THEME_ID,
+      darkTheme: input.darkTheme ?? DEFAULT_DARK_THEME_ID,
+      legacyPluginThemeId: input.pluginThemeId ?? null,
+    };
+  }
+  if (input.legacyTheme !== undefined && input.legacyTheme !== "auto") {
+    return {
+      themeMode: "dark",
+      lightTheme: input.lightTheme ?? DEFAULT_LIGHT_THEME_ID,
+      darkTheme: input.darkTheme ?? input.legacyTheme,
+      legacyPluginThemeId: null,
+    };
+  }
+  return {
+    themeMode: DEFAULT_THEME_MODE,
+    lightTheme: input.lightTheme ?? DEFAULT_LIGHT_THEME_ID,
+    darkTheme: input.darkTheme ?? DEFAULT_DARK_THEME_ID,
+    legacyPluginThemeId: input.legacyPluginThemeId ?? null,
+  };
+}
+
 const StoredAppSettingsSchema = z
   .looseObject({
-    theme: ThemePreferenceSchema.catch(DEFAULT_THEME_PREFERENCE),
-    pluginThemeId: z.string().nullable().catch(null),
+    themeMode: ThemeModeSchema.optional().catch(undefined),
+    lightTheme: ThemeIdSchema.optional().catch(undefined),
+    darkTheme: ThemeIdSchema.optional().catch(undefined),
+    legacyPluginThemeId: z.string().nullable().optional().catch(undefined),
+    // COMPAT(legacyTheme): replaced by themeMode + lightTheme + darkTheme, remove after 2027-11-30.
+    theme: LegacyThemePreferenceSchema.optional().catch(undefined),
+    pluginThemeId: z.string().nullable().optional().catch(undefined),
     language: z
       .enum(["system", "ar", "en", "es", "fr", "ja", "ko", "pt-BR", "ru", "zh-CN"])
       .catch("system"),
@@ -268,10 +338,20 @@ const StoredAppSettingsSchema = z
     manageBuiltInDaemon: z.boolean().optional().catch(undefined),
     releaseChannel: z.enum(["stable", "beta"]).optional().catch(undefined),
   })
-  .transform(({ contentMaxWidth, ...stored }) => {
+  .transform(({ contentMaxWidth, theme: legacyTheme, pluginThemeId, ...stored }) => {
     const { legacyPullRequestsInSidePane, ...openInSidePane } = stored.openInSidePane;
+    const resolvedTheme = resolveLegacyThemeSettings({
+      themeMode: stored.themeMode,
+      lightTheme: stored.lightTheme,
+      darkTheme: stored.darkTheme,
+      legacyPluginThemeId: stored.legacyPluginThemeId,
+      legacyTheme,
+      pluginThemeId,
+    });
     const needsWrite =
       contentMaxWidth !== undefined ||
+      legacyTheme !== undefined ||
+      pluginThemeId !== undefined ||
       (stored.uiBaseFontSize === undefined && stored.uiFontSize !== undefined) ||
       stored.contentFontSize === undefined;
     const uiBaseFontSize =
@@ -285,6 +365,7 @@ const StoredAppSettingsSchema = z
     const chatDisplay = stored.chatDisplay ?? (groupsToolCalls ? "collapseToolCalls" : "full");
     return {
       ...stored,
+      ...resolvedTheme,
       contentWidth: stored.contentWidth ?? contentMaxWidth ?? "default",
       openInSidePane,
       pullRequestOpenLocation:

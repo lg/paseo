@@ -3,91 +3,152 @@ import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { View, type PressableStateCallbackType } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { SettingsCard } from "@/components/settings";
 import { PressHighlight } from "@/components/ui/press-highlight";
-import { DEFAULT_THEME_PREFERENCE, useAppSettings, type AppSettings } from "@/hooks/use-settings";
+import { SegmentedControl, type SegmentedControlOption } from "@/components/ui/segmented-control";
 import type { PluginThemeOption } from "@/plugins/themes";
+import { settingsStyles } from "@/styles/settings";
 import {
-  THEME_OPTIONS,
-  PLUGIN_THEME_PREFERENCE,
-  darkTheme,
-  lightTheme,
+  DARK_THEME_OPTIONS,
+  LIGHT_THEME_OPTIONS,
+  type BuiltInDarkThemeName,
+  type BuiltInLightThemeName,
   type Theme,
+  type ThemeMode,
 } from "@/styles/theme";
-import { useContributedThemes } from "./provider";
-
-type BuiltInThemePreference = Exclude<AppSettings["theme"], typeof PLUGIN_THEME_PREFERENCE>;
-
-// System leads the grid because it is the default.
-const PICKER_THEME_OPTIONS = [
-  ...THEME_OPTIONS.filter((option) => option.name === "auto"),
-  ...THEME_OPTIONS.filter((option) => option.name !== "auto"),
-];
+import { useThemeSelection } from "./provider";
 
 const PREVIEW_ASPECT_RATIO = 16 / 9;
 
+type BuiltInThemeOption =
+  | (typeof LIGHT_THEME_OPTIONS)[number]
+  | (typeof DARK_THEME_OPTIONS)[number];
+
 /**
- * Every theme as a tile with a small preview drawn from its own tokens. Picking a tile applies
- * the theme to the whole app at once. Settings → Appearance and first-run setup share it.
+ * Appearance mode selector (System, Light, Dark) paired with separate Light and Dark theme grids.
+ * Settings → Appearance and first-run setup share it.
  */
 export function ThemePicker() {
   const { t } = useTranslation();
-  const { settings, updateSettings } = useAppSettings();
-  const { options: pluginThemes, selected: selectedPluginTheme, select } = useContributedThemes();
-  // A selected contribution that is no longer installed shows the fallback the app renders.
-  const builtInValue =
-    settings.theme === PLUGIN_THEME_PREFERENCE ? DEFAULT_THEME_PREFERENCE : settings.theme;
+  const {
+    mode,
+    lightThemeId,
+    darkThemeId,
+    lightPluginThemes,
+    darkPluginThemes,
+    selectMode,
+    selectLightTheme,
+    selectDarkTheme,
+  } = useThemeSelection();
 
-  const selectBuiltIn = useCallback(
-    (theme: BuiltInThemePreference) => {
-      void updateSettings({ theme });
-    },
-    [updateSettings],
+  const modeOptions = useMemo<SegmentedControlOption<ThemeMode>[]>(
+    () => [
+      { value: "auto", label: t("settings.appearance.theme.options.auto") },
+      { value: "light", label: t("settings.appearance.theme.options.light") },
+      { value: "dark", label: t("settings.appearance.theme.options.dark") },
+    ],
+    [t],
   );
 
+  const selectBuiltInLight = useCallback(
+    (id: BuiltInLightThemeName) => selectLightTheme(id),
+    [selectLightTheme],
+  );
+  const selectPluginLight = useCallback(
+    (option: PluginThemeOption) => selectLightTheme(option.id, option),
+    [selectLightTheme],
+  );
+  const selectBuiltInDark = useCallback(
+    (id: BuiltInDarkThemeName) => selectDarkTheme(id),
+    [selectDarkTheme],
+  );
+  const selectPluginDark = useCallback(
+    (option: PluginThemeOption) => selectDarkTheme(option.id, option),
+    [selectDarkTheme],
+  );
+
+  const lightHeading = t("settings.appearance.theme.lightTheme");
+  const darkHeading = t("settings.appearance.theme.darkTheme");
+
   return (
-    <View
-      style={styles.grid}
-      accessibilityRole="radiogroup"
-      accessibilityLabel={t("settings.appearance.theme.title")}
-    >
-      {PICKER_THEME_OPTIONS.map((option) => (
-        <BuiltInThemeTile
-          key={option.name}
-          value={option.name}
-          selected={selectedPluginTheme === null && builtInValue === option.name}
-          onSelect={selectBuiltIn}
+    <SettingsCard>
+      <View style={styles.modeRow}>
+        <View style={styles.modeContent}>
+          <Text style={settingsStyles.rowTitle}>{t("settings.appearance.theme.mode.title")}</Text>
+          <Text style={settingsStyles.rowHint}>{t("settings.appearance.theme.mode.hint")}</Text>
+        </View>
+        <SegmentedControl<ThemeMode>
+          testID="theme-mode-options"
+          value={mode}
+          onValueChange={selectMode}
+          options={modeOptions}
         />
-      ))}
-      {pluginThemes.map((option) => (
-        <PluginThemeTile
-          key={option.id}
-          option={option}
-          selected={selectedPluginTheme?.id === option.id}
-          onSelect={select}
-        />
-      ))}
-    </View>
+      </View>
+
+      <View style={styles.groupSection}>
+        <Text style={settingsStyles.rowTitle}>{lightHeading}</Text>
+        <View style={styles.grid} accessibilityRole="radiogroup" accessibilityLabel={lightHeading}>
+          {LIGHT_THEME_OPTIONS.map((option) => (
+            <BuiltInThemeTile
+              key={option.name}
+              option={option}
+              selected={lightThemeId === option.name}
+              onSelect={selectBuiltInLight}
+            />
+          ))}
+          {lightPluginThemes.map((option) => (
+            <PluginThemeTile
+              key={option.id}
+              option={option}
+              selected={lightThemeId === option.id}
+              onSelect={selectPluginLight}
+            />
+          ))}
+        </View>
+      </View>
+
+      <View style={styles.groupSection}>
+        <Text style={settingsStyles.rowTitle}>{darkHeading}</Text>
+        <View style={styles.grid} accessibilityRole="radiogroup" accessibilityLabel={darkHeading}>
+          {DARK_THEME_OPTIONS.map((option) => (
+            <BuiltInThemeTile
+              key={option.name}
+              option={option}
+              selected={darkThemeId === option.name}
+              onSelect={selectBuiltInDark}
+            />
+          ))}
+          {darkPluginThemes.map((option) => (
+            <PluginThemeTile
+              key={option.id}
+              option={option}
+              selected={darkThemeId === option.id}
+              onSelect={selectPluginDark}
+            />
+          ))}
+        </View>
+      </View>
+    </SettingsCard>
   );
 }
 
-function BuiltInThemeTile({
-  value,
+function BuiltInThemeTile<T extends BuiltInThemeOption>({
+  option,
   selected,
   onSelect,
 }: {
-  value: BuiltInThemePreference;
+  option: T;
   selected: boolean;
-  onSelect: (value: BuiltInThemePreference) => void;
+  onSelect: (value: T["name"]) => void;
 }) {
   const { t } = useTranslation();
-  const handlePress = useCallback(() => onSelect(value), [onSelect, value]);
-  const option = THEME_OPTIONS.find((candidate) => candidate.name === value);
+  const handlePress = useCallback(() => onSelect(option.name), [onSelect, option.name]);
   return (
     <ThemeTile
-      label={t(`settings.appearance.theme.options.${value}`)}
+      label={t(`settings.appearance.theme.options.${option.name}`)}
       selected={selected}
       onPress={handlePress}
-      previewTheme={option && "theme" in option ? option.theme : "system"}
+      previewTheme={option.theme}
     />
   );
 }
@@ -121,8 +182,7 @@ function ThemeTile({
   label: string;
   selected: boolean;
   onPress: () => void;
-  /** "system" follows the OS, so its preview shows both halves. */
-  previewTheme: Theme | "system";
+  previewTheme: Theme;
 }) {
   const accessibilityState = useMemo(() => ({ checked: selected }), [selected]);
   const tileStyle = useCallback(
@@ -144,11 +204,7 @@ function ThemeTile({
         aria-checked={selected}
       >
         <View style={styles.previewFrame}>
-          {previewTheme === "system" ? (
-            <SystemThemePreview />
-          ) : (
-            <ThemePreview theme={previewTheme} />
-          )}
+          <ThemePreview theme={previewTheme} />
         </View>
         <Text style={styles.label} numberOfLines={1}>
           {label}
@@ -188,21 +244,24 @@ function ThemePreview({ theme }: { theme: Theme }) {
   );
 }
 
-/** "System" follows the OS: light on the left half, dark on the right. */
-function SystemThemePreview() {
-  return (
-    <View style={styles.preview}>
-      <ThemePreview theme={lightTheme} />
-      <View style={styles.systemDarkHalf}>
-        <View style={styles.systemDarkOffset}>
-          <ThemePreview theme={darkTheme} />
-        </View>
-      </View>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create((theme) => ({
+  modeRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: theme.spacing[3],
+    padding: theme.spacing[4],
+  },
+  modeContent: {
+    flexShrink: 1,
+    flexGrow: 1,
+    minWidth: 160,
+  },
+  groupSection: {
+    padding: theme.spacing[4],
+    gap: theme.spacing[3],
+  },
   // Columns fill the row: each cell is a fixed fraction of it, and the half-gap padding on every
   // cell plus the negative margin here leaves exactly one gap between neighbors.
   grid: {
@@ -276,18 +335,5 @@ const styles = StyleSheet.create((theme) => ({
     width: "45%",
     height: 10,
     borderRadius: 5,
-  },
-  systemDarkHalf: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    left: "50%",
-    width: "50%",
-    overflow: "hidden",
-  },
-  // A full-width dark preview shifted left by half, so only its right half shows.
-  systemDarkOffset: {
-    width: "200%",
-    marginLeft: "-100%",
   },
 }));

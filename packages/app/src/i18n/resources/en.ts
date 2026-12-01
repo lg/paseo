@@ -2817,6 +2817,12 @@ export const en = {
       theme: {
         title: "Theme",
         accessibilityLabel: "Theme: {{value}}",
+        mode: {
+          title: "Mode",
+          hint: "Follow your system appearance or lock to light or dark",
+        },
+        lightTheme: "Light theme",
+        darkTheme: "Dark theme",
         options: {
           light: "Light",
           dark: "Dark",
