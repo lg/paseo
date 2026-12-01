@@ -1,3 +1,4 @@
+import { stripMarkdownToText } from "@getpaseo/protocol/agent-attention-notification";
 import { isTurnBoundary, isTurnTrigger } from "../turn-membership";
 import {
   getStreamItemMessageId,
@@ -114,10 +115,11 @@ function findQuietStaySnoozedSummary(
 }
 
 function formatQuietCheckLabel(timestamp: Date, summary: string): string {
+  const plain = stripMarkdownToText(summary).replace(/\s+/g, " ").trim() || summary;
   const time = Number.isNaN(timestamp.getTime())
     ? ""
     : timestamp.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  return time ? `${time} · ${summary}` : summary;
+  return time ? `${time} · ${plain}` : plain;
 }
 
 function summaryRow(

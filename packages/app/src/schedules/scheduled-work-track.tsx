@@ -13,7 +13,11 @@ import { formatScheduledRunTime } from "@/schedules/sidebar-scheduled";
 import { useScheduleFormStore } from "@/stores/schedule-form-store";
 import type { Theme } from "@/styles/theme";
 import { subscribeToRelativeTimeTick } from "@/utils/relative-time-ticker";
-import { formatCadence, resolveScheduleTitle } from "@/utils/schedule-format";
+import {
+  formatCadence,
+  formatScheduleRunSummary,
+  resolveScheduleTitle,
+} from "@/utils/schedule-format";
 
 const ThemedClock = withUnistyles(Clock);
 const mutedIconMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
@@ -171,6 +175,7 @@ const ScheduledWorkRow = memo(function ScheduledWorkRow({
   const lastCheckBase = schedule.lastRunAt
     ? t("message.scheduledWork.lastCheck", { time: lastRunAgo })
     : t("message.scheduledWork.neverRun");
+  const lastCheckSummary = formatScheduleRunSummary(schedule.lastRunSummary);
 
   return (
     <ComposerTrackRow>
@@ -194,9 +199,9 @@ const ScheduledWorkRow = memo(function ScheduledWorkRow({
           <Text style={styles.facts} numberOfLines={1}>
             {lastCheckBase}
           </Text>
-          {schedule.lastRunSummary ? (
+          {lastCheckSummary ? (
             <Text style={styles.lastCheckSummary} numberOfLines={2}>
-              {schedule.lastRunSummary}
+              {lastCheckSummary}
             </Text>
           ) : null}
         </View>

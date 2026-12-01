@@ -1,21 +1,23 @@
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, type ReactNode, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
   AlarmClock,
   AlarmClockOff,
+  Clock,
   GitBranch,
   MoreVertical,
   Pause,
   Pencil,
   Play,
-  Repeat,
   RotateCw,
   Server,
   Trash2,
 } from "lucide-react-native";
+import { DiffStat } from "@/components/diff-stat";
 import { ProjectIconView } from "@/components/project-icon-view";
+import { resolveSidebarWorkspaceDiffStat } from "@/components/sidebar/workspace-trailing";
 import { WorkspaceHoverCard } from "@/components/workspace-hover-card";
 import { ProjectStatusIndicator } from "@/components/sidebar/project-leading-visual";
 import {
@@ -50,7 +52,6 @@ import {
 import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { projectIconPlaceholderLabelFromDisplayName } from "@/utils/project-display-name";
-import { formatCadence } from "@/utils/schedule-format";
 import { getForgePresentation, normalizeForge } from "@/git/forge";
 import { useHostFeature } from "@/runtime/host-features";
 import {
@@ -66,10 +67,10 @@ const HOST_BADGE_SIZE = 10;
 
 const ThemedAlarmClock = withUnistyles(AlarmClock);
 const ThemedAlarmClockOff = withUnistyles(AlarmClockOff);
+const ThemedClock = withUnistyles(Clock);
 const ThemedGitBranch = withUnistyles(GitBranch);
 const ThemedServer = withUnistyles(Server);
 const ThemedMoreVertical = withUnistyles(MoreVertical);
-const ThemedRepeat = withUnistyles(Repeat);
 const ThemedRotateCw = withUnistyles(RotateCw);
 const ThemedPencil = withUnistyles(Pencil);
 const ThemedPause = withUnistyles(Pause);
@@ -193,38 +194,30 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
     [workspace.prHint?.forge],
   );
 
-  const detail = useMemo<SidebarDrawerDetailItem[]>(() => {
-    if (primaryHeartbeat) {
-      const cadence = formatCadence(primaryHeartbeat.cadence);
-      const extraCount = (heartbeats?.length ?? 1) - 1;
-      const summary = extraCount > 0 ? `${cadence} (+${extraCount})` : cadence;
-      return [
-        { key: "schedule", Icon: ThemedRepeat, text: summary, fill: true },
-        ...(showHost ? [{ key: "host", Icon: ThemedServer, text: serverName }] : []),
-      ];
-    }
-    return [
-      ...(isWaitingOnChangeRequest
-        ? []
-        : [{ key: "snoozed", Icon: ThemedAlarmClock, text: t("workspaceSnooze.snoozed") }]),
-      ...(showHost ? [{ key: "host", Icon: ThemedServer, text: serverName }] : []),
-      {
-        key: "branch",
-        Icon: ThemedGitBranch,
-        text: workspace.currentBranch ?? workspace.workspaceDirectoryLabel,
-        fill: true,
-      },
-    ];
-  }, [
-    heartbeats?.length,
-    isWaitingOnChangeRequest,
-    primaryHeartbeat,
-    serverName,
-    showHost,
-    t,
-    workspace.currentBranch,
-    workspace.workspaceDirectoryLabel,
-  ]);
+  const detail = useMemo<SidebarDrawerDetailItem[]>(
+    () =>
+      buildSnoozedRowDetail({
+        primaryHeartbeat,
+        isChecking,
+        isWaitingOnChangeRequest,
+        now,
+        showHost,
+        serverName,
+        branch: workspace.currentBranch ?? workspace.workspaceDirectoryLabel,
+        t,
+      }),
+    [
+      isChecking,
+      isWaitingOnChangeRequest,
+      now,
+      primaryHeartbeat,
+      serverName,
+      showHost,
+      t,
+      workspace.currentBranch,
+      workspace.workspaceDirectoryLabel,
+    ],
+  );
 
   const renderDetailTrailing = useCallback(
     (backdrop: SidebarSurfaceBackdrop) =>
@@ -339,15 +332,28 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
     now,
     t,
   });
-  const renderTouchTrailing = useCallback(
-    () => (
+  const diffStat = resolveSidebarWorkspaceDiffStat(workspace);
+  const useScheduleMetaTrailing = Boolean(primaryHeartbeat && isWaitingOnSchedule);
+  const renderDesktopTrailing = useCallback(() => {
+    if (diffStat) {
+      return <DiffStat additions={diffStat.additions} deletions={diffStat.deletions} />;
+    }
+    return null;
+  }, [diffStat]);
+  const renderTouchTrailing = useCallback(() => {
+    let leading: ReactNode = <SidebarDrawerRowTime label={wakeTime} />;
+    if (useScheduleMetaTrailing) {
+      leading = diffStat ? (
+        <DiffStat additions={diffStat.additions} deletions={diffStat.deletions} />
+      ) : null;
+    }
+    return (
       <View style={styles.touchTrailing}>
-        <SidebarDrawerRowTime label={wakeTime} />
+        {leading}
         {menu}
       </View>
-    ),
-    [menu, wakeTime],
-  );
+    );
+  }, [diffStat, menu, useScheduleMetaTrailing, wakeTime]);
   const showRunNowAction = !isTouch && Boolean(primaryHeartbeat);
   const renderActions = useCallback(
     () => (
@@ -387,9 +393,13 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
     ],
   );
 
-  let actionCount = 2;
-  if (isTouch) actionCount = 1;
-  else if (showRunNowAction) actionCount = 3;
+  const actionCount = resolveSnoozedActionCount(isTouch, showRunNowAction);
+  const renderRowTrailing = resolveSnoozedRowTrailing({
+    isTouch,
+    useScheduleMetaTrailing,
+    renderTouchTrailing,
+    renderDesktopTrailing,
+  });
 
   return (
     <SidebarFlipRow flipKey={`snoozed:${workspaceKey}`}>
@@ -404,12 +414,14 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
           label={workspace.name}
           detail={detail}
           renderDetailTrailing={workspace.prHint ? renderDetailTrailing : undefined}
-          trailingLabel={wakeTime}
-          renderTrailing={isTouch ? renderTouchTrailing : undefined}
+          trailingLabel={useScheduleMetaTrailing ? "" : wakeTime}
+          renderTrailing={renderRowTrailing}
           renderActions={renderActions}
           actionCount={actionCount}
           actionsPending={!isTouch && (menuOpen || schedulePending !== null)}
           showActionsOnHover={!isTouch}
+          emphasis="live"
+          dimmed={primaryHeartbeat?.status === "paused"}
           selected={selected}
           onPress={handlePress}
           accessibilityLabel={`${workspace.projectName}, ${workspace.name}, ${t("workspaceSnooze.snoozed")}`}
@@ -419,6 +431,75 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
     </SidebarFlipRow>
   );
 });
+
+function resolveSnoozedActionCount(isTouch: boolean, showRunNowAction: boolean): number {
+  if (isTouch) return 1;
+  return showRunNowAction ? 3 : 2;
+}
+
+function resolveSnoozedRowTrailing(params: {
+  isTouch: boolean;
+  useScheduleMetaTrailing: boolean;
+  renderTouchTrailing: () => ReactNode;
+  renderDesktopTrailing: () => ReactNode;
+}): (() => ReactNode) | undefined {
+  if (params.isTouch) return params.renderTouchTrailing;
+  if (params.useScheduleMetaTrailing) return params.renderDesktopTrailing;
+  return undefined;
+}
+
+function buildSnoozedRowDetail(params: {
+  primaryHeartbeat: AggregatedSchedule | null;
+  isChecking: boolean;
+  isWaitingOnChangeRequest: boolean;
+  now: Date;
+  showHost: boolean;
+  serverName: string;
+  branch: string;
+  t: ReturnType<typeof useTranslation>["t"];
+}): SidebarDrawerDetailItem[] {
+  const {
+    primaryHeartbeat,
+    isChecking,
+    isWaitingOnChangeRequest,
+    now,
+    showHost,
+    serverName,
+    branch,
+    t,
+  } = params;
+  if (primaryHeartbeat) {
+    let scheduleText: string;
+    if (isChecking) {
+      scheduleText = t("workspaceSnooze.checking");
+    } else if (primaryHeartbeat.status === "paused") {
+      scheduleText = t("workspaceSnooze.scheduledPaused");
+    } else {
+      const nextTime = formatScheduledRunTime(primaryHeartbeat.nextRunAt, now);
+      scheduleText = nextTime
+        ? t("workspaceSnooze.checksAt", { time: nextTime })
+        : t("workspaceSnooze.snoozed");
+    }
+    return [
+      {
+        key: "schedule",
+        Icon: ThemedClock,
+        iconTone: "warning",
+        text: scheduleText,
+        keepWidth: true,
+      },
+      ...(showHost ? [{ key: "host", Icon: ThemedServer, text: serverName }] : []),
+      { key: "branch", Icon: ThemedGitBranch, text: branch, fill: true },
+    ];
+  }
+  return [
+    ...(isWaitingOnChangeRequest
+      ? []
+      : [{ key: "snoozed", Icon: ThemedAlarmClock, text: t("workspaceSnooze.snoozed") }]),
+    ...(showHost ? [{ key: "host", Icon: ThemedServer, text: serverName }] : []),
+    { key: "branch", Icon: ThemedGitBranch, text: branch, fill: true },
+  ];
+}
 
 function SnoozedRowMenu({
   workspace,

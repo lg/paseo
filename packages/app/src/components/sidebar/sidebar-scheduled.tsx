@@ -5,7 +5,7 @@ import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
   Bot,
   CalendarClock,
-  Repeat,
+  Clock,
   Server,
   MoreVertical,
   Pause,
@@ -76,8 +76,8 @@ import { normalizeWorkspaceOpaqueId } from "@/utils/workspace-identity";
 const HOST_BADGE_SIZE = 10;
 
 const ThemedCalendarClock = withUnistyles(CalendarClock);
+const ThemedClock = withUnistyles(Clock);
 const ThemedPlus = withUnistyles(Plus);
-const ThemedRepeat = withUnistyles(Repeat);
 const ThemedBot = withUnistyles(Bot);
 const ThemedServer = withUnistyles(Server);
 const ThemedPause = withUnistyles(Pause);
@@ -287,7 +287,7 @@ const ScheduledRow = memo(function ScheduledRow({
       ...(isHeartbeat
         ? [{ key: "agent", Icon: ThemedBot, text: targetLabel, keepWidth: true }]
         : []),
-      { key: "cadence", Icon: ThemedRepeat, text: cadence },
+      { key: "cadence", Icon: ThemedClock, iconTone: "warning" as const, text: cadence },
       ...(showHost ? [{ key: "host", Icon: ThemedServer, text: schedule.serverName }] : []),
     ],
     [cadence, isHeartbeat, schedule.serverName, showHost, targetLabel],
@@ -418,6 +418,7 @@ const ScheduledRow = memo(function ScheduledRow({
         actionCount={showQuickActions ? 3 : 1}
         actionsPending={!isTouch && (pending !== null || menuOpen)}
         showActionsOnHover={!isTouch}
+        emphasis="live"
         dimmed={paused}
         onPress={handlePress}
         accessibilityLabel={`${title}, ${paused ? t("sidebar.scheduled.paused") : t("sidebar.statusBucket.scheduled")}`}

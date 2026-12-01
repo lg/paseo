@@ -71,6 +71,7 @@ export interface SidebarDrawerDetailItem {
   key: string;
   Icon: SidebarDrawerDetailIcon;
   text: string;
+  iconTone?: "muted" | "warning";
   /** Keeps its width, up to most of the line, while the other items truncate. */
   keepWidth?: boolean;
   /** Gives up its space before sibling detail items so a long branch does not crush a short host. */
@@ -78,6 +79,7 @@ export interface SidebarDrawerDetailItem {
 }
 const EMPTY_DETAIL_ITEMS: readonly SidebarDrawerDetailItem[] = [];
 const foregroundMutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
+const warningColorMapping = (theme: Theme) => ({ color: theme.colors.statusDotWarning });
 
 /**
  * Whether the keyboard holds room at the screen's bottom. It follows the room the keyboard takes
@@ -286,6 +288,20 @@ export function SidebarDrawerDivider({ label, testID }: { label: string; testID:
   );
 }
 
+function resolveDrawerRowBackdrop(selected: boolean, isHovered: boolean): SidebarSurfaceBackdrop {
+  if (selected) return "surfaceSidebarSelected";
+  if (isHovered) return "surfaceSidebarHover";
+  return "surfaceSidebar";
+}
+
+function resolveDrawerRowEmphasisStyles(emphasis: "muted" | "live", dimmed: boolean) {
+  const isLive = emphasis === "live";
+  return {
+    icon: [styles.icon, isLive && styles.iconLive, dimmed && styles.iconDimmed],
+    label: [styles.label, isLive && styles.labelLive, dimmed && styles.labelDimmed],
+  };
+}
+
 /**
  * One gray line: an icon, a label and a trailing time. Hovering swaps the time for the row's
  * action buttons, which stay up while one of them is pending. A time that ticks passes
@@ -302,6 +318,7 @@ export function SidebarDrawerRow({
   actionCount = 2,
   actionsPending,
   showActionsOnHover = true,
+  emphasis = "muted",
   dimmed = false,
   selected = false,
   onPress,
@@ -323,6 +340,8 @@ export function SidebarDrawerRow({
   actionsPending: boolean;
   /** Off for touch layouts, whose trailing already holds the actions they need. */
   showActionsOnHover?: boolean;
+  /** Live rows (Scheduled) use Done contrast; muted rows (Archived) recede. */
+  emphasis?: "muted" | "live";
   dimmed?: boolean;
   /** Its workspace is the one open, like a selected live row. */
   selected?: boolean;
@@ -335,9 +354,8 @@ export function SidebarDrawerRow({
   const handlePointerEnter = useCallback(() => setIsHovered(true), []);
   const handlePointerLeave = useCallback(() => setIsHovered(false), []);
   const showActions = (showActionsOnHover && isHovered) || actionsPending;
-  let detailBackdrop: SidebarSurfaceBackdrop = "surfaceSidebar";
-  if (selected) detailBackdrop = "surfaceSidebarSelected";
-  else if (isHovered) detailBackdrop = "surfaceSidebarHover";
+  const detailBackdrop = resolveDrawerRowBackdrop(selected, isHovered);
+  const emphasisStyles = resolveDrawerRowEmphasisStyles(emphasis, dimmed);
   const detailTrailing = renderDetailTrailing?.(detailBackdrop);
   const hasDetail = (detail !== undefined && detail.length > 0) || Boolean(detailTrailing);
   const rowStyle = useCallback(
@@ -364,12 +382,12 @@ export function SidebarDrawerRow({
         aria-selected={selected}
         testID={testID}
       >
-        <View style={[styles.icon, dimmed && styles.iconDimmed]}>{renderIcon(isHovered)}</View>
+        <View style={emphasisStyles.icon}>{renderIcon(isHovered)}</View>
         {/* Like live workspace rows: the time and actions end the title line, and the detail line
             runs the full width under both. */}
         <View style={styles.content}>
           <View style={styles.titleLine}>
-            <Text style={[styles.label, dimmed && styles.labelDimmed]} numberOfLines={1}>
+            <Text style={emphasisStyles.label} numberOfLines={1}>
               {label}
             </Text>
             <View style={styles.trailing(actionCount)}>
@@ -400,7 +418,7 @@ function SidebarDrawerDetail({
     <View style={styles.detail}>
       {items.length > 0 ? (
         <View style={styles.detailLeading}>
-          {items.map(({ key, Icon, text, keepWidth, fill }, index) => (
+          {items.map(({ key, Icon, text, iconTone, keepWidth, fill }, index) => (
             <Fragment key={key}>
               {index > 0 ? <Text style={styles.detailSeparator}>·</Text> : null}
               <View
@@ -410,7 +428,12 @@ function SidebarDrawerDetail({
                   fill && styles.detailItemFill,
                 ]}
               >
-                <Icon size={HOST_BADGE_ICON_SIZE} uniProps={foregroundMutedColorMapping} />
+                <Icon
+                  size={HOST_BADGE_ICON_SIZE}
+                  uniProps={
+                    iconTone === "warning" ? warningColorMapping : foregroundMutedColorMapping
+                  }
+                />
                 <Text style={styles.detailText} numberOfLines={1}>
                   {text}
                 </Text>
@@ -556,6 +579,9 @@ const styles = StyleSheet.create((theme) => ({
     justifyContent: "center",
     opacity: 0.6,
   },
+  iconLive: {
+    opacity: 1,
+  },
   iconDimmed: {
     opacity: 0.35,
   },
@@ -574,6 +600,9 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.base,
     lineHeight: ROW_LINE_HEIGHT,
+  },
+  labelLive: {
+    color: theme.colors.foreground,
   },
   // The spacing matches `WorkspaceMetaRow`.
   detail: {
