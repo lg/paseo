@@ -638,6 +638,7 @@ async function expectProviderAcknowledgementBeforeRpcAcceptanceSettlesSubmission
     gate.setServerMessageSuppressed("agent_status", false);
     gate.setServerMessageSuppressed("agent_update", false);
     gate.restoreFresh();
+    await gate.waitForServerMessage("fetch_agent_timeline_response", 2);
     await expectVisibleAgentSurfacesIdle(page);
     await expect(userMessage).toHaveAttribute("aria-busy", "false");
   } finally {
