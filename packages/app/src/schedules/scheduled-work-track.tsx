@@ -91,6 +91,7 @@ export const ScheduledWorkTrack = memo(function ScheduledWorkTrack({
           key={schedule.id}
           serverId={serverId}
           schedule={schedule}
+          showCustomTitle={heartbeats.length > 1}
           now={now}
           onEdit={openEdit}
         />
@@ -104,11 +105,13 @@ type PendingAction = "run" | "toggle" | "delete" | null;
 const ScheduledWorkRow = memo(function ScheduledWorkRow({
   serverId,
   schedule,
+  showCustomTitle,
   now,
   onEdit,
 }: {
   serverId: string;
   schedule: AggregatedSchedule;
+  showCustomTitle: boolean;
   now: Date;
   onEdit: (schedule: AggregatedSchedule) => void;
 }) {
@@ -150,7 +153,7 @@ const ScheduledWorkRow = memo(function ScheduledWorkRow({
     [mutations, runAction, schedule],
   );
 
-  const title = resolveScheduleTitle(schedule);
+  const title = showCustomTitle ? resolveScheduleTitle(schedule) : t("message.scheduledWork.title");
   const cadence = formatCadence(schedule.cadence);
   const expiresLabel = formatExpiry(schedule.expiresAt);
   let nextLabel: string;
@@ -168,9 +171,6 @@ const ScheduledWorkRow = memo(function ScheduledWorkRow({
   const lastCheckBase = schedule.lastRunAt
     ? t("message.scheduledWork.lastCheck", { time: lastRunAgo })
     : t("message.scheduledWork.neverRun");
-  const lastCheckLine = schedule.lastRunSummary
-    ? `${lastCheckBase} · ${schedule.lastRunSummary}`
-    : lastCheckBase;
 
   return (
     <ComposerTrackRow>
@@ -190,9 +190,16 @@ const ScheduledWorkRow = memo(function ScheduledWorkRow({
         <Text style={styles.facts} numberOfLines={2}>
           {cadenceLine}
         </Text>
-        <Text style={styles.facts} numberOfLines={2}>
-          {lastCheckLine}
-        </Text>
+        <View style={styles.lastCheckGroup}>
+          <Text style={styles.facts} numberOfLines={1}>
+            {lastCheckBase}
+          </Text>
+          {schedule.lastRunSummary ? (
+            <Text style={styles.lastCheckSummary} numberOfLines={2}>
+              {schedule.lastRunSummary}
+            </Text>
+          ) : null}
+        </View>
         <View style={styles.actions}>
           <Button
             variant="outline"
@@ -270,6 +277,13 @@ const styles = StyleSheet.create((theme) => ({
   facts: {
     fontSize: theme.fontSize.sm,
     color: theme.colors.foregroundMuted,
+  },
+  lastCheckGroup: {
+    gap: 2,
+  },
+  lastCheckSummary: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundExtraMuted,
   },
   actions: {
     flexDirection: "row",

@@ -271,3 +271,29 @@ export function formatNextRun(iso: string | null): string {
   }
   return `in ${Math.round(diffMs / MS_PER_DAY)}d`;
 }
+
+export function formatScheduleFullDate(iso: string | null): string {
+  if (!iso) return "not planned";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "not planned";
+  return date.toLocaleString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+export function formatScheduleLimits(
+  schedule: Pick<ScheduleSummary, "maxRuns" | "expiresAt">,
+): string | null {
+  const parts: string[] = [];
+  if (schedule.maxRuns !== null) {
+    parts.push(schedule.maxRuns === 1 ? "Runs once" : `Up to ${schedule.maxRuns} runs`);
+  }
+  if (schedule.expiresAt) {
+    parts.push(`Ends ${formatScheduleFullDate(schedule.expiresAt)}`);
+  }
+  return parts.length > 0 ? parts.join(" · ") : null;
+}

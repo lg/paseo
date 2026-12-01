@@ -58,6 +58,7 @@ const EMPTY_LABELS: readonly WorkspaceLabelDefinition[] = [];
 
 const foregroundMapping = (theme: Theme) => ({ color: theme.colors.foreground });
 const mutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
+const warningMapping = (theme: Theme) => ({ color: theme.colors.statusDotWarning });
 const dangerMapping = (theme: Theme) => ({ color: theme.colors.statusDanger });
 
 /**
@@ -243,7 +244,7 @@ function ScheduleItem({ label, fit }: { label: string; fit: ItemFit }) {
   return (
     <View style={[styles.identityItem, fit]} testID="sidebar-workspace-schedule-hint">
       <View style={styles.identityIcon}>
-        <ThemedClock size={META_ICON_SIZE} uniProps={mutedMapping} />
+        <ThemedClock size={META_ICON_SIZE} uniProps={warningMapping} />
       </View>
       <Text style={styles.identityText} numberOfLines={1}>
         {label}

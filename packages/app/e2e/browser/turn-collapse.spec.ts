@@ -798,7 +798,7 @@ test("a scheduled heartbeat opens a separate turn without reopening the previous
     await expect(page.getByRole("button", { name: "Stop agent", exact: true })).toHaveCount(0);
     await scheduledPill.click();
     const panel = page.getByTestId("scheduled-work-panel");
-    await expect(panel).toContainText("Check the completed work");
+    await expect(panel).toContainText("Scheduled task");
     page.once("dialog", (dialog) => dialog.accept());
     await panel.getByTestId(`scheduled-work-cancel-${scheduleId}`).click();
     await expect(scheduledPill).toHaveCount(0);

@@ -18,7 +18,12 @@ import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useTimeAgo } from "@/hooks/use-time-ago";
 import type { AggregatedSchedule } from "@/schedules/aggregated-schedules";
 import type { Theme } from "@/styles/theme";
-import { formatCadence, resolveScheduleTitle } from "@/utils/schedule-format";
+import {
+  formatCadence,
+  formatScheduleFullDate,
+  formatScheduleLimits,
+  resolveScheduleTitle,
+} from "@/utils/schedule-format";
 
 const HOVER_CARD_WIDTH = 260;
 const INFO_ICON_SIZE = 12;
@@ -86,7 +91,7 @@ function ScheduledHoverCardContent({
   const lastRunAgo = useTimeAgo(schedule.lastRunAt ? new Date(schedule.lastRunAt) : null);
   const createdAgo = useTimeAgo(new Date(schedule.createdAt));
   const isHeartbeat = schedule.target.type === "agent";
-  const limits = formatLimits(schedule);
+  const limits = formatScheduleLimits(schedule);
 
   return (
     <>
@@ -98,7 +103,9 @@ function ScheduledHoverCardContent({
       <InfoRow
         icon={ThemedCalendarClock}
         value={
-          schedule.status === "paused" ? "Paused" : `Next run ${formatFullDate(schedule.nextRunAt)}`
+          schedule.status === "paused"
+            ? "Paused"
+            : `Next run ${formatScheduleFullDate(schedule.nextRunAt)}`
         }
       />
       <InfoRow
@@ -187,28 +194,6 @@ function ProviderRow({
       </Text>
     </View>
   );
-}
-
-function formatFullDate(iso: string | null): string {
-  if (!iso) return "not planned";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "not planned";
-  return date.toLocaleString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
-function formatLimits(schedule: AggregatedSchedule): string | null {
-  const parts: string[] = [];
-  if (schedule.maxRuns !== null) {
-    parts.push(schedule.maxRuns === 1 ? "Runs once" : `Up to ${schedule.maxRuns} runs`);
-  }
-  if (schedule.expiresAt) parts.push(`Ends ${formatFullDate(schedule.expiresAt)}`);
-  return parts.length > 0 ? parts.join(" · ") : null;
 }
 
 // Matches the workspace hover card.

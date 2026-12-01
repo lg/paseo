@@ -9,12 +9,16 @@ import { Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
+  CalendarClock,
   Check,
   Copy,
   ExternalLink,
   FileDiff,
   Folder,
   GitBranch,
+  History,
+  Hourglass,
+  Repeat,
   Server,
 } from "lucide-react-native";
 import { getForgePresentation, normalizeForge } from "@/git/forge";
@@ -40,6 +44,15 @@ import {
 import { formatCheckPresentationCountsLabel } from "@/git/check-presentation-copy";
 import { CheckPresentationIcon, getCheckPresentationTone } from "@/git/check-presentation.view";
 import { buildForgeChecksUrl } from "@/git/forge-url";
+import { useTimeAgo } from "@/hooks/use-time-ago";
+import type { AggregatedSchedule } from "@/hooks/use-schedules";
+import { useWorkspaceHeartbeats } from "@/schedules/workspace-heartbeats";
+import {
+  formatCadence,
+  formatScheduleFullDate,
+  formatScheduleLimits,
+  resolveScheduleTitle,
+} from "@/utils/schedule-format";
 
 const HOVER_CARD_WIDTH = 260;
 
@@ -89,6 +102,7 @@ function WorkspaceHoverCardContent({
 }): ReactElement {
   const { t } = useTranslation();
   const diffStat = resolveSidebarWorkspaceDiffStat(workspace);
+  const heartbeats = useWorkspaceHeartbeats(workspace.serverId, workspace.workspaceId);
   return (
     <>
       <View style={styles.cardHeader}>
@@ -122,6 +136,20 @@ function WorkspaceHoverCardContent({
           testID="hover-card-workspace-cwd"
         />
       ) : null}
+      {heartbeats.length > 0 ? (
+        <>
+          <View style={styles.separator} />
+          <View style={styles.scheduleSection} testID="hover-card-workspace-schedules">
+            {heartbeats.map((schedule) => (
+              <WorkspaceScheduleItem
+                key={schedule.id}
+                schedule={schedule}
+                showTitle={heartbeats.length > 1}
+              />
+            ))}
+          </View>
+        </>
+      ) : null}
       {prHint?.checks && prHint.checks.length > 0 ? (
         <>
           <View style={styles.separator} />
@@ -132,10 +160,85 @@ function WorkspaceHoverCardContent({
   );
 }
 
+const ThemedCalendarClock = withUnistyles(CalendarClock);
 const ThemedGitBranch = withUnistyles(GitBranch);
 const ThemedFolder = withUnistyles(Folder);
+const ThemedHistory = withUnistyles(History);
+const ThemedHourglass = withUnistyles(Hourglass);
+const ThemedRepeat = withUnistyles(Repeat);
 const ThemedServer = withUnistyles(Server);
 const ThemedFileDiff = withUnistyles(FileDiff);
+
+function WorkspaceScheduleItem({
+  schedule,
+  showTitle,
+}: {
+  schedule: AggregatedSchedule;
+  showTitle: boolean;
+}) {
+  const { t } = useTranslation();
+  const lastRunAgo = useTimeAgo(schedule.lastRunAt ? new Date(schedule.lastRunAt) : null);
+  const limits = formatScheduleLimits(schedule);
+  let nextLabel: string;
+  if (schedule.running) {
+    nextLabel = t("message.scheduledWork.pillChecking");
+  } else if (schedule.status === "paused") {
+    nextLabel = t("message.scheduledWork.paused");
+  } else {
+    nextLabel = t("message.scheduledWork.nextRun", {
+      time: formatScheduleFullDate(schedule.nextRunAt),
+    });
+  }
+  const lastCheckBase = schedule.lastRunAt
+    ? t("message.scheduledWork.lastCheck", { time: lastRunAgo })
+    : t("message.scheduledWork.neverRun");
+
+  return (
+    <View style={styles.scheduleItem}>
+      {showTitle ? (
+        <Text style={styles.scheduleTitle} numberOfLines={2}>
+          {resolveScheduleTitle(schedule)}
+        </Text>
+      ) : null}
+      <ScheduleInfoRow icon={ThemedRepeat} value={formatCadence(schedule.cadence)} />
+      <ScheduleInfoRow icon={ThemedCalendarClock} value={nextLabel} />
+      <ScheduleInfoRow
+        icon={ThemedHistory}
+        value={lastCheckBase}
+        subtext={schedule.lastRunSummary ?? undefined}
+      />
+      {limits ? <ScheduleInfoRow icon={ThemedHourglass} value={limits} /> : null}
+    </View>
+  );
+}
+
+function ScheduleInfoRow({
+  icon: Icon,
+  value,
+  subtext,
+}: {
+  icon: CardInfoIcon;
+  value: string;
+  subtext?: string;
+}) {
+  return (
+    <View style={styles.scheduleInfoRow}>
+      <View style={styles.scheduleInfoIcon}>
+        <Icon size={12} uniProps={foregroundMutedColorMapping} />
+      </View>
+      <View style={styles.scheduleInfoTextCol}>
+        <Text style={styles.cardInfoText} numberOfLines={2}>
+          {value}
+        </Text>
+        {subtext ? (
+          <Text style={styles.scheduleSubtext} numberOfLines={2}>
+            {subtext}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
+}
 
 type CardInfoIcon = React.ComponentType<React.ComponentProps<typeof ThemedGitBranch>>;
 
@@ -396,6 +499,38 @@ const styles = StyleSheet.create((theme) => ({
   separator: {
     height: 1,
     backgroundColor: theme.colors.border,
+  },
+  scheduleSection: {
+    paddingTop: theme.spacing[2],
+    paddingHorizontal: theme.spacing[3],
+    paddingBottom: theme.spacing[2],
+    gap: theme.spacing[2],
+  },
+  scheduleItem: {
+    gap: theme.spacing[1.5],
+  },
+  scheduleTitle: {
+    color: theme.colors.foreground,
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.medium,
+  },
+  scheduleInfoRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: theme.spacing[1.5],
+  },
+  scheduleInfoIcon: {
+    marginTop: 2,
+  },
+  scheduleInfoTextCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  scheduleSubtext: {
+    color: theme.colors.foregroundExtraMuted,
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.normal,
   },
   listRowHovered: {
     backgroundColor: theme.colors.surface2,
