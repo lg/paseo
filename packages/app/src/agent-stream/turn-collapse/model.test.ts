@@ -313,4 +313,69 @@ describe("collapseTurns", () => {
 
     expect(result.summaryRowsByHostId.get("u1")?.tools).toMatchObject({ commandCount: 3 });
   });
+
+  it("folds a quiet heartbeat turn that called stay_snoozed into one expandable disclosure row", () => {
+    const heartbeatHost: StreamItem = {
+      ...shell("hb-1"),
+      turnId: "hb-turn",
+      payload: {
+        source: "agent",
+        data: {
+          provider: "claude",
+          callId: "hb-1",
+          name: "heartbeat",
+          status: "completed",
+          error: null,
+          detail: { type: "unknown", input: null, output: null },
+        },
+      },
+    };
+    const stayCall: StreamItem = {
+      kind: "tool_call",
+      id: "stay-1",
+      turnId: "hb-turn",
+      timestamp: at,
+      payload: {
+        source: "agent",
+        data: {
+          provider: "claude",
+          callId: "stay-1",
+          name: "mcp__paseo__stay_snoozed",
+          status: "completed",
+          error: null,
+          detail: {
+            type: "unknown",
+            input: { summary: "Checked SEC-75676: no update yet" },
+            output: { stayedSnoozed: true, summary: "Checked SEC-75676: no update yet" },
+          },
+        },
+      },
+    };
+    const tail = [
+      heartbeatHost,
+      { ...shell("check-1"), turnId: "hb-turn" },
+      stayCall,
+      { ...reply("No update yet."), turnId: "hb-turn" },
+    ];
+
+    const collapsed = collapse(tail);
+    expect(ids(collapsed.tail)).toEqual(["turn-summary:hb-1"]);
+    expect(collapsed.tail[0]).toMatchObject({
+      kind: "turn_summary",
+      hostId: "hb-1",
+      expanded: false,
+    });
+    expect((collapsed.tail[0] as { quietCheckLabel?: string }).quietCheckLabel).toContain(
+      "Checked SEC-75676: no update yet",
+    );
+
+    const expanded = collapse(tail, { expandedHostIds: new Set(["hb-1"]) });
+    expect(ids(expanded.tail)).toEqual([
+      "turn-summary:hb-1",
+      "hb-1",
+      "check-1",
+      "stay-1",
+      "No update yet.",
+    ]);
+  });
 });

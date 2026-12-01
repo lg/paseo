@@ -1,5 +1,8 @@
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
-import type { WorkspaceChangeRequestSnoozePayload } from "@getpaseo/protocol/messages";
+import type {
+  WorkspaceChangeRequestSnoozePayload,
+  WorkspaceScheduleSnoozePayload,
+} from "@getpaseo/protocol/messages";
 import { promises as fs } from "node:fs";
 
 import type { Logger } from "pino";
@@ -75,6 +78,15 @@ const WorkspaceChangeRequestSnoozeSchema = z.object({
 export type WorkspaceSnooze = z.infer<typeof WorkspaceSnoozeSchema>;
 export type WorkspaceChangeRequestSnooze = z.infer<typeof WorkspaceChangeRequestSnoozeSchema>;
 
+const WorkspaceScheduleSnoozeSchema = z.object({
+  snoozedAt: z.string(),
+  wokeAt: z.string().nullable(),
+  wakeReason: z.string().nullable(),
+  requiresAttention: z.boolean(),
+  notifiedAt: z.string().nullable(),
+});
+export type WorkspaceScheduleSnooze = z.infer<typeof WorkspaceScheduleSnoozeSchema>;
+
 export function isPendingTimeSnooze(snooze: WorkspaceSnooze | null | undefined): boolean {
   return snooze != null && snooze.notifiedAt === null;
 }
@@ -91,12 +103,36 @@ export function hasUnacknowledgedSnoozeWake(
   return snooze != null && snooze.wokeAt !== null && snooze.requiresAttention === true;
 }
 
+export function isPendingScheduleSnooze(
+  snooze: WorkspaceScheduleSnooze | null | undefined,
+): snooze is WorkspaceScheduleSnooze & { wokeAt: null } {
+  return snooze != null && snooze.wokeAt === null;
+}
+
+export function hasUnacknowledgedScheduleSnoozeWake(
+  snooze: WorkspaceScheduleSnooze | null | undefined,
+): snooze is WorkspaceScheduleSnooze & { wokeAt: string } {
+  return snooze != null && snooze.wokeAt !== null && snooze.requiresAttention === true;
+}
+
 export function serializeWorkspaceChangeRequestSnooze(
   snooze: WorkspaceChangeRequestSnooze | null | undefined,
 ): WorkspaceChangeRequestSnoozePayload | null {
   if (!snooze) return null;
   return {
     url: snooze.url,
+    wokeAt: snooze.wokeAt,
+    wakeReason: snooze.wakeReason,
+    requiresAttention: snooze.requiresAttention,
+  };
+}
+
+export function serializeWorkspaceScheduleSnooze(
+  snooze: WorkspaceScheduleSnooze | null | undefined,
+): WorkspaceScheduleSnoozePayload | null {
+  if (!snooze) return null;
+  return {
+    snoozedAt: snooze.snoozedAt,
     wokeAt: snooze.wokeAt,
     wakeReason: snooze.wakeReason,
     requiresAttention: snooze.requiresAttention,
@@ -167,6 +203,11 @@ const PersistedWorkspaceRecordSchema = z.object({
   // A done workspace set aside until a watched PR/MR has an actionable update. Stored separately
   // from `snooze` so older daemons can still parse `workspaces.json`.
   changeRequestSnooze: WorkspaceChangeRequestSnoozeSchema.nullable()
+    .optional()
+    .transform((value) => value ?? null),
+  // COMPAT(workspaceSnoozeSchedule): added in v0.18.x, remove optional after 2027-06-01.
+  // A workspace set aside until woken by an attached scheduled task (heartbeat).
+  scheduleSnooze: WorkspaceScheduleSnoozeSchema.nullable()
     .optional()
     .transform((value) => value ?? null),
   labels: z.array(z.string()).optional(),
@@ -874,6 +915,7 @@ export class FileBackedWorkspaceRegistry
           // Unarchiving brings it back to Done, not to a snooze that may have passed meanwhile.
           snooze: null,
           changeRequestSnooze: null,
+          scheduleSnooze: null,
           ...(context?.autoArchivedChangeRequestUrl
             ? { autoArchivedChangeRequestUrl: context.autoArchivedChangeRequestUrl }
             : {}),
@@ -1018,6 +1060,7 @@ export function createPersistedWorkspaceRecord(input: {
   pinnedAt?: string | null;
   snooze?: WorkspaceSnooze | null;
   changeRequestSnooze?: WorkspaceChangeRequestSnooze | null;
+  scheduleSnooze?: WorkspaceScheduleSnooze | null;
   labels?: string[];
   metadata?: Record<string, JsonValue>;
   untrustedSource?: UntrustedWorkspaceSource;
@@ -1042,6 +1085,7 @@ export function createPersistedWorkspaceRecord(input: {
       : {}),
     snooze: input.snooze ?? null,
     changeRequestSnooze: input.changeRequestSnooze ?? null,
+    scheduleSnooze: input.scheduleSnooze ?? null,
   });
 }
 

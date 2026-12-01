@@ -50,10 +50,11 @@ const PRESET_LABEL_KEYS = {
 const snoozeLeadingIcon = <ThemedAlarmClock size={14} uniProps={mutedColorMapping} />;
 const prLeadingIcon = <ThemedGitPullRequest size={14} uniProps={mutedColorMapping} />;
 
-/** The page `SnoozeMenuSubTrigger` opens: PR updates (when open) and snooze times. */
+/** The page `SnoozeMenuSubTrigger` opens: scheduled update (when active), PR updates (when open) and snooze times. */
 export function useWorkspaceSnoozeMenuPages(
   onSnooze: ((choice: WorkspaceSnoozeChoice) => void) | undefined,
   changeRequest?: WorkspaceSnoozeChangeRequestOption | null,
+  hasScheduledTask?: boolean,
 ): readonly MenuPageDefinition[] {
   const { t } = useTranslation();
   return useMemo(() => {
@@ -62,10 +63,16 @@ export function useWorkspaceSnoozeMenuPages(
       {
         id: WORKSPACE_SNOOZE_PAGE_ID,
         title: t("workspaceSnooze.title"),
-        content: <SnoozePresetRows onSnooze={onSnooze} changeRequest={changeRequest ?? null} />,
+        content: (
+          <SnoozePresetRows
+            onSnooze={onSnooze}
+            changeRequest={changeRequest ?? null}
+            hasScheduledTask={Boolean(hasScheduledTask)}
+          />
+        ),
       },
     ];
-  }, [changeRequest, onSnooze, t]);
+  }, [changeRequest, hasScheduledTask, onSnooze, t]);
 }
 
 export function SnoozeMenuSubTrigger({ label, testID }: { label: string; testID: string }) {
@@ -80,20 +87,32 @@ export function SnoozeMenuSubTrigger({ label, testID }: { label: string; testID:
 function SnoozePresetRows({
   onSnooze,
   changeRequest,
+  hasScheduledTask,
 }: {
   onSnooze: (choice: WorkspaceSnoozeChoice) => void;
   changeRequest: WorkspaceSnoozeChangeRequestOption | null;
+  hasScheduledTask: boolean;
 }) {
+  const { t } = useTranslation();
   const [now] = useState(() => new Date());
   const presets = useMemo(() => buildSnoozePresets(now), [now]);
+  const handleUntilWake = useCallback(() => onSnooze({ untilWake: true }), [onSnooze]);
+  const hasDynamicOptions = hasScheduledTask || Boolean(changeRequest);
   return (
     <>
-      {changeRequest ? (
-        <>
-          <SnoozeChangeRequestRow changeRequest={changeRequest} onSnooze={onSnooze} />
-          <MenuSeparator />
-        </>
+      {hasScheduledTask ? (
+        <MenuItem
+          leading={snoozeLeadingIcon}
+          onSelect={handleUntilWake}
+          testID="workspace-snooze-until-scheduled-update"
+        >
+          {t("workspaceSnooze.untilScheduledUpdate")}
+        </MenuItem>
       ) : null}
+      {changeRequest ? (
+        <SnoozeChangeRequestRow changeRequest={changeRequest} onSnooze={onSnooze} />
+      ) : null}
+      {hasDynamicOptions ? <MenuSeparator /> : null}
       {presets.map((preset) => (
         <SnoozePresetRow key={preset.key} preset={preset} now={now} onSnooze={onSnooze} />
       ))}

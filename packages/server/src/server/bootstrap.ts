@@ -1524,6 +1524,10 @@ export async function createPaseoDaemon(
     createDirectoryWorkspace: createScheduleLocalWorkspaceExternal,
     createPaseoWorktreeWorkspace: createSchedulePaseoWorktreeExternal,
     archiveWorkspace: archiveScheduleWorkspaceExternal,
+    workspaceRegistry,
+    onQuietCheckChange: (workspaceId) => {
+      void wsServer?.publishWorkspaceUpdates([workspaceId]);
+    },
     getDefaultModel: () => daemonConfigStore.get().defaultModel,
   });
   await scheduleService.start();

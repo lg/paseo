@@ -828,6 +828,9 @@ function StatusWorkspaceRowWithMenu({
           isPinned={actions.isPinned}
           onTogglePin={actions.onTogglePin}
           onSnooze={actions.onSnooze}
+          onSnoozeUntilUpdate={actions.onSnoozeUntilUpdate}
+          snoozeUntilUpdate={actions.snoozeUntilUpdate}
+          scheduledHint={actions.scheduledHint}
           snoozeChangeRequest={actions.snoozeChangeRequest}
           reserveIdleStatusIndicatorSpace={reserveIdleStatusIndicatorSpace}
           inStatusGroup={inStatusGroup}
@@ -868,6 +871,9 @@ interface StatusWorkspaceRowInnerProps {
   isPinned?: boolean;
   onTogglePin?: () => void;
   onSnooze?: (choice: WorkspaceSnoozeChoice) => void;
+  onSnoozeUntilUpdate?: () => void;
+  snoozeUntilUpdate?: boolean;
+  scheduledHint?: string | null;
   snoozeChangeRequest?: WorkspaceSnoozeChangeRequestOption | null;
   reserveIdleStatusIndicatorSpace?: boolean;
   /** Pinned rows are flat under their own header; status-group rows indent from theirs. */
@@ -920,6 +926,9 @@ function StatusWorkspaceRowInnerContent({
   isPinned,
   onTogglePin,
   onSnooze,
+  onSnoozeUntilUpdate,
+  snoozeUntilUpdate,
+  scheduledHint,
   snoozeChangeRequest,
   reserveIdleStatusIndicatorSpace = true,
   inStatusGroup = true,
@@ -1037,6 +1046,7 @@ function StatusWorkspaceRowInnerContent({
               isPinned={isPinned}
               onTogglePin={onTogglePin}
               onSnooze={onSnooze}
+              snoozeUntilUpdate={snoozeUntilUpdate}
               snoozeChangeRequest={snoozeChangeRequest}
               openInFileManagerPath={workspace.workspaceDirectory}
               disabled={isArchiving}
@@ -1060,6 +1070,7 @@ function StatusWorkspaceRowInnerContent({
                 leadingProjectName={projectName}
                 leadingProjectIconDataUri={projectIconDataUri}
                 serviceSummary={serviceSummary}
+                scheduledHint={scheduledHint}
                 backdrop={backdrop}
                 isHovered={isHovered}
                 isLoading={isArchiving}
@@ -1083,6 +1094,8 @@ function StatusWorkspaceRowInnerContent({
                     isPinned={isPinned}
                     onTogglePin={onTogglePin}
                     onSnooze={onSnooze}
+                    onSnoozeUntilUpdate={onSnoozeUntilUpdate}
+                    snoozeUntilUpdate={snoozeUntilUpdate}
                     snoozeChangeRequest={snoozeChangeRequest}
                     onCopyWorkspaceId={onCopyWorkspaceId}
                     onCopyWorkspaceName={onCopyWorkspaceName}
@@ -1119,6 +1132,8 @@ function StatusWorkspaceActionSlot({
   isPinned,
   onTogglePin,
   onSnooze,
+  onSnoozeUntilUpdate,
+  snoozeUntilUpdate,
   snoozeChangeRequest,
   onCopyWorkspaceId,
   onCopyWorkspaceName,
@@ -1143,6 +1158,8 @@ function StatusWorkspaceActionSlot({
   isPinned?: boolean;
   onTogglePin?: () => void;
   onSnooze?: (choice: WorkspaceSnoozeChoice) => void;
+  onSnoozeUntilUpdate?: () => void;
+  snoozeUntilUpdate?: boolean;
   snoozeChangeRequest?: WorkspaceSnoozeChangeRequestOption | null;
   onCopyWorkspaceId?: () => void;
   onCopyWorkspaceName?: () => void;
@@ -1167,7 +1184,8 @@ function StatusWorkspaceActionSlot({
         visible={kebab.showKebab}
         scrimBackdrop={showScrim ? backdrop : undefined}
         workspaceKey={workspace.workspaceKey}
-        onArchiveButtonPress={showArchiveButton ? onArchive : undefined}
+        onArchiveButtonPress={showArchiveButton && !onSnoozeUntilUpdate ? onArchive : undefined}
+        onSnoozeButtonPress={showArchiveButton ? onSnoozeUntilUpdate : undefined}
       >
         {kebab.showKebab && onArchive ? (
           <SidebarWorkspaceMenu
@@ -1191,6 +1209,7 @@ function StatusWorkspaceActionSlot({
             isPinned={isPinned}
             onTogglePin={onTogglePin}
             onSnooze={onSnooze}
+            snoozeUntilUpdate={snoozeUntilUpdate}
             snoozeChangeRequest={snoozeChangeRequest}
           />
         ) : null}

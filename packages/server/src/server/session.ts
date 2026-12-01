@@ -57,6 +57,7 @@ import {
   type WorkspaceSetupSnapshot,
   type WorkspaceDescriptorPayload,
   type WorkspaceChangeRequestSnoozePayload,
+  type WorkspaceScheduleSnoozePayload,
 } from "./messages.js";
 import type { ChangeRequestRouter } from "../services/change-request-router.js";
 import type {
@@ -190,13 +191,16 @@ import {
 } from "./workspace-registry-model.js";
 import { resolveWorkspaceIdForPath } from "./resolve-workspace-id-for-path.js";
 import {
+  hasUnacknowledgedScheduleSnoozeWake,
   hasUnacknowledgedSnoozeWake,
   isPendingChangeRequestSnooze,
+  isPendingScheduleSnooze,
   isPendingTimeSnooze,
   resolveProjectDisplayName,
   resolveWorkspaceDisplayName,
   resolveWorkspaceName,
   serializeWorkspaceChangeRequestSnooze,
+  serializeWorkspaceScheduleSnooze,
   type PersistedProjectRecord,
   type PersistedWorkspaceRecord,
   type ProjectMutation,
@@ -1444,6 +1448,7 @@ export class Session {
       isProviderVisibleToClient: (provider) => this.isProviderVisibleToClient(provider),
       resolveWorkspaceName: (workspace, nameOptions) =>
         this.resolveWorkspaceDescriptorName(workspace, nameOptions),
+      isQuietScheduledTurn: (agentId) => this.agentManager.isQuietScheduledTurn?.(agentId) ?? false,
       buildWorkspaceDescriptor: (input) => this.buildWorkspaceDescriptor(input),
     });
 
@@ -4667,6 +4672,7 @@ export class Session {
         // A pinned workspace always shows, so pinning wakes a snoozed one.
         snooze: pinned ? null : existing.snooze,
         changeRequestSnooze: pinned ? null : existing.changeRequestSnooze,
+        scheduleSnooze: pinned ? null : existing.scheduleSnooze,
         updatedAt,
       }));
       if (!updated) {
@@ -4696,15 +4702,16 @@ export class Session {
   private async handleWorkspaceSnoozeSetRequest(
     request: Extract<SessionInboundMessage, { type: "workspace.snooze.set.request" }>,
   ): Promise<void> {
-    const { workspaceId, until, changeRequestUrl, requestId } = request;
+    const { workspaceId, until, changeRequestUrl, untilWake, requestId } = request;
     this.sessionLogger.info(
-      { workspaceId, until, changeRequestUrl, requestId },
+      { workspaceId, until, changeRequestUrl, untilWake, requestId },
       "session: workspace.snooze.set.request",
     );
     const respond = (payload: {
       accepted: boolean;
       snoozedUntil: string | null;
       changeRequestSnooze?: WorkspaceChangeRequestSnoozePayload | null;
+      scheduleSnooze?: WorkspaceScheduleSnoozePayload | null;
       error: string | null;
     }) =>
       this.emit({
@@ -4718,12 +4725,37 @@ export class Session {
 
     let updater: (existing: PersistedWorkspaceRecord) => PersistedWorkspaceRecord;
 
-    if (trimmedChangeRequestUrl) {
+    if (untilWake === true) {
+      // Snoozing a workspace until woken by its scheduled task also clears unread attention on its
+      // agents so one click from Ready to review moves it cleanly into Scheduled.
+      const records = await this.agentStorage.listAll();
+      for (const record of records) {
+        if (record.workspaceId !== workspaceId || record.archivedAt || record.internal) continue;
+        if (record.requiresAttention === true) {
+          await this.agentManager.clearAgentAttention(record.id);
+        }
+      }
+      await this.clearWorkspaceTerminalAttention(workspaceId);
+      updater = (existing) => ({
+        ...existing,
+        snooze: null,
+        changeRequestSnooze: null,
+        scheduleSnooze: {
+          snoozedAt: nowIso,
+          wokeAt: null,
+          wakeReason: null,
+          requiresAttention: false,
+          notifiedAt: null,
+        },
+        updatedAt: nowIso,
+      });
+    } else if (trimmedChangeRequestUrl) {
       if (!this.changeRequestRouter) {
         respond({
           accepted: false,
           snoozedUntil: null,
           changeRequestSnooze: null,
+          scheduleSnooze: null,
           error: "Change request snooze is not supported on this host",
         });
         return;
@@ -4736,6 +4768,7 @@ export class Session {
           accepted: false,
           snoozedUntil: null,
           changeRequestSnooze: null,
+          scheduleSnooze: null,
           error: getErrorMessageOr(error, "Invalid change request URL"),
         });
         return;
@@ -4750,6 +4783,7 @@ export class Session {
         return {
           ...existing,
           snooze: null,
+          scheduleSnooze: null,
           changeRequestSnooze: {
             forge: resolved.forge,
             url: resolved.url,
@@ -4771,6 +4805,7 @@ export class Session {
           accepted: false,
           snoozedUntil: null,
           changeRequestSnooze: null,
+          scheduleSnooze: null,
           error: "Invalid snooze time",
         });
         return;
@@ -4783,8 +4818,24 @@ export class Session {
             return {
               ...existing,
               snooze: null,
+              scheduleSnooze: null,
               changeRequestSnooze: {
                 ...existing.changeRequestSnooze,
+                wokeAt: nowIso,
+                wakeReason: null,
+                requiresAttention: false,
+                notifiedAt: nowIso,
+              },
+              updatedAt: nowIso,
+            };
+          }
+          if (isPendingScheduleSnooze(existing.scheduleSnooze)) {
+            return {
+              ...existing,
+              snooze: null,
+              changeRequestSnooze: null,
+              scheduleSnooze: {
+                ...existing.scheduleSnooze,
                 wokeAt: nowIso,
                 wakeReason: null,
                 requiresAttention: false,
@@ -4799,6 +4850,7 @@ export class Session {
             ...existing,
             snooze: { until: nowIso, notifiedAt: nowIso },
             changeRequestSnooze: null,
+            scheduleSnooze: null,
             updatedAt: nowIso,
           };
         }
@@ -4806,6 +4858,7 @@ export class Session {
           ...existing,
           snooze: { until: requested.toISOString(), notifiedAt: null },
           changeRequestSnooze: null,
+          scheduleSnooze: null,
           updatedAt: nowIso,
         };
       };
@@ -4818,6 +4871,7 @@ export class Session {
           accepted: false,
           snoozedUntil: null,
           changeRequestSnooze: null,
+          scheduleSnooze: null,
           error: "Workspace not found",
         });
         return;
@@ -4826,6 +4880,7 @@ export class Session {
         accepted: true,
         snoozedUntil: snoozedUntil(updated),
         changeRequestSnooze: serializeWorkspaceChangeRequestSnooze(updated.changeRequestSnooze),
+        scheduleSnooze: serializeWorkspaceScheduleSnooze(updated.scheduleSnooze),
         error: null,
       });
       await this.emitWorkspaceUpdatesForWorkspaceIds([workspaceId]);
@@ -4838,6 +4893,7 @@ export class Session {
         accepted: false,
         snoozedUntil: null,
         changeRequestSnooze: null,
+        scheduleSnooze: null,
         error: getErrorMessageOr(error, "Failed to snooze workspace"),
       });
     }
@@ -6694,6 +6750,7 @@ export class Session {
       pinnedAt: workspace.pinnedAt,
       snoozedUntil: snoozedUntil(workspace),
       changeRequestSnooze: serializeWorkspaceChangeRequestSnooze(workspace.changeRequestSnooze),
+      scheduleSnooze: serializeWorkspaceScheduleSnooze(workspace.scheduleSnooze),
       ...(workspace.labels && workspace.labels.length > 0 ? { labels: workspace.labels } : {}),
       metadata: workspace.metadata,
       background: workspace.background,
@@ -6795,6 +6852,7 @@ export class Session {
       changeRequestSnooze: serializeWorkspaceChangeRequestSnooze(
         result.workspace.changeRequestSnooze,
       ),
+      scheduleSnooze: serializeWorkspaceScheduleSnooze(result.workspace.scheduleSnooze),
       ...(result.workspace.labels && result.workspace.labels.length > 0
         ? { labels: result.workspace.labels }
         : {}),
@@ -9137,18 +9195,29 @@ export class Session {
         }
         await this.clearWorkspaceTerminalAttention(workspace.workspaceId);
 
-        if (hasUnacknowledgedSnoozeWake(workspace.changeRequestSnooze)) {
-          await this.workspaceRegistry.update(workspace.workspaceId, (existing) =>
-            hasUnacknowledgedSnoozeWake(existing.changeRequestSnooze)
+        if (
+          hasUnacknowledgedSnoozeWake(workspace.changeRequestSnooze) ||
+          hasUnacknowledgedScheduleSnoozeWake(workspace.scheduleSnooze)
+        ) {
+          await this.workspaceRegistry.update(workspace.workspaceId, (existing) => ({
+            ...existing,
+            ...(hasUnacknowledgedSnoozeWake(existing.changeRequestSnooze)
               ? {
-                  ...existing,
                   changeRequestSnooze: {
                     ...existing.changeRequestSnooze,
                     requiresAttention: false,
                   },
                 }
-              : existing,
-          );
+              : {}),
+            ...(hasUnacknowledgedScheduleSnoozeWake(existing.scheduleSnooze)
+              ? {
+                  scheduleSnooze: {
+                    ...existing.scheduleSnooze,
+                    requiresAttention: false,
+                  },
+                }
+              : {}),
+          }));
         }
 
         await this.emitWorkspaceUpdateForWorkspaceId(workspace.workspaceId);

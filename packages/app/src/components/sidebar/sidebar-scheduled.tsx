@@ -17,6 +17,8 @@ import {
 } from "lucide-react-native";
 import type { ScheduleTarget } from "@getpaseo/protocol/schedule/types";
 import { ProjectIconView } from "@/components/project-icon-view";
+import { ProjectStatusIndicator } from "@/components/sidebar/project-leading-visual";
+import { StatusRing } from "@/components/status-ring";
 import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
 import {
   DropdownMenu,
@@ -57,12 +59,14 @@ import {
   formatScheduledRunTime,
   listScheduledItemsForSidebar,
 } from "@/schedules/sidebar-scheduled";
+import { groupHeartbeatsByWorkspaceKey } from "@/schedules/workspace-heartbeats";
 import { useSessionStore, type SessionState } from "@/stores/session-store";
 import { useScheduleFormStore } from "@/stores/schedule-form-store";
 import { useHasVerticalBarRail, useHasWideVerticalBarRail } from "@/vertical-bar/has-rail";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import { densityIconProps } from "@/styles/density";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
+import { getStatusDotColor } from "@/utils/status-dot-color";
 import { projectIconPlaceholderLabelFromDisplayName } from "@/utils/project-display-name";
 import { subscribeToRelativeTimeTick } from "@/utils/relative-time-ticker";
 import { formatCadence, resolveScheduleTitle } from "@/utils/schedule-format";
@@ -95,6 +99,13 @@ const deleteMenuIcon = <ThemedTrash2 size={ICON_SIZE.sm} uniProps={destructiveCo
 const scheduledGroupIcon = (
   <ThemedCalendarClock uniProps={densityIconProps("sm", foregroundMutedColorMapping)} />
 );
+const scheduledRunningGroupIcon = (
+  <ThemedCalendarClock
+    uniProps={densityIconProps("sm", (theme) => ({
+      color: getStatusDotColor({ theme, bucket: "running" }) ?? theme.colors.foregroundMuted,
+    }))}
+  />
+);
 
 interface ScheduleProject {
   viewKey: string;
@@ -125,15 +136,39 @@ export function SidebarScheduled({
     (state) => state.toggleScheduledExpanded,
   );
   const { loadState } = useSchedules();
+  const sessions = useSessionStore((state) => state.sessions);
   const now = useMinuteNow();
+  const loadedSchedules = loadState.status === "loaded" ? loadState.data : EMPTY_SCHEDULES;
+  const heartbeatsByWorkspaceKey = useMemo(
+    () => groupHeartbeatsByWorkspaceKey(loadedSchedules, sessions, now),
+    [loadedSchedules, now, sessions],
+  );
+  const hiddenScheduleKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const heartbeats of heartbeatsByWorkspaceKey.values()) {
+      for (const heartbeat of heartbeats) {
+        keys.add(`${heartbeat.serverId}:${heartbeat.id}`);
+      }
+    }
+    return keys;
+  }, [heartbeatsByWorkspaceKey]);
   const items = useMemo(
     () =>
-      listScheduledItemsForSidebar(
-        loadState.status === "loaded" ? loadState.data : [],
-        snoozedWorkspaces,
-        now,
-      ),
-    [loadState, now, snoozedWorkspaces],
+      listScheduledItemsForSidebar(loadedSchedules, snoozedWorkspaces, now, {
+        hiddenScheduleKeys,
+        heartbeatsByWorkspaceKey,
+      }),
+    [heartbeatsByWorkspaceKey, hiddenScheduleKeys, loadedSchedules, now, snoozedWorkspaces],
+  );
+  const hasRunningScheduledCheck = useMemo(
+    () =>
+      items.some((item) => {
+        if (item.kind === "schedule") return item.schedule.running === true;
+        if (item.workspace.scheduledCheckRunning) return true;
+        const heartbeats = heartbeatsByWorkspaceKey.get(item.workspace.workspaceKey);
+        return Boolean(heartbeats?.some((heartbeat) => heartbeat.running));
+      }),
+    [heartbeatsByWorkspaceKey, items],
   );
   const hosts = useHosts();
   const showHost = hosts.length > 1;
@@ -166,7 +201,7 @@ export function SidebarScheduled({
   return (
     <SidebarDrawerGroup
       label={t("sidebar.statusBucket.scheduled")}
-      icon={scheduledGroupIcon}
+      icon={hasRunningScheduledCheck ? scheduledRunningGroupIcon : scheduledGroupIcon}
       count={
         loadState.status === "loaded" || snoozedWorkspaces.length > 0 ? String(items.length) : ""
       }
@@ -193,12 +228,14 @@ export function SidebarScheduled({
           <SnoozedWorkspaceRow
             key={item.workspace.workspaceKey}
             workspace={item.workspace}
+            heartbeats={heartbeatsByWorkspaceKey.get(item.workspace.workspaceKey)}
             now={now}
             showHost={showHost}
             serverName={hostLabelByServerId.get(item.workspace.serverId) ?? item.workspace.serverId}
             iconDataUri={iconByViewKey.get(item.workspace.projectViewKey) ?? null}
             hostBadge={resolveProjectIconHostBadge(projectIconHostBadges, item.workspace)}
             onWorkspacePress={onWorkspacePress}
+            onEditSchedule={openEdit}
           />
         ),
       )}
@@ -300,10 +337,11 @@ const ScheduledRow = memo(function ScheduledRow({
         iconDataUri={iconDataUri}
         hostBadge={hostBadge}
         isHovered={isHovered}
+        running={schedule.running === true}
         testID={`sidebar-scheduled-host-badge-${serverId}:${id}`}
       />
     ),
-    [hostBadge, iconDataUri, id, project, serverId],
+    [hostBadge, iconDataUri, id, project, schedule.running, serverId],
   );
   const menu = useMemo(
     () => (
@@ -487,20 +525,39 @@ function ScheduleIcon({
   iconDataUri,
   hostBadge,
   isHovered,
+  running,
   testID,
 }: {
   project: ScheduleProject | null;
   iconDataUri: string | null;
   hostBadge: HostBadgeModel | null;
   isHovered: boolean;
+  running: boolean;
   testID: string;
 }) {
+  const backdrop = isHovered ? "surfaceSidebarHover" : "surfaceSidebar";
   // A schedule whose project the sidebar doesn't know shows the group's clock instead.
   if (!project) {
     return (
       <View style={styles.fallbackIcon}>
-        <ThemedCalendarClock size={ICON_SIZE.sm} uniProps={foregroundMutedColorMapping} />
+        {running ? (
+          <StatusRing />
+        ) : (
+          <ThemedCalendarClock size={ICON_SIZE.sm} uniProps={foregroundMutedColorMapping} />
+        )}
       </View>
+    );
+  }
+  if (running) {
+    return (
+      <ProjectStatusIndicator
+        iconDataUri={iconDataUri}
+        displayName={project.projectName}
+        projectViewKey={project.viewKey}
+        statusBucket="running"
+        backdrop={backdrop}
+        testID={testID}
+      />
     );
   }
   return (
@@ -518,7 +575,7 @@ function ScheduleIcon({
         <HostCornerBadge
           badge={hostBadge}
           size={HOST_BADGE_SIZE}
-          backdrop={isHovered ? "surfaceSidebarHover" : "surfaceSidebar"}
+          backdrop={backdrop}
           style={styles.hostBadgePosition}
           testID={testID}
         />
@@ -624,6 +681,8 @@ function useMinuteNow(): Date {
   useEffect(() => subscribeToRelativeTimeTick("minute", () => setNow(new Date())), []);
   return now;
 }
+
+const EMPTY_SCHEDULES: readonly AggregatedSchedule[] = [];
 
 const styles = StyleSheet.create({
   // Overhangs the icon's bottom-left corner, by the same amount as the status badge on live rows.

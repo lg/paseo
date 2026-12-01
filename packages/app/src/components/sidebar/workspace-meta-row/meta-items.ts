@@ -16,6 +16,7 @@ import type { WorkspaceServiceSummary } from "./service-summary";
  */
 export type LeadingMetaRowItem =
   | { kind: "host" }
+  | { kind: "schedule"; label: string }
   | { kind: "branch"; name: string }
   | { kind: "services"; summary: WorkspaceServiceSummary }
   | { kind: "labels"; labels: readonly WorkspaceLabelDefinition[] };
@@ -68,12 +69,16 @@ export function selectMetaRowItems(input: {
   prHint: PrHint | null;
   serviceSummary: WorkspaceServiceSummary | null;
   labels: readonly WorkspaceLabelDefinition[];
+  scheduledHint?: string | null;
 }): MetaRowGroups {
-  const { currentBranch, hasHostBadge, prHint, serviceSummary, labels } = input;
+  const { currentBranch, hasHostBadge, prHint, serviceSummary, labels, scheduledHint } = input;
   const leading: LeadingMetaRowItem[] = [];
 
   if (hasHostBadge) {
     leading.push({ kind: "host" });
+  }
+  if (scheduledHint) {
+    leading.push({ kind: "schedule", label: scheduledHint });
   }
   if (currentBranch) {
     leading.push({ kind: "branch", name: currentBranch });

@@ -36,22 +36,47 @@ export type SidebarScheduledItem<TWorkspace> =
  */
 export function listScheduledItemsForSidebar<
   TWorkspace extends {
+    workspaceKey?: string;
     snoozedUntil: string | null;
     changeRequestSnooze?: { wokeAt?: string | null } | null;
+    scheduleSnooze?: { wokeAt?: string | null } | null;
   },
 >(
   schedules: readonly AggregatedSchedule[],
   snoozed: readonly TWorkspace[],
   now: Date,
+  options?: {
+    hiddenScheduleKeys?: ReadonlySet<string>;
+    heartbeatsByWorkspaceKey?: ReadonlyMap<string, readonly AggregatedSchedule[]>;
+  },
 ): SidebarScheduledItem<TWorkspace>[] {
-  const listed = listScheduledForSidebar(schedules, now);
+  const hiddenKeys = options?.hiddenScheduleKeys;
+  const heartbeatsByWorkspaceKey = options?.heartbeatsByWorkspaceKey;
+  const visibleSchedules = hiddenKeys
+    ? schedules.filter((schedule) => !hiddenKeys.has(`${schedule.serverId}:${schedule.id}`))
+    : schedules;
+  const listed = listScheduledForSidebar(visibleSchedules, now);
   const timedSnoozed: Array<{ item: SidebarScheduledItem<TWorkspace>; at: number }> = [];
   const waitingSnoozed: SidebarScheduledItem<TWorkspace>[] = [];
   for (const workspace of snoozed) {
     const isWaitingOnPr = Boolean(
       workspace.changeRequestSnooze && !workspace.changeRequestSnooze.wokeAt,
     );
-    const at = isWaitingOnPr ? Number.NaN : Date.parse(workspace.snoozedUntil ?? "");
+    const isWaitingOnSchedule = Boolean(
+      workspace.scheduleSnooze && !workspace.scheduleSnooze.wokeAt,
+    );
+    let at = Number.NaN;
+    if (isWaitingOnSchedule) {
+      const heartbeats = workspace.workspaceKey
+        ? heartbeatsByWorkspaceKey?.get(workspace.workspaceKey)
+        : undefined;
+      const activeHeartbeat = heartbeats?.find(
+        (item) => item.status === "active" && item.nextRunAt,
+      );
+      at = activeHeartbeat?.nextRunAt ? Date.parse(activeHeartbeat.nextRunAt) : Number.NaN;
+    } else if (!isWaitingOnPr) {
+      at = Date.parse(workspace.snoozedUntil ?? "");
+    }
     if (Number.isFinite(at)) {
       timedSnoozed.push({ item: { kind: "snooze" as const, workspace }, at });
     } else {

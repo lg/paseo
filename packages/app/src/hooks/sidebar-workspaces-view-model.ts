@@ -48,6 +48,8 @@ export interface SidebarWorkspaceEntry extends SidebarStatusWorkspacePlacement {
   pinnedAt?: string | null;
   snoozedUntil: string | null;
   changeRequestSnooze?: WorkspaceDescriptor["changeRequestSnooze"];
+  scheduleSnooze?: WorkspaceDescriptor["scheduleSnooze"];
+  scheduledCheckRunning?: boolean;
   labels?: string[];
   // Checkout branch (null when not a git checkout or detached HEAD).
   currentBranch: string | null;
@@ -155,6 +157,8 @@ export function createSidebarWorkspaceEntry(input: {
   const effectiveStatus = deriveEffectiveWorkspaceStatus(input);
   const snoozedUntil = input.workspace.snoozedUntil ?? null;
   const changeRequestSnooze = input.workspace.changeRequestSnooze ?? null;
+  const scheduleSnooze = input.workspace.scheduleSnooze ?? null;
+  const scheduledCheckRunning = input.workspace.scheduledCheckRunning === true;
   return {
     workspaceKey: `${input.serverId}:${input.workspace.id}`,
     serverId: input.serverId,
@@ -173,6 +177,8 @@ export function createSidebarWorkspaceEntry(input: {
     pinnedAt: input.workspace.pinnedAt,
     snoozedUntil,
     changeRequestSnooze,
+    scheduleSnooze,
+    scheduledCheckRunning,
     labels: input.workspace.labels ?? EMPTY_WORKSPACE_LABELS,
     currentBranch: normalizeCurrentBranch(input.workspace.gitRuntime?.currentBranch),
     statusBucket: effectiveStatus.status,
@@ -180,6 +186,7 @@ export function createSidebarWorkspaceEntry(input: {
       ...effectiveStatus,
       snoozedUntil,
       changeRequestSnooze,
+      scheduleSnooze,
     }),
     archivingAt: input.workspace.archivingAt,
     diffStat: input.workspace.diffStat,

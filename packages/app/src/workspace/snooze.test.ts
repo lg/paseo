@@ -151,6 +151,53 @@ describe("resolveSnoozedStatusEnteredAt", () => {
       }),
     ).toEqual(wokeAt);
   });
+
+  test("a schedule-snoozed workspace stays snoozed while pending and uses wokeAt once woken", () => {
+    const snoozedAt = new Date(2026, 10, 7, 11, 0).toISOString();
+    expect(
+      isWorkspaceSnoozed(
+        {
+          statusBucket: "done",
+          snoozedUntil: null,
+          scheduleSnooze: { snoozedAt, wokeAt: null },
+        },
+        SATURDAY_MORNING,
+      ),
+    ).toBe(true);
+    expect(
+      isWorkspaceSnoozed(
+        {
+          statusBucket: "attention",
+          snoozedUntil: null,
+          scheduleSnooze: { snoozedAt, wokeAt: null },
+        },
+        SATURDAY_MORNING,
+      ),
+    ).toBe(false);
+    expect(
+      isWorkspaceSnoozed(
+        {
+          statusBucket: "done",
+          snoozedUntil: null,
+          scheduleSnooze: { snoozedAt, wokeAt: wokeAt.toISOString() },
+        },
+        SATURDAY_MORNING,
+      ),
+    ).toBe(false);
+    expect(
+      resolveSnoozedStatusEnteredAt({
+        status: "done",
+        enteredAt: finishedAt,
+        snoozedUntil: null,
+        scheduleSnooze: {
+          snoozedAt,
+          wokeAt: wokeAt.toISOString(),
+          wakeReason: "Scheduled update",
+          requiresAttention: false,
+        },
+      }),
+    ).toEqual(wokeAt);
+  });
 });
 
 describe("nextSnoozeWakeTime", () => {

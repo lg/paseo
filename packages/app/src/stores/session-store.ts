@@ -140,6 +140,8 @@ export interface WorkspaceDescriptor {
   pinnedAt?: string | null;
   snoozedUntil?: string | null;
   changeRequestSnooze?: WorkspaceDescriptorPayload["changeRequestSnooze"];
+  scheduleSnooze?: WorkspaceDescriptorPayload["scheduleSnooze"];
+  scheduledCheckRunning?: boolean;
   labels?: string[];
   metadata?: Record<string, JsonValue>;
   status: WorkspaceDescriptorPayload["status"];
@@ -152,6 +154,18 @@ export interface WorkspaceDescriptor {
   forge?: WorkspaceDescriptorPayload["forge"];
   forgeWeb?: WorkspaceDescriptorPayload["forgeWeb"];
   project?: ProjectPlacementPayload;
+}
+
+function normalizeWorkspaceSnoozeFields(payload: WorkspaceDescriptorPayload) {
+  return {
+    // COMPAT(workspaceSnooze): old daemons omit it; remove after 2027-05-07.
+    snoozedUntil: payload.snoozedUntil ?? null,
+    // COMPAT(workspaceSnoozeChangeRequest): old daemons omit it; remove after 2027-05-24.
+    changeRequestSnooze: payload.changeRequestSnooze ?? null,
+    // COMPAT(workspaceSnoozeSchedule): old daemons omit it; remove after 2027-06-01.
+    scheduleSnooze: payload.scheduleSnooze ?? null,
+    scheduledCheckRunning: payload.scheduledCheckRunning === true,
+  };
 }
 
 export function normalizeWorkspaceDescriptor(
@@ -186,10 +200,7 @@ export function normalizeWorkspaceDescriptor(
     name: payload.name,
     title: payload.title ?? null,
     pinnedAt: payload.pinnedAt ?? null,
-    // COMPAT(workspaceSnooze): old daemons omit it; remove after 2027-05-07.
-    snoozedUntil: payload.snoozedUntil ?? null,
-    // COMPAT(workspaceSnoozeChangeRequest): old daemons omit it; remove after 2027-05-24.
-    changeRequestSnooze: payload.changeRequestSnooze ?? null,
+    ...normalizeWorkspaceSnoozeFields(payload),
     // COMPAT(workspaceLabels): old daemons omit assignments.
     labels: payload.labels ?? [],
     metadata: payload.metadata ?? {},

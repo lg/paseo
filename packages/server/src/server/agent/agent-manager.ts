@@ -964,6 +964,10 @@ export class AgentManager {
   private readonly timelineStore: InMemoryAgentTimelineStore;
   private readonly providerSubagents = new ProviderSubagentStore();
   private readonly backgroundWork = new AgentBackgroundWorkStore();
+  private readonly quietScheduledTurns = new Map<
+    string,
+    { staySnoozed: boolean; summary: string | null }
+  >();
   private readonly agentsAwaitingInitialSnapshotPersist = new Set<string>();
   private readonly sessionEventTails = new Map<string, Promise<void>>();
   private readonly steerEventBarriers = new Map<string, SteerEventBarrier>();
@@ -1619,6 +1623,28 @@ export class AgentManager {
 
   removeDaemonBackgroundWork(key: DaemonBackgroundWorkKey): void {
     this.publishBackgroundWork(key.agentId, this.backgroundWork.removeDaemonBackgroundWork(key));
+  }
+
+  beginQuietScheduledTurn(agentId: string): void {
+    this.quietScheduledTurns.set(agentId, { staySnoozed: false, summary: null });
+  }
+
+  markQuietScheduledTurnStaySnoozed(agentId: string, summary: string): boolean {
+    const active = this.quietScheduledTurns.get(agentId);
+    if (!active) return false;
+    active.staySnoozed = true;
+    active.summary = summary;
+    return true;
+  }
+
+  isQuietScheduledTurn(agentId: string): boolean {
+    return this.quietScheduledTurns.has(agentId);
+  }
+
+  endQuietScheduledTurn(agentId: string): { staySnoozed: boolean; summary: string | null } | null {
+    const current = this.quietScheduledTurns.get(agentId) ?? null;
+    this.quietScheduledTurns.delete(agentId);
+    return current;
   }
 
   async stopAgentBackgroundWork({
@@ -6416,11 +6442,15 @@ export class AgentManager {
     }
 
     if (previousStatus !== "error" && currentStatus === "error") {
+      this.quietScheduledTurns.delete(agent.id);
       this.raiseErrorAttention(agent);
       return;
     }
 
     const finished = previousStatus === "running" && currentStatus === "idle";
+    if (finished && this.quietScheduledTurns.get(agent.id)?.staySnoozed === true) {
+      return;
+    }
     if (agent.attention.requiresAttention) {
       // The unread finish stays the same; the notifier knows whether the user was told about it.
       if (finished && agent.attention.attentionReason === "finished") {

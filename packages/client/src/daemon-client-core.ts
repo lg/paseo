@@ -3857,13 +3857,16 @@ export class DaemonClientCore {
   }
 
   /**
-   * Snoozes a done workspace until `until` (an ISO time) or until `changeRequestUrl` has an
-   * actionable update. Passing `until: null` without a changeRequestUrl wakes it now.
+   * Snoozes a workspace until `until` (an ISO time), until `changeRequestUrl` has an actionable
+   * update, or until woken by a scheduled task (`untilWake: true`). Passing `until: null` with
+   * neither option wakes it now.
    */
   async setWorkspaceSnooze(
     workspaceId: string,
     until: string | null,
-    options?: string | { requestId?: string; changeRequestUrl?: string | null },
+    options?:
+      | string
+      | { requestId?: string; changeRequestUrl?: string | null; untilWake?: boolean },
   ): Promise<{
     snoozedUntil: string | null;
     changeRequestSnooze:
@@ -3872,9 +3875,16 @@ export class DaemonClientCore {
           { type: "workspace.snooze.set.response" }
         >["payload"]["changeRequestSnooze"]
       | null;
+    scheduleSnooze:
+      | Extract<
+          SessionOutboundMessage,
+          { type: "workspace.snooze.set.response" }
+        >["payload"]["scheduleSnooze"]
+      | null;
   }> {
     const requestId = typeof options === "string" ? options : options?.requestId;
     const changeRequestUrl = typeof options === "string" ? undefined : options?.changeRequestUrl;
+    const untilWake = typeof options === "string" ? undefined : options?.untilWake;
     const payload = await this.sendCorrelatedSessionRequest({
       requestId,
       message: {
@@ -3882,6 +3892,7 @@ export class DaemonClientCore {
         workspaceId,
         until,
         ...(changeRequestUrl !== undefined ? { changeRequestUrl } : {}),
+        ...(untilWake !== undefined ? { untilWake } : {}),
       },
       responseType: "workspace.snooze.set.response",
     });
@@ -3891,6 +3902,7 @@ export class DaemonClientCore {
     return {
       snoozedUntil: payload.snoozedUntil,
       changeRequestSnooze: payload.changeRequestSnooze ?? null,
+      scheduleSnooze: payload.scheduleSnooze ?? null,
     };
   }
 

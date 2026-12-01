@@ -8721,6 +8721,7 @@ test("workspace.snooze.set.request snoozes, wakes now and is cleared by pinning"
     accepted: true,
     snoozedUntil: until,
     changeRequestSnooze: null,
+    scheduleSnooze: null,
     error: null,
   });
   expect(workspaces.get("ws-1")?.snooze).toEqual({ until, notifiedAt: null });
@@ -8899,6 +8900,7 @@ test("workspace.snooze.set.request snoozes on changeRequestUrl, seeds runtime ba
       wakeReason: null,
       requiresAttention: false,
     },
+    scheduleSnooze: null,
     error: null,
   });
   expect(workspaces.get("ws-1")?.changeRequestSnooze?.baseline).toMatchObject({

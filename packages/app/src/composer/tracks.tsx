@@ -79,8 +79,10 @@ export function ComposerTrackBar({ children }: { children: ReactNode }): ReactEl
 }
 
 export interface ComposerTrackPillSegment {
-  /** Leading mark — a dot, or the running ring. `null` draws the text on its own. */
+  /** Leading mark — a dot, or the running ring. `null` draws the text on its own (or `icon`). */
   bucket: SidebarStateBucket | null;
+  /** Optional icon shown instead of a status dot when `bucket` is null. */
+  icon?: ReactNode;
   /** Short enough to stay on one line alongside its siblings: "1 failed", "2/7 tasks", "3". */
   text: string;
 }
@@ -196,7 +198,11 @@ function ComposerTrackPillTrigger({
             style={styles.segment}
             testID={`${testID}-segment-${index}`}
           >
-            <ComposerTrackMark bucket={segment.bucket} />
+            {segment.bucket === null && segment.icon ? (
+              segment.icon
+            ) : (
+              <ComposerTrackMark bucket={segment.bucket} />
+            )}
             <Text style={labelStyle} numberOfLines={1}>
               {segment.text}
             </Text>

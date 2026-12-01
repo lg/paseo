@@ -28,12 +28,16 @@ export function BackgroundWorkTrack({
     model.getSnapshot,
     model.getSnapshot,
   );
+  const nonHeartbeatItems = items?.filter((item) => item.kind !== "heartbeat");
   const missing = Object.values(stops ?? {}).filter(
-    (entry) => !items?.some((item) => item.stopToken === entry.item.stopToken),
+    (entry) =>
+      entry.item.kind !== "heartbeat" &&
+      !nonHeartbeatItems?.some((item) => item.stopToken === entry.item.stopToken),
   );
-  const rows = [...(items ?? []), ...missing.map((entry) => entry.item)];
+  const rows = [...(nonHeartbeatItems ?? []), ...missing.map((entry) => entry.item)];
   if (count === 0 && rows.length === 0) return null;
-  const visibleCount = items?.length || count;
+  const visibleCount = nonHeartbeatItems ? nonHeartbeatItems.length : count;
+  if (visibleCount === 0 && rows.length === 0) return null;
   return (
     <ComposerTrackPill
       testID="background-work"

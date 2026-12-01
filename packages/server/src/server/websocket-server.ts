@@ -2420,6 +2420,8 @@ export class VoiceAssistantWebSocketServer {
         workspaceSnooze: true,
         // COMPAT(workspaceSnoozeChangeRequest): added in v0.16.x, remove gate after 2027-05-24.
         workspaceSnoozeChangeRequest: Boolean(this.changeRequestRouter),
+        // COMPAT(workspaceSnoozeSchedule): added in v0.18.x, remove gate after 2027-06-01.
+        workspaceSnoozeSchedule: true,
         // COMPAT(workspaceMarkUnread): added in v0.5.0, remove after 2027-08-20.
         workspaceMarkUnread: true,
         // COMPAT(hubRelationship): added in v0.1.X, drop the gate when floor >= v0.1.X.
@@ -3256,19 +3258,19 @@ export class VoiceAssistantWebSocketServer {
 
   /** Whether the workspace is out of Done: working, or an agent there is waiting, failed or unread. */
   private async hasWorkspaceLeftDone(workspaceId: string): Promise<boolean> {
-    const agentLeftDone = this.agentManager.listAgents().some(
-      (agent) =>
-        agent.workspaceId === workspaceId &&
-        !agent.internal &&
-        deriveAgentStateBucket({
-          status: agent.lifecycle,
-          pendingPermissionCount: agent.pendingPermissions.size,
-          requiresAttention: agent.attention.requiresAttention,
-          attentionReason: agent.attention.requiresAttention
-            ? agent.attention.attentionReason
-            : null,
-        }) !== "done",
-    );
+    const agentLeftDone = this.agentManager.listAgents().some((agent) => {
+      if (agent.workspaceId !== workspaceId || agent.internal) return false;
+      const bucket = deriveAgentStateBucket({
+        status: agent.lifecycle,
+        pendingPermissionCount: agent.pendingPermissions.size,
+        requiresAttention: agent.attention.requiresAttention,
+        attentionReason: agent.attention.requiresAttention ? agent.attention.attentionReason : null,
+      });
+      if (bucket === "running" && this.agentManager.isQuietScheduledTurn?.(agent.id)) {
+        return false;
+      }
+      return bucket !== "done";
+    });
     return agentLeftDone || (await this.isWorkspaceBusy(workspaceId));
   }
 
@@ -3312,7 +3314,8 @@ export class VoiceAssistantWebSocketServer {
   }
 
   private hasBackgroundWork(agentId: string): boolean {
-    return (this.agentManager.getAgentBackgroundWorkSummary(agentId)?.count ?? 0) > 0;
+    const summary = this.agentManager.getAgentBackgroundWorkSummary(agentId);
+    return (summary?.runningCount ?? summary?.count ?? 0) > 0;
   }
 
   private hasActiveDelegations(agentId: string): boolean {
@@ -3329,7 +3332,7 @@ export class VoiceAssistantWebSocketServer {
         !agent.background &&
         // Waiting on the user, who gets a permission notification for it.
         agent.pendingPermissions.size === 0 &&
-        (agent.lifecycle === "running" ||
+        ((agent.lifecycle === "running" && !this.agentManager.isQuietScheduledTurn?.(agent.id)) ||
           this.hasActiveDelegations(agent.id) ||
           (agent.lifecycle === "idle" && this.hasBackgroundWork(agent.id))),
     );

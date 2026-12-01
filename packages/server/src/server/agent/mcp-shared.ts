@@ -268,7 +268,35 @@ export function parseDurationString(input: string): number {
   return totalMs;
 }
 
+const MAX_SCHEDULE_RUN_SUMMARY_LENGTH = 140;
+
+export function extractScheduleRunSummary(
+  runs: readonly z.infer<typeof StoredScheduleSchema>["runs"][number][],
+): string | null {
+  for (let index = runs.length - 1; index >= 0; index -= 1) {
+    const run = runs[index];
+    if (!run || run.status === "running") continue;
+    const raw = run.status === "failed" ? (run.error ?? run.output) : run.output;
+    if (!raw) continue;
+    const firstLine = raw
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find((line) => line.length > 0);
+    if (!firstLine) continue;
+    return firstLine.length > MAX_SCHEDULE_RUN_SUMMARY_LENGTH
+      ? `${firstLine.slice(0, MAX_SCHEDULE_RUN_SUMMARY_LENGTH - 1)}…`
+      : firstLine;
+  }
+  return null;
+}
+
 export function toScheduleSummary(schedule: z.infer<typeof StoredScheduleSchema>) {
-  const { runs: _runs, ...summary } = schedule;
-  return summary;
+  const { runs, ...summary } = schedule;
+  const running = runs.some((run) => run.status === "running");
+  const lastRunSummary = extractScheduleRunSummary(runs);
+  return {
+    ...summary,
+    ...(running ? { running: true } : {}),
+    ...(lastRunSummary !== null ? { lastRunSummary } : {}),
+  };
 }

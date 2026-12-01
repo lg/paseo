@@ -7,6 +7,7 @@ import type {
 import type { WorkspaceGitRuntimeSnapshot } from "./workspace-git-service.js";
 import {
   isPendingChangeRequestSnooze,
+  isPendingScheduleSnooze,
   isPendingTimeSnooze,
   type PersistedWorkspaceRecord,
   type WorkspaceChangeRequestSnooze,
@@ -297,6 +298,7 @@ export class WorkspaceSnoozes {
         const workspace = mutation.workspace;
         const observed = this.changeRequestObservations.get(mutation.workspaceId);
         const hasPendingTime = isPendingTimeSnooze(workspace?.snooze);
+        const hasPendingSchedule = isPendingScheduleSnooze(workspace?.scheduleSnooze);
         const pendingPr = workspace?.changeRequestSnooze;
         const needsPrCheck =
           isPendingChangeRequestSnooze(pendingPr) &&
@@ -308,7 +310,7 @@ export class WorkspaceSnoozes {
           (!workspace ||
             workspace.archivedAt !== null ||
             !matchesChangeRequestSnooze(workspace, observed.url, observed.createdAt));
-        if (hasPendingTime || needsPrCheck || observedRemovedOrChanged) {
+        if (hasPendingTime || hasPendingSchedule || needsPrCheck || observedRemovedOrChanged) {
           void this.check();
         }
       }) ?? null;
@@ -365,6 +367,13 @@ export class WorkspaceSnoozes {
             pending += 1;
           }
         }
+
+        const scheduleSnooze = record.scheduleSnooze;
+        if (isPendingScheduleSnooze(scheduleSnooze)) {
+          if (await this.checkScheduleSnooze(record.workspaceId, scheduleSnooze.snoozedAt)) {
+            pending += 1;
+          }
+        }
       }
 
       for (const workspaceId of Array.from(this.changeRequestObservations.keys())) {
@@ -418,6 +427,20 @@ export class WorkspaceSnoozes {
       this.deps.notify(updated);
     }
     return false;
+  }
+
+  /** Drops a pending schedule snooze if the workspace left Done (e.g. user sent a prompt). */
+  private async checkScheduleSnooze(workspaceId: string, snoozedAt: string): Promise<boolean> {
+    if (await this.deps.hasLeftDone(workspaceId)) {
+      await this.deps.registry.update(workspaceId, (record) =>
+        isPendingScheduleSnooze(record.scheduleSnooze) &&
+        record.scheduleSnooze.snoozedAt === snoozedAt
+          ? { ...record, scheduleSnooze: null, updatedAt: this.now().toISOString() }
+          : record,
+      );
+      return false;
+    }
+    return !this.stopped;
   }
 
   /** Drops a pending PR snooze if the workspace left Done; otherwise ensures it is observed. */

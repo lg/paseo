@@ -3368,6 +3368,40 @@ function createToolCatalog(
   );
 
   registerTool(
+    "stay_snoozed",
+    {
+      title: "Stay snoozed",
+      description:
+        "Keep the current snoozed workspace snoozed after a quiet scheduled check finds nothing that needs the user's attention yet.",
+      inputSchema: {
+        summary: z
+          .string()
+          .trim()
+          .min(1, "summary is required")
+          .max(200)
+          .describe(
+            "Short one-line summary of the check, e.g. 'Checked SEC-75676: no update yet'.",
+          ),
+      },
+      outputSchema: {
+        stayedSnoozed: z.boolean(),
+        summary: z.string(),
+      },
+    },
+    async ({ summary }) => {
+      if (!callerAgentId) {
+        throw new PaseoToolInputError("stay_snoozed requires an agent-scoped session");
+      }
+      resolveCallerAgent();
+      const stayedSnoozed = agentManager.markQuietScheduledTurnStaySnoozed(callerAgentId, summary);
+      return {
+        content: [],
+        structuredContent: ensureValidJson({ stayedSnoozed, summary }),
+      };
+    },
+  );
+
+  registerTool(
     "list_schedules",
     {
       title: "List schedules",

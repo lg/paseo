@@ -879,6 +879,8 @@ export interface TurnSummaryItem {
   hostId: string;
   expanded: boolean;
   tools: OverviewSummary;
+  /** Set on a folded quiet scheduled check turn, replacing the generic tool-count summary. */
+  quietCheckLabel?: string;
 }
 
 export interface TodoEntry {

@@ -72,15 +72,65 @@ function hasSameCounts(a: Record<string, number>, b: Record<string, number>): bo
   return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 }
 
+function isStaySnoozedToolName(name: string): boolean {
+  const normalized = name.trim().toLowerCase();
+  return (
+    normalized === "stay_snoozed" ||
+    normalized.endsWith("__stay_snoozed") ||
+    normalized.endsWith(".stay_snoozed") ||
+    normalized.endsWith("_stay_snoozed")
+  );
+}
+
+function readSummaryField(value: unknown): string | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const summary = (value as Record<string, unknown>).summary;
+  if (typeof summary !== "string") return null;
+  const trimmed = summary.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function findQuietStaySnoozedSummary(
+  items: readonly StreamItem[],
+  getGroupedCalls: CollapseTurnsInput["getGroupedCalls"],
+): string | null {
+  for (const item of items) {
+    if (item.kind !== "tool_call") continue;
+    const expanded = getGroupedCalls(item.id) ?? [item];
+    for (const entry of expanded) {
+      if (entry.kind !== "tool_call" || entry.payload.source !== "agent") continue;
+      const { name, status, detail } = entry.payload.data;
+      if (status === "failed" || !isStaySnoozedToolName(name)) continue;
+      if (detail.type === "unknown") {
+        const fromInput = readSummaryField(detail.input);
+        if (fromInput) return fromInput;
+        const fromOutput = readSummaryField(detail.output);
+        if (fromOutput) return fromOutput;
+      }
+      return "No update yet";
+    }
+  }
+  return null;
+}
+
+function formatQuietCheckLabel(timestamp: Date, summary: string): string {
+  const time = Number.isNaN(timestamp.getTime())
+    ? ""
+    : timestamp.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return time ? `${time} · ${summary}` : summary;
+}
+
 function summaryRow(
   host: StreamItem,
   expanded: boolean,
   tools: OverviewSummary,
   previous: TurnSummaryItem | undefined,
+  quietCheckLabel?: string,
 ): TurnSummaryItem {
   if (
     previous &&
     previous.expanded === expanded &&
+    previous.quietCheckLabel === quietCheckLabel &&
     hasSameWork(previous.tools, tools) &&
     hasSamePosition(previous.timelineCursor, host.timelineCursor)
   ) {
@@ -97,6 +147,7 @@ function summaryRow(
     hostId: host.id,
     expanded,
     tools,
+    ...(quietCheckLabel !== undefined ? { quietCheckLabel } : {}),
   };
 }
 
@@ -143,9 +194,52 @@ export function collapseTurns(input: CollapseTurnsInput): TurnCollapse {
   const hostIdByHiddenRowId = new Map<string, string>();
 
   let runStart = 0;
+  const tryFlushQuietHeartbeatTurn = (host: StreamItem, runEnd: number): boolean => {
+    if (host.kind !== "tool_call" || !isTurnTrigger(host) || runEnd <= runStart) {
+      return false;
+    }
+    const turnItems = tail.slice(runStart, runEnd);
+    const quietSummary = findQuietStaySnoozedSummary(turnItems, input.getGroupedCalls);
+    if (quietSummary === null) return false;
+    const tools = summarizeTurn(turnItems, input.getGroupedCalls);
+    const expanded = input.expandedHostIds.has(host.id);
+    const summary = summaryRow(
+      host,
+      expanded,
+      tools,
+      input.previousSummaryRowsByHostId.get(host.id),
+      formatQuietCheckLabel(host.timestamp, quietSummary),
+    );
+    summaryRowsByHostId.set(host.id, summary);
+    if (output.length > 0 && output[output.length - 1] === host) {
+      output.pop();
+    }
+    const revealed = expanded
+      ? [
+          host,
+          ...turnItems.flatMap<StreamItem>((item) =>
+            item.kind === "tool_call" || item.kind === "thought"
+              ? [...(input.getGroupedCalls(item.id) ?? [item])]
+              : [item],
+          ),
+        ]
+      : [host, ...turnItems];
+    for (const item of revealed) {
+      hostIdByFoldedMessageId.set(getStreamItemMessageId(item), host.id);
+      if (expanded) nestedItemIds.add(item.id);
+      else hostIdByHiddenRowId.set(item.id, host.id);
+    }
+    output.push(summary, ...(expanded ? revealed : []));
+    return true;
+  };
+
   const flushRun = (runEnd: number) => {
     const host = tail[runStart - 1];
     const isClosed = runEnd < tail.length || !input.isLatestTurnOpen;
+    if (host && isClosed && tryFlushQuietHeartbeatTurn(host, runEnd)) {
+      return;
+    }
+
     const replyIndex = findLastReplyIndex(tail, runStart, runEnd);
     if (
       !host ||

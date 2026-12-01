@@ -3,7 +3,7 @@ import { Fragment, useCallback, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Text, View, type GestureResponderEvent } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { ExternalLink, GitBranch, Globe } from "lucide-react-native";
+import { Clock, ExternalLink, GitBranch, Globe } from "lucide-react-native";
 import {
   workspaceLabelKey,
   type WorkspaceLabelDefinition,
@@ -48,6 +48,7 @@ const META_ICON_SIZE = HOST_BADGE_ICON_SIZE;
 /** Widest a name gets, glyph included, when more of the line follows it. */
 const META_ITEM_MAX_WIDTH = 120;
 
+const ThemedClock = withUnistyles(Clock);
 const ThemedExternalLink = withUnistyles(ExternalLink);
 const ThemedGitBranch = withUnistyles(GitBranch);
 const ThemedGlobe = withUnistyles(Globe);
@@ -82,6 +83,7 @@ export function WorkspaceMetaRow({
   prHint,
   serviceSummary,
   labels = EMPTY_LABELS,
+  scheduledHint = null,
   workspace = null,
   backdrop,
 }: {
@@ -90,6 +92,7 @@ export function WorkspaceMetaRow({
   prHint: PrHint | null;
   serviceSummary: WorkspaceServiceSummary | null;
   labels?: readonly WorkspaceLabelDefinition[];
+  scheduledHint?: string | null;
   /** The real workspace behind the row; previews leave it out and get no plugin items. */
   workspace?: { serverId: string; workspaceId: string } | null;
   backdrop: SidebarSurfaceBackdrop;
@@ -100,6 +103,7 @@ export function WorkspaceMetaRow({
     prHint,
     serviceSummary,
     labels,
+    scheduledHint,
   });
   const pluginItems = usePluginWorkspaceRowBadgeItems(workspace?.serverId ?? null);
   const hasLeading = leading.length > 0 || (workspace !== null && pluginItems.length > 0);
@@ -199,6 +203,9 @@ function MetaItemNode({
   last: boolean;
 }): ReactNode {
   const fit = itemFit(capped, last);
+  if (item.kind === "schedule") {
+    return <ScheduleItem label={item.label} fit={fit} />;
+  }
   if (item.kind === "branch") {
     return <BranchItem name={item.name} fit={fit} />;
   }
@@ -230,6 +237,19 @@ function itemFit(capped: boolean, last: boolean): ItemFit {
   if (capped) return styles.capped;
   if (last) return styles.fill;
   return null;
+}
+
+function ScheduleItem({ label, fit }: { label: string; fit: ItemFit }) {
+  return (
+    <View style={[styles.identityItem, fit]} testID="sidebar-workspace-schedule-hint">
+      <View style={styles.identityIcon}>
+        <ThemedClock size={META_ICON_SIZE} uniProps={mutedMapping} />
+      </View>
+      <Text style={styles.identityText} numberOfLines={1}>
+        {label}
+      </Text>
+    </View>
+  );
 }
 
 function BranchItem({ name, fit }: { name: string; fit: ItemFit }) {

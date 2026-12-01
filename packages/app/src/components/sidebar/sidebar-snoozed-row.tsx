@@ -2,8 +2,21 @@ import { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { AlarmClock, AlarmClockOff, GitBranch, MoreVertical, Server } from "lucide-react-native";
+import {
+  AlarmClock,
+  AlarmClockOff,
+  GitBranch,
+  MoreVertical,
+  Pause,
+  Pencil,
+  Play,
+  Repeat,
+  RotateCw,
+  Server,
+  Trash2,
+} from "lucide-react-native";
 import { ProjectIconView } from "@/components/project-icon-view";
+import { ProjectStatusIndicator } from "@/components/sidebar/project-leading-visual";
 import {
   sidebarDrawerRowActionStyle,
   type SidebarDrawerDetailItem,
@@ -16,14 +29,18 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { isNative, isWeb } from "@/constants/platform";
+import { useScheduleMutations } from "@/hooks/use-schedule-mutations";
+import type { AggregatedSchedule } from "@/hooks/use-schedules";
 import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
 import type { HostBadgeModel } from "@/hosts/appearance";
 import { SidebarFlipRow } from "@/components/sidebar/sidebar-row-flipper";
 import { HostCornerBadge } from "@/hosts/host-corner-badge";
+import { confirmScheduleDelete } from "@/schedules/confirm-schedule-delete";
 import { formatScheduledRunTime } from "@/schedules/sidebar-scheduled";
 import {
   navigateToWorkspace,
@@ -32,10 +49,12 @@ import {
 import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { projectIconPlaceholderLabelFromDisplayName } from "@/utils/project-display-name";
+import { formatCadence, resolveScheduleTitle } from "@/utils/schedule-format";
 import { getForgePresentation, normalizeForge } from "@/git/forge";
 import { useHostFeature } from "@/runtime/host-features";
 import {
   isPendingChangeRequestWorkspaceSnooze,
+  isPendingScheduleWorkspaceSnooze,
   type WorkspaceSnoozeChangeRequestOption,
   type WorkspaceSnoozeChoice,
 } from "@/workspace/snooze";
@@ -49,11 +68,25 @@ const ThemedAlarmClockOff = withUnistyles(AlarmClockOff);
 const ThemedGitBranch = withUnistyles(GitBranch);
 const ThemedServer = withUnistyles(Server);
 const ThemedMoreVertical = withUnistyles(MoreVertical);
+const ThemedRepeat = withUnistyles(Repeat);
+const ThemedRotateCw = withUnistyles(RotateCw);
+const ThemedPencil = withUnistyles(Pencil);
+const ThemedPause = withUnistyles(Pause);
+const ThemedPlay = withUnistyles(Play);
+const ThemedTrash2 = withUnistyles(Trash2);
 const foregroundColorMapping = (theme: Theme) => ({ color: theme.colors.foreground });
 const foregroundMutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
+const destructiveColorMapping = (theme: Theme) => ({ color: theme.colors.destructive });
 const wakeMenuIcon = (
   <ThemedAlarmClockOff size={ICON_SIZE.sm} uniProps={foregroundMutedColorMapping} />
 );
+const runNowMenuIcon = (
+  <ThemedRotateCw size={ICON_SIZE.sm} uniProps={foregroundMutedColorMapping} />
+);
+const editMenuIcon = <ThemedPencil size={ICON_SIZE.sm} uniProps={foregroundMutedColorMapping} />;
+const pauseMenuIcon = <ThemedPause size={ICON_SIZE.sm} uniProps={foregroundMutedColorMapping} />;
+const resumeMenuIcon = <ThemedPlay size={ICON_SIZE.sm} uniProps={foregroundMutedColorMapping} />;
+const deleteMenuIcon = <ThemedTrash2 size={ICON_SIZE.sm} uniProps={destructiveColorMapping} />;
 
 /**
  * A snoozed workspace in the Scheduled drawer, among the schedules: when it wakes, and under its
@@ -62,36 +95,57 @@ const wakeMenuIcon = (
  */
 export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
   workspace,
+  heartbeats,
   now,
   showHost,
   serverName,
   iconDataUri,
   hostBadge,
   onWorkspacePress,
+  onEditSchedule,
 }: {
   workspace: SidebarWorkspaceEntry;
+  heartbeats?: readonly AggregatedSchedule[];
   now: Date;
   showHost: boolean;
   serverName: string;
   iconDataUri: string | null;
   hostBadge: HostBadgeModel | null;
   onWorkspacePress?: () => void;
+  onEditSchedule?: (schedule: AggregatedSchedule) => void;
 }) {
   const { t } = useTranslation();
   const { serverId, workspaceId, workspaceKey } = workspace;
   const isCompact = useIsCompactFormFactor();
   const isTouch = isNative || isCompact;
   const [menuOpen, setMenuOpen] = useState(false);
+  const [schedulePending, setSchedulePending] = useState<"run" | "toggle" | "delete" | null>(null);
   const activeWorkspaceSelection = useActiveWorkspaceSelection();
   const selected =
     activeWorkspaceSelection?.serverId === serverId &&
     activeWorkspaceSelection?.workspaceId === workspaceId;
 
   const snooze = useWorkspaceSnooze();
+  const scheduleMutations = useScheduleMutations({ serverId });
   const supportsSnoozeChangeRequest = useHostFeature(serverId, "workspaceSnoozeChangeRequest");
   const isWaitingOnChangeRequest = isPendingChangeRequestWorkspaceSnooze(
     workspace.changeRequestSnooze,
   );
+  const isWaitingOnSchedule = isPendingScheduleWorkspaceSnooze(workspace.scheduleSnooze);
+  const primaryHeartbeat = heartbeats?.[0] ?? null;
+  const isChecking =
+    workspace.scheduledCheckRunning === true || Boolean(heartbeats?.some((item) => item.running));
+
+  const runScheduleAction = useCallback(
+    (key: "run" | "toggle" | "delete", action: () => Promise<void>) => {
+      setSchedulePending(key);
+      void action()
+        .catch(() => undefined)
+        .finally(() => setSchedulePending(null));
+    },
+    [],
+  );
+
   const handleWake = useCallback(
     () => snooze({ serverId, workspaceId }, null),
     [serverId, snooze, workspaceId],
@@ -105,13 +159,51 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
     navigateToWorkspace({ serverId, workspaceId });
   }, [onWorkspacePress, serverId, workspaceId]);
 
+  const handleRunHeartbeatNow = useCallback(() => {
+    if (!primaryHeartbeat) return;
+    runScheduleAction("run", () => scheduleMutations.runScheduleNow(primaryHeartbeat.id));
+  }, [primaryHeartbeat, runScheduleAction, scheduleMutations]);
+
+  const handleToggleHeartbeat = useCallback(() => {
+    if (!primaryHeartbeat) return;
+    runScheduleAction("toggle", () =>
+      primaryHeartbeat.status === "paused"
+        ? scheduleMutations.resumeSchedule(primaryHeartbeat.id)
+        : scheduleMutations.pauseSchedule(primaryHeartbeat.id),
+    );
+  }, [primaryHeartbeat, runScheduleAction, scheduleMutations]);
+
+  const handleEditHeartbeat = useCallback(() => {
+    if (!primaryHeartbeat) return;
+    onEditSchedule?.(primaryHeartbeat);
+  }, [onEditSchedule, primaryHeartbeat]);
+
+  const handleDeleteHeartbeat = useCallback(() => {
+    if (!primaryHeartbeat) return;
+    runScheduleAction("delete", async () => {
+      if (await confirmScheduleDelete(primaryHeartbeat)) {
+        await scheduleMutations.deleteSchedule(primaryHeartbeat.id);
+      }
+    });
+  }, [primaryHeartbeat, runScheduleAction, scheduleMutations]);
+
   const forgePresentation = useMemo(
     () => getForgePresentation(normalizeForge(workspace.prHint?.forge)),
     [workspace.prHint?.forge],
   );
 
-  const detail = useMemo<SidebarDrawerDetailItem[]>(
-    () => [
+  const detail = useMemo<SidebarDrawerDetailItem[]>(() => {
+    if (primaryHeartbeat) {
+      const title = resolveScheduleTitle(primaryHeartbeat);
+      const cadence = formatCadence(primaryHeartbeat.cadence);
+      const extraCount = (heartbeats?.length ?? 1) - 1;
+      const summary = extraCount > 0 ? `${title} (+${extraCount})` : `${title} · ${cadence}`;
+      return [
+        { key: "schedule", Icon: ThemedRepeat, text: summary, fill: true },
+        ...(showHost ? [{ key: "host", Icon: ThemedServer, text: serverName }] : []),
+      ];
+    }
+    return [
       ...(isWaitingOnChangeRequest
         ? []
         : [{ key: "snoozed", Icon: ThemedAlarmClock, text: t("workspaceSnooze.snoozed") }]),
@@ -122,16 +214,17 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
         text: workspace.currentBranch ?? workspace.workspaceDirectoryLabel,
         fill: true,
       },
-    ],
-    [
-      isWaitingOnChangeRequest,
-      serverName,
-      showHost,
-      t,
-      workspace.currentBranch,
-      workspace.workspaceDirectoryLabel,
-    ],
-  );
+    ];
+  }, [
+    heartbeats?.length,
+    isWaitingOnChangeRequest,
+    primaryHeartbeat,
+    serverName,
+    showHost,
+    t,
+    workspace.currentBranch,
+    workspace.workspaceDirectoryLabel,
+  ]);
 
   const renderDetailTrailing = useCallback(
     (backdrop: SidebarSurfaceBackdrop) =>
@@ -142,29 +235,51 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
   );
 
   const renderIcon = useCallback(
-    (isHovered: boolean) => (
-      <>
-        <ProjectIconView
-          iconDataUri={iconDataUri}
-          initial={projectIconPlaceholderLabelFromDisplayName(workspace.projectName)
-            .charAt(0)
-            .toUpperCase()}
-          projectViewKey={workspace.projectViewKey}
-          size={ICON_SIZE.md}
-          textStyle={styles.iconFallbackText}
-        />
-        {hostBadge ? (
-          <HostCornerBadge
-            badge={hostBadge}
-            size={HOST_BADGE_SIZE}
-            backdrop={isHovered ? "surfaceSidebarHover" : "surfaceSidebar"}
-            style={styles.hostBadgePosition}
-            testID={`sidebar-snoozed-host-badge-${workspaceKey}`}
+    (isHovered: boolean) => {
+      const backdrop: SidebarSurfaceBackdrop = isHovered ? "surfaceSidebarHover" : "surfaceSidebar";
+      if (isChecking) {
+        return (
+          <ProjectStatusIndicator
+            iconDataUri={iconDataUri}
+            displayName={workspace.projectName}
+            projectViewKey={workspace.projectViewKey}
+            statusBucket="running"
+            backdrop={backdrop}
+            testID={`sidebar-snoozed-running-indicator-${workspaceKey}`}
           />
-        ) : null}
-      </>
-    ),
-    [hostBadge, iconDataUri, workspace.projectName, workspace.projectViewKey, workspaceKey],
+        );
+      }
+      return (
+        <>
+          <ProjectIconView
+            iconDataUri={iconDataUri}
+            initial={projectIconPlaceholderLabelFromDisplayName(workspace.projectName)
+              .charAt(0)
+              .toUpperCase()}
+            projectViewKey={workspace.projectViewKey}
+            size={ICON_SIZE.md}
+            textStyle={styles.iconFallbackText}
+          />
+          {hostBadge ? (
+            <HostCornerBadge
+              badge={hostBadge}
+              size={HOST_BADGE_SIZE}
+              backdrop={backdrop}
+              style={styles.hostBadgePosition}
+              testID={`sidebar-snoozed-host-badge-${workspaceKey}`}
+            />
+          ) : null}
+        </>
+      );
+    },
+    [
+      hostBadge,
+      iconDataUri,
+      isChecking,
+      workspace.projectName,
+      workspace.projectViewKey,
+      workspaceKey,
+    ],
   );
 
   const changeRequestOption = useMemo<WorkspaceSnoozeChangeRequestOption | null>(() => {
@@ -186,16 +301,38 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
     () => (
       <SnoozedRowMenu
         workspace={workspace}
+        primaryHeartbeat={primaryHeartbeat}
+        schedulePending={schedulePending}
         open={menuOpen}
         onOpenChange={setMenuOpen}
         onWake={handleWake}
         onChangeTime={handleChangeTime}
+        onRunHeartbeatNow={primaryHeartbeat ? handleRunHeartbeatNow : undefined}
+        onEditHeartbeat={primaryHeartbeat && onEditSchedule ? handleEditHeartbeat : undefined}
+        onToggleHeartbeat={primaryHeartbeat ? handleToggleHeartbeat : undefined}
+        onDeleteHeartbeat={primaryHeartbeat ? handleDeleteHeartbeat : undefined}
         changeRequestOption={changeRequestOption}
       />
     ),
-    [changeRequestOption, handleChangeTime, handleWake, menuOpen, workspace],
+    [
+      changeRequestOption,
+      handleChangeTime,
+      handleDeleteHeartbeat,
+      handleEditHeartbeat,
+      handleRunHeartbeatNow,
+      handleToggleHeartbeat,
+      handleWake,
+      menuOpen,
+      onEditSchedule,
+      primaryHeartbeat,
+      schedulePending,
+      workspace,
+    ],
   );
   const wakeTime = formatSnoozedRowWakeLabel({
+    isChecking,
+    isWaitingOnSchedule,
+    primaryHeartbeat,
     isWaitingOnChangeRequest,
     snoozedUntil: workspace.snoozedUntil,
     forgePresentation,
@@ -211,6 +348,7 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
     ),
     [menu, wakeTime],
   );
+  const showRunNowAction = !isTouch && Boolean(primaryHeartbeat);
   const renderActions = useCallback(
     () => (
       <>
@@ -224,11 +362,34 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
             testID={`sidebar-snoozed-wake-${workspaceKey}`}
           />
         )}
+        {showRunNowAction ? (
+          <SidebarDrawerRowAction
+            renderIcon={renderRunNowIcon}
+            label={t("sidebar.scheduled.runNow")}
+            pending={schedulePending === "run"}
+            disabled={schedulePending !== null}
+            onPress={handleRunHeartbeatNow}
+            testID={`sidebar-snoozed-run-${workspaceKey}`}
+          />
+        ) : null}
         {menu}
       </>
     ),
-    [handleWake, isTouch, menu, t, workspaceKey],
+    [
+      handleRunHeartbeatNow,
+      handleWake,
+      isTouch,
+      menu,
+      schedulePending,
+      showRunNowAction,
+      t,
+      workspaceKey,
+    ],
   );
+
+  let actionCount = 2;
+  if (isTouch) actionCount = 1;
+  else if (showRunNowAction) actionCount = 3;
 
   return (
     <SidebarFlipRow flipKey={`snoozed:${workspaceKey}`}>
@@ -240,8 +401,8 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
         trailingLabel={wakeTime}
         renderTrailing={isTouch ? renderTouchTrailing : undefined}
         renderActions={renderActions}
-        actionCount={isTouch ? 1 : 2}
-        actionsPending={!isTouch && menuOpen}
+        actionCount={actionCount}
+        actionsPending={!isTouch && (menuOpen || schedulePending !== null)}
         showActionsOnHover={!isTouch}
         selected={selected}
         onPress={handlePress}
@@ -254,21 +415,34 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
 
 function SnoozedRowMenu({
   workspace,
+  primaryHeartbeat,
+  schedulePending,
   open,
   onOpenChange,
   onWake,
   onChangeTime,
+  onRunHeartbeatNow,
+  onEditHeartbeat,
+  onToggleHeartbeat,
+  onDeleteHeartbeat,
   changeRequestOption,
 }: {
   workspace: SidebarWorkspaceEntry;
+  primaryHeartbeat: AggregatedSchedule | null;
+  schedulePending: "run" | "toggle" | "delete" | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onWake: () => void;
   onChangeTime: (choice: WorkspaceSnoozeChoice) => void;
+  onRunHeartbeatNow?: () => void;
+  onEditHeartbeat?: () => void;
+  onToggleHeartbeat?: () => void;
+  onDeleteHeartbeat?: () => void;
   changeRequestOption: WorkspaceSnoozeChangeRequestOption | null;
 }) {
   const { t } = useTranslation();
   const pages = useWorkspaceSnoozeMenuPages(onChangeTime, changeRequestOption);
+  const paused = primaryHeartbeat?.status === "paused";
   return (
     <DropdownMenu compactMode="sheet" open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger
@@ -288,28 +462,102 @@ function SnoozedRowMenu({
         >
           {t("workspaceSnooze.wakeNow")}
         </DropdownMenuItem>
-        <SnoozeMenuSubTrigger
-          label={t("workspaceSnooze.changeTime")}
-          testID={`sidebar-snoozed-menu-change-time-${workspace.workspaceKey}`}
-        />
+        {primaryHeartbeat ? (
+          <>
+            {onRunHeartbeatNow ? (
+              <DropdownMenuItem
+                leading={runNowMenuIcon}
+                status={schedulePending === "run" ? "pending" : "idle"}
+                pendingLabel={t("sidebar.scheduled.starting")}
+                onSelect={onRunHeartbeatNow}
+                testID={`sidebar-snoozed-menu-run-${workspace.workspaceKey}`}
+              >
+                {t("sidebar.scheduled.runNow")}
+              </DropdownMenuItem>
+            ) : null}
+            {onEditHeartbeat ? (
+              <DropdownMenuItem
+                leading={editMenuIcon}
+                onSelect={onEditHeartbeat}
+                testID={`sidebar-snoozed-menu-edit-schedule-${workspace.workspaceKey}`}
+              >
+                {t("sidebar.scheduled.edit")}
+              </DropdownMenuItem>
+            ) : null}
+            {onToggleHeartbeat ? (
+              <DropdownMenuItem
+                leading={paused ? resumeMenuIcon : pauseMenuIcon}
+                status={schedulePending === "toggle" ? "pending" : "idle"}
+                pendingLabel={t(
+                  paused ? "sidebar.scheduled.resuming" : "sidebar.scheduled.pausing",
+                )}
+                onSelect={onToggleHeartbeat}
+                testID={`sidebar-snoozed-menu-toggle-schedule-${workspace.workspaceKey}`}
+              >
+                {t(paused ? "sidebar.scheduled.resume" : "sidebar.scheduled.pause")}
+              </DropdownMenuItem>
+            ) : null}
+          </>
+        ) : (
+          <SnoozeMenuSubTrigger
+            label={t("workspaceSnooze.changeTime")}
+            testID={`sidebar-snoozed-menu-change-time-${workspace.workspaceKey}`}
+          />
+        )}
+        {primaryHeartbeat && onDeleteHeartbeat ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              leading={deleteMenuIcon}
+              destructive
+              status={schedulePending === "delete" ? "pending" : "idle"}
+              pendingLabel={t("sidebar.scheduled.deleting")}
+              onSelect={onDeleteHeartbeat}
+              testID={`sidebar-snoozed-menu-delete-schedule-${workspace.workspaceKey}`}
+            >
+              {t("sidebar.scheduled.delete")}
+            </DropdownMenuItem>
+          </>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
 function formatSnoozedRowWakeLabel(input: {
+  isChecking: boolean;
+  isWaitingOnSchedule: boolean;
+  primaryHeartbeat: AggregatedSchedule | null;
   isWaitingOnChangeRequest: boolean;
   snoozedUntil: string | null;
   forgePresentation: ReturnType<typeof getForgePresentation>;
   now: Date;
   t: ReturnType<typeof useTranslation>["t"];
 }): string {
+  if (input.isChecking) {
+    return input.t("workspaceSnooze.checking");
+  }
+  if (input.isWaitingOnSchedule && input.primaryHeartbeat) {
+    if (input.primaryHeartbeat.status === "paused") {
+      return input.t("sidebar.scheduled.paused");
+    }
+    return formatScheduledRunTime(input.primaryHeartbeat.nextRunAt, input.now);
+  }
   if (!input.isWaitingOnChangeRequest) {
     return formatScheduledRunTime(input.snoozedUntil, input.now);
   }
   return input.t("workspaceSnooze.waitingOnPr", {
     context: input.forgePresentation.changeRequestContext,
   });
+}
+
+function renderRunNowIcon({ hovered }: { hovered?: boolean }) {
+  return (
+    <ThemedRotateCw
+      size={ICON_SIZE.sm}
+      uniProps={hovered ? foregroundColorMapping : foregroundMutedColorMapping}
+    />
+  );
 }
 
 function renderWakeIcon({ hovered }: { hovered?: boolean }) {
