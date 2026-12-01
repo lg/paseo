@@ -4,6 +4,8 @@ import {
   describeCron,
   everyMsToParts,
   formatCadence,
+  formatScheduleFullDate,
+  formatScheduleLimits,
   shortTimeZoneName,
   formatNextRun,
   isNewAgentSchedule,
@@ -183,5 +185,20 @@ describe("shortTimeZoneName", () => {
     expect(shortTimeZoneName("Asia/Kolkata")).toBe("GMT+5:30");
     expect(shortTimeZoneName("UTC")).toBe("UTC");
     expect(shortTimeZoneName("Not/AZone")).toBe("Not/AZone");
+  });
+});
+
+describe("formatScheduleLimits", () => {
+  it("formats maxRuns and expiresAt combinations", () => {
+    expect(formatScheduleLimits({ maxRuns: null, expiresAt: null })).toBeNull();
+    expect(formatScheduleLimits({ maxRuns: 1, expiresAt: null })).toBe("Runs once");
+    expect(formatScheduleLimits({ maxRuns: 5, expiresAt: null })).toBe("Up to 5 runs");
+    expect(formatScheduleFullDate(null)).toBe("not planned");
+    expect(formatScheduleFullDate("bad")).toBe("not planned");
+    const withExpiry = formatScheduleLimits({
+      maxRuns: 3,
+      expiresAt: "2026-12-01T19:00:00.000Z",
+    });
+    expect(withExpiry).toContain("Up to 3 runs · Ends ");
   });
 });

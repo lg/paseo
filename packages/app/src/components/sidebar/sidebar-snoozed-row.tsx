@@ -16,6 +16,7 @@ import {
   Trash2,
 } from "lucide-react-native";
 import { ProjectIconView } from "@/components/project-icon-view";
+import { WorkspaceHoverCard } from "@/components/workspace-hover-card";
 import { ProjectStatusIndicator } from "@/components/sidebar/project-leading-visual";
 import {
   sidebarDrawerRowActionStyle,
@@ -49,7 +50,7 @@ import {
 import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { projectIconPlaceholderLabelFromDisplayName } from "@/utils/project-display-name";
-import { formatCadence, resolveScheduleTitle } from "@/utils/schedule-format";
+import { formatCadence } from "@/utils/schedule-format";
 import { getForgePresentation, normalizeForge } from "@/git/forge";
 import { useHostFeature } from "@/runtime/host-features";
 import {
@@ -194,10 +195,9 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
 
   const detail = useMemo<SidebarDrawerDetailItem[]>(() => {
     if (primaryHeartbeat) {
-      const title = resolveScheduleTitle(primaryHeartbeat);
       const cadence = formatCadence(primaryHeartbeat.cadence);
       const extraCount = (heartbeats?.length ?? 1) - 1;
-      const summary = extraCount > 0 ? `${title} (+${extraCount})` : `${title} · ${cadence}`;
+      const summary = extraCount > 0 ? `${cadence} (+${extraCount})` : cadence;
       return [
         { key: "schedule", Icon: ThemedRepeat, text: summary, fill: true },
         ...(showHost ? [{ key: "host", Icon: ThemedServer, text: serverName }] : []),
@@ -393,22 +393,29 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
 
   return (
     <SidebarFlipRow flipKey={`snoozed:${workspaceKey}`}>
-      <SidebarDrawerRow
-        renderIcon={renderIcon}
-        label={workspace.name}
-        detail={detail}
-        renderDetailTrailing={workspace.prHint ? renderDetailTrailing : undefined}
-        trailingLabel={wakeTime}
-        renderTrailing={isTouch ? renderTouchTrailing : undefined}
-        renderActions={renderActions}
-        actionCount={actionCount}
-        actionsPending={!isTouch && (menuOpen || schedulePending !== null)}
-        showActionsOnHover={!isTouch}
-        selected={selected}
-        onPress={handlePress}
-        accessibilityLabel={`${workspace.projectName}, ${workspace.name}, ${t("workspaceSnooze.snoozed")}`}
-        testID={`sidebar-snoozed-row-${workspaceKey}`}
-      />
+      <WorkspaceHoverCard
+        workspace={workspace}
+        prHint={workspace.prHint ?? null}
+        isDragging={false}
+        disabled={menuOpen}
+      >
+        <SidebarDrawerRow
+          renderIcon={renderIcon}
+          label={workspace.name}
+          detail={detail}
+          renderDetailTrailing={workspace.prHint ? renderDetailTrailing : undefined}
+          trailingLabel={wakeTime}
+          renderTrailing={isTouch ? renderTouchTrailing : undefined}
+          renderActions={renderActions}
+          actionCount={actionCount}
+          actionsPending={!isTouch && (menuOpen || schedulePending !== null)}
+          showActionsOnHover={!isTouch}
+          selected={selected}
+          onPress={handlePress}
+          accessibilityLabel={`${workspace.projectName}, ${workspace.name}, ${t("workspaceSnooze.snoozed")}`}
+          testID={`sidebar-snoozed-row-${workspaceKey}`}
+        />
+      </WorkspaceHoverCard>
     </SidebarFlipRow>
   );
 });
