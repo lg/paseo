@@ -1735,6 +1735,7 @@ const AgentComposerSection = memo(function AgentComposerSection({
   onComposerHeightChange: (height: number) => void;
   onMessageSent: () => void;
 }) {
+  const isFullscreen = useComposerFullscreen(editingSession);
   const targetMode = resolveAgentFooterMode({
     agentId,
     isWorkspaceArchiveSettling,
@@ -1806,6 +1807,7 @@ const AgentComposerSection = memo(function AgentComposerSection({
     <ComposerArchiveTransition
       agentKey={`${serverId}:${agentId}`}
       targetMode={targetMode}
+      fullscreen={isFullscreen}
       onBeforeSwap={onBeforeSwap}
       renderSlot={renderSlot}
     />
