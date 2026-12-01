@@ -787,6 +787,7 @@ function createToolCatalog(
     ["create_workspace", "createWorkspace"],
     ["list_workspaces", "listWorkspaces"],
     ["update_workspace", "updateWorkspace"],
+    ["archive_workspace", "archiveWorkspace"],
     ["send_agent_prompt", "sendPrompt"],
     ["get_agent_status", "getStatus"],
     ["get_agent_activity", "getActivity"],
@@ -822,6 +823,8 @@ function createToolCatalog(
       listWorkspaces: (args, context) => localHostOperations.get("list_workspaces")!(args, context),
       updateWorkspace: (args, context) =>
         localHostOperations.get("update_workspace")!(args, context),
+      archiveWorkspace: (args, context) =>
+        localHostOperations.get("archive_workspace")!(args, context),
       sendPrompt: (args, context) => localHostOperations.get("send_agent_prompt")!(args, context),
       getStatus: (args, context) => localHostOperations.get("get_agent_status")!(args, context),
       getActivity: (args, context) => localHostOperations.get("get_agent_activity")!(args, context),
@@ -1600,7 +1603,7 @@ function createToolCatalog(
           .boolean()
           .optional()
           .describe(
-            "Hide the workspace from the UI. Inherits your visibility when omitted. Omit unless the user asks for a specific value.",
+            "Hide the workspace from the UI. Inherits your visibility when omitted. Pass true when creating a workspace you will not spawn an agent in (for example a scratch worktree you edit directly or over SSH), and archive it with archive_workspace when done. Otherwise omit unless the user asks for a specific value.",
           ),
         mode: z
           .enum(["branch-off", "checkout-branch", "checkout-pr"])
@@ -1765,8 +1768,9 @@ function createToolCatalog(
       inputSchema: { workspaceId: z.string().min(1) },
       outputSchema: {
         workspaceId: z.string(),
-        archivedAgentIds: z.array(z.string()),
-        removedDirectory: z.boolean(),
+        archivedAt: z.string().optional(),
+        archivedAgentIds: z.array(z.string()).optional(),
+        removedDirectory: z.boolean().optional(),
         deferred: z.boolean().optional(),
         guidance: z.string().optional(),
       },

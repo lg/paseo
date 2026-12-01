@@ -85,6 +85,7 @@ export interface HostOperations {
   createWorkspace: HostOperation;
   listWorkspaces: HostOperation;
   updateWorkspace: HostOperation;
+  archiveWorkspace: HostOperation;
   sendPrompt: HostOperation;
   getStatus: HostOperation;
   getActivity: HostOperation;
@@ -440,6 +441,17 @@ export function createHostResolver(input: {
               includeBackground: args.includeBackground === true,
             });
             return result({ workspaces: entries.map(workspaceSummary) });
+          },
+          async archiveWorkspace(args) {
+            const workspaceId = z.string().min(1).parse(args.workspaceId);
+            const response = await client.archiveWorkspace(workspaceId);
+            if (response.error || response.canceled) {
+              throw new Error(response.error ?? "Workspace archive was canceled");
+            }
+            return result({
+              workspaceId: response.workspaceId,
+              ...(response.archivedAt ? { archivedAt: response.archivedAt } : {}),
+            });
           },
           async createWorkspace(args) {
             const isolation = z.enum(["local", "worktree"]).parse(args.isolation);

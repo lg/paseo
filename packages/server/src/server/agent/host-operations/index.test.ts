@@ -138,6 +138,40 @@ class OlderHostSocket {
         },
       });
     }
+    if (message.type === "archive_workspace_request") {
+      if (message.workspaceId === "missing-workspace") {
+        this.reply({
+          type: "archive_workspace_response",
+          payload: {
+            requestId: message.requestId,
+            workspaceId: message.workspaceId,
+            archivedAt: null,
+            error: "Workspace not found: missing-workspace",
+          },
+        });
+      } else if (message.workspaceId === "canceled-workspace") {
+        this.reply({
+          type: "archive_workspace_response",
+          payload: {
+            requestId: message.requestId,
+            workspaceId: message.workspaceId,
+            archivedAt: null,
+            error: "Workspace archive was undone",
+            canceled: true,
+          },
+        });
+      } else {
+        this.reply({
+          type: "archive_workspace_response",
+          payload: {
+            requestId: message.requestId,
+            workspaceId: message.workspaceId,
+            archivedAt: "2026-11-30T00:00:00.000Z",
+            error: null,
+          },
+        });
+      }
+    }
     if (message.type === "create_agent_request") this.createSent.resolve(message);
     if (message.type === "workspace.create.request") this.workspaceCreateSent.resolve(message);
   }
@@ -576,4 +610,32 @@ test("remote createProject, listProviders, listModels, and listProfiles forward 
   expect(profiles.structuredContent).toEqual({
     profiles: [expect.objectContaining({ id: "prof_1", name: "Fast" })],
   });
+});
+
+test("remote archiveWorkspace forwards archive requests and surfaces remote errors", async () => {
+  const { client, socket } = await olderHost();
+  const resolver = resolverFor(client, visibleCodexCaller);
+
+  const archived = await resolver.use("srv_older", (host) =>
+    host.archiveWorkspace({ workspaceId: workspace.id }, {} as never),
+  );
+  expect(archived.structuredContent).toEqual({
+    workspaceId: workspace.id,
+    archivedAt: "2026-11-30T00:00:00.000Z",
+  });
+  expect(
+    socket.requests.find((request) => request.type === "archive_workspace_request"),
+  ).toMatchObject({ workspaceId: workspace.id });
+
+  await expect(
+    resolver.use("srv_older", (host) =>
+      host.archiveWorkspace({ workspaceId: "missing-workspace" }, {} as never),
+    ),
+  ).rejects.toThrow("Workspace not found: missing-workspace");
+
+  await expect(
+    resolver.use("srv_older", (host) =>
+      host.archiveWorkspace({ workspaceId: "canceled-workspace" }, {} as never),
+    ),
+  ).rejects.toThrow("Workspace archive was undone");
 });
