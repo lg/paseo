@@ -127,8 +127,8 @@ export interface SidebarWorkspaceMenuProps {
   serverId?: string;
   workspaceId?: string;
   workspaceLabels?: readonly string[];
-  onCopyPath?: () => void;
-  onCopyBranchName?: () => void;
+  onCopyWorkspaceId?: () => void;
+  onCopyWorkspaceName?: () => void;
   onRename?: () => void;
   onMarkAsRead?: () => void;
   onMarkAsUnread?: () => void;
@@ -192,7 +192,8 @@ export function SidebarWorkspaceMenuItems({
     onTogglePin,
     onSelectWorkspace,
   } = props;
-  const { serverId, workspaceId, onCopyBranchName, onCopyPath, openInFileManagerPath } = props;
+  const { serverId, workspaceId, onCopyWorkspaceId, onCopyWorkspaceName, openInFileManagerPath } =
+    props;
   // Four groups, separated where there's a row on both sides: what to do with the workspace, how
   // it sits in the list, copying its details, and deleting it.
   const groups = [
@@ -204,7 +205,7 @@ export function SidebarWorkspaceMenuItems({
       onSelectWorkspace ||
       (serverId && workspaceId),
     ),
-    Boolean(onCopyBranchName || onCopyPath || openInFileManagerPath),
+    Boolean(onCopyWorkspaceId || onCopyWorkspaceName || openInFileManagerPath),
   ];
   const separatorBefore = (index: number) =>
     groups.slice(0, index).some(Boolean) ? <MenuSeparator /> : null;
@@ -364,35 +365,35 @@ function WorkspaceListRows({
   );
 }
 
-/** Copy branch name, Copy path and Open in file manager. */
+/** Copy workspace ID, Copy workspace name and Open in file manager. */
 function WorkspaceCopyRows({
   surface,
   workspaceKey,
-  onCopyBranchName,
-  onCopyPath,
+  onCopyWorkspaceId,
+  onCopyWorkspaceName,
   openInFileManagerPath,
 }: GroupProps) {
   const { t } = useTranslation();
   return (
     <>
-      {onCopyBranchName ? (
+      {onCopyWorkspaceId ? (
         <WorkspaceMenuItem
           surface={surface}
-          testID={`sidebar-workspace-menu-copy-branch-name-${workspaceKey}`}
+          testID={`sidebar-workspace-menu-copy-workspace-id-${workspaceKey}`}
           leading={copyLeadingIcon}
-          onSelect={onCopyBranchName}
+          onSelect={onCopyWorkspaceId}
         >
-          {t("sidebar.workspace.actions.copyBranchName")}
+          {t("sidebar.workspace.actions.copyWorkspaceId")}
         </WorkspaceMenuItem>
       ) : null}
-      {onCopyPath ? (
+      {onCopyWorkspaceName ? (
         <WorkspaceMenuItem
           surface={surface}
-          testID={`sidebar-workspace-menu-copy-path-${workspaceKey}`}
+          testID={`sidebar-workspace-menu-copy-workspace-name-${workspaceKey}`}
           leading={copyLeadingIcon}
-          onSelect={onCopyPath}
+          onSelect={onCopyWorkspaceName}
         >
-          {t("sidebar.workspace.actions.copyPath")}
+          {t("sidebar.workspace.actions.copyWorkspaceName")}
         </WorkspaceMenuItem>
       ) : null}
       <OpenInFileManagerMenuItem
@@ -409,8 +410,8 @@ export function SidebarWorkspaceMenu({
   serverId,
   workspaceId,
   workspaceLabels,
-  onCopyPath,
-  onCopyBranchName,
+  onCopyWorkspaceId,
+  onCopyWorkspaceName,
   onRename,
   onMarkAsRead,
   onMarkAsUnread,
@@ -459,8 +460,8 @@ export function SidebarWorkspaceMenu({
           serverId={serverId}
           workspaceId={workspaceId}
           workspaceLabels={workspaceLabels}
-          onCopyPath={onCopyPath}
-          onCopyBranchName={onCopyBranchName}
+          onCopyWorkspaceId={onCopyWorkspaceId}
+          onCopyWorkspaceName={onCopyWorkspaceName}
           onRename={onRename}
           onMarkAsRead={onMarkAsRead}
           onMarkAsUnread={onMarkAsUnread}
@@ -495,8 +496,8 @@ export function SidebarWorkspaceContextMenu({
   hostBadgeLabel,
   serviceSummary,
   workspaceKey,
-  onCopyPath,
-  onCopyBranchName,
+  onCopyWorkspaceId,
+  onCopyWorkspaceName,
   onRename,
   onMarkAsRead,
   onMarkAsUnread,
@@ -602,8 +603,8 @@ export function SidebarWorkspaceContextMenu({
           serverId={workspaceTarget.serverId}
           workspaceId={workspaceTarget.workspaceId}
           workspaceLabels={workspaceTarget.labels}
-          onCopyPath={onCopyPath}
-          onCopyBranchName={onCopyBranchName}
+          onCopyWorkspaceId={onCopyWorkspaceId}
+          onCopyWorkspaceName={onCopyWorkspaceName}
           onRename={onRename}
           onMarkAsRead={onMarkAsRead}
           onMarkAsUnread={onMarkAsUnread}

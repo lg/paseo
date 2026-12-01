@@ -23,6 +23,8 @@ function source(gitActions: GitActions): {
   value: WorkspaceCommandCenterSource;
   runGitActions: GitAction[];
   dispatched: KeyboardActionDefinition[];
+  copiedWorkspaceIds: number;
+  copiedWorkspaceNames: number;
   copiedPaths: number;
   copiedBranchNames: number;
   archivedWorkspaces: number;
@@ -31,7 +33,13 @@ function source(gitActions: GitActions): {
   const runGitActions: GitAction[] = [];
   const dispatched: KeyboardActionDefinition[] = [];
   const toggledLabels: Array<{ name: string; assigned: boolean }> = [];
-  const counters = { copiedPaths: 0, copiedBranchNames: 0, archivedWorkspaces: 0 };
+  const counters = {
+    copiedWorkspaceIds: 0,
+    copiedWorkspaceNames: 0,
+    copiedPaths: 0,
+    copiedBranchNames: 0,
+    archivedWorkspaces: 0,
+  };
   return {
     value: {
       gitActions,
@@ -73,6 +81,8 @@ function source(gitActions: GitActions): {
         toggleExplorerSidebar: "Toggle Explorer sidebar",
         archiveWorkspace: "Archive workspace",
         rename: "Rename workspace",
+        copyWorkspaceId: "Copy workspace ID",
+        copyWorkspaceName: "Copy workspace name",
         copyPath: "Copy workspace path",
         copyBranchName: "Copy branch name",
         pin: "Pin to top",
@@ -93,12 +103,19 @@ function source(gitActions: GitActions): {
       activeTabIndex: -1,
       activeTabCount: 0,
       currentBranch: null,
+      workspaceName: "Main workspace",
       isPinned: false,
       labelCatalog: null,
       dispatch: (action) => dispatched.push(action),
       runGitAction: (action) => runGitActions.push(action),
       archiveWorkspace: () => {
         counters.archivedWorkspaces += 1;
+      },
+      copyWorkspaceId: () => {
+        counters.copiedWorkspaceIds += 1;
+      },
+      copyWorkspaceName: () => {
+        counters.copiedWorkspaceNames += 1;
       },
       copyPath: () => {
         counters.copiedPaths += 1;
@@ -113,6 +130,12 @@ function source(gitActions: GitActions): {
     runGitActions,
     dispatched,
     toggledLabels,
+    get copiedWorkspaceIds() {
+      return counters.copiedWorkspaceIds;
+    },
+    get copiedWorkspaceNames() {
+      return counters.copiedWorkspaceNames;
+    },
     get copiedPaths() {
       return counters.copiedPaths;
     },
@@ -317,6 +340,36 @@ describe("workspace command center contributions", () => {
       (item) => item.id === "tab:rename-current",
     );
     expect(terminalRename?.presentation).toMatchObject({ title: "Rename terminal" });
+  });
+
+  it("copies the workspace ID and workspace name without going through the dispatcher", () => {
+    const fixture = source({ primary: null, secondary: [], menu: [] });
+    const contributions = buildWorkspaceCommandCenterContributions(fixture.value);
+
+    const copyId = contributions.find((item) => item.id === "workspace:copy-workspace-id");
+    const copyName = contributions.find((item) => item.id === "workspace:copy-workspace-name");
+
+    expect(copyId?.presentation).toMatchObject({ title: "Copy workspace ID" });
+    expect(copyName?.presentation).toMatchObject({ title: "Copy workspace name" });
+    expect(copyName?.keywords).toContain("Main workspace");
+
+    copyId?.run();
+    copyName?.run();
+
+    expect(fixture.copiedWorkspaceIds).toBe(1);
+    expect(fixture.copiedWorkspaceNames).toBe(1);
+    expect(fixture.dispatched).toEqual([]);
+  });
+
+  it("omits Copy workspace name when the workspace has no name", () => {
+    const fixture = source({ primary: null, secondary: [], menu: [] });
+    fixture.value.workspaceName = "   ";
+
+    expect(
+      buildWorkspaceCommandCenterContributions(fixture.value).some(
+        (item) => item.id === "workspace:copy-workspace-name",
+      ),
+    ).toBe(false);
   });
 
   it("copies the workspace path without going through the dispatcher", () => {
