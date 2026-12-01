@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import type { WorkspaceDescriptorPayload } from "@getpaseo/protocol/messages";
 import {
+  type Agent,
   normalizeProjectDescriptor,
   normalizeWorkspaceDescriptor,
   useSessionStore,
@@ -13,6 +14,8 @@ import {
   settleWorkspaceArchiveIntent,
 } from "@/contexts/session-workspace-upserts";
 import { useWorkspaceSetupStore } from "@/stores/workspace-setup-store";
+import { queryClient } from "@/data/query-client";
+import { archivedWorkspacesQueryKey } from "@/workspace/archived-workspaces";
 import { WorkspaceDirectoryReplica } from "./workspace-replica";
 
 function workspace(id: string, projectId = "project"): WorkspaceDescriptorPayload {
@@ -427,6 +430,101 @@ it("keeps a workspace whose archive is being undone when a refresh snapshot omit
     expect(workspaceIds()).toEqual(["other"]);
   } finally {
     settleWorkspaceArchiveIntent(undo);
+    store.clearSession(serverId);
+  }
+});
+
+it("seeds archived workspaces cache and stamps retained agentDetails when a remove delta carries archivedWorkspace", () => {
+  const serverId = "workspace-archive-remove-payload";
+  const store = useSessionStore.getState();
+  store.initializeSession(serverId, null as unknown as DaemonClient);
+  const replica = new WorkspaceDirectoryReplica(serverId);
+  const initial = normalizeWorkspaceDescriptor(workspace("archived-1"));
+  const archivedAt = "2026-11-30T20:00:00.000Z";
+  const listKey = archivedWorkspacesQueryKey([serverId], 100);
+  queryClient.setQueryData(listKey, { workspaces: [], hasMore: false });
+  store.setAgentDetails(
+    serverId,
+    new Map<string, Agent>([
+      [
+        "agent-1",
+        {
+          serverId,
+          id: "agent-1",
+          provider: "claude",
+          status: "idle",
+          turn: { phase: "idle", cancellationRequestId: null },
+          createdAt: new Date("2026-11-30T19:00:00.000Z"),
+          updatedAt: new Date("2026-11-30T19:30:00.000Z"),
+          lastActivityAt: new Date("2026-11-30T19:30:00.000Z"),
+          lastUserMessageAt: null,
+          archivedAt: null,
+          cwd: "/repo",
+          workspaceId: initial.id,
+          model: "claude-sonnet",
+          currentModeId: null,
+          persistence: null,
+          title: null,
+          parentAgentId: null,
+          labels: {},
+          requiresAttention: false,
+          attentionReason: null,
+          attentionTimestamp: null,
+          capabilities: {
+            supportsStreaming: true,
+            supportsSessionPersistence: true,
+            supportsDynamicModes: true,
+            supportsMcpServers: false,
+            supportsReasoningStream: false,
+            supportsToolInvocations: true,
+          },
+          availableModes: [],
+          pendingPermissions: [],
+        },
+      ],
+    ]),
+  );
+
+  try {
+    replica.acceptWorkspaces([initial]);
+    replica.applyDelta({
+      kind: "remove",
+      id: initial.id,
+      archivedWorkspace: {
+        workspaceId: initial.id,
+        archivedAt,
+        agentId: "agent-1",
+        placement: {
+          projectKey: "proj-1",
+          projectName: "Repo",
+          workspaceName: "Main",
+          checkout: {
+            cwd: "/repo",
+            isGit: true,
+            currentBranch: "main",
+            remoteUrl: null,
+            worktreeRoot: "/repo",
+            isPaseoOwnedWorktree: false,
+            mainRepoRoot: "/repo",
+          },
+        },
+      },
+    });
+
+    expect(useSessionStore.getState().sessions[serverId]?.workspaces.has(initial.id)).toBe(false);
+    const cached = queryClient.getQueryData<{
+      workspaces: { workspaceId: string; agentId: string }[];
+    }>(listKey);
+    expect(cached?.workspaces).toHaveLength(1);
+    expect(cached?.workspaces[0]).toMatchObject({
+      workspaceId: initial.id,
+      agentId: "agent-1",
+    });
+    expect(
+      useSessionStore.getState().sessions[serverId]?.agentDetails.get("agent-1")?.archivedAt,
+    ).toEqual(new Date(archivedAt));
+  } finally {
+    queryClient.removeQueries({ queryKey: listKey });
     store.clearSession(serverId);
   }
 });

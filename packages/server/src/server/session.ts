@@ -42,6 +42,7 @@ import {
   serializeAgentStreamEvent,
   type AgentSnapshotPayload,
   type AgentAttachment,
+  type ArchivedWorkspacePayload,
   type FirstAgentContext,
   type SessionInboundMessage,
   type SessionOutboundMessage,
@@ -7471,24 +7472,56 @@ export class Session {
     return {
       kind: "remove",
       id: workspaceId,
-      ...(await this.resolveProjectWithoutActiveWorkspacesForArchivedWorkspace(workspaceId)),
+      ...(await this.resolveArchivedWorkspaceRemoveMetadata(workspaceId)),
     };
   }
 
-  // When a workspace is archived its project may have no active workspaces left.
-  // Resolve that project parent so the `remove` update can carry it, keeping the
-  // sidebar in sync without a full re-hydration.
-  private async resolveProjectWithoutActiveWorkspacesForArchivedWorkspace(
-    workspaceId: string,
-  ): Promise<{ emptyProject: WorkspaceProjectDescriptorPayload } | null> {
+  // When a workspace is archived its project may have no active workspaces left,
+  // and clients need the archived row payload immediately to animate the row into
+  // Archived without waiting for an archived-list refetch.
+  private async resolveArchivedWorkspaceRemoveMetadata(workspaceId: string): Promise<{
+    emptyProject?: WorkspaceProjectDescriptorPayload;
+    archivedWorkspace?: ArchivedWorkspacePayload;
+  } | null> {
     const archivedWorkspace = await this.workspaceRegistry.get(workspaceId);
     if (!archivedWorkspace) {
       return null;
     }
-    const projectWithoutActiveWorkspaces = (await this.workspaceDirectory.listEmptyProjects()).find(
-      (project) => project.projectId === archivedWorkspace.projectId,
+    const [emptyProjects, project, agents] = await Promise.all([
+      this.workspaceDirectory.listEmptyProjects(),
+      archivedWorkspace.archivedAt && !archivedWorkspace.background
+        ? this.projectRegistry.get(archivedWorkspace.projectId)
+        : Promise.resolve(undefined),
+      archivedWorkspace.archivedAt && !archivedWorkspace.background
+        ? this.agentStorage.listAll()
+        : Promise.resolve([]),
+    ]);
+    const emptyProject = emptyProjects.find(
+      (candidate) => candidate.projectId === archivedWorkspace.projectId,
     );
-    return projectWithoutActiveWorkspaces ? { emptyProject: projectWithoutActiveWorkspaces } : null;
+    let archivedPayload: ArchivedWorkspacePayload | undefined;
+    if (archivedWorkspace.archivedAt && !archivedWorkspace.background && project) {
+      const [entry] = selectArchivedWorkspaces({
+        workspaces: [archivedWorkspace],
+        projects: [project],
+        agents,
+      });
+      if (entry) {
+        archivedPayload = {
+          workspaceId: entry.workspace.workspaceId,
+          archivedAt: entry.workspace.archivedAt,
+          agentId: entry.agentId,
+          placement: await this.buildProjectPlacementForWorkspace(entry.workspace, project),
+        };
+      }
+    }
+    if (!emptyProject && !archivedPayload) {
+      return null;
+    }
+    return {
+      ...(emptyProject ? { emptyProject } : {}),
+      ...(archivedPayload ? { archivedWorkspace: archivedPayload } : {}),
+    };
   }
 
   private async emitWorkspaceUpdateForTerminalContribution(

@@ -58,4 +58,17 @@ describe("RemovedRowMemory", () => {
 
     expect(memory.withRemembered(new Map(), 1500)).toEqual(new Map());
   });
+
+  it("preserves arbitrary row geometry across removal so cross-drawer flights keep drawer state", () => {
+    const memory = new RemovedRowMemory<{ top: number; inDrawer: boolean }>();
+    memory.update(
+      new Map([["sidebar-workspace-row-srv:wks_1", { top: 92, inDrawer: false }]]),
+      new Map(),
+      0,
+    );
+
+    expect(memory.withRemembered(new Map(), 50)).toEqual(
+      new Map([["sidebar-workspace-row-srv:wks_1", { top: 92, inDrawer: false }]]),
+    );
+  });
 });

@@ -17,9 +17,29 @@ const MOVE_ANIMATION_ID = "sidebar-row-flip-move";
 const DRAWER_SLIDE_ANIMATION_ID = "sidebar-drawer-slide";
 const DRAWER_SECTION_SELECTOR = '[data-testid="sidebar-drawers"] > [data-testid^="sidebar-"]';
 const TIMING: KeyframeAnimationOptions = { duration: 200, easing: "cubic-bezier(0.2, 0, 0, 1)" };
+const CROSS_DRAWER_TIMING: KeyframeAnimationOptions = {
+  duration: 320,
+  easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+};
+
+interface SidebarRowRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  inDrawer: boolean;
+}
+
+interface ActiveRowFlight {
+  ghost: HTMLElement;
+  target: HTMLElement;
+  animation: Animation;
+  cleanup: () => void;
+  sourceInDrawer: boolean;
+}
 
 interface FlipSnapshot {
-  rows: Map<string, number>;
+  rows: Map<string, SidebarRowRect>;
   drawers: Map<string, SidebarDrawerRect>;
 }
 
@@ -55,10 +75,32 @@ function findDrawers(): Map<string, HTMLElement> {
   return drawers;
 }
 
-function measureTops(rows: ReadonlyMap<string, HTMLElement>): Map<string, number> {
+function measureRowRects(rows: ReadonlyMap<string, HTMLElement>): Map<string, SidebarRowRect> {
+  const rects = new Map<string, SidebarRowRect>();
+  for (const [key, element] of rows) {
+    const rect = element.getBoundingClientRect();
+    rects.set(key, {
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+      inDrawer: element.closest(DRAWER_SECTION_SELECTOR) !== null,
+    });
+  }
+  return rects;
+}
+
+function rowTops(rects: ReadonlyMap<string, SidebarRowRect>): Map<string, number> {
   const tops = new Map<string, number>();
-  for (const [key, element] of rows) tops.set(key, element.getBoundingClientRect().top);
+  for (const [key, rect] of rects) tops.set(key, rect.top);
   return tops;
+}
+
+function stripTestIds(root: HTMLElement): void {
+  root.removeAttribute("data-testid");
+  for (const descendant of root.querySelectorAll("[data-testid]")) {
+    descendant.removeAttribute("data-testid");
+  }
 }
 
 function measureDrawers(
@@ -115,13 +157,27 @@ interface SidebarRowFlipperProps {
  * already mid-animation starts its next slide from where it is drawn.
  */
 export class SidebarRowFlipper extends Component<SidebarRowFlipperProps> {
-  private readonly removedRows = new RemovedRowMemory();
+  private readonly removedRows = new RemovedRowMemory<SidebarRowRect>();
   private readonly clippedDrawers = new WeakSet<HTMLElement>();
+  private readonly activeFlights = new Map<string, ActiveRowFlight>();
 
   getSnapshotBeforeUpdate(): FlipSnapshot | null {
     if (prefersReducedMotion()) return null;
+    const rows = measureRowRects(findRows());
+    for (const [key, flight] of this.activeFlights) {
+      const rect = flight.ghost.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        rows.set(key, {
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: rect.height,
+          inDrawer: flight.sourceInDrawer,
+        });
+      }
+    }
     return {
-      rows: measureTops(findRows()),
+      rows,
       drawers: measureDrawers(findDrawers(), this.clippedDrawers),
     };
   }
@@ -134,14 +190,20 @@ export class SidebarRowFlipper extends Component<SidebarRowFlipperProps> {
     if (!before) return;
     const rows = findRows();
     const drawers = findDrawers();
+    this.cancelAllFlights();
     cancelRowMoves(rows);
     for (const section of drawers.values()) {
       this.cancelDrawerMove(section);
     }
 
+    const afterRowRects = measureRowRects(rows);
     const hadContentBefore = before.rows.size > 0 || before.drawers.size > 0;
     const drawerMoveByElement = this.applyDrawerFlips(before.drawers, drawers, hadContentBefore);
-    this.applyRowFlips(before.rows, rows, drawerMoveByElement);
+    this.applyRowFlips(before.rows, afterRowRects, rows, drawerMoveByElement);
+  }
+
+  componentWillUnmount(): void {
+    this.cancelAllFlights();
   }
 
   private applyDrawerFlips(
@@ -162,17 +224,24 @@ export class SidebarRowFlipper extends Component<SidebarRowFlipperProps> {
   }
 
   private applyRowFlips(
-    beforeRows: ReadonlyMap<string, number>,
+    beforeRows: ReadonlyMap<string, SidebarRowRect>,
+    afterRows: ReadonlyMap<string, SidebarRowRect>,
     rows: ReadonlyMap<string, HTMLElement>,
     drawerMoveByElement: ReadonlyMap<HTMLElement, SidebarDrawerFlipMove>,
   ): void {
     const now = performance.now();
-    const afterRows = measureTops(rows);
-    const plan = planSidebarRowFlip(this.removedRows.withRemembered(beforeRows, now), afterRows);
+    const effectiveBefore = this.removedRows.withRemembered(beforeRows, now);
+    const plan = planSidebarRowFlip(rowTops(effectiveBefore), rowTops(afterRows));
     this.removedRows.update(beforeRows, afterRows, now);
     for (const { key, offsetY } of plan.moves) {
       const element = rows.get(key);
       if (!element) continue;
+      const beforeRect = effectiveBefore.get(key);
+      const afterRect = afterRows.get(key);
+      if (beforeRect && afterRect && beforeRect.inDrawer !== afterRect.inDrawer) {
+        this.startCrossDrawerFlight(key, element, beforeRect, afterRect);
+        continue;
+      }
       const drawerMove = findEnclosingDrawerMove(element, drawerMoveByElement);
       const adjustedOffsetY = offsetY - (drawerMove?.offsetY ?? 0);
       if (Math.abs(adjustedOffsetY) < 1) continue;
@@ -186,6 +255,100 @@ export class SidebarRowFlipper extends Component<SidebarRowFlipperProps> {
       if (!element) continue;
       if (findEnclosingDrawerMove(element, drawerMoveByElement)?.clipChildren) continue;
       element.animate([{ opacity: 0 }, { opacity: 1 }], TIMING);
+    }
+  }
+
+  /**
+   * Glides a row between the main workspace list and a bottom drawer (such as Done -> Archived
+   * or Archived -> Done) via a fixed overlay clone so scroll views and clipped drawer sections
+   * cannot mask the row while it travels across the sidebar.
+   */
+  private startCrossDrawerFlight(
+    key: string,
+    element: HTMLElement,
+    beforeRect: SidebarRowRect,
+    afterRect: SidebarRowRect,
+  ): void {
+    if (typeof element.animate !== "function" || !document.body) return;
+    const ghost = element.cloneNode(true) as HTMLElement;
+    stripTestIds(ghost);
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.dataset.sidebarFlipGhost = key;
+
+    const computed = window.getComputedStyle(element);
+    ghost.style.position = "fixed";
+    ghost.style.left = `${afterRect.left}px`;
+    ghost.style.top = `${afterRect.top}px`;
+    ghost.style.width = `${afterRect.width}px`;
+    ghost.style.height = `${afterRect.height}px`;
+    ghost.style.margin = "0";
+    ghost.style.pointerEvents = "none";
+    ghost.style.zIndex = "9999";
+    ghost.style.boxSizing = "border-box";
+    ghost.style.fontFamily = computed.fontFamily;
+    ghost.style.willChange = "transform, box-shadow";
+    if (
+      computed.backgroundColor === "rgba(0, 0, 0, 0)" ||
+      computed.backgroundColor === "transparent"
+    ) {
+      const surface = element.closest<HTMLElement>(DRAWER_SECTION_SELECTOR)?.firstElementChild;
+      const fallbackBg = surface ? window.getComputedStyle(surface).backgroundColor : "";
+      if (fallbackBg && fallbackBg !== "rgba(0, 0, 0, 0)" && fallbackBg !== "transparent") {
+        ghost.style.backgroundColor = fallbackBg;
+      }
+    }
+
+    element.style.visibility = "hidden";
+    document.body.appendChild(ghost);
+
+    const deltaX = beforeRect.left - afterRect.left;
+    const deltaY = beforeRect.top - afterRect.top;
+    const animation = ghost.animate(
+      [
+        {
+          transform: `translate3d(${deltaX}px, ${deltaY}px, 0)`,
+          boxShadow: "0 4px 14px rgba(0, 0, 0, 0.08)",
+        },
+        {
+          transform: "translate3d(0, 0, 0)",
+          boxShadow: "0 0 0 rgba(0, 0, 0, 0)",
+        },
+      ],
+      { ...CROSS_DRAWER_TIMING, id: MOVE_ANIMATION_ID },
+    );
+
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      if (this.activeFlights.get(key) === flight) {
+        this.activeFlights.delete(key);
+      }
+      animation.removeEventListener("finish", cleanup);
+      animation.removeEventListener("cancel", cleanup);
+      element.style.visibility = "";
+      ghost.remove();
+    };
+    const flight: ActiveRowFlight = {
+      ghost,
+      target: element,
+      animation,
+      cleanup,
+      sourceInDrawer: beforeRect.inDrawer,
+    };
+    this.activeFlights.set(key, flight);
+    animation.addEventListener("finish", cleanup, { once: true });
+    animation.addEventListener("cancel", cleanup, { once: true });
+  }
+
+  private cancelAllFlights(): void {
+    for (const [key, flight] of this.activeFlights) {
+      this.activeFlights.delete(key);
+      flight.animation.removeEventListener("finish", flight.cleanup);
+      flight.animation.removeEventListener("cancel", flight.cleanup);
+      flight.animation.cancel();
+      flight.target.style.visibility = "";
+      flight.ghost.remove();
     }
   }
 

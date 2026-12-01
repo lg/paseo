@@ -32,23 +32,23 @@ const REMOVED_ROW_MEMORY_MS = 1000;
  * render and joins the archived stack in a later one, once History has it, so its slide starts
  * from the spot remembered here.
  */
-export class RemovedRowMemory {
-  private readonly removed = new Map<string, { top: number; at: number }>();
+export class RemovedRowMemory<T = number> {
+  private readonly removed = new Map<string, { value: T; at: number }>();
 
   /** `before`, plus the remembered spot of each recently removed row that isn't in it. */
-  withRemembered(before: ReadonlyMap<string, number>, now: number): Map<string, number> {
+  withRemembered(before: ReadonlyMap<string, T>, now: number): Map<string, T> {
     const merged = new Map(before);
-    for (const [key, { top, at }] of this.removed) {
+    for (const [key, { value, at }] of this.removed) {
       if (now - at > REMOVED_ROW_MEMORY_MS) this.removed.delete(key);
-      else if (!merged.has(key)) merged.set(key, top);
+      else if (!merged.has(key)) merged.set(key, value);
     }
     return merged;
   }
 
   /** Records the rows a commit removed and forgets the ones it brought back. */
-  update(before: ReadonlyMap<string, number>, after: ReadonlyMap<string, number>, now: number) {
-    for (const [key, top] of before) {
-      if (!after.has(key)) this.removed.set(key, { top, at: now });
+  update(before: ReadonlyMap<string, T>, after: ReadonlyMap<string, T>, now: number) {
+    for (const [key, value] of before) {
+      if (!after.has(key)) this.removed.set(key, { value, at: now });
     }
     for (const key of after.keys()) this.removed.delete(key);
   }

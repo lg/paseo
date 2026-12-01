@@ -179,6 +179,10 @@ import {
   shouldInspectWorkspaceRecovery,
   type WorkspaceRouteState,
 } from "@/screens/workspace/workspace-route-state";
+import {
+  useRetainedLiveWorkspace,
+  useWorkspaceArchivePresentation,
+} from "@/screens/workspace/use-workspace-archive-presentation";
 import { useArchivedWorkspaceAgentId } from "@/workspace/use-archived-workspaces";
 import {
   canSyncVisibleAgents,
@@ -188,6 +192,7 @@ import {
   renderWorkspaceRouteGate,
   WorkspaceLoading,
 } from "@/screens/workspace/workspace-route-state-views";
+import { WorkspaceArchiveSettlingProvider } from "@/workspace-recovery/archive-settling-context";
 import { useWorkspaceRecovery } from "@/workspace-recovery/use-workspace-recovery";
 import type { WorkspaceRecoveryModel } from "@/workspace-recovery/model";
 import {
@@ -957,9 +962,13 @@ function renderWorkspaceScreenGateShell(input: {
   gate: ReactNode;
   workspaceKey: string | null;
   suppressForStartupRedirect?: boolean;
+  suppressForInPlaceArchive?: boolean;
 }): ReactElement | null {
   if (input.suppressForStartupRedirect) {
     return <View style={styles.container} />;
+  }
+  if (input.suppressForInPlaceArchive) {
+    return null;
   }
   if (!input.gate) {
     return null;
@@ -1018,8 +1027,11 @@ function resolveCompactHeaderLayout(input: {
   header: ReactNode;
   activeTab: WorkspaceTabDescriptor | null;
   composerFullscreen: boolean;
+  isArchivedInPlace: boolean;
 }): { header: ReactNode; floating: boolean } {
-  if (input.composerFullscreen) return { header: null, floating: false };
+  if (input.composerFullscreen && !input.isArchivedInPlace) {
+    return { header: null, floating: false };
+  }
   return { header: input.header, floating: floatsHeaderOverContent(input.activeTab) };
 }
 
@@ -1183,8 +1195,23 @@ function DesktopCenterColumnChrome({
 }
 
 /** The pane's tab strip, unless a system bar holds the tabs. */
-function showsDesktopTabsRow(rendersPaneFallback: boolean, hasWideRail: boolean): boolean {
-  return rendersPaneFallback && !hasWideRail;
+function showsDesktopTabsRow(
+  rendersPaneFallback: boolean,
+  hasWideRail: boolean,
+  isArchivedInPlace: boolean,
+): boolean {
+  return rendersPaneFallback && !hasWideRail && !isArchivedInPlace;
+}
+
+function isWorkspaceActionScopeEnabled(input: {
+  isRouteFocused: boolean;
+  serverId: string;
+  workspaceId: string;
+  isArchivedInPlace: boolean;
+}): boolean {
+  return Boolean(
+    input.isRouteFocused && input.serverId && input.workspaceId && !input.isArchivedInPlace,
+  );
 }
 
 /**
@@ -1465,6 +1492,15 @@ function WorkspaceScreenContent({
     routeStateKind: workspaceRouteState.kind,
     onRedirect: handleRedirectMissingStartupWorkspace,
   });
+  const { hadLiveWorkspace, headerWorkspaceDescriptor, headerWorkspaceDirectory } =
+    useRetainedLiveWorkspace({
+      serverId: normalizedServerId,
+      workspaceId: normalizedWorkspaceId,
+      workspace: workspaceDescriptor,
+      hasHydratedWorkspaces,
+      isPendingStartupRestore,
+      routeStateKind: workspaceRouteState.kind,
+    });
   const workspaceHeaderCheckoutState = buildWorkspaceHeaderCheckoutState({
     isCheckoutStatusLoading,
     isError: checkoutQuery.isError,
@@ -1477,7 +1513,7 @@ function WorkspaceScreenContent({
     isWorkspaceHeaderSubtitleDistinct,
     isGitCheckout,
   } = deriveWorkspaceHeaderFields({
-    workspace: workspaceDescriptor,
+    workspace: headerWorkspaceDescriptor,
     checkoutState: workspaceHeaderCheckoutState,
   });
   const showMobileAgent = usePanelStore((state) => state.showMobileAgent);
@@ -1734,6 +1770,23 @@ function WorkspaceScreenContent({
     paneFocusSuspended,
   });
 
+  const {
+    suppressGateShell,
+    isArchiveSettling,
+    isArchivedInPlace,
+    containerTestId,
+    shouldSkipTabReconcile,
+  } = useWorkspaceArchivePresentation({
+    serverId: normalizedServerId,
+    workspaceId: normalizedWorkspaceId,
+    hadLiveWorkspace,
+    workspace: workspaceDescriptor,
+    routeState: displayedWorkspaceRouteState,
+    focusedPaneAgentId,
+    workspaceLayout,
+    explorerSidebarPaneId,
+  });
+
   useEffect(() => {
     if (!isPaneRouteFocused) {
       return;
@@ -1794,7 +1847,7 @@ function WorkspaceScreenContent({
     if (!normalizedServerId || !normalizedWorkspaceId || !persistenceKey) {
       return;
     }
-    if (!hasHydratedWorkspaceLayoutStore) {
+    if (!hasHydratedWorkspaceLayoutStore || shouldSkipTabReconcile) {
       return;
     }
 
@@ -1825,6 +1878,7 @@ function WorkspaceScreenContent({
     pendingTerminalCreateInput,
     createTerminalMutation.isPending,
     isRouteFocused,
+    shouldSkipTabReconcile,
     normalizedServerId,
     normalizedWorkspaceId,
     pendingByDraftId,
@@ -2985,9 +3039,12 @@ function WorkspaceScreenContent({
   );
 
   // Shared by every handler below: these actions only exist on a focused workspace route.
-  const workspaceActionsEnabled = Boolean(
-    isRouteFocused && normalizedServerId && normalizedWorkspaceId,
-  );
+  const workspaceActionsEnabled = isWorkspaceActionScopeEnabled({
+    isRouteFocused,
+    serverId: normalizedServerId,
+    workspaceId: normalizedWorkspaceId,
+    isArchivedInPlace,
+  });
 
   useKeyboardActionHandler({
     handlerId: buildWorkspaceKeyboardHandlerId({
@@ -3455,10 +3512,11 @@ function WorkspaceScreenContent({
     gate: workspaceScreenGate,
     workspaceKey: persistenceKey,
     suppressForStartupRedirect: shouldRedirectMissingStartupWorkspace,
+    suppressForInPlaceArchive: suppressGateShell,
   });
 
   const explorerControls = useWorkspaceExplorerControls({
-    hasWorkspace: !!workspaceDirectory,
+    hasWorkspace: Boolean(headerWorkspaceDirectory) && !isArchivedInPlace,
     compact: isMobile,
     focusMode: desktopFocusModeEnabled,
     expanded: isExplorerSidebarShowing,
@@ -3473,28 +3531,28 @@ function WorkspaceScreenContent({
       hasWideRail ? null : (
         <View style={styles.headerRight}>
           <PluginHeaderButtons serverId={normalizedServerId} workspaceId={normalizedWorkspaceId} />
-          {workspaceDescriptor && workspaceDescriptor.scripts.length > 0 ? (
+          {headerWorkspaceDescriptor && headerWorkspaceDescriptor.scripts.length > 0 ? (
             <WorkspaceScriptsButton
               actions={scriptActions}
-              scripts={workspaceDescriptor.scripts}
+              scripts={headerWorkspaceDescriptor.scripts}
               liveTerminalIds={liveTerminalIds}
               onViewTerminal={handleViewScriptTerminal}
               onOpenUrlInBrowserTab={handleOpenUrlInBrowserTab}
               hideLabels
             />
           ) : null}
-          {workspaceDirectory ? (
+          {headerWorkspaceDirectory ? (
             <WorkspaceOpenInEditorButton
               serverId={normalizedServerId}
-              cwd={workspaceDirectory}
-              projectId={workspaceDescriptor?.projectId ?? null}
+              cwd={headerWorkspaceDirectory}
+              projectId={headerWorkspaceDescriptor?.projectId ?? null}
               activeFile={activeFileLocation}
               hideLabels
             />
           ) : null}
-          {workspaceDirectory ? (
+          {headerWorkspaceDirectory ? (
             <>
-              <WorkspaceActions serverId={normalizedServerId} cwd={workspaceDirectory} />
+              <WorkspaceActions serverId={normalizedServerId} cwd={headerWorkspaceDirectory} />
               {workspaceActionsInBar ? null : explorerControls.headerAction}
             </>
           ) : null}
@@ -3502,10 +3560,10 @@ function WorkspaceScreenContent({
       ),
     [
       hasWideRail,
-      workspaceDescriptor,
+      headerWorkspaceDescriptor,
       normalizedServerId,
       normalizedWorkspaceId,
-      workspaceDirectory,
+      headerWorkspaceDirectory,
       activeFileLocation,
       liveTerminalIds,
       scriptActions,
@@ -3548,6 +3606,7 @@ function WorkspaceScreenContent({
     [normalizedServerId, normalizedWorkspaceId],
   );
   const renderWorkspaceScreenHeader = useCallback(() => {
+    if (isArchivedInPlace) return <MenuHeader />;
     if (!showScreenHeader) return null;
     if (hasWideRail) {
       return (
@@ -3588,6 +3647,7 @@ function WorkspaceScreenContent({
     handleOpenSetupTab,
     hasWideRail,
     headerRight,
+    isArchivedInPlace,
     isWorkspaceHeaderLoading,
     normalizedServerId,
     normalizedWorkspaceId,
@@ -3737,6 +3797,9 @@ function WorkspaceScreenContent({
   // keep their tab rails.
   const renderCompactWorkspaceHeader = useCallback(
     (paneTabs: WorkspaceCompactHeaderTabs | null, actionsOnly = false) => {
+      if (isArchivedInPlace) {
+        return actionsOnly ? null : <MenuHeader />;
+      }
       const tabSwitcher = paneTabs ? renderWorkspaceTabSwitcher(paneTabs) : null;
       return (
         <CompactWorkspaceHeader
@@ -3796,6 +3859,7 @@ function WorkspaceScreenContent({
       handleToggleExplorerSidebar,
       hasVerticalBarRail,
       hasWideRail,
+      isArchivedInPlace,
       isMobile,
       isRouteFocused,
       isWorkspaceHeaderLoading,
@@ -3835,6 +3899,7 @@ function WorkspaceScreenContent({
         renderMainHeader={renderWorkspaceScreenHeader}
         renderCompactHeader={renderCompactWorkspaceHeader}
         focusModeEnabled={desktopFocusModeEnabled}
+        hideTabsRow={isArchivedInPlace}
         onExitFocusMode={toggleFocusMode}
         workspaceKey={persistenceKey}
         normalizedServerId={normalizedServerId}
@@ -3872,6 +3937,7 @@ function WorkspaceScreenContent({
     renderCompactWorkspaceHeader,
     persistenceKey,
     desktopFocusModeEnabled,
+    isArchivedInPlace,
     toggleFocusMode,
     normalizedServerId,
     normalizedWorkspaceId,
@@ -3912,8 +3978,8 @@ function WorkspaceScreenContent({
     [handleCreateNewTab, focusedPaneIdOrUndefined],
   );
   const ownsFallbackKeyboardShortcuts = useMemo(
-    () => shouldRenderDesktopPaneFallback && isRouteFocused,
-    [shouldRenderDesktopPaneFallback, isRouteFocused],
+    () => shouldRenderDesktopPaneFallback && isRouteFocused && !isArchivedInPlace,
+    [isArchivedInPlace, shouldRenderDesktopPaneFallback, isRouteFocused],
   );
   useWorkspaceNewTabKeyboardAction({
     handlerName: "workspace-chrome-new-tab",
@@ -3923,10 +3989,12 @@ function WorkspaceScreenContent({
     paneId: focusedPaneIdOrUndefined,
     createNewTab: createFallbackTab,
   });
+  const isComposerTabFullscreen = useComposerTabFullscreen(workspacePanelKey, activeTabId);
   const compactHeaderLayout = resolveCompactHeaderLayout({
     header: compactWorkspaceHeader,
     activeTab: activeTabDescriptor,
-    composerFullscreen: useComposerTabFullscreen(workspacePanelKey, activeTabId),
+    composerFullscreen: isComposerTabFullscreen,
+    isArchivedInPlace,
   });
 
   const compactColumnStyle = useCompactColumnClearOfVerticalBar(isMobile);
@@ -3957,7 +4025,7 @@ function WorkspaceScreenContent({
       columnStyle={wideColumnStyle}
     >
       <WideWorkspaceRail
-        active={isRouteFocused}
+        active={isRouteFocused && !isArchivedInPlace}
         serverId={normalizedServerId}
         workspaceDirectory={workspaceDirectory}
         workspaceMenu={compactWorkspaceMenu}
@@ -3972,7 +4040,7 @@ function WorkspaceScreenContent({
           {renderWorkspaceScreenHeader()}
 
           {/* With a system bar, the tabs are the bar's tabs menu. */}
-          {showsDesktopTabsRow(shouldRenderDesktopPaneFallback, hasWideRail) ? (
+          {showsDesktopTabsRow(shouldRenderDesktopPaneFallback, hasWideRail, isArchivedInPlace) ? (
             <NewTabLauncherProvider value={newTabLauncher}>
               <WorkspaceDesktopTabsRow
                 paneId={focusedPaneIdOrUndefined}
@@ -4044,7 +4112,7 @@ function WorkspaceScreenContent({
         presentation={isMobile ? "overlay" : "dock"}
         isWorkspaceActive={isRouteFocused}
         persistenceKey={persistenceKey}
-        isOpen={isExplorerSidebarShowing && !desktopFocusModeEnabled}
+        isOpen={isExplorerSidebarShowing && !desktopFocusModeEnabled && !isArchivedInPlace}
       >
         {dock}
       </ExplorerFrame>
@@ -4079,6 +4147,7 @@ function WorkspaceScreenContent({
     buildDesktopPaneContentModel,
     explorerControls.dockAction,
     desktopFocusModeEnabled,
+    isArchivedInPlace,
   ]);
 
   const { revealDirectory } = useFileExplorerActions({
@@ -4127,7 +4196,7 @@ function WorkspaceScreenContent({
 
   const renderedWorkspaceScreen = (
     <RenderProfile id="WorkspaceScreenContent">
-      <View style={containerStyle}>
+      <View style={containerStyle} testID={containerTestId}>
         <WorkspaceDocumentTitleEffectSlot
           tab={activeTabDescriptor}
           serverId={normalizedServerId}
@@ -4180,6 +4249,7 @@ function WorkspaceScreenContent({
   return (
     <PostRestoreOverlayShell
       isHoldingHandoff={isHoldingHandoff}
+      isArchiveSettling={isArchiveSettling}
       overlay={gatedWorkspaceScreen}
       workspaceKey={persistenceKey}
       sheetPaneHost={sheetPaneHost}
@@ -4203,12 +4273,14 @@ function WorkspaceScreenContent({
 /** Keeps mounted workspace chrome hidden beneath the restoring gate during layout settle. */
 function PostRestoreOverlayShell({
   isHoldingHandoff,
+  isArchiveSettling,
   overlay,
   workspaceKey,
   sheetPaneHost,
   children,
 }: {
   isHoldingHandoff: boolean;
+  isArchiveSettling: boolean;
   overlay: ReactNode;
   workspaceKey: string | null;
   sheetPaneHost: Parameters<typeof WorkspaceContentProviders>[0]["sheetPaneHost"];
@@ -4226,13 +4298,15 @@ function PostRestoreOverlayShell({
           accessibilityElementsHidden={isHoldingHandoff}
           importantForAccessibility={isHoldingHandoff ? "no-hide-descendants" : "auto"}
         >
-          <WorkspaceContentProviders
-            key={workspaceKey}
-            workspaceKey={workspaceKey}
-            sheetPaneHost={sheetPaneHost}
-          >
-            {children}
-          </WorkspaceContentProviders>
+          <WorkspaceArchiveSettlingProvider settling={isArchiveSettling}>
+            <WorkspaceContentProviders
+              key={workspaceKey}
+              workspaceKey={workspaceKey}
+              sheetPaneHost={sheetPaneHost}
+            >
+              {children}
+            </WorkspaceContentProviders>
+          </WorkspaceArchiveSettlingProvider>
         </View>
       ) : null}
       {overlay ? <View style={styles.postRestoreOverlay}>{overlay}</View> : null}
