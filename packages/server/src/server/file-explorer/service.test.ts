@@ -292,6 +292,37 @@ describe("file explorer service", () => {
     }
   });
 
+  it.each([
+    ["clip.mp4", "video/mp4"],
+    ["clip.m4v", "video/mp4"],
+    ["clip.webm", "video/webm"],
+    ["clip.mov", "video/quicktime"],
+    ["clip.ogv", "video/ogg"],
+  ])(
+    "reports %s as binary with mime type %s across reads and downloads",
+    async (name, mimeType) => {
+      const root = await createTempDir("paseo-file-video-");
+      const bytes = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70]);
+      try {
+        await writeFile(path.join(root, name), bytes);
+        const target = { root, relativePath: name };
+        expect(await readExplorerFile(target)).toMatchObject({ kind: "binary", mimeType });
+        expect(await readExplorerFileBytes(target)).toMatchObject({
+          kind: "binary",
+          mimeType,
+          bytes,
+        });
+        await streamExplorerFile(target, async (file) => {
+          expect(file.kind).toBe("binary");
+          expect(file.mimeType).toBe(mimeType);
+        });
+        expect(await getDownloadableFileInfo(target)).toMatchObject({ mimeType });
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("classifies files with null bytes as binary", async () => {
     const root = await createTempDir("paseo-file-explorer-");
 
