@@ -142,6 +142,10 @@ it("points only the lg variant at the fork's update channel", () => {
 
 describe("fingerprint.config.js", () => {
   const { createFingerprintConfig, stripNonIosExpoConfig } = require("./fingerprint.config.js");
+  const requireFromExpoUpdates = createRequire(require.resolve("expo-updates/package.json"));
+  const { isIgnoredPath } = requireFromExpoUpdates("@expo/fingerprint/build/utils/Path") as {
+    isIgnoredPath: (filePath: string, ignorePaths: string[]) => boolean;
+  };
 
   it("skips non-native config versions, package scripts, gitignore, and generated vendor files", () => {
     const config = createFingerprintConfig("lg");
@@ -153,18 +157,48 @@ describe("fingerprint.config.js", () => {
     expect(config.ignorePaths).toEqual(
       expect.arrayContaining([
         "eas.json",
-        "**/node_modules/react-native-enriched-markdown/cpp/highlight/vendor/**/*",
+        "**/react-native-enriched-markdown/cpp/highlight/vendor/**/*",
+        "**/react-native-enriched-markdown/ios/vendor/**/*",
         "**/node_modules/**/.applied-patches/**/*",
-        "**/node_modules/**/android/**/*",
+        "**/android/**/*",
         "plugins/with-android-*.js",
         "plugins/with-fdroid-autolinking.js",
       ]),
     );
   });
 
+  it("ignores generated enriched-markdown assets and android subtrees across workspace and node_modules layouts", () => {
+    const { ignorePaths } = createFingerprintConfig("lg");
+    for (const ignored of [
+      "../react-native-enriched-markdown/cpp/highlight/vendor/grammars/json/parser.c",
+      "../react-native-enriched-markdown/cpp/highlight/vendor/tree-sitter/src/lib.c",
+      "../react-native-enriched-markdown/cpp/highlight/vendor/generated-paseo/generated_registry.cpp",
+      "../../node_modules/react-native-enriched-markdown/cpp/highlight/vendor/grammars/json/parser.c",
+      "../react-native-enriched-markdown/ios/vendor/RaTeX.xcframework/Info.plist",
+      "../react-native-enriched-markdown/android/src/main/java/Foo.kt",
+      "../../node_modules/react-native-reanimated/android/build.gradle",
+    ]) {
+      expect(isIgnoredPath(ignored, ignorePaths), ignored).toBe(true);
+    }
+
+    for (const tracked of [
+      "../react-native-enriched-markdown/ios/EnrichedMarkdown.mm",
+      "../react-native-enriched-markdown/cpp/highlight/grammar-versions.json",
+      "../react-native-enriched-markdown/ratex-version.json",
+    ]) {
+      expect(isIgnoredPath(tracked, ignorePaths), tracked).toBe(false);
+    }
+  });
+
   it("does not ignore Android native paths outside the iOS-only lg variant", () => {
     const config = createFingerprintConfig("production");
-    expect(config.ignorePaths).not.toContain("**/node_modules/**/android/**/*");
+    expect(config.ignorePaths).not.toContain("**/android/**/*");
+    expect(
+      isIgnoredPath(
+        "../react-native-enriched-markdown/android/src/main/java/Foo.kt",
+        config.ignorePaths,
+      ),
+    ).toBe(false);
     expect(config.fileHookTransform).toBeUndefined();
   });
 
