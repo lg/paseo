@@ -2655,6 +2655,12 @@ export const ar: TranslationResources = {
       theme: {
         title: "سمة",
         accessibilityLabel: "الموضوع:{{value}}",
+        mode: {
+          title: "الوضع",
+          hint: "اتبع مظهر النظام أو ثبّت الوضع الفاتح أو الداكن",
+        },
+        lightTheme: "المظهر الفاتح",
+        darkTheme: "المظهر الداكن",
         options: {
           light: "ضوء",
           dark: "مظلم",

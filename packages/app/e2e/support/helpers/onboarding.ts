@@ -108,6 +108,14 @@ export async function expectSetupStep(page: Page, title: string): Promise<void> 
   });
 }
 
+export async function pickThemeMode(page: Page, mode: "System" | "Light" | "Dark"): Promise<void> {
+  const button = setupModal(page)
+    .getByTestId("theme-mode-options")
+    .getByRole("button", { name: mode, exact: true });
+  await button.click();
+  await expect(button).toHaveAttribute("aria-selected", "true");
+}
+
 export async function pickTheme(page: Page, name: string): Promise<void> {
   const tile = setupModal(page).getByRole("radio", { name, exact: true });
   await tile.click();

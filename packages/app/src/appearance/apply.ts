@@ -6,11 +6,14 @@ import {
   FONT_SIZE,
   REGISTERED_THEMES,
   themeContentMaxWidth,
+  type DarkTheme,
+  type LightTheme,
   type Theme,
 } from "@/styles/theme";
 import { applyRootUiFont } from "./apply-root-font";
 
-const ALL_THEME_KEYS = Object.keys(REGISTERED_THEMES) as (keyof typeof REGISTERED_THEMES)[];
+type RegisteredThemeKey = keyof typeof REGISTERED_THEMES;
+const ALL_THEME_KEYS = Object.keys(REGISTERED_THEMES) as RegisteredThemeKey[];
 
 export interface AppearanceInput {
   uiFontFamily: string; // "" -> default stack
@@ -20,6 +23,9 @@ export interface AppearanceInput {
   codeFontSize: number; // already clamped
   contentMaxWidth: number | undefined; // undefined fills the available width
   syntaxTheme: SyntaxThemeId;
+  activeTheme?: RegisteredThemeKey;
+  lightTheme?: LightTheme;
+  darkTheme?: DarkTheme;
 }
 
 /**
@@ -50,56 +56,63 @@ function scaleFontSize(
   };
 }
 
+function selectBaseTheme(key: RegisteredThemeKey, current: Theme, input: AppearanceInput): Theme {
+  if (key === "light" && input.lightTheme) return input.lightTheme;
+  if (key === "dark" && input.darkTheme) return input.darkTheme;
+  return current;
+}
+
 /**
  * Patch every registered Unistyles theme with the user's appearance choices.
- * All keys in `ALL_THEME_KEYS` are patched because the active theme can change
- * and adaptive mode can flip light/dark — patching all keys keeps the active key
- * always current and makes ordering vs `setTheme`/`setAdaptiveThemes` irrelevant.
- *
- * The updater preserves the active theme wholesale (surfaces, accents,
- * terminal) and only patches the font ramp, content width, and syntax palette.
- * `updateTheme` replaces the stored theme rather than merging, so we spread
- * `...t` first.
+ * Both `light` and `dark` slots are patched so adaptive mode flips cleanly
+ * between the selected light and dark themes with current fonts and syntax colors.
  */
 export function applyAppearance(input: AppearanceInput): void {
   const ui = input.uiFontFamily.trim() || DEFAULT_UI_FONT_STACK;
   const mono = input.monoFontFamily.trim() || DEFAULT_MONO_FONT_STACK;
   const diffLineHeight = Math.round(input.codeFontSize * 1.5); // couple to code size
   const contentMaxWidth = themeContentMaxWidth(input.contentMaxWidth);
-  const activeTheme = UnistylesRuntime.themeName;
+  const activeTheme = input.activeTheme ?? UnistylesRuntime.themeName;
   // Unistyles web emits after each registry patch. Updating the mounted theme
   // first ensures subscribers receive its new numeric tokens in this render;
-  // updating it last makes Pure black appear one committed value behind.
+  // updating it last makes the active theme appear one committed value behind.
   const themeKeys = activeTheme
     ? [activeTheme, ...ALL_THEME_KEYS.filter((key) => key !== activeTheme)]
     : ALL_THEME_KEYS;
 
   for (const key of themeKeys) {
     UnistylesRuntime.updateTheme(key, (t) => {
+      const base = selectBaseTheme(key, t, input);
       const fontFamily = { ui, mono };
       const fontSize = scaleFontSize(
         input.uiBaseFontSize,
         input.contentFontSize,
         input.codeFontSize,
       );
-      const lineHeight = { ...t.lineHeight, diff: diffLineHeight };
-      if (t.colorScheme === "light") {
+      const lineHeight = { ...base.lineHeight, diff: diffLineHeight };
+      if (base.colorScheme === "light") {
         return {
-          ...t,
+          ...base,
           fontFamily,
           fontSize,
           lineHeight,
           contentMaxWidth,
-          colors: { ...t.colors, syntax: resolveSyntaxColors(input.syntaxTheme, t.colorScheme) },
+          colors: {
+            ...base.colors,
+            syntax: resolveSyntaxColors(input.syntaxTheme, base.colorScheme),
+          },
         };
       }
       return {
-        ...t,
+        ...base,
         fontFamily,
         fontSize,
         lineHeight,
         contentMaxWidth,
-        colors: { ...t.colors, syntax: resolveSyntaxColors(input.syntaxTheme, t.colorScheme) },
+        colors: {
+          ...base.colors,
+          syntax: resolveSyntaxColors(input.syntaxTheme, base.colorScheme),
+        },
       };
     });
   }

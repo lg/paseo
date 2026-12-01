@@ -1073,24 +1073,24 @@ subscription cleanup belongs in the plugin's contribution cleanup when it outliv
 
 `addTheme` takes a small light or dark palette and a display name. Paseo expands it through the
 same semantic builders as the built-in themes, so plugins do not depend on the complete app token
-contract. Unistyles needs every theme name at `StyleSheet.configure` time, so
-`packages/app/src/styles/theme.ts` reserves one light and one dark plugin slot. The appearance
-provider rewrites the matching slot when the selection changes. See [unistyles.md](unistyles.md)
-for the runtime-patching rules the appearance settings share.
+contract. Unistyles registers the `light` and `dark` slots at `StyleSheet.configure` time, and the
+appearance provider rewrites both slots with the selected light and dark themes (built-in or
+contributed) when settings or contributions change. See [unistyles.md](unistyles.md) for the
+runtime-patching rules the appearance settings share.
 
 `addTheme` is a client registration and belongs in `index.client.tsx`. A client that predates it
 cannot evaluate that entry. Daemons advertise
 `features.pluginThemes` in `server_info`; the plugin theme catalog is the one place the app reads it, and
 a host without it contributes no themes.
 
-The selection persists as `theme: "plugin"` plus a `pluginThemeId` of `<pluginId>/theme/<themeId>`,
-so equal themes on several hosts coalesce the way sidebar contributions do. Two hosts can answer
-that id with different palettes, so picking a theme records its host through
+Light and dark theme selections persist independently as `lightTheme` and `darkTheme` (alongside
+`themeMode`: `auto`, `light`, or `dark`), using `<pluginId>/theme/<themeId>` for contributed
+themes, so equal themes on several hosts coalesce the way sidebar contributions do. Two hosts can
+answer that id with different palettes, so picking a theme records its host through
 `rememberPluginContributionHost` and resolution prefers it; a peer connecting or dropping then does
 not repaint the app. Without a preference the sorted registry snapshot decides, so the result is
-stable rather than arrival-ordered. The app resolves that id
-against the installed catalog on every change; an id nothing contributes falls back to the default
-preference instead of painting the reserved slot's placeholder colors.
+stable rather than arrival-ordered. The app resolves each id against the installed catalog on every
+change; an id nothing contributes falls back to the built-in light or dark default.
 
 Existing plugin authors should follow the standalone [v0.8 runtime-entry migration guide](../public-docs/plugins/migration.md).
 

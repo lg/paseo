@@ -79,7 +79,7 @@ describe("loadAppSettingsFromStorage", () => {
 
   it("keeps valid settings when another build wrote unknown fields or enum values", async () => {
     const stored = {
-      theme: "dark",
+      themeMode: "dark",
       contentFontSize: 16,
       sendBehavior: "future-mode",
       futureSetting: { enabled: true },
@@ -92,7 +92,7 @@ describe("loadAppSettingsFromStorage", () => {
 
     const result = await loadAppSettingsFromStorage(deps);
 
-    expect(result.theme).toBe("dark");
+    expect(result.themeMode).toBe("dark");
     expect(result.sendBehavior).toBe(DEFAULT_CLIENT_SETTINGS.sendBehavior);
     expect(JSON.parse(deps.storage.entries.get(APP_SETTINGS_KEY) ?? "null")).toEqual(stored);
   });
@@ -130,15 +130,17 @@ describe("loadAppSettingsFromStorage", () => {
     expect((await loadAppSettingsFromStorage(deps)).sendBehavior).toBe("interrupt");
   });
 
-  it("defaults theme to auto when storage is empty", async () => {
+  it("defaults themeMode, lightTheme, and darkTheme when storage is empty", async () => {
     const deps = makeDeps();
 
     const result = await loadAppSettingsFromStorage(deps);
 
-    expect(result.theme).toBe("auto");
+    expect(result.themeMode).toBe("auto");
+    expect(result.lightTheme).toBe("light");
+    expect(result.darkTheme).toBe("dark");
   });
 
-  it.each(THEME_OPTIONS)("loads the persisted $name theme", async ({ name }) => {
+  it.each(THEME_OPTIONS)("migrates legacy persisted $name theme", async ({ name }) => {
     const deps = makeDeps({
       storage: createInMemoryKeyValueStorage({
         [APP_SETTINGS_KEY]: JSON.stringify({ theme: name }),
@@ -147,7 +149,33 @@ describe("loadAppSettingsFromStorage", () => {
 
     const result = await loadAppSettingsFromStorage(deps);
 
-    expect(result.theme).toBe(name);
+    if (name === "auto") {
+      expect(result.themeMode).toBe("auto");
+      expect(result.lightTheme).toBe("light");
+      expect(result.darkTheme).toBe("dark");
+    } else if (name === "light") {
+      expect(result.themeMode).toBe("light");
+      expect(result.lightTheme).toBe("light");
+    } else {
+      expect(result.themeMode).toBe("dark");
+      expect(result.darkTheme).toBe(name);
+    }
+  });
+
+  it("carries a legacy plugin theme id forward until plugins load", async () => {
+    const deps = makeDeps({
+      storage: createInMemoryKeyValueStorage({
+        [APP_SETTINGS_KEY]: JSON.stringify({
+          theme: "plugin",
+          pluginThemeId: "catppuccin/theme/mocha",
+        }),
+      }),
+    });
+
+    const result = await loadAppSettingsFromStorage(deps);
+
+    expect(result.themeMode).toBe("auto");
+    expect(result.legacyPluginThemeId).toBe("catppuccin/theme/mocha");
   });
 
   it("seeds storage with the client defaults when nothing is persisted", async () => {
@@ -359,7 +387,7 @@ describe("loadAppSettingsFromStorage", () => {
 
     expect(result).toEqual({
       ...DEFAULT_CLIENT_SETTINGS,
-      theme: "dark",
+      themeMode: "dark",
       contentFontSize: DEFAULT_UI_BASE_FONT_SIZE,
       chatDisplay: "full",
     });
@@ -498,7 +526,7 @@ describe("loadSettingsFromStorage", () => {
 
     expect(result).toEqual({
       ...DEFAULT_APP_SETTINGS,
-      theme: "light",
+      themeMode: "light",
       contentFontSize: DEFAULT_UI_BASE_FONT_SIZE,
       chatDisplay: "full",
     });
@@ -544,7 +572,7 @@ describe("loadSettingsFromStorage", () => {
     ]);
     expect(result).toEqual({
       ...DEFAULT_APP_SETTINGS,
-      theme: "light",
+      themeMode: "light",
       contentFontSize: DEFAULT_UI_BASE_FONT_SIZE,
       chatDisplay: "full",
       manageBuiltInDaemon: false,
@@ -566,7 +594,7 @@ describe("loadSettingsFromStorage", () => {
     expect(desktop.migrationsApplied).toEqual([]);
     expect(result).toEqual({
       ...DEFAULT_APP_SETTINGS,
-      theme: "light",
+      themeMode: "light",
       contentFontSize: DEFAULT_UI_BASE_FONT_SIZE,
       chatDisplay: "full",
     });
@@ -578,7 +606,7 @@ describe("saveAppSettings", () => {
     const deps = makeDeps({
       storage: createInMemoryKeyValueStorage({
         [APP_SETTINGS_KEY]: JSON.stringify({
-          theme: "dark",
+          themeMode: "dark",
           contentFontSize: 16,
           sendBehavior: "future-mode",
           futureSetting: { enabled: true },
@@ -589,12 +617,12 @@ describe("saveAppSettings", () => {
     await loadAppSettingsFromStorage(deps);
     await saveAppSettings({
       queryClient: new QueryClient(),
-      updates: { theme: "light" },
+      updates: { themeMode: "light" },
       deps,
     });
 
     expect(JSON.parse(deps.storage.entries.get(APP_SETTINGS_KEY) ?? "null")).toMatchObject({
-      theme: "light",
+      themeMode: "light",
       futureSetting: { enabled: true },
     });
   });
@@ -631,31 +659,36 @@ describe("saveAppSettings", () => {
 
     await saveAppSettings({
       queryClient,
-      updates: { theme: "light" },
+      updates: { themeMode: "light" },
       deps,
     });
 
     expect(JSON.parse(deps.storage.entries.get(APP_SETTINGS_KEY) ?? "null")).toEqual({
       ...DEFAULT_CLIENT_SETTINGS,
-      theme: "light",
+      themeMode: "light",
       contentFontSize: DEFAULT_UI_BASE_FONT_SIZE,
       chatDisplay: "collapseToolCalls",
     });
   });
 
-  it("persists a selected plugin theme", async () => {
+  it("persists separate light and dark theme selections including plugin themes", async () => {
     const deps = makeDeps();
     const queryClient = new QueryClient();
 
     await saveAppSettings({
       queryClient,
-      updates: { theme: "plugin", pluginThemeId: "catppuccin/theme/mocha" },
+      updates: {
+        themeMode: "auto",
+        lightTheme: "catppuccin/theme/latte",
+        darkTheme: "catppuccin/theme/mocha",
+      },
       deps,
     });
 
     const loaded = await loadAppSettingsFromStorage(deps);
-    expect(loaded.theme).toBe("plugin");
-    expect(loaded.pluginThemeId).toBe("catppuccin/theme/mocha");
+    expect(loaded.themeMode).toBe("auto");
+    expect(loaded.lightTheme).toBe("catppuccin/theme/latte");
+    expect(loaded.darkTheme).toBe("catppuccin/theme/mocha");
   });
 });
 

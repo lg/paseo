@@ -8,67 +8,143 @@ import {
   useState,
 } from "react";
 import { UnistylesRuntime } from "react-native-unistyles";
-import {
-  DEFAULT_THEME_PREFERENCE,
-  resolveContentMaxWidth,
-  useAppSettings,
-  type AppSettings,
-} from "@/hooks/use-settings";
+import { isWeb } from "@/constants/platform";
+import { resolveContentMaxWidth, useAppSettings } from "@/hooks/use-settings";
 import {
   rememberPluginThemeHost,
   usePluginThemeCatalog,
   type PluginThemeOption,
 } from "@/plugins/themes";
-import { PLUGIN_THEME_NAMES, PLUGIN_THEME_PREFERENCE, THEME_TO_UNISTYLES } from "@/styles/theme";
+import {
+  DEFAULT_DARK_THEME_ID,
+  DEFAULT_LIGHT_THEME_ID,
+  darkTheme,
+  findBuiltInDarkTheme,
+  findBuiltInLightTheme,
+  lightTheme,
+  type DarkTheme,
+  type LightTheme,
+  type ThemeMode,
+} from "@/styles/theme";
 import { applyAppearance } from "./apply";
 import { AppearanceSystemBars } from "./system-bars";
 
-interface ContributedThemes {
-  options: PluginThemeOption[];
-  selected: PluginThemeOption | null;
-  select: (option: PluginThemeOption) => void;
+export interface ThemeSelectionContextValue {
+  mode: ThemeMode;
+  lightThemeId: string;
+  darkThemeId: string;
+  lightPluginThemes: PluginThemeOption[];
+  darkPluginThemes: PluginThemeOption[];
+  selectMode: (mode: ThemeMode) => void;
+  selectLightTheme: (id: string, pluginOption?: PluginThemeOption) => void;
+  selectDarkTheme: (id: string, pluginOption?: PluginThemeOption) => void;
 }
 
-interface ApplyThemeInput {
-  preference: AppSettings["theme"];
-  contributedTheme: PluginThemeOption | null;
-}
+const ThemeSelectionContext = createContext<ThemeSelectionContextValue | null>(null);
 
-const ContributedThemesContext = createContext<ContributedThemes | null>(null);
-
-function applyTheme({ preference, contributedTheme }: ApplyThemeInput): void {
-  if (contributedTheme) {
-    const themeName = PLUGIN_THEME_NAMES[contributedTheme.theme.colorScheme];
-    UnistylesRuntime.updateTheme(themeName, () => contributedTheme.theme);
-    UnistylesRuntime.setAdaptiveThemes(false);
-    UnistylesRuntime.setTheme(themeName);
-    return;
+function resolveLightTheme(
+  id: string,
+  lightPluginThemes: readonly PluginThemeOption[],
+): { id: string; theme: LightTheme } {
+  const builtIn = findBuiltInLightTheme(id);
+  if (builtIn) return { id, theme: builtIn };
+  const plugin = lightPluginThemes.find((option) => option.id === id);
+  if (plugin && plugin.theme.colorScheme === "light") {
+    return { id: plugin.id, theme: plugin.theme };
   }
+  return { id: DEFAULT_LIGHT_THEME_ID, theme: lightTheme };
+}
 
-  const builtInPreference =
-    preference === PLUGIN_THEME_PREFERENCE ? DEFAULT_THEME_PREFERENCE : preference;
-  if (builtInPreference === "auto") {
+function resolveDarkTheme(
+  id: string,
+  darkPluginThemes: readonly PluginThemeOption[],
+): { id: string; theme: DarkTheme } {
+  const builtIn = findBuiltInDarkTheme(id);
+  if (builtIn) return { id, theme: builtIn };
+  const plugin = darkPluginThemes.find((option) => option.id === id);
+  if (plugin && plugin.theme.colorScheme === "dark") {
+    return { id: plugin.id, theme: plugin.theme };
+  }
+  return { id: DEFAULT_DARK_THEME_ID, theme: darkTheme };
+}
+
+function resolveActiveThemeSlot(mode: ThemeMode): "light" | "dark" {
+  if (mode !== "auto") return mode;
+  return UnistylesRuntime.colorScheme === "dark" ? "dark" : "light";
+}
+
+function applyThemeMode(mode: ThemeMode): void {
+  if (mode === "auto") {
     UnistylesRuntime.setAdaptiveThemes(true);
+    // Unistyles web calls setTheme before flipping hasAdaptiveThemes to true,
+    // leaving a `.light`/`.dark` class on `:root` that overrides media queries.
+    if (isWeb && typeof document !== "undefined") {
+      document.documentElement.classList.remove("light", "dark");
+    }
     return;
   }
 
   UnistylesRuntime.setAdaptiveThemes(false);
-  UnistylesRuntime.setTheme(THEME_TO_UNISTYLES[builtInPreference]);
+  UnistylesRuntime.setTheme(mode);
 }
 
 export function AppearanceProvider({ children }: { children: ReactNode }) {
   const { settings, updateSettings, isLoading } = useAppSettings();
   const [hasAppliedAppearance, setHasAppliedAppearance] = useState(false);
-  const options = usePluginThemeCatalog();
-  const selected = useMemo(() => {
-    if (settings.theme !== PLUGIN_THEME_PREFERENCE) return null;
-    return options.find((option) => option.id === settings.pluginThemeId) ?? null;
-  }, [options, settings.pluginThemeId, settings.theme]);
+  const pluginThemes = usePluginThemeCatalog();
+
+  const lightPluginThemes = useMemo(
+    () => pluginThemes.filter((option) => option.theme.colorScheme === "light"),
+    [pluginThemes],
+  );
+  const darkPluginThemes = useMemo(
+    () => pluginThemes.filter((option) => option.theme.colorScheme === "dark"),
+    [pluginThemes],
+  );
+
+  // COMPAT(legacyTheme): promote a pre-split `theme: "plugin"` once its plugin loads.
+  const legacyPluginMatch = useMemo(() => {
+    if (!settings.legacyPluginThemeId) return null;
+    return pluginThemes.find((option) => option.id === settings.legacyPluginThemeId) ?? null;
+  }, [pluginThemes, settings.legacyPluginThemeId]);
+
+  useEffect(() => {
+    if (isLoading || !legacyPluginMatch) return;
+    if (legacyPluginMatch.theme.colorScheme === "light") {
+      void updateSettings({
+        themeMode: "light",
+        lightTheme: legacyPluginMatch.id,
+        legacyPluginThemeId: null,
+      });
+    } else {
+      void updateSettings({
+        themeMode: "dark",
+        darkTheme: legacyPluginMatch.id,
+        legacyPluginThemeId: null,
+      });
+    }
+  }, [isLoading, legacyPluginMatch, updateSettings]);
+
+  const effectiveMode: ThemeMode = legacyPluginMatch
+    ? legacyPluginMatch.theme.colorScheme
+    : settings.themeMode;
+  const effectiveLightId =
+    legacyPluginMatch?.theme.colorScheme === "light" ? legacyPluginMatch.id : settings.lightTheme;
+  const effectiveDarkId =
+    legacyPluginMatch?.theme.colorScheme === "dark" ? legacyPluginMatch.id : settings.darkTheme;
+
+  const resolvedLight = useMemo(
+    () => resolveLightTheme(effectiveLightId, lightPluginThemes),
+    [effectiveLightId, lightPluginThemes],
+  );
+  const resolvedDark = useMemo(
+    () => resolveDarkTheme(effectiveDarkId, darkPluginThemes),
+    [effectiveDarkId, darkPluginThemes],
+  );
 
   const contentMaxWidth = resolveContentMaxWidth(settings);
   useEffect(() => {
     if (isLoading) return;
-    applyTheme({ preference: settings.theme, contributedTheme: selected });
     applyAppearance({
       uiFontFamily: settings.uiFontFamily,
       monoFontFamily: settings.monoFontFamily,
@@ -77,12 +153,17 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       codeFontSize: settings.codeFontSize,
       contentMaxWidth,
       syntaxTheme: settings.syntaxTheme,
+      activeTheme: resolveActiveThemeSlot(effectiveMode),
+      lightTheme: resolvedLight.theme,
+      darkTheme: resolvedDark.theme,
     });
+    applyThemeMode(effectiveMode);
     setHasAppliedAppearance(true);
   }, [
     isLoading,
-    selected,
-    settings.theme,
+    effectiveMode,
+    resolvedLight.theme,
+    resolvedDark.theme,
     settings.uiFontFamily,
     settings.monoFontFamily,
     settings.uiBaseFontSize,
@@ -92,32 +173,66 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     settings.syntaxTheme,
   ]);
 
-  const select = useCallback(
-    (option: PluginThemeOption) => {
-      rememberPluginThemeHost(option);
-      void updateSettings({
-        theme: PLUGIN_THEME_PREFERENCE,
-        pluginThemeId: option.id,
-      });
+  const selectMode = useCallback(
+    (mode: ThemeMode) => {
+      void updateSettings({ themeMode: mode, legacyPluginThemeId: null });
     },
     [updateSettings],
   );
-  const value = useMemo(() => ({ options, selected, select }), [options, selected, select]);
+
+  const selectLightTheme = useCallback(
+    (id: string, pluginOption?: PluginThemeOption) => {
+      if (pluginOption) rememberPluginThemeHost(pluginOption);
+      void updateSettings({ lightTheme: id, legacyPluginThemeId: null });
+    },
+    [updateSettings],
+  );
+
+  const selectDarkTheme = useCallback(
+    (id: string, pluginOption?: PluginThemeOption) => {
+      if (pluginOption) rememberPluginThemeHost(pluginOption);
+      void updateSettings({ darkTheme: id, legacyPluginThemeId: null });
+    },
+    [updateSettings],
+  );
+
+  const value = useMemo(
+    () => ({
+      mode: effectiveMode,
+      lightThemeId: resolvedLight.id,
+      darkThemeId: resolvedDark.id,
+      lightPluginThemes,
+      darkPluginThemes,
+      selectMode,
+      selectLightTheme,
+      selectDarkTheme,
+    }),
+    [
+      effectiveMode,
+      resolvedLight.id,
+      resolvedDark.id,
+      lightPluginThemes,
+      darkPluginThemes,
+      selectMode,
+      selectLightTheme,
+      selectDarkTheme,
+    ],
+  );
 
   // The first settings load changes appearance keys. Mount screens only after applying it
   // so startup does not destroy and recreate an already-visible workspace.
   if (!hasAppliedAppearance) return null;
 
   return (
-    <ContributedThemesContext.Provider value={value}>
+    <ThemeSelectionContext.Provider value={value}>
       <AppearanceSystemBars />
       {children}
-    </ContributedThemesContext.Provider>
+    </ThemeSelectionContext.Provider>
   );
 }
 
-export function useContributedThemes(): ContributedThemes {
-  const themes = useContext(ContributedThemesContext);
-  if (themes === null) throw new Error("useContributedThemes requires AppearanceProvider");
-  return themes;
+export function useThemeSelection(): ThemeSelectionContextValue {
+  const selection = useContext(ThemeSelectionContext);
+  if (selection === null) throw new Error("useThemeSelection requires AppearanceProvider");
+  return selection;
 }
