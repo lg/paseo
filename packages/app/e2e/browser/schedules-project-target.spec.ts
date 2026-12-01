@@ -152,6 +152,51 @@ test.describe("Schedules project target", () => {
     cleanupTasks.length = 0;
   });
 
+  test("sizes the scheduled header plus button for pointer on desktop and touch on compact", async ({
+    page,
+  }) => {
+    const workspace = await seedWorkspace({ repoPrefix: "schedule-plus-size-", git: false });
+    cleanupTasks.push(() => workspace.cleanup());
+
+    await gotoAppShell(page);
+    await waitForSidebarHydration(page);
+
+    const desktopHeader = scheduledHeader(page);
+    await expect(desktopHeader).toBeVisible({ timeout: 30_000 });
+    await desktopHeader.hover();
+    const desktopPlus = page.getByTestId("sidebar-scheduled-new").filter({ visible: true }).first();
+    await expect(desktopPlus).toBeVisible({ timeout: 10_000 });
+
+    const desktopHeaderBox = await desktopHeader.boundingBox();
+    const desktopPlusBox = await desktopPlus.boundingBox();
+    if (!desktopHeaderBox || !desktopPlusBox) {
+      throw new Error("Expected bounding boxes for desktop Scheduled header and + button");
+    }
+    expect(desktopPlusBox.width).toBe(20);
+    expect(desktopPlusBox.height).toBe(20);
+    expect(desktopPlusBox.y).toBeGreaterThanOrEqual(desktopHeaderBox.y);
+    expect(desktopPlusBox.y + desktopPlusBox.height).toBeLessThanOrEqual(
+      desktopHeaderBox.y + desktopHeaderBox.height,
+    );
+
+    await page.setViewportSize(MOBILE_SHEET_VIEWPORT);
+    await openMobileAgentSidebar(page);
+    await expectMobileAgentSidebarVisible(page);
+
+    const compactHeader = scheduledHeader(page);
+    await expect(compactHeader).toBeVisible({ timeout: 30_000 });
+    await compactHeader.hover();
+    const compactPlus = page.getByTestId("sidebar-scheduled-new").filter({ visible: true }).first();
+    await expect(compactPlus).toBeVisible({ timeout: 10_000 });
+
+    const compactPlusBox = await compactPlus.boundingBox();
+    if (!compactPlusBox) {
+      throw new Error("Expected bounding box for compact Scheduled + button");
+    }
+    expect(compactPlusBox.width).toBe(44);
+    expect(compactPlusBox.height).toBe(44);
+  });
+
   test("dismisses the new schedule sheet without reopening", async ({ page }) => {
     const workspace = await seedWorkspace({ repoPrefix: "schedule-sheet-dismiss-", git: false });
     cleanupTasks.push(() => workspace.cleanup());

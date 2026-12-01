@@ -591,7 +591,7 @@ function NewScheduleButton({ onPress }: { onPress: () => void }) {
   return (
     <ToolbarButton
       label={t("sidebar.scheduled.newSchedule")}
-      compact
+      compact={isCompact}
       hitSlop={4}
       onPress={onPress}
       testID="sidebar-scheduled-new"
