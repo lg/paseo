@@ -6,6 +6,7 @@ import {
   formatCadence,
   formatScheduleFullDate,
   formatScheduleLimits,
+  formatScheduleRunSummary,
   shortTimeZoneName,
   formatNextRun,
   isNewAgentSchedule,
@@ -200,5 +201,20 @@ describe("formatScheduleLimits", () => {
       expiresAt: "2026-12-01T19:00:00.000Z",
     });
     expect(withExpiry).toContain("Up to 3 runs · Ends ");
+  });
+});
+
+describe("formatScheduleRunSummary", () => {
+  it("strips markdown links, urls, and inline formatting", () => {
+    expect(formatScheduleRunSummary(null)).toBeNull();
+    expect(formatScheduleRunSummary("   ")).toBeNull();
+    expect(
+      formatScheduleRunSummary(
+        "No change on [SEC-75676](https://envoycom.atlassian.net/browse/SEC-75676) (`In Review`).",
+      ),
+    ).toBe("No change on SEC-75676 (In Review).");
+    expect(
+      formatScheduleRunSummary("No change on [SEC-75676](https://envoycom.atlassian.net/bro…"),
+    ).toBe("No change on SEC-75676");
   });
 });

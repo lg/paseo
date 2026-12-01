@@ -1,5 +1,6 @@
 import type { ScheduleCadence, ScheduleSummary } from "@getpaseo/protocol/schedule/types";
 import { validateCronExpression } from "@getpaseo/protocol/schedule/cron-expression";
+import { stripMarkdownToText } from "@getpaseo/protocol/agent-attention-notification";
 
 export type IntervalUnit = "minutes" | "hours" | "days";
 type CronCadence = Extract<ScheduleCadence, { type: "cron" }>;
@@ -296,4 +297,10 @@ export function formatScheduleLimits(
     parts.push(`Ends ${formatScheduleFullDate(schedule.expiresAt)}`);
   }
   return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+export function formatScheduleRunSummary(summary: string | null | undefined): string | null {
+  if (!summary) return null;
+  const plain = stripMarkdownToText(summary).replace(/\s+/g, " ").trim();
+  return plain.length > 0 ? plain : null;
 }

@@ -7,6 +7,7 @@ import { curateAgentActivity } from "./activity-curator.js";
 import { selectItemsByProjectedLimit } from "./timeline-projection.js";
 import type { AgentStorage, StoredAgentRecord } from "./agent-storage.js";
 import { serializeAgentSnapshot } from "../messages.js";
+import { stripMarkdownToText } from "@getpaseo/protocol/agent-attention-notification";
 import { StoredScheduleSchema } from "@getpaseo/protocol/schedule/types";
 import type { AgentProvider } from "./agent-sdk-types.js";
 
@@ -278,9 +279,9 @@ export function extractScheduleRunSummary(
     if (!run || run.status === "running") continue;
     const raw = run.status === "failed" ? (run.error ?? run.output) : run.output;
     if (!raw) continue;
-    const firstLine = raw
+    const firstLine = stripMarkdownToText(raw)
       .split(/\r?\n/)
-      .map((line) => line.trim())
+      .map((line) => line.replace(/\s+/g, " ").trim())
       .find((line) => line.length > 0);
     if (!firstLine) continue;
     return firstLine.length > MAX_SCHEDULE_RUN_SUMMARY_LENGTH

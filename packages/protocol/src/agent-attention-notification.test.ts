@@ -3,6 +3,7 @@ import {
   buildAgentAttentionNotificationPayload,
   findLatestAssistantMessageFromTimeline,
   findLatestPermissionRequest,
+  stripMarkdownToText,
 } from "./agent-attention-notification.js";
 
 describe("buildAgentAttentionNotificationPayload", () => {
@@ -88,6 +89,17 @@ describe("buildAgentAttentionNotificationPayload", () => {
     });
 
     expect(payload.body).toBe('{"command":"echo hello"} - Hook requires approval');
+  });
+
+  it("strips markdown links, formatting, and truncated link tails to plain text", () => {
+    expect(
+      stripMarkdownToText(
+        "No change on [SEC-75676](https://envoycom.atlassian.net/browse/SEC-75676) (**In Review**).",
+      ),
+    ).toBe("No change on SEC-75676 (In Review).");
+    expect(
+      stripMarkdownToText("No change on [SEC-75676](https://envoycom.atlassian.net/bro…"),
+    ).toBe("No change on SEC-75676");
   });
 
   it("uses error-specific defaults when reason is error", () => {

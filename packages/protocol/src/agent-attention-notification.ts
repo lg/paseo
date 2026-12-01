@@ -50,16 +50,18 @@ const truncateNotificationText = (text: string, limit: number): string => {
   return trimmed.length > 0 ? `${trimmed}...` : text.slice(0, limit);
 };
 
-const stripMarkdownToText = (markdown: string): string => {
+export const stripMarkdownToText = (markdown: string): string => {
   let text = markdown.replace(/\r\n/g, "\n");
 
   // Strip fenced code markers but keep the code content itself.
   text = text.replace(/^\s*```[^\n]*$/gm, "");
   text = text.replace(/^\s*~~~[^\n]*$/gm, "");
 
-  // Markdown links/images.
+  // Markdown links/images (including links cut off mid-URL by an earlier truncation).
   text = text.replace(/!\[([^\]]*)\]\((?:[^()\\]|\\.)*\)/g, "$1");
   text = text.replace(/\[([^\]]+)\]\((?:[^()\\]|\\.)*\)/g, "$1");
+  text = text.replace(/!\[([^\]]*)\]\([^)\n]*$/gm, "$1");
+  text = text.replace(/\[([^\]]+)\]\([^)\n]*$/gm, "$1");
 
   // Structural prefixes.
   text = text.replace(/^\s{0,3}#{1,6}\s+/gm, "");

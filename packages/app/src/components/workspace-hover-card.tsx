@@ -51,6 +51,7 @@ import {
   formatCadence,
   formatScheduleFullDate,
   formatScheduleLimits,
+  formatScheduleRunSummary,
   resolveScheduleTitle,
 } from "@/utils/schedule-format";
 
@@ -205,7 +206,7 @@ function WorkspaceScheduleItem({
       <ScheduleInfoRow
         icon={ThemedHistory}
         value={lastCheckBase}
-        subtext={schedule.lastRunSummary ?? undefined}
+        subtext={formatScheduleRunSummary(schedule.lastRunSummary) ?? undefined}
       />
       {limits ? <ScheduleInfoRow icon={ThemedHourglass} value={limits} /> : null}
     </View>
