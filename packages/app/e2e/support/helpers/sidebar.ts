@@ -155,7 +155,10 @@ export async function expectWorkspaceContextMenuActions(
 ): Promise<void> {
   const workspaceKey = `${getServerId()}:${workspaceId}`;
   const menu = page.getByTestId(`sidebar-workspace-context-menu-${workspaceKey}`);
-  await expect(menu.getByRole("menuitem", { name: "Copy path" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Copy workspace ID" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Copy workspace name" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Copy branch name" })).toHaveCount(0);
+  await expect(menu.getByRole("menuitem", { name: "Copy path" })).toHaveCount(0);
   await expect(menu.getByRole("menuitem", { name: "Rename workspace" })).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "Archive" })).toBeVisible();
 }

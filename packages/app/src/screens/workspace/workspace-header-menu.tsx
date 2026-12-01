@@ -121,7 +121,6 @@ export function useWorkspaceHeaderSidebarMenu(workspace: SidebarWorkspaceEntry) 
   const { actions, renameModal } = useSidebarWorkspaceMenuActions({
     workspace,
     selected: true,
-    canCopyBranchName: workspace.projectKind === "git",
     onToggleWorkspacePin: supportsPinning ? togglePin : undefined,
     renameSurface: "dialog",
   });

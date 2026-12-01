@@ -83,6 +83,8 @@ const WORKSPACE_COMMAND_CENTER_ICONS = {
   focusMode: getCommandCenterIcon(ArrowDownToLine),
   explorerSidebar: getCommandCenterIcon(PanelRight),
   // Workspace management action icons
+  copyWorkspaceId: getCommandCenterIcon(Copy),
+  copyWorkspaceName: getCommandCenterIcon(Copy),
   copyPath: getCommandCenterIcon(Copy),
   copyBranchName: getCommandCenterIcon(GitBranch),
   pin: getCommandCenterIcon(Pin),
@@ -162,12 +164,51 @@ function useWorkspaceLabelCatalog(
   return { labelCatalog, toggleLabel };
 }
 
-export function useWorkspaceCommandCenterActions(): void {
-  const keyboardActionDispatcher = useKeyboardActionDispatcher();
-  const { t } = useTranslation();
-  const selection = useActiveWorkspaceSelection();
-  const serverId = selection?.serverId ?? null;
-  const workspaceId = selection?.workspaceId ?? null;
+function useWorkspaceCommandCenterClipboard(
+  serverId: string | null,
+  fields: {
+    id: string;
+    name: string;
+    workspaceDirectory: string | null;
+    currentBranch: string | null;
+  } | null,
+) {
+  const clipboard = useWorkspaceClipboardActions();
+
+  const copyWorkspaceId = useCallback(() => {
+    if (!fields || !serverId) return;
+    clipboard.copyWorkspaceId({
+      serverId,
+      workspaceId: fields.id,
+    });
+  }, [clipboard, fields, serverId]);
+
+  const copyWorkspaceName = useCallback(() => {
+    if (!fields) return;
+    clipboard.copyWorkspaceName({
+      name: fields.name,
+    });
+  }, [clipboard, fields]);
+
+  const copyPath = useCallback(() => {
+    if (!fields) return;
+    clipboard.copyPath({
+      workspaceId: fields.id,
+      workspaceDirectory: fields.workspaceDirectory,
+    });
+  }, [clipboard, fields]);
+
+  const copyBranchName = useCallback(() => {
+    if (!fields) return;
+    clipboard.copyBranchName({
+      currentBranch: fields.currentBranch,
+    });
+  }, [clipboard, fields]);
+
+  return { copyWorkspaceId, copyWorkspaceName, copyPath, copyBranchName };
+}
+
+function useFocusedWorkspaceTab(serverId: string | null, workspaceId: string | null) {
   const workspaceKey =
     serverId && workspaceId ? buildWorkspaceTabPersistenceKey({ serverId, workspaceId }) : null;
   const layout = useWorkspaceLayoutStore((state) =>
@@ -180,12 +221,26 @@ export function useWorkspaceCommandCenterActions(): void {
   const activeTabIndex = focusedTabs.findIndex((tab) => tab.tabId === focusedPane?.focusedTabId);
   const activeTabKind =
     activeTabIndex >= 0 ? (focusedTabs[activeTabIndex]?.target.kind ?? null) : null;
+  return { activeTabIndex, activeTabKind, activeTabCount: focusedTabs.length };
+}
+
+export function useWorkspaceCommandCenterActions(): void {
+  const keyboardActionDispatcher = useKeyboardActionDispatcher();
+  const { t } = useTranslation();
+  const selection = useActiveWorkspaceSelection();
+  const serverId = selection?.serverId ?? null;
+  const workspaceId = selection?.workspaceId ?? null;
+  const { activeTabIndex, activeTabKind, activeTabCount } = useFocusedWorkspaceTab(
+    serverId,
+    workspaceId,
+  );
   // One narrow projection for the workspace management contribution fields. The registry's snapshot
   // dedup is unreachable (registry.ts spreads a fresh object per contribution, then compares by
   // reference), so the array-identity guard in registry.replace() is the only thing stopping a
   // re-render — a churny subscription here rebuilds the list while the user is looking at it.
   const fields = useWorkspaceFields(serverId, workspaceId, (workspace) => ({
     id: workspace.id,
+    name: workspace.name,
     workspaceDirectory: workspace.workspaceDirectory ?? null,
     currentBranch: workspace.gitRuntime?.currentBranch ?? null,
     pinnedAt: workspace.pinnedAt ?? null,
@@ -194,6 +249,7 @@ export function useWorkspaceCommandCenterActions(): void {
   }));
   const cwd = useWorkspaceDirectory(serverId, workspaceId);
   const currentBranch = fields?.currentBranch ?? null;
+  const workspaceName = fields?.name ?? null;
   const isPinned = fields?.pinnedAt != null;
   const isCompact = useIsCompactFormFactor();
   const canPin = useHostFeature(serverId, "workspacePinning");
@@ -209,25 +265,8 @@ export function useWorkspaceCommandCenterActions(): void {
     icons: GIT_ACTION_ICONS,
   });
   const runGitAction = useGitActionRunner();
-  const clipboard = useWorkspaceClipboardActions();
-
-  const copyPath = useCallback(() => {
-    if (!fields) return;
-    clipboard.copyPath({
-      workspaceId: fields.id,
-      workspaceDirectory: fields.workspaceDirectory,
-      currentBranch: fields.currentBranch,
-    });
-  }, [clipboard, fields]);
-
-  const copyBranchName = useCallback(() => {
-    if (!fields) return;
-    clipboard.copyBranchName({
-      workspaceId: fields.id,
-      workspaceDirectory: fields.workspaceDirectory,
-      currentBranch: fields.currentBranch,
-    });
-  }, [clipboard, fields]);
+  const { copyWorkspaceId, copyWorkspaceName, copyPath, copyBranchName } =
+    useWorkspaceCommandCenterClipboard(serverId, fields);
 
   const { labelCatalog, toggleLabel } = useWorkspaceLabelCatalog(serverId, fields);
 
@@ -273,6 +312,8 @@ export function useWorkspaceCommandCenterActions(): void {
           // Workspace management labels
           archiveWorkspace: t("workspace.git.actions.archive.label"),
           rename: t("sidebar.workspace.actions.rename"),
+          copyWorkspaceId: t("sidebar.workspace.actions.copyWorkspaceId"),
+          copyWorkspaceName: t("sidebar.workspace.actions.copyWorkspaceName"),
           copyPath: t("workspace.header.actions.copyPath"),
           copyBranchName: t("workspace.header.actions.copyBranchName"),
           pin: t("sidebar.workspace.actions.pin"),
@@ -295,8 +336,9 @@ export function useWorkspaceCommandCenterActions(): void {
         },
         activeTabKind,
         activeTabIndex,
-        activeTabCount: focusedTabs.length,
+        activeTabCount,
         currentBranch,
+        workspaceName,
         isPinned,
         labelCatalog,
         dispatch: (action) => {
@@ -305,11 +347,14 @@ export function useWorkspaceCommandCenterActions(): void {
         },
         runGitAction,
         archiveWorkspace,
+        copyWorkspaceId,
+        copyWorkspaceName,
         copyPath,
         copyBranchName,
         toggleLabel,
       }),
     [
+      activeTabCount,
       activeTabIndex,
       archiveWorkspace,
       activeTabKind,
@@ -317,8 +362,9 @@ export function useWorkspaceCommandCenterActions(): void {
       canShowSetup,
       copyBranchName,
       copyPath,
+      copyWorkspaceId,
+      copyWorkspaceName,
       currentBranch,
-      focusedTabs.length,
       gitActions,
       isCompact,
       isGit,
@@ -329,6 +375,7 @@ export function useWorkspaceCommandCenterActions(): void {
       runGitAction,
       t,
       toggleLabel,
+      workspaceName,
     ],
   );
 

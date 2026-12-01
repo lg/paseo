@@ -20,8 +20,8 @@ import type { WorkspaceSnoozeChangeRequestOption, WorkspaceSnoozeChoice } from "
 import { useWorkspaceSnooze } from "@/workspace/use-workspace-snooze";
 
 export interface SidebarWorkspaceMenuActions {
-  onCopyPath: () => void;
-  onCopyBranchName?: () => void;
+  onCopyWorkspaceId: () => void;
+  onCopyWorkspaceName?: () => void;
   onRename: () => void;
   onMarkAsRead?: () => void;
   onMarkAsUnread?: () => void;
@@ -43,7 +43,6 @@ interface UseSidebarWorkspaceMenuActionsInput {
   workspace: SidebarWorkspaceEntry;
   /** The workspace is the one on screen, so archiving it has to navigate away. */
   selected: boolean;
-  canCopyBranchName: boolean;
   /** Absent → the host can't pin, and the menu leaves the row out. */
   onToggleWorkspacePin?: ToggleSidebarWorkspacePin;
   /**
@@ -63,7 +62,6 @@ interface UseSidebarWorkspaceMenuActionsInput {
 export function useSidebarWorkspaceMenuActions({
   workspace,
   selected,
-  canCopyBranchName,
   onToggleWorkspacePin,
   renameSurface = "row",
 }: UseSidebarWorkspaceMenuActionsInput): {
@@ -122,12 +120,13 @@ export function useSidebarWorkspaceMenuActions({
   }, [archiveController, isArchiving]);
 
   const clipboard = useWorkspaceClipboardActions();
-  const handleCopyPath = useCallback(() => {
-    clipboard.copyPath(workspace);
+  const handleCopyWorkspaceId = useCallback(() => {
+    clipboard.copyWorkspaceId(workspace);
   }, [clipboard, workspace]);
 
-  const handleCopyBranchName = useCallback(() => {
-    clipboard.copyBranchName(workspace);
+  const canCopyWorkspaceName = workspace.name.trim().length > 0;
+  const handleCopyWorkspaceName = useCallback(() => {
+    clipboard.copyWorkspaceName(workspace);
   }, [clipboard, workspace]);
 
   const handleOpenRenameDialog = useCallback(() => setIsRenameDialogOpen(true), []);
@@ -185,8 +184,8 @@ export function useSidebarWorkspaceMenuActions({
 
   const actions = useMemo<SidebarWorkspaceMenuActions>(
     () => ({
-      onCopyPath: handleCopyPath,
-      onCopyBranchName: canCopyBranchName ? handleCopyBranchName : undefined,
+      onCopyWorkspaceId: handleCopyWorkspaceId,
+      onCopyWorkspaceName: canCopyWorkspaceName ? handleCopyWorkspaceName : undefined,
       onRename: handleOpenRename,
       onMarkAsRead: hasClearableAttention ? handleMarkAsRead : undefined,
       onMarkAsUnread: canMarkUnread ? handleMarkAsUnread : undefined,
@@ -206,11 +205,11 @@ export function useSidebarWorkspaceMenuActions({
       canSnooze,
       handleSnooze,
       snoozeChangeRequest,
-      canCopyBranchName,
+      canCopyWorkspaceName,
       canMarkUnread,
       handleArchive,
-      handleCopyBranchName,
-      handleCopyPath,
+      handleCopyWorkspaceId,
+      handleCopyWorkspaceName,
       handleDelete,
       handleMarkAsRead,
       handleMarkAsUnread,

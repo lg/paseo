@@ -35,6 +35,10 @@ async function openCommandCenter(page: Page): Promise<Locator> {
   return panel;
 }
 
+function readClipboardText(page: Page): Promise<string> {
+  return page.evaluate(() => navigator.clipboard.readText());
+}
+
 async function runCommand(page: Page, query: string, title: string): Promise<void> {
   const panel = await openCommandCenter(page);
   await panel.getByTestId("command-center-input").fill(query);
@@ -170,6 +174,36 @@ test.describe("Command center workspace management", () => {
       await expect(page.getByText("Copied Path copied", { exact: true })).toBeVisible({
         timeout: 15_000,
       });
+    } finally {
+      await workspace.cleanup();
+    }
+  });
+
+  test("copies the workspace ID and workspace name from the command center", async ({
+    context,
+    page,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const workspace = await seedWorkspace({
+      repoPrefix: "cc-copy-id-name-",
+      title: "Palette Copy Title",
+    });
+
+    try {
+      await gotoAppShell(page);
+      await openWorkspace(page, workspace.workspaceId);
+
+      await runCommand(page, "copy workspace id", "Copy workspace ID");
+      await expect(page.getByText("Copied Workspace ID", { exact: true })).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect.poll(() => readClipboardText(page)).toBe(`localhost:${workspace.workspaceId}`);
+
+      await runCommand(page, "copy workspace name", "Copy workspace name");
+      await expect(page.getByText("Copied Workspace name", { exact: true })).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect.poll(() => readClipboardText(page)).toBe("Palette Copy Title");
     } finally {
       await workspace.cleanup();
     }

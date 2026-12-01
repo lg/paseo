@@ -792,7 +792,6 @@ function StatusWorkspaceRowWithMenu({
   const { actions, isArchiving, renameModal, titleEditor } = useSidebarWorkspaceMenuActions({
     workspace,
     selected,
-    canCopyBranchName: workspace.projectKind === "git",
     onToggleWorkspacePin: canPin ? onToggleWorkspacePin : undefined,
   });
 
@@ -819,8 +818,8 @@ function StatusWorkspaceRowWithMenu({
           onSelectWorkspace={handleSelectWorkspace}
           onArchive={actions.onArchive}
           onDelete={actions.onDelete}
-          onCopyBranchName={actions.onCopyBranchName}
-          onCopyPath={actions.onCopyPath}
+          onCopyWorkspaceId={actions.onCopyWorkspaceId}
+          onCopyWorkspaceName={actions.onCopyWorkspaceName}
           onRename={actions.onRename}
           titleEditor={titleEditor}
           onMarkAsRead={actions.onMarkAsRead}
@@ -858,8 +857,8 @@ interface StatusWorkspaceRowInnerProps {
   onSelectWorkspace?: () => void;
   onArchive?: () => void;
   onDelete?: () => void;
-  onCopyBranchName?: () => void;
-  onCopyPath?: () => void;
+  onCopyWorkspaceId?: () => void;
+  onCopyWorkspaceName?: () => void;
   onRename?: () => void;
   /** Present while the row is renamed in place: the row stops pressing, dragging and hovering. */
   titleEditor?: ReactNode;
@@ -911,8 +910,8 @@ function StatusWorkspaceRowInnerContent({
   onSelectWorkspace,
   onArchive,
   onDelete,
-  onCopyBranchName,
-  onCopyPath,
+  onCopyWorkspaceId,
+  onCopyWorkspaceName,
   onRename,
   titleEditor = null,
   onMarkAsRead,
@@ -1023,8 +1022,8 @@ function StatusWorkspaceRowInnerContent({
               hostBadgeLabel={hostBadge?.label}
               serviceSummary={serviceSummary}
               workspaceKey={workspace.workspaceKey}
-              onCopyPath={onCopyPath}
-              onCopyBranchName={onCopyBranchName}
+              onCopyWorkspaceId={onCopyWorkspaceId}
+              onCopyWorkspaceName={onCopyWorkspaceName}
               onRename={onRename}
               onMarkAsRead={onMarkAsRead}
               onMarkAsUnread={onMarkAsUnread}
@@ -1085,8 +1084,8 @@ function StatusWorkspaceRowInnerContent({
                     onTogglePin={onTogglePin}
                     onSnooze={onSnooze}
                     snoozeChangeRequest={snoozeChangeRequest}
-                    onCopyPath={onCopyPath}
-                    onCopyBranchName={onCopyBranchName}
+                    onCopyWorkspaceId={onCopyWorkspaceId}
+                    onCopyWorkspaceName={onCopyWorkspaceName}
                     onRename={onRename}
                     onMarkAsRead={onMarkAsRead}
                     onMarkAsUnread={onMarkAsUnread}
@@ -1121,8 +1120,8 @@ function StatusWorkspaceActionSlot({
   onTogglePin,
   onSnooze,
   snoozeChangeRequest,
-  onCopyPath,
-  onCopyBranchName,
+  onCopyWorkspaceId,
+  onCopyWorkspaceName,
   onRename,
   onMarkAsRead,
   onMarkAsUnread,
@@ -1145,8 +1144,8 @@ function StatusWorkspaceActionSlot({
   onTogglePin?: () => void;
   onSnooze?: (choice: WorkspaceSnoozeChoice) => void;
   snoozeChangeRequest?: WorkspaceSnoozeChangeRequestOption | null;
-  onCopyPath?: () => void;
-  onCopyBranchName?: () => void;
+  onCopyWorkspaceId?: () => void;
+  onCopyWorkspaceName?: () => void;
   onRename?: () => void;
   onMarkAsRead?: () => void;
   onMarkAsUnread?: () => void;
@@ -1177,8 +1176,8 @@ function StatusWorkspaceActionSlot({
             serverId={workspace.serverId}
             workspaceId={workspace.workspaceId}
             workspaceLabels={workspace.labels}
-            onCopyPath={onCopyPath}
-            onCopyBranchName={onCopyBranchName}
+            onCopyWorkspaceId={onCopyWorkspaceId}
+            onCopyWorkspaceName={onCopyWorkspaceName}
             onRename={onRename}
             onMarkAsRead={onMarkAsRead}
             onMarkAsUnread={onMarkAsUnread}

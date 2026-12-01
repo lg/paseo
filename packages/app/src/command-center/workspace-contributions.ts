@@ -53,6 +53,8 @@ export interface WorkspaceCommandCenterLabels {
   // Workspace management actions
   archiveWorkspace: string;
   rename: string;
+  copyWorkspaceId: string;
+  copyWorkspaceName: string;
   copyPath: string;
   copyBranchName: string;
   pin: string;
@@ -82,6 +84,8 @@ export interface WorkspaceCommandCenterIcons {
   explorerSidebar?: CommandCenterIcon;
   // Workspace management action icons
   archiveWorkspace?: CommandCenterIcon;
+  copyWorkspaceId?: CommandCenterIcon;
+  copyWorkspaceName?: CommandCenterIcon;
   copyPath?: CommandCenterIcon;
   copyBranchName?: CommandCenterIcon;
   pin?: CommandCenterIcon;
@@ -126,6 +130,8 @@ export interface WorkspaceCommandCenterSource {
   activeTabCount: number;
   /** Null on a non-git workspace, or before gitRuntime resolves. Omits Copy branch name. */
   currentBranch: string | null;
+  /** Null or blank omits Copy workspace name. */
+  workspaceName: string | null;
   isPinned: boolean;
   /**
    * The host's label catalog, each entry told whether the current workspace carries it. Null
@@ -136,6 +142,8 @@ export interface WorkspaceCommandCenterSource {
   runGitAction(action: GitAction): void;
   /** Null while the workspace cannot be archived. A Git workspace archives through `gitActions`. */
   archiveWorkspace: (() => void) | null;
+  copyWorkspaceId(): void;
+  copyWorkspaceName(): void;
   copyPath(): void;
   copyBranchName(): void;
   toggleLabel(name: string, assigned: boolean): void | Promise<void>;
@@ -639,8 +647,37 @@ export function buildWorkspaceCommandCenterContributions(
     }),
     buildWorkspaceCallback({
       source,
-      id: "workspace:copy-path",
+      id: "workspace:copy-workspace-id",
       rank: 22,
+      title: source.labels.copyWorkspaceId,
+      keywords: ["copy", "workspace", "id", "host", "machine"],
+      icon: source.icons.copyWorkspaceId,
+      run: source.copyWorkspaceId,
+      visibility: "query",
+    }),
+  );
+
+  const trimmedWorkspaceName = source.workspaceName?.trim() ?? "";
+  if (trimmedWorkspaceName.length > 0) {
+    contributions.push(
+      buildWorkspaceCallback({
+        source,
+        id: "workspace:copy-workspace-name",
+        rank: 23,
+        title: source.labels.copyWorkspaceName,
+        keywords: ["copy", "workspace", "name", "title", trimmedWorkspaceName],
+        icon: source.icons.copyWorkspaceName,
+        run: source.copyWorkspaceName,
+        visibility: "query",
+      }),
+    );
+  }
+
+  contributions.push(
+    buildWorkspaceCallback({
+      source,
+      id: "workspace:copy-path",
+      rank: 24,
       title: source.labels.copyPath,
       keywords: ["copy", "path", "directory", "folder", "cwd"],
       icon: source.icons.copyPath,
@@ -655,7 +692,7 @@ export function buildWorkspaceCommandCenterContributions(
       buildWorkspaceCallback({
         source,
         id: "workspace:copy-branch-name",
-        rank: 23,
+        rank: 25,
         title: source.labels.copyBranchName,
         keywords: ["copy", "branch", "git", source.currentBranch],
         icon: source.icons.copyBranchName,
@@ -670,7 +707,7 @@ export function buildWorkspaceCommandCenterContributions(
       buildWorkspaceAction({
         source,
         id: "workspace:show-setup",
-        rank: 24,
+        rank: 26,
         title: source.labels.showSetup,
         keywords: ["setup", "provision", "install", "bootstrap"],
         icon: source.icons.showSetup,
@@ -689,7 +726,7 @@ export function buildWorkspaceCommandCenterContributions(
     buildWorkspaceAction({
       source,
       id: "workspace:toggle-explorer-sidebar",
-      rank: 25,
+      rank: 27,
       title: source.labels.toggleExplorerSidebar,
       keywords: ["toggle", "sidebar", "explorer", "files", "changes"],
       icon: source.icons.explorerSidebar,
@@ -707,7 +744,7 @@ export function buildWorkspaceCommandCenterContributions(
       buildWorkspaceAction({
         source,
         id: "workspace:toggle-focus-mode",
-        rank: 26,
+        rank: 28,
         title: source.labels.toggleFocusMode,
         keywords: ["toggle", "focus", "zen", "distraction", "fullscreen"],
         icon: source.icons.toggleFocusMode,
