@@ -58,11 +58,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function createSkillsController({
   resolveTargets,
   selectionStore,
+  applyPlan = installSkills,
 }: {
   // Resolved per operation, not at wiring time: the bundle path depends on how
   // the app was packaged, which is not knowable when the controller is built.
   resolveTargets: () => SkillTargets;
   selectionStore: SkillSelectionStore;
+  applyPlan?: typeof installSkills;
 }): SkillsController {
   let queue: Promise<unknown> = Promise.resolve();
 
@@ -110,7 +112,7 @@ export function createSkillsController({
       const transaction = await beginSkillsTransaction(targets, previous, next, plan.ops);
       let status: SkillsStatus;
       try {
-        status = await installSkills(targets, next, {
+        status = await applyPlan(targets, next, {
           ...plan,
           // beginSkillsTransaction atomically staged these directories. Running
           // removeSkill afterward would delete a path another writer recreated.

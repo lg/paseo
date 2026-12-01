@@ -12,12 +12,11 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { access } from "node:fs/promises";
-import { watch } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { SkillSelection, SkillTargets } from "./operations";
+import { installSkills, type SkillSelection, type SkillTargets } from "./operations";
 import type { SkillSelectionStore } from "./selection-store";
 import { createSkillsController, type SkillsController } from "./controller";
 import { beginSkillsTransaction } from "./transaction";
@@ -214,17 +213,6 @@ async function backupArtifacts(targets: TestSkillTargets): Promise<string[][]> {
       },
     ),
   );
-}
-
-async function waitForTransactionDirectory(parent: string): Promise<void> {
-  const events = watch(parent);
-  try {
-    for await (const event of events) {
-      if (event.filename?.startsWith(".paseo-skills-transaction-")) return;
-    }
-  } finally {
-    await events.return?.();
-  }
 }
 
 /** Puts a regular file where the agents skills tree goes, so convergence fails with ENOTDIR. */
@@ -1214,12 +1202,20 @@ describe("skills controller", () => {
     await harness.controller.save(selection);
     await writeFile(path.join(harness.targets.sourceDir, "paseo", "SKILL.md"), "paseo-v2");
 
-    const transactionStarted = waitForTransactionDirectory(path.dirname(harness.targets.agentsDir));
-    const save = harness.controller.save(selection);
-    await transactionStarted;
-    await writeUserFile(harness.targets, "paseo-chat", "notes/mine.md", "hand written");
+    let injected = false;
+    const controller = createSkillsController({
+      resolveTargets: () => harness.targets,
+      selectionStore: harness.selectionStore,
+      applyPlan: async (targets, nextSelection, plan) => {
+        if (!injected) {
+          injected = true;
+          await writeUserFile(harness.targets, "paseo-chat", "notes/mine.md", "hand written");
+        }
+        return installSkills(targets, nextSelection, plan);
+      },
+    });
 
-    const result = await save;
+    const result = await controller.save(selection);
 
     expect(result.confirmationRequired).toEqual({ removals: ["paseo-chat"] });
     expect(result.selection).toEqual(selection);
