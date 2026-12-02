@@ -7,6 +7,7 @@ import { act, fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { SidebarScheduled } from "@/components/sidebar/sidebar-scheduled";
+import type { AggregatedSchedule } from "@/hooks/use-schedules";
 import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 
@@ -18,9 +19,10 @@ globalThis.ResizeObserver = class {
   disconnect() {}
 } as unknown as typeof ResizeObserver;
 
-const { selection, navigateToWorkspace } = vi.hoisted(() => ({
+const { selection, navigateToWorkspace, schedules } = vi.hoisted(() => ({
   selection: { current: null as { serverId: string; workspaceId: string } | null },
   navigateToWorkspace: vi.fn(),
+  schedules: { current: [] as AggregatedSchedule[] },
 }));
 
 await vi.hoisted(async () => {
@@ -54,7 +56,7 @@ vi.mock("@/stores/navigation-active-workspace-store", () => ({
   navigateToWorkspace,
 }));
 vi.mock("@/hooks/use-schedules", () => ({
-  useSchedules: () => ({ loadState: { status: "loaded", data: [] } }),
+  useSchedules: () => ({ loadState: { status: "loaded", data: schedules.current } }),
 }));
 vi.mock("@/hooks/use-schedule-mutations", () => ({
   useScheduleMutations: () => ({
@@ -89,6 +91,36 @@ vi.mock("@/workspace/use-workspace-snooze", () => ({
 vi.mock("@/components/workspace-hover-card", () => ({
   WorkspaceHoverCard: ({ children }: { children: React.ReactNode }) => children,
 }));
+vi.mock("@/components/sidebar/sidebar-scheduled-hover-card", () => ({
+  ScheduledHoverCard: ({ children }: { children: React.ReactNode }) => children,
+}));
+
+function createSchedule(overrides: Partial<AggregatedSchedule> = {}): AggregatedSchedule {
+  return {
+    id: "sched-1",
+    serverId: "server-1",
+    serverName: "Mac",
+    name: "Daily vocab review",
+    prompt: "Run daily vocab review",
+    status: "active",
+    cadence: { type: "cron", expression: "0 9 * * *", timezone: "America/Los_Angeles" },
+    target: {
+      type: "new-agent",
+      config: {
+        provider: "claude",
+        cwd: "/repo/project",
+      },
+    },
+    nextRunAt: new Date(Date.now() + 3_600_000).toISOString(),
+    lastRunAt: null,
+    createdAt: new Date().toISOString(),
+    runCount: 0,
+    maxRuns: null,
+    expiresAt: null,
+    running: false,
+    ...overrides,
+  } as AggregatedSchedule;
+}
 
 const SNOOZED_WORKSPACE: SidebarWorkspaceEntry = {
   workspaceKey: "server-1:workspace-1",
@@ -159,6 +191,7 @@ describe("SidebarScheduled collapsed selected row", () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     document.body.innerHTML = "";
     selection.current = null;
+    schedules.current = [];
   });
 
   afterEach(() => {
@@ -169,6 +202,7 @@ describe("SidebarScheduled collapsed selected row", () => {
     container = null;
     root = null;
     selection.current = null;
+    schedules.current = [];
   });
 
   it("shows the selected snoozed workspace under the Scheduled header while collapsed", () => {
@@ -195,5 +229,48 @@ describe("SidebarScheduled collapsed selected row", () => {
     render([SNOOZED_WORKSPACE], false);
 
     expect(query("sidebar-scheduled-collapsed-row")).toBeNull();
+  });
+
+  it("matches Working title opacity on active Scheduled and snoozed rows and brightens on hover", () => {
+    schedules.current = [
+      createSchedule({ id: "sched-active", name: "Daily vocab review", status: "active" }),
+      createSchedule({ id: "sched-paused", name: "Paused backup check", status: "paused" }),
+    ];
+    render([SNOOZED_WORKSPACE], true);
+
+    const findTitle = (rowTestId: string, text: string): HTMLElement => {
+      const row = requireElement(rowTestId);
+      const match = Array.from(row.querySelectorAll<HTMLElement>("*")).find(
+        (node) => node.textContent === text && node.children.length === 0,
+      );
+      if (!match) throw new Error(`Expected title "${text}" inside ${rowTestId}`);
+      return match;
+    };
+
+    const activeRow = requireElement("sidebar-scheduled-row-server-1:sched-active");
+    const activeTitle = findTitle(
+      "sidebar-scheduled-row-server-1:sched-active",
+      "Daily vocab review",
+    );
+    expect(getComputedStyle(activeTitle).opacity).toBe("0.76");
+
+    act(() => {
+      fireEvent.pointerEnter(activeRow.parentElement!);
+    });
+    expect(getComputedStyle(activeTitle).opacity).toBe("1");
+
+    act(() => {
+      fireEvent.pointerLeave(activeRow.parentElement!);
+    });
+    expect(getComputedStyle(activeTitle).opacity).toBe("0.76");
+
+    const snoozedTitle = findTitle(ROW_TEST_ID, SNOOZED_WORKSPACE.name);
+    expect(getComputedStyle(snoozedTitle).opacity).toBe("0.76");
+
+    const pausedTitle = findTitle(
+      "sidebar-scheduled-row-server-1:sched-paused",
+      "Paused backup check",
+    );
+    expect(getComputedStyle(pausedTitle).opacity).not.toBe("0.76");
   });
 });
