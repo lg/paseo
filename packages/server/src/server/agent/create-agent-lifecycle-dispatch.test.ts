@@ -208,3 +208,49 @@ test("first-turn auto-archive skips teardown commands for an unapproved cross-re
   expect(existsSync(createdWorktree.worktree.worktreePath)).toBe(false);
   expect(existsSync(marker)).toBe(false);
 });
+
+test("registerAgentAutoArchive wires pending turn-end archive hook and cleans it up on cancel", async () => {
+  let registered = 0;
+  let unregistered = 0;
+  let capturedOnBeforeEmit: (() => void) | undefined;
+  const listeners = new Set<AgentSubscriber>();
+  const agentManager = {
+    subscribe(listener: AgentSubscriber) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    registerPendingTurnEndArchive(
+      _agentId: string,
+      registration: { trigger: string; onBeforeEmit?: () => void },
+    ) {
+      expect(registration.trigger).toBe("any_terminal");
+      registered += 1;
+      capturedOnBeforeEmit = registration.onBeforeEmit;
+      return () => {
+        unregistered += 1;
+      };
+    },
+  };
+
+  let preMarked = 0;
+  let canceled = 0;
+  const registration = registerAgentAutoArchive({
+    agentManager,
+    agentId: "agent-auto-hook",
+    onBeforeTurnEndEmit: () => {
+      preMarked += 1;
+    },
+    onCancel: () => {
+      canceled += 1;
+    },
+    archive: async () => {},
+  });
+
+  expect(registered).toBe(1);
+  capturedOnBeforeEmit?.();
+  expect(preMarked).toBe(1);
+
+  await registration.cancel();
+  expect(unregistered).toBe(1);
+  expect(canceled).toBe(1);
+});

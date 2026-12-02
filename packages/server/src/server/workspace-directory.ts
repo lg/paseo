@@ -311,6 +311,14 @@ export class WorkspaceDirectory {
     // on `resolveStatusEnteredAt`).
     const nowIso = new Date().toISOString();
     for (const [workspaceId, descriptor] of descriptorsByWorkspaceId) {
+      const previous = this.bucketHistoryByWorkspaceId.get(workspaceId) ?? null;
+      // Hold the last emitted bucket while archiving runs so agent/terminal teardown does not
+      // bounce a row up into Ready to review or Done right before it drops into Archived.
+      if (descriptor.archivingAt !== null && previous) {
+        descriptor.status = previous.bucket;
+        descriptor.statusEnteredAt = previous.enteredAt;
+        continue;
+      }
       const contributingAgents = contributingAgentsByWorkspaceId.get(workspaceId) ?? [];
       const activityEntries = activityEntriesByWorkspaceId.get(workspaceId) ?? [];
       const result = this.resolveStatusEnteredAt({
@@ -318,7 +326,7 @@ export class WorkspaceDirectory {
         winningBucket: descriptor.status,
         contributingAgents,
         activityEntries,
-        previous: this.bucketHistoryByWorkspaceId.get(workspaceId) ?? null,
+        previous,
         workspaceCreatedAt: activeRecordsByWorkspaceId.get(workspaceId)?.createdAt ?? null,
         nowIso,
       });

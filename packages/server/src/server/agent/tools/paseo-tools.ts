@@ -1749,13 +1749,47 @@ function createToolCatalog(
       ) {
         if (!deferredWorkspaceArchives.has(workspace.workspaceId)) {
           deferredWorkspaceArchives.add(workspace.workspaceId);
+          let markedArchiving = false;
+          let unregisterTurnEnd: (() => void) | null = null;
           let unsubscribe: (() => void) | null = null;
           const release = () => {
+            if (unregisterTurnEnd) {
+              const unreg = unregisterTurnEnd;
+              unregisterTurnEnd = null;
+              unreg();
+            }
             if (!unsubscribe) return;
             const unsub = unsubscribe;
             unsubscribe = null;
             unsub();
           };
+          const clearPreMarkedArchiving = (archived: boolean) => {
+            if (!markedArchiving) return;
+            markedArchiving = false;
+            archiveDeps.clearWorkspaceArchiving([workspace.workspaceId]);
+            if (!archived) {
+              void archiveDeps
+                .emitWorkspaceUpdatesForWorkspaceIds([workspace.workspaceId])
+                .catch((error) => {
+                  childLogger.warn(
+                    { err: error, workspaceId: workspace.workspaceId, callerAgentId },
+                    "Failed to refresh workspace after deferred self archive did not archive",
+                  );
+                });
+            }
+          };
+          unregisterTurnEnd =
+            agentManager.registerPendingTurnEndArchive?.(callerAgentId, {
+              trigger: "turn_completed",
+              onBeforeEmit: () => {
+                if (markedArchiving) return;
+                markedArchiving = true;
+                archiveDeps.markWorkspaceArchiving(
+                  [workspace.workspaceId],
+                  new Date().toISOString(),
+                );
+              },
+            }) ?? null;
           unsubscribe = agentManager.subscribe(
             (event) => {
               if (event.type !== "agent_stream") return;
@@ -1769,21 +1803,27 @@ function createToolCatalog(
               release();
               if (event.event.type !== "turn_completed") {
                 deferredWorkspaceArchives.delete(workspace.workspaceId);
+                clearPreMarkedArchiving(false);
                 return;
               }
-              void archiveByScope(archiveDeps, {
-                requestId: "mcp:archive_workspace:deferred",
-                scope: { kind: "workspace", workspaceId: workspace.workspaceId },
-              })
-                .catch((error) => {
+              void (async () => {
+                let archived = false;
+                try {
+                  const result = await archiveByScope(archiveDeps, {
+                    requestId: "mcp:archive_workspace:deferred",
+                    scope: { kind: "workspace", workspaceId: workspace.workspaceId },
+                  });
+                  archived = result.archivedWorkspaceIds.includes(workspace.workspaceId);
+                } catch (error) {
                   childLogger.warn(
                     { err: error, workspaceId: workspace.workspaceId, callerAgentId },
                     "Failed to run deferred self workspace archive",
                   );
-                })
-                .finally(() => {
+                } finally {
                   deferredWorkspaceArchives.delete(workspace.workspaceId);
-                });
+                  clearPreMarkedArchiving(archived);
+                }
+              })();
             },
             { agentId: callerAgentId, replayState: false },
           );
@@ -2568,23 +2608,29 @@ function createToolCatalog(
   // workspace, the sidebar would keep a row that opens onto an empty workspace, so the workspace
   // goes too. A pinned workspace stays, and so does a worktree with work to lose, since nobody is
   // there to answer the warning the sidebar shows before archiving one.
-  async function archiveWorkspaceLeftEmpty(workspaceId: string): Promise<void> {
+  async function canArchiveWorkspaceLeftEmpty(
+    workspaceId: string,
+    excludingAgentId?: string,
+  ): Promise<boolean> {
     const workspace = await options.workspaceRegistry?.get(workspaceId);
     if (!workspace || workspace.archivedAt || workspace.pinnedAt) {
-      return;
+      return false;
     }
     const hasLiveAgent = agentManager
       .listAgents()
-      .some((agent) => agent.workspaceId === workspaceId);
+      .some((agent) => agent.workspaceId === workspaceId && agent.id !== excludingAgentId);
     const storedAgents =
       typeof agentStorage.listByWorkspace === "function"
         ? await agentStorage.listByWorkspace(workspaceId)
         : [];
-    if (hasLiveAgent || storedAgents.some((record) => !record.archivedAt)) {
-      return;
+    if (
+      hasLiveAgent ||
+      storedAgents.some((record) => !record.archivedAt && record.id !== excludingAgentId)
+    ) {
+      return false;
     }
     if (await hasWorkspaceTerminals(workspaceId)) {
-      return;
+      return false;
     }
     if (workspace.kind === "worktree" || workspace.isPaseoOwnedWorktree) {
       const snapshot = await options.workspaceGitService?.getSnapshot(workspace.cwd, {
@@ -2592,10 +2638,17 @@ function createToolCatalog(
         reason: "archive-agent",
       });
       if (snapshot?.git.isDirty !== false || (snapshot.git.aheadOfOrigin ?? 0) > 0) {
-        return;
+        return false;
       }
     }
-    await archiveByScope(
+    return true;
+  }
+
+  async function archiveWorkspaceLeftEmpty(workspaceId: string): Promise<boolean> {
+    if (!(await canArchiveWorkspaceLeftEmpty(workspaceId))) {
+      return false;
+    }
+    const result = await archiveByScope(
       archiveWorktreeDependencies(options, {
         agentManager,
         agentStorage,
@@ -2604,6 +2657,7 @@ function createToolCatalog(
       }),
       { requestId: "mcp:archive_agent", scope: { kind: "workspace", workspaceId } },
     );
+    return result.archivedWorkspaceIds.includes(workspaceId);
   }
 
   registerTool(
@@ -2620,23 +2674,54 @@ function createToolCatalog(
       },
     },
     async ({ agentId }) => {
-      const { record } = await archiveAgentCommand(
-        {
-          agentManager,
-          agentStorage,
-          logger: childLogger,
-        },
-        agentId,
-      );
-      const workspaceId = record?.workspaceId;
-      if (agentId === callerAgentId && workspaceId) {
-        // The caller's runtime is already closed, so a failure here has nobody to report to.
-        await archiveWorkspaceLeftEmpty(workspaceId).catch((error) => {
-          childLogger.warn(
-            { err: error, agentId, workspaceId },
-            "Failed to archive the workspace a self-archived agent left empty",
-          );
-        });
+      // Hold the workspace's sidebar bucket across agent archival when self-archiving will
+      // empty and immediately archive the workspace too, avoiding a transient jump to Done.
+      let preMarkedWorkspaceId: string | null = null;
+      if (agentId === callerAgentId) {
+        const callerWorkspaceId = resolveCallerAgent()?.workspaceId;
+        if (
+          callerWorkspaceId &&
+          (await canArchiveWorkspaceLeftEmpty(callerWorkspaceId, agentId).catch(() => false))
+        ) {
+          options.markWorkspaceArchiving?.([callerWorkspaceId], new Date().toISOString());
+          preMarkedWorkspaceId = callerWorkspaceId;
+        }
+      }
+      let archivedWorkspace = false;
+      try {
+        const { record } = await archiveAgentCommand(
+          {
+            agentManager,
+            agentStorage,
+            logger: childLogger,
+          },
+          agentId,
+        );
+        const workspaceId = record?.workspaceId;
+        if (agentId === callerAgentId && workspaceId) {
+          // The caller's runtime is already closed, so a failure here has nobody to report to.
+          archivedWorkspace = await archiveWorkspaceLeftEmpty(workspaceId).catch((error) => {
+            childLogger.warn(
+              { err: error, agentId, workspaceId },
+              "Failed to archive the workspace a self-archived agent left empty",
+            );
+            return false;
+          });
+        }
+      } finally {
+        if (preMarkedWorkspaceId) {
+          options.clearWorkspaceArchiving?.([preMarkedWorkspaceId]);
+          if (!archivedWorkspace) {
+            void options
+              .emitWorkspaceUpdatesForWorkspaceIds?.([preMarkedWorkspaceId])
+              .catch((error) => {
+                childLogger.warn(
+                  { err: error, agentId, workspaceId: preMarkedWorkspaceId },
+                  "Failed to refresh workspace after self-archive kept workspace active",
+                );
+              });
+          }
+        }
       }
       return {
         content: [],
