@@ -1023,6 +1023,8 @@ interface ComposerProps {
   readOnly?: boolean;
   /** Replaces the submit icon with this label, still inside the composer's own toolbar row. */
   submitLabel?: string;
+  /** Minimum visible text rows when empty or short. Defaults to 1. */
+  minRows?: number;
   /** Overrides the mode's default placeholder, for text only the caller can build. */
   placeholder?: string;
   /**
@@ -1339,6 +1341,7 @@ function ComposerContentImpl({
   error: externalError,
   readOnly = false,
   submitLabel,
+  minRows,
   placeholder,
 }: ComposerContentProps) {
   const mode = resolveComposerInputMode(inputMode);
@@ -2676,6 +2679,7 @@ function ComposerContentImpl({
                   readOnly={readOnly}
                   textReplacement={textReplacement}
                   submitLabel={submitLabel}
+                  minRows={minRows}
                 />
               </RenderProfile>
               <Combobox
