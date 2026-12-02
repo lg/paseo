@@ -294,11 +294,20 @@ function resolveDrawerRowBackdrop(selected: boolean, isHovered: boolean): Sideba
   return "surfaceSidebar";
 }
 
-function resolveDrawerRowEmphasisStyles(emphasis: "muted" | "live", dimmed: boolean) {
+function resolveDrawerRowEmphasisStyles(
+  emphasis: "muted" | "live",
+  dimmed: boolean,
+  isHovered: boolean,
+) {
   const isLive = emphasis === "live";
   return {
     icon: [styles.icon, isLive && styles.iconLive, dimmed && styles.iconDimmed],
-    label: [styles.label, isLive && styles.labelLive, dimmed && styles.labelDimmed],
+    label: [
+      styles.label,
+      isLive && !dimmed && styles.labelLive,
+      isLive && !dimmed && isHovered && styles.labelLiveHovered,
+      dimmed && styles.labelDimmed,
+    ],
   };
 }
 
@@ -355,7 +364,7 @@ export function SidebarDrawerRow({
   const handlePointerLeave = useCallback(() => setIsHovered(false), []);
   const showActions = (showActionsOnHover && isHovered) || actionsPending;
   const detailBackdrop = resolveDrawerRowBackdrop(selected, isHovered);
-  const emphasisStyles = resolveDrawerRowEmphasisStyles(emphasis, dimmed);
+  const emphasisStyles = resolveDrawerRowEmphasisStyles(emphasis, dimmed, isHovered);
   const detailTrailing = renderDetailTrailing?.(detailBackdrop);
   const hasDetail = (detail !== undefined && detail.length > 0) || Boolean(detailTrailing);
   const rowStyle = useCallback(
@@ -601,8 +610,13 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.base,
     lineHeight: ROW_LINE_HEIGHT,
   },
+  // Matches `workspaceBranchText` / `workspaceBranchTextHovered` on live rows (Working, Done).
   labelLive: {
     color: theme.colors.foreground,
+    opacity: 0.76,
+  },
+  labelLiveHovered: {
+    opacity: 1,
   },
   // The spacing matches `WorkspaceMetaRow`.
   detail: {
