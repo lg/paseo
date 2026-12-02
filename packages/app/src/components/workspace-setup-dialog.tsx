@@ -455,6 +455,7 @@ export function WorkspaceSetupDialog() {
       <FileDropZone style={styles.section}>
         <KeyboardTranslateView style={styles.composerSlot}>
           <Composer
+            minRows={2}
             agentId={`workspace-setup:${serverId}:${sourceDirectory}`}
             serverId={serverId}
             isPaneFocused={true}

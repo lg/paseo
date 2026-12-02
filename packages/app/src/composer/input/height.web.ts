@@ -6,6 +6,7 @@ import type { ComposerHeightResult } from "./height.types";
 interface ComposerHeightArgs {
   getText: () => string;
   textareaRef: RefObject<HTMLElement | null>;
+  minRows?: number;
   maxRows: number;
   onRenderedLinesChange?: (lines: number) => void;
   presentationKey?: boolean;
@@ -43,14 +44,15 @@ const COPIED_STYLES = [
 export function useComposerHeight({
   getText,
   textareaRef,
+  minRows = 1,
   maxRows,
   onRenderedLinesChange,
   presentationKey,
 }: ComposerHeightArgs): ComposerHeightResult {
   const [measured, setMeasured] = useState<MeasuredComposerHeight | null>(null);
   const measuredRef = useRef<MeasuredComposerHeight | null>(null);
-  const paramsRef = useRef({ getText, maxRows, onRenderedLinesChange });
-  paramsRef.current = { getText, maxRows, onRenderedLinesChange };
+  const paramsRef = useRef({ getText, minRows, maxRows, onRenderedLinesChange });
+  paramsRef.current = { getText, minRows, maxRows, onRenderedLinesChange };
   const mirrorRef = useRef<HTMLTextAreaElement | null>(null);
 
   const commitMeasured = useCallback((next: MeasuredComposerHeight) => {
@@ -94,7 +96,7 @@ export function useComposerHeight({
       paramsRef.current.onRenderedLinesChange?.(
         Math.max(1, Math.round((mirror.scrollHeight - padding) / lineHeight)),
       );
-      const minHeight = Math.ceil(lineHeight + padding);
+      const minHeight = Math.ceil(lineHeight * paramsRef.current.minRows + padding);
       const maxHeight = Math.ceil(lineHeight * paramsRef.current.maxRows + padding);
       const height = Math.max(minHeight, Math.min(maxHeight, mirror.scrollHeight));
       const scrollEnabled = mirror.scrollHeight > maxHeight;
@@ -135,7 +137,7 @@ export function useComposerHeight({
 
   useLayoutEffect(() => {
     measure(getText());
-  }, [maxRows, getText, measure, presentationKey]);
+  }, [minRows, maxRows, getText, measure, presentationKey]);
 
   useEffect(() => {
     const source = textareaRef.current;

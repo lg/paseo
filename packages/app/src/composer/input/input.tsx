@@ -219,6 +219,8 @@ export interface MessageInputProps {
   textReplacement: TextReplacement;
   /** Replaces the submit icon with this label, still inside the composer's own toolbar row. */
   submitLabel?: string;
+  /** Minimum visible text rows when empty or short. Defaults to 1. */
+  minRows?: number;
 }
 
 export interface MessageInputRef {
@@ -698,6 +700,7 @@ interface ComposerTextSurfaceProps {
   onPasteError: (message: string) => void;
   fullscreen: boolean;
   compact: boolean;
+  minRows: number;
   onRenderedLinesChange: (lines: number) => void;
   focusHintVisible: boolean;
   focusInputKeys: ShortcutChord | null | undefined;
@@ -785,7 +788,7 @@ function ComposerTextSurface(props: ComposerTextSurfaceProps): React.ReactElemen
         onBlur={props.onBlur}
         style={textInputStyle}
         multiline
-        numberOfLines={isWeb ? COMPOSER_MIN_ROWS : undefined}
+        numberOfLines={isWeb ? props.minRows : undefined}
         scrollEnabled={props.scrollEnabled}
         editable={props.editable}
         onKeyPress={props.onKeyPress}
@@ -1218,6 +1221,7 @@ interface ResolvedMessageInputProps {
   readOnly: boolean;
   textReplacement: TextReplacement;
   submitLabel: string | undefined;
+  minRows: number;
 }
 
 function resolveMessageInputProps(props: MessageInputProps): ResolvedMessageInputProps {
@@ -1266,6 +1270,7 @@ function resolveMessageInputProps(props: MessageInputProps): ResolvedMessageInpu
     readOnly: props.readOnly ?? false,
     textReplacement: props.textReplacement,
     submitLabel: props.submitLabel,
+    minRows: props.minRows ?? COMPOSER_MIN_ROWS,
   };
 }
 
@@ -1348,6 +1353,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       readOnly,
       textReplacement,
       submitLabel,
+      minRows,
     } = resolveMessageInputProps(props);
     const { isPaneFocused } = useComposerKeyboardScope();
     const mode = resolveComposerInputMode(inputMode);
@@ -1357,6 +1363,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
     const isFullscreen = useComposerFullscreen(editingSession);
     const [renderedLines, setRenderedLines] = useState(1);
     const maxInputRows = resolveMaxInputRows(isCompact);
+    const resolvedMinRows = Math.max(COMPOSER_MIN_ROWS, Math.min(maxInputRows, minRows));
     const controlSizing = controlSizingForLayout(isCompact);
     const toolbarGlyph = toolbarGlyphsFor(controlSizing).icon;
     const discGlyphSize = TOOLBAR_DISC_GLYPH_SIZES[controlSizing];
@@ -1449,6 +1456,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
     const composerHeight = useComposerHeight({
       getText: getLiveText,
       textareaRef: webTextareaRef,
+      minRows: resolvedMinRows,
       maxRows: maxInputRows,
       onRenderedLinesChange: setRenderedLines,
       presentationKey: isFullscreen,
@@ -2065,10 +2073,18 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         styles.textInput,
         mode.isMonospace && styles.textInputMonospace,
         isFullscreen ? styles.fullscreenTextInput : inlineHeightStyle,
+        !isFullscreen && resolvedMinRows >= 2 && styles.textInputMinTwoRows,
         !isFullscreen && composerHeightStyle,
         isCompact && !isFullscreen && styles.compactTextInput,
       ],
-      [composerHeightStyle, inlineHeightStyle, mode.isMonospace, isFullscreen, isCompact],
+      [
+        composerHeightStyle,
+        inlineHeightStyle,
+        mode.isMonospace,
+        isFullscreen,
+        isCompact,
+        resolvedMinRows,
+      ],
     );
     // Static content has no textarea to mirror, so it grows with its own text
     // instead of the measured input height.
@@ -2203,6 +2219,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
             onPasteError={handlePasteError}
             fullscreen={isFullscreen}
             compact={isCompact}
+            minRows={resolvedMinRows}
             onRenderedLinesChange={setRenderedLines}
             focusHintVisible={!isFullscreen && isWeb && !isInputFocused && !hasLiveText}
             focusInputKeys={focusInputKeys}
@@ -2235,6 +2252,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         handlePasteError,
         isFullscreen,
         isCompact,
+        resolvedMinRows,
         isInputFocused,
         hasLiveText,
         value,
@@ -2532,6 +2550,9 @@ const styles = StyleSheet.create((theme: Theme) => ({
     maxHeight: Math.ceil(
       theme.fontSize.content * COMPOSER_LINE_HEIGHT_MULTIPLIER * COMPOSER_MAX_ROWS_MOBILE,
     ),
+  },
+  textInputMinTwoRows: {
+    minHeight: Math.ceil(theme.fontSize.content * COMPOSER_LINE_HEIGHT_MULTIPLIER * 2),
   },
   textInputMonospace: {
     fontFamily: theme.fontFamily.mono,

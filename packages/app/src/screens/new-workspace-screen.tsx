@@ -1731,6 +1731,7 @@ export function NewWorkspaceScreen({
     <Composer
       key="terminal"
       inputMode="terminal"
+      minRows={terminalTakesPrompt ? 2 : 1}
       editingSession={composerEditing.terminal}
       readOnly={!terminalTakesPrompt}
       placeholder={terminalPlaceholder}
@@ -1760,6 +1761,7 @@ export function NewWorkspaceScreen({
   ) : (
     <Composer
       key="chat"
+      minRows={2}
       editingSession={composerEditing.chat}
       agentId={draftKey}
       serverId={selectedServerId}

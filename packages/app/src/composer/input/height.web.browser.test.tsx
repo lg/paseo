@@ -17,12 +17,12 @@ interface MountedHarness {
   root: Root;
   container: HTMLDivElement;
   getApi: () => HarnessApi;
-  rerender: (maxRows: number) => void;
+  rerender: (maxRows: number, minRows?: number) => void;
 }
 
 const mountedHarnesses: MountedHarness[] = [];
 
-function mountHeightHarness(initialMaxRows: number): MountedHarness {
+function mountHeightHarness(initialMaxRows: number, initialMinRows = 1): MountedHarness {
   const container = document.createElement("div");
   container.style.width = "320px";
   document.body.appendChild(container);
@@ -31,12 +31,13 @@ function mountHeightHarness(initialMaxRows: number): MountedHarness {
   let latestApi: HarnessApi | null = null;
   const textRef = { current: "" };
 
-  function Harness({ maxRows }: { maxRows: number }) {
+  function Harness({ maxRows, minRows }: { maxRows: number; minRows: number }) {
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
     const getText = useCallback(() => textRef.current, []);
     const result = useComposerHeight({
       getText,
       textareaRef,
+      minRows,
       maxRows,
     });
     const measured = result.mode === "measured" ? result : null;
@@ -91,7 +92,7 @@ function mountHeightHarness(initialMaxRows: number): MountedHarness {
   }
 
   flushSync(() => {
-    root.render(<Harness maxRows={initialMaxRows} />);
+    root.render(<Harness maxRows={initialMaxRows} minRows={initialMinRows} />);
   });
 
   const mounted: MountedHarness = {
@@ -101,9 +102,9 @@ function mountHeightHarness(initialMaxRows: number): MountedHarness {
       if (!latestApi) throw new Error("Harness failed to initialize");
       return latestApi;
     },
-    rerender: (nextMaxRows: number) => {
+    rerender: (nextMaxRows: number, nextMinRows = initialMinRows) => {
       flushSync(() => {
-        root.render(<Harness maxRows={nextMaxRows} />);
+        root.render(<Harness maxRows={nextMaxRows} minRows={nextMinRows} />);
       });
     },
   };
@@ -173,5 +174,26 @@ describe("useComposerHeight (web)", () => {
     mounted.rerender(3);
     expect(textarea.getBoundingClientRect().height).toBe(LINE_HEIGHT * 3);
     expect(mounted.getApi().getScrollEnabled()).toBe(true);
+  });
+
+  it("supports a 2-row initial height while keeping the row cap and scroll behavior", () => {
+    const mounted = mountHeightHarness(5, 2);
+    const textarea = mounted.getApi().getTextarea();
+
+    expect(textarea.getBoundingClientRect().height).toBe(LINE_HEIGHT * 2);
+    expect(mounted.getApi().getScrollEnabled()).toBe(false);
+    expect(getComputedStyle(textarea).overflowY).toBe("hidden");
+
+    flushSync(() => mounted.getApi().setText("single line"));
+    expect(textarea.getBoundingClientRect().height).toBe(LINE_HEIGHT * 2);
+
+    flushSync(() => mounted.getApi().setText("1\n2\n3\n4\n5\n6"));
+    expect(textarea.getBoundingClientRect().height).toBe(LINE_HEIGHT * 5);
+    expect(mounted.getApi().getScrollEnabled()).toBe(true);
+    expect(getComputedStyle(textarea).overflowY).toBe("auto");
+
+    flushSync(() => mounted.getApi().reset());
+    expect(textarea.getBoundingClientRect().height).toBe(LINE_HEIGHT * 2);
+    expect(mounted.getApi().getScrollEnabled()).toBe(false);
   });
 });

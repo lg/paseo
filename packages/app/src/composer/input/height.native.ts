@@ -4,6 +4,7 @@ import type { ComposerHeightResult } from "./height.types";
 interface ComposerHeightArgs {
   getText: () => string;
   textareaRef: RefObject<unknown>;
+  minRows?: number;
   maxRows: number;
   onRenderedLinesChange?: (lines: number) => void;
   presentationKey?: boolean;
