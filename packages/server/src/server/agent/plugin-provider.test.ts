@@ -4723,7 +4723,7 @@ rl.on("line", (line) => {
       id: message.id,
       result: {
         protocolVersion: message.params?.protocolVersion ?? 1,
-        agentCapabilities: { loadSession: true, sessionCapabilities: { close: {} } },
+        agentCapabilities: { loadSession: true },
       },
     });
     return;
@@ -4799,4 +4799,100 @@ rl.on("line", (line) => {
     await registry.shutdown();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("plugin ACP history resume reuses one warm child process when session/close is supported and exits it on shutdown", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "paseo-plugin-acp-warm-history-"));
+  const removedCwd = join(dir, "removed-worktree");
+  const pidsPath = join(dir, "child.pids");
+  const scriptPath = join(dir, "fake-acp.cjs");
+  await writeFsFile(
+    scriptPath,
+    `
+const fs = require("node:fs");
+const readline = require("node:readline");
+fs.appendFileSync(${JSON.stringify(pidsPath)}, String(process.pid) + "\\n");
+const rl = readline.createInterface({ input: process.stdin });
+function write(message) {
+  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+}
+rl.on("line", (line) => {
+  const message = JSON.parse(line);
+  if (message.method === "initialize") {
+    write({
+      id: message.id,
+      result: {
+        protocolVersion: message.params?.protocolVersion ?? 1,
+        agentCapabilities: { loadSession: true, sessionCapabilities: { close: {} } },
+      },
+    });
+    return;
+  }
+  if (message.method === "session/load") {
+    write({
+      method: "session/update",
+      params: {
+        sessionId: message.params.sessionId,
+        update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Loaded " + message.params.sessionId } },
+      },
+    });
+    write({ id: message.id, result: {} });
+    return;
+  }
+  if (message.id !== undefined) write({ id: message.id, result: {} });
+});
+`,
+    "utf8",
+  );
+  const registration = runAcpProvider({
+    id: "warm-archived-acp",
+    label: "Warm Archived ACP",
+    command: [process.execPath, scriptPath],
+  });
+  const registry = new PluginAgentClientRegistry(createTestLogger());
+  registry.replace([registration]);
+  let childPid = 0;
+  try {
+    const readAssistantHistory = async (session: AgentSession): Promise<string[]> => {
+      const texts: string[] = [];
+      for await (const event of session.streamHistory()) {
+        if (event.type === "timeline" && event.item.type === "assistant_message") {
+          texts.push(event.item.text);
+        }
+      }
+      return texts;
+    };
+    const client = registry.clients()[registration.id]!;
+    for (const sessionId of ["archived-1", "archived-2"]) {
+      const session = await client.resumeSession(
+        {
+          provider: registration.id,
+          sessionId: `plugin:${JSON.stringify({ version: 1, data: { sessionId } })}`,
+          metadata: { pluginProviderPersistence: { version: 1, data: { sessionId } } },
+        },
+        { cwd: removedCwd },
+        undefined,
+        { purpose: "history" },
+      );
+      try {
+        expect(await readAssistantHistory(session)).toEqual([`Loaded ${sessionId}`]);
+      } finally {
+        await session.close();
+      }
+    }
+
+    const spawnedPids = (await readFsFile(pidsPath, "utf8")).trim().split("\n").map(Number);
+    expect(spawnedPids).toHaveLength(1);
+    childPid = spawnedPids[0]!;
+  } finally {
+    await registry.shutdown();
+    await rm(dir, { recursive: true, force: true });
+  }
+  let alive = true;
+  try {
+    process.kill(childPid, 0);
+  } catch {
+    alive = false;
+  }
+  expect(alive).toBe(false);
 });

@@ -175,6 +175,7 @@ import {
 } from "@/screens/workspace/workspace-header-source";
 import {
   resolveArchivedViewAgentId,
+  resolveLoadingRouteAgentId,
   resolveWorkspaceRouteState,
   shouldInspectWorkspaceRecovery,
   type WorkspaceRouteState,
@@ -1732,9 +1733,14 @@ function WorkspaceScreenContent({
     layoutAgentId,
     archivedWorkspaceAgentId,
   });
+  const loadingRouteAgentId = resolveLoadingRouteAgentId({
+    state: workspaceRouteState,
+    pendingOpenTarget,
+  });
+  const routeVisibleAgentId = archivedViewAgentId ?? loadingRouteAgentId;
   const visibleAgentIds = useMemo(
-    () => (archivedViewAgentId && isRouteFocused ? [archivedViewAgentId] : layoutVisibleAgentIds),
-    [archivedViewAgentId, isRouteFocused, layoutVisibleAgentIds],
+    () => (routeVisibleAgentId && isRouteFocused ? [routeVisibleAgentId] : layoutVisibleAgentIds),
+    [isRouteFocused, layoutVisibleAgentIds, routeVisibleAgentId],
   );
   useEffect(() => {
     for (const agentId of visibleAgentIds) {

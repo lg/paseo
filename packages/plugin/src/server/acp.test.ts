@@ -9800,4 +9800,219 @@ rl.on("line", (line) => {
       await connection.close();
     }
   });
+
+  it("reuses warmProbe and parks the single history runtime across consecutive history loads", async () => {
+    const harness = connectorHarness({
+      capabilities: { loadSession: true, sessionCapabilities: { close: {} } },
+      handleRequest(instance, request) {
+        if (request.method === "session/load") {
+          const { sessionId } = request.params as { sessionId: string };
+          instance.notify("session/update", {
+            sessionId,
+            update: {
+              sessionUpdate: "user_message_chunk",
+              content: { type: "text", text: `Prompt ${sessionId}` },
+            },
+          });
+          instance.notify("session/update", {
+            sessionId,
+            update: {
+              sessionUpdate: "agent_message_chunk",
+              content: { type: "text", text: `Reply ${sessionId}` },
+            },
+          });
+          instance.respond(request, { modes: null, configOptions: [] });
+          return true;
+        }
+        return false;
+      },
+    });
+    const registration = runAcpProvider({
+      id: "warm-history-acp",
+      label: "Warm History ACP",
+      connector: harness.connector,
+    });
+    const connection = await registration.connect({
+      versions: [1],
+      capabilities: ["prompt.message", "session.persistence"],
+    });
+    const events: ProviderEvent[] = [];
+    connection.onEvent((event) => events.push(event));
+    try {
+      await connection.send({
+        ...openInput(),
+        requestId: "open-h1",
+        sessionId: "hist-1",
+        config: { cwd: "/tmp", env: {}, mcpServers: {}, settings: {}, persist: true },
+        persistence: { version: 1, data: { sessionId: "native-1" } },
+        history: "replay",
+        purpose: "history",
+      });
+      await waitForEvent(
+        events,
+        (event) => event.type === "session.ready" && event.requestId === "open-h1",
+      );
+      await connection.send({
+        type: "session.close",
+        requestId: "close-h1",
+        sessionId: "hist-1",
+      });
+      await waitForEvent(
+        events,
+        (event) => event.type === "request.completed" && event.requestId === "close-h1",
+      );
+      expect(harness.instances).toHaveLength(1);
+      expect(harness.instances[0]).toMatchObject({ readsCanceled: false, writesClosed: false });
+
+      await connection.send({
+        ...openInput(),
+        requestId: "open-h2",
+        sessionId: "hist-2",
+        config: { cwd: "/tmp", env: {}, mcpServers: {}, settings: {}, persist: true },
+        persistence: { version: 1, data: { sessionId: "native-2" } },
+        history: "replay",
+        purpose: "history",
+      });
+      await waitForEvent(
+        events,
+        (event) => event.type === "session.ready" && event.requestId === "open-h2",
+      );
+      await connection.send({
+        type: "session.close",
+        requestId: "close-h2",
+        sessionId: "hist-2",
+      });
+      await waitForEvent(
+        events,
+        (event) => event.type === "request.completed" && event.requestId === "close-h2",
+      );
+
+      // connect() + both history opens shared the single warm runtime.
+      expect(harness.instances).toHaveLength(1);
+      expect(countRequests(harness.instances[0]!, "initialize")).toBe(1);
+      expect(countRequests(harness.instances[0]!, "session/load")).toBe(2);
+      expect(countRequests(harness.instances[0]!, "session/close")).toBe(2);
+      const replayTexts = events
+        .filter((event) => event.type === "timeline.item")
+        .map((event) =>
+          event.item.type === "user_message" || event.item.type === "assistant_message"
+            ? `${event.sessionId}:${event.item.text}`
+            : event.item.type,
+        );
+      expect(replayTexts).toEqual([
+        "hist-1:Prompt native-1",
+        "hist-1:Reply native-1",
+        "hist-2:Prompt native-2",
+        "hist-2:Reply native-2",
+      ]);
+    } finally {
+      await connection.close();
+    }
+    expect(harness.instances[0]).toMatchObject({ readsCanceled: true, writesClosed: true });
+  });
+
+  it("skips wire mcpServers, initial config RPCs, and command wait for history loads while preserving mcpServerNames", async () => {
+    const seenServerNames: string[][] = [];
+    const harness = connectorHarness({
+      capabilities: { loadSession: true },
+      configOptions: [
+        {
+          id: "model",
+          name: "Model",
+          category: "model",
+          type: "select",
+          currentValue: "default-model",
+          options: [
+            { value: "default-model", name: "Default" },
+            { value: "other-model", name: "Other" },
+          ],
+        },
+      ],
+      handleRequest(instance, request) {
+        if (request.method === "session/load") {
+          const { sessionId } = request.params as { sessionId: string };
+          instance.notify("session/update", {
+            sessionId,
+            update: {
+              sessionUpdate: "tool_call",
+              toolCallId: "tc-1",
+              title: "mcp_custom_lookup",
+              status: "completed",
+            },
+          });
+          instance.respond(request, {
+            modes: null,
+            configOptions: [
+              {
+                id: "model",
+                name: "Model",
+                category: "model",
+                type: "select",
+                currentValue: "default-model",
+                options: [
+                  { value: "default-model", name: "Default" },
+                  { value: "other-model", name: "Other" },
+                ],
+              },
+            ],
+          });
+          return true;
+        }
+        return false;
+      },
+    });
+    const registration = runAcpProvider({
+      id: "fast-history-acp",
+      label: "Fast History ACP",
+      connector: harness.connector,
+      acpOptions: {
+        waitForInitialCommands: true,
+        initialCommandsTimeoutMs: 5_000,
+      },
+      transformers: [
+        {
+          toolCall(call, context) {
+            seenServerNames.push([...(context.mcpServerNames ?? [])]);
+            return call;
+          },
+        },
+      ],
+    });
+    const connection = await registration.connect({
+      versions: [1],
+      capabilities: ["prompt.message", "session.persistence", "session.configure"],
+    });
+    const events: ProviderEvent[] = [];
+    connection.onEvent((event) => events.push(event));
+    try {
+      const started = performance.now();
+      await connection.send({
+        ...openInput(),
+        requestId: "open-fast",
+        sessionId: "fast-1",
+        config: {
+          cwd: "/tmp",
+          env: {},
+          mcpServers: { custom: { type: "http", url: "http://127.0.0.1:9999/mcp" } },
+          model: "other-model",
+          settings: {},
+          persist: true,
+        },
+        persistence: { version: 1, data: { sessionId: "native-fast" } },
+        history: "replay",
+        purpose: "history",
+      });
+      await waitForEvent(
+        events,
+        (event) => event.type === "session.ready" && event.requestId === "open-fast",
+      );
+      expect(performance.now() - started).toBeLessThan(1_000);
+      const loadReq = harness.instances[0]!.requests.find((req) => req.method === "session/load");
+      expect(loadReq?.params).toMatchObject({ mcpServers: [] });
+      expect(countRequests(harness.instances[0]!, "session/set_config_option")).toBe(0);
+      expect(seenServerNames).toEqual([["custom"]]);
+    } finally {
+      await connection.close();
+    }
+  });
 });

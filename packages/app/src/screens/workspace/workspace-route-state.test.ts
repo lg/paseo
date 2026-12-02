@@ -3,6 +3,7 @@ import type { WorkspaceDescriptor } from "@/stores/session-store";
 import type { WorkspaceRecoveryModel } from "@/workspace-recovery/model";
 import {
   resolveArchivedViewAgentId,
+  resolveLoadingRouteAgentId,
   resolveWorkspaceArchivePresentation,
   resolveWorkspaceRouteState,
   shouldInspectWorkspaceRecovery,
@@ -353,6 +354,50 @@ describe("resolveArchivedViewAgentId", () => {
         focusedPaneAgentId: null,
         layoutAgentId: null,
         archivedWorkspaceAgentId: null,
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("resolveLoadingRouteAgentId", () => {
+  it("returns the pending agent target while workspace recovery inspection is loading", () => {
+    expect(
+      resolveLoadingRouteAgentId({
+        state: { kind: "loading", hostName: "Laptop", waitingFor: "workspace" },
+        pendingOpenTarget: { kind: "agent", agentId: "agent-archived" },
+      }),
+    ).toBe("agent-archived");
+  });
+
+  it("returns null outside workspace loading or without a pending agent target", () => {
+    expect(
+      resolveLoadingRouteAgentId({
+        state: { kind: "loading", hostName: "Laptop", waitingFor: "connection" },
+        pendingOpenTarget: { kind: "agent", agentId: "agent-archived" },
+      }),
+    ).toBeNull();
+    expect(
+      resolveLoadingRouteAgentId({
+        state: { kind: "loading", hostName: "Laptop", waitingFor: "cache" },
+        pendingOpenTarget: { kind: "agent", agentId: "agent-archived" },
+      }),
+    ).toBeNull();
+    expect(
+      resolveLoadingRouteAgentId({
+        state: { kind: "ready" },
+        pendingOpenTarget: { kind: "agent", agentId: "agent-archived" },
+      }),
+    ).toBeNull();
+    expect(
+      resolveLoadingRouteAgentId({
+        state: { kind: "loading", hostName: "Laptop", waitingFor: "workspace" },
+        pendingOpenTarget: { kind: "terminal", terminalId: "term-1" },
+      }),
+    ).toBeNull();
+    expect(
+      resolveLoadingRouteAgentId({
+        state: { kind: "loading", hostName: "Laptop", waitingFor: "workspace" },
+        pendingOpenTarget: null,
       }),
     ).toBeNull();
   });

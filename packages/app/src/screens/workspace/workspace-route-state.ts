@@ -153,6 +153,20 @@ export function resolveArchivedViewAgentId(input: {
   return input.focusedPaneAgentId ?? input.layoutAgentId ?? input.archivedWorkspaceAgentId ?? null;
 }
 
+/**
+ * Returns an explicitly targeted agent while a missing workspace is still running recovery
+ * inspection, so its timeline sync starts in parallel with `workspace.recovery.inspect`.
+ */
+export function resolveLoadingRouteAgentId(input: {
+  state: WorkspaceRouteState;
+  pendingOpenTarget: WorkspaceTabTarget | null;
+}): string | null {
+  if (input.state.kind !== "loading" || input.state.waitingFor !== "workspace") {
+    return null;
+  }
+  return input.pendingOpenTarget?.kind === "agent" ? input.pendingOpenTarget.agentId : null;
+}
+
 export type WorkspaceArchivePresentation = "none" | "settling" | "archived";
 
 /**

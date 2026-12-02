@@ -75,6 +75,7 @@ const ADAPTER_CAPABILITIES = [
 ] as const;
 
 const WARM_PROBE_IDLE_MS = 5_000;
+const WARM_HISTORY_IDLE_MS = 30_000;
 
 function readPluginPackageVersion(): string {
   try {
@@ -100,6 +101,7 @@ interface AcpBoundarySession {
   runtime: AcpRuntime;
   capabilities: readonly ProviderCapability[];
   mutationLane: Promise<void>;
+  reusableOnClose?: boolean;
 }
 
 export async function createAcpProviderConnection(
@@ -142,8 +144,8 @@ export async function createAcpProviderConnection(
   let closed = false;
   let closePromise: Promise<void> | null = null;
 
-  // Keep the initialized capability probe briefly so an immediate global catalog/sessions
-  // request reuses the already-initialized process instead of spawning a second one.
+  // Keep one initialized idle runtime briefly so global catalog/sessions requests and
+  // consecutive history-only loads reuse it instead of cold-booting a fresh process each time.
   let warmProbe: { runtime: AcpRuntime; timer: ReturnType<typeof setTimeout> } | null = null;
   let warmProbeClose: Promise<void> | null = null;
   const disposeWarmProbe = (): Promise<void> => {
@@ -158,9 +160,17 @@ export async function createAcpProviderConnection(
   const discardWarmProbe = (): void => {
     void disposeWarmProbe();
   };
+  const parkWarmProbe = (runtime: AcpRuntime, idleMs: number): boolean => {
+    if (closed || warmProbe || !runtime.isUsable()) return false;
+    const timer = setTimeout(discardWarmProbe, idleMs);
+    timer.unref?.();
+    warmProbe = { runtime, timer };
+    return true;
+  };
   const claimWarmProbe = (binding: {
     boundarySessionId: string;
     emit: (event: ProviderEvent) => void;
+    onRetired?: (error?: ProviderError) => void;
   }): AcpRuntime | null => {
     if (!warmProbe) return null;
     const { runtime, timer } = warmProbe;
@@ -173,9 +183,7 @@ export async function createAcpProviderConnection(
     runtime.rebindRequest(binding);
     return runtime;
   };
-  const warmProbeTimer = setTimeout(discardWarmProbe, WARM_PROBE_IDLE_MS);
-  warmProbeTimer.unref?.();
-  warmProbe = { runtime: probe, timer: warmProbeTimer };
+  parkWarmProbe(probe, WARM_PROBE_IDLE_MS);
 
   const emit = (event: ProviderEvent) => {
     if (closed) return;
@@ -191,6 +199,7 @@ export async function createAcpProviderConnection(
     emit,
     isClosed: () => closed,
     claimWarmProbe,
+    parkWarmProbe,
     discardWarmProbe,
   };
 
@@ -264,7 +273,9 @@ interface AcpConnectionState {
   claimWarmProbe(binding: {
     boundarySessionId: string;
     emit: (event: ProviderEvent) => void;
+    onRetired?: (error?: ProviderError) => void;
   }): AcpRuntime | null;
+  parkWarmProbe(runtime: AcpRuntime, idleMs: number): boolean;
   discardWarmProbe(): void;
 }
 
@@ -352,7 +363,14 @@ async function dispatch(
     case "session.close": {
       const session = requireSession(state, input.sessionId);
       state.sessions.delete(input.sessionId);
-      await session.runtime.closeSession();
+      if (session.reusableOnClose && !state.isClosed() && session.runtime.canReuseAfterClose()) {
+        const reset = await session.runtime.closeSessionForReuse();
+        if (!reset || !state.parkWarmProbe(session.runtime, WARM_HISTORY_IDLE_MS)) {
+          await session.runtime.close();
+        }
+      } else {
+        await session.runtime.closeSession();
+      }
       state.emit({ type: "session.closed", sessionId: input.sessionId });
       state.emit({ type: "request.completed", requestId: input.requestId });
       return;
@@ -505,19 +523,33 @@ async function openSession(
 ): Promise<void> {
   if (state.sessions.has(input.sessionId))
     throw new Error(`Session already exists: ${input.sessionId}`);
-  state.discardWarmProbe();
-  const processCwd = await resolveProcessCwd(input.config.cwd, input.purpose);
-  const runtime = await AcpRuntime.start({
-    options: state.options,
-    launch: state.launch,
-    clientInfo: state.clientInfo,
-    boundarySessionId: input.sessionId,
-    cwd: processCwd,
-    env: input.config.env,
-    wrap: input.config.wrap,
-    emit: state.emit,
-    onRetired: (error) => retireSession(state, input.sessionId, error),
-  });
+  const onRetired = (error?: ProviderError) => retireSession(state, input.sessionId, error);
+  const canReuseHistoryRuntime =
+    input.purpose === "history" && !input.config.wrap && Object.keys(input.config.env).length === 0;
+  let runtime: AcpRuntime | null = null;
+  if (canReuseHistoryRuntime) {
+    runtime = state.claimWarmProbe({
+      boundarySessionId: input.sessionId,
+      emit: state.emit,
+      onRetired,
+    });
+  } else {
+    state.discardWarmProbe();
+  }
+  if (!runtime) {
+    const processCwd = await resolveProcessCwd(input.config.cwd, input.purpose);
+    runtime = await AcpRuntime.start({
+      options: state.options,
+      launch: state.launch,
+      clientInfo: state.clientInfo,
+      boundarySessionId: input.sessionId,
+      cwd: processCwd,
+      env: input.config.env,
+      wrap: input.config.wrap,
+      emit: state.emit,
+      onRetired,
+    });
+  }
   try {
     const capabilities = await runtime.open(input, state.capabilities, state.isClosed);
     if (state.isClosed()) {
@@ -528,6 +560,7 @@ async function openSession(
       runtime,
       capabilities,
       mutationLane: Promise.resolve(),
+      reusableOnClose: canReuseHistoryRuntime,
     });
     state.emit({ type: "session.ready", requestId: input.requestId, sessionId: input.sessionId });
   } catch (error) {
@@ -823,9 +856,11 @@ class AcpRuntime {
   rebindRequest(binding: {
     boundarySessionId: string;
     emit: (event: ProviderEvent) => void;
+    onRetired?: (error?: ProviderError) => void;
   }): void {
     this.options.boundarySessionId = binding.boundarySessionId;
     this.emit = binding.emit;
+    this.options.onRetired = binding.onRetired;
   }
 
   async open(
@@ -833,14 +868,16 @@ class AcpRuntime {
     connectionCapabilities: readonly ProviderCapability[],
     isConnectionClosed: () => boolean,
   ): Promise<readonly ProviderCapability[]> {
-    const mcpServers = toAcpMcpServers(input.config);
-    this.mcpServerNames = mcpServers.map((server) => server.name);
+    const isHistoryOnly = input.purpose === "history";
+    const configuredMcpServers = toAcpMcpServers(input.config);
+    this.mcpServerNames = configuredMcpServers.map((server) => server.name);
+    const mcpServers = isHistoryOnly ? [] : configuredMcpServers;
     let nativeSessionId = readNativeSessionId(input.persistence);
     const metadata: Record<string, unknown> = {};
     for (const transformer of this.transformers) {
       const prepared = transformer.sessionOpen?.({
         persistence: input.persistence,
-        systemPrompt: input.config.systemPrompt,
+        systemPrompt: isHistoryOnly ? undefined : input.config.systemPrompt,
         agentMetadata: jsonValue(this.agentCapabilities._meta ?? null),
       });
       nativeSessionId ??= prepared?.sessionId ?? null;
@@ -876,7 +913,9 @@ class AcpRuntime {
     }
     this.modes = response.modes ?? null;
     this.configOptions = response.configOptions ?? [];
-    await this.applyInitialConfig(input.config);
+    if (!isHistoryOnly) {
+      await this.applyInitialConfig(input.config);
+    }
     const sessionCapabilities = connectionCapabilities.filter(
       (capability) =>
         capability !== "session.configure" ||
@@ -896,12 +935,15 @@ class AcpRuntime {
       cwd: input.config.cwd,
     });
     this.emitConfig();
-    await this.finishSessionOpen(isConnectionClosed);
+    await this.finishSessionOpen(isConnectionClosed, isHistoryOnly);
     return sessionCapabilities;
   }
 
-  private async finishSessionOpen(isConnectionClosed: () => boolean): Promise<void> {
-    if (this.options.options.acpOptions?.waitForInitialCommands) {
+  private async finishSessionOpen(
+    isConnectionClosed: () => boolean,
+    isHistoryOnly: boolean,
+  ): Promise<void> {
+    if (!isHistoryOnly && this.options.options.acpOptions?.waitForInitialCommands) {
       await this.waitForInitialCommands();
     }
     const quietPeriod = this.options.options.acpOptions?.loadReplayQuietPeriodMs;
@@ -1358,6 +1400,60 @@ class AcpRuntime {
     }
     this.stagedTransformerConfig = null;
     this.emitConfigSnapshot(committedConfig);
+  }
+
+  canReuseAfterClose(): boolean {
+    return (
+      this.isUsable() &&
+      Boolean(this.agentCapabilities.sessionCapabilities?.close) &&
+      Boolean(this.nativeSessionId) &&
+      !this.activePrompt &&
+      !this.activeInterrupt &&
+      !this.activeRetirement &&
+      this.permissions.size === 0
+    );
+  }
+
+  async closeSessionForReuse(): Promise<boolean> {
+    if (!this.canReuseAfterClose()) return false;
+    const sessionId = this.nativeSessionId;
+    try {
+      await withTimeout(
+        this.call(this.connection.closeSession({ sessionId })),
+        1_000,
+        `ACP session ${sessionId} did not close`,
+      );
+    } catch {
+      return false;
+    }
+    await this.drainNotifications();
+    if (!this.isUsable()) return false;
+    this.nativeSessionId = "";
+    this.messages.clear();
+    this.toolCalls.clear();
+    this.mcpServerNames = [];
+    this.liveOpenToolIds.clear();
+    this.canceledToolCallIds.clear();
+    this.vendorToolCalls.clear();
+    this.pendingCompactions.clear();
+    this.configOptions = [];
+    this.modes = null;
+    this.commandWaiter = null;
+    this.receivedInitialCommands = false;
+    this.messageSequence = 0;
+    this.autonomousTurnSequence = 0;
+    this.fallbackChunkIds.clear();
+    this.replayWindow = null;
+    this.lastLoadHistoryAt = 0;
+    this.lastPartialWireAt = 0;
+    this.configTransaction = false;
+    this.stagedTransformerConfig = null;
+    this.autoAccept = false;
+    this.lastUsage = {};
+    this.options.boundarySessionId = "warm-probe";
+    this.options.onRetired = undefined;
+    this.emit = () => undefined;
+    return true;
   }
 
   async closeSession(): Promise<void> {

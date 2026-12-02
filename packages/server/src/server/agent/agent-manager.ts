@@ -2059,8 +2059,11 @@ export class AgentManager {
       launchContext,
       currentResumeOptions,
     );
-    if (purpose === "history") this.historySessions.add(session);
-    await this.requireExternalMcpSupport(session, providerLaunchConfig, launchContext);
+    if (purpose === "history") {
+      this.historySessions.add(session);
+    } else {
+      await this.requireExternalMcpSupport(session, providerLaunchConfig, launchContext);
+    }
     return this.registerSession(session, storedConfig, resolvedAgentId, {
       launchedOptions,
       ...options,
@@ -6940,17 +6943,20 @@ export class AgentManager {
     const paseoToolPolicy = this.paseoToolsEnabled
       ? this.resolvePaseoToolPolicy(storedConfig.provider)
       : { enabled: false };
-    const launchConfig = this.applyDaemonAppendSystemPrompt(
-      withRuntimePaseoMcpServer({
-        config: storedConfig,
-        agentId,
-        mcpBaseUrl:
-          this.paseoToolsEnabled && isPaseoToolPolicyEnabled(paseoToolPolicy)
-            ? this.mcpBaseUrl
-            : null,
-        mcpAuthToken: this.mcpAuthToken,
-      }),
-    );
+    const launchConfig =
+      options.purpose === "history"
+        ? storedConfig
+        : this.applyDaemonAppendSystemPrompt(
+            withRuntimePaseoMcpServer({
+              config: storedConfig,
+              agentId,
+              mcpBaseUrl:
+                this.paseoToolsEnabled && isPaseoToolPolicyEnabled(paseoToolPolicy)
+                  ? this.mcpBaseUrl
+                  : null,
+              mcpAuthToken: this.mcpAuthToken,
+            }),
+          );
     return { storedConfig, launchConfig, paseoToolPolicy };
   }
 
@@ -7013,17 +7019,36 @@ export class AgentManager {
       // launchAgent discards this open when the wrap is refused, so a running session keeps its tools.
       if (wrap) await requireLaunchWrap(client);
     }
+    const isHistoryOnly = opening?.purpose === "history";
     const context: AgentLaunchContext = {
       agentId,
       wrap,
       ...pluginPromptContext(appendSystemPrompt),
       mcpServers,
       mcpServerOwners,
-      env: {
-        ...env,
-        ...agentIdentityEnv({ agentId, cwd, opening }),
-      },
+      env: isHistoryOnly
+        ? { ...env }
+        : {
+            ...env,
+            ...agentIdentityEnv({ agentId, cwd, opening }),
+          },
     };
+    if (isHistoryOnly) return context;
+    await this.attachLaunchPaseoTools({ agentId, client, paseoToolPolicy, context });
+    return context;
+  }
+
+  private async attachLaunchPaseoTools({
+    agentId,
+    client,
+    paseoToolPolicy,
+    context,
+  }: {
+    agentId: string;
+    client: AgentClient;
+    paseoToolPolicy: ProviderPaseoToolsPolicy | undefined;
+    context: AgentLaunchContext;
+  }): Promise<void> {
     const useNativeTools =
       this.paseoToolsEnabled &&
       isPaseoToolPolicyEnabled(paseoToolPolicy) &&
@@ -7039,7 +7064,6 @@ export class AgentManager {
       });
       if (useNativeTools) context.paseoTools = catalog;
     }
-    return context;
   }
 
   private resolveProviderLaunchConfig(
