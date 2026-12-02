@@ -16,12 +16,11 @@ export function isSidebarDrawerSection(testID: string): boolean {
 }
 
 /**
- * The key a row is tracked by across commits. An archived row shares its live row's key, so
- * archiving slides the row from its spot in the list into the archived stack. A snoozed row keeps
- * its own: Scheduled sorts by wake time, so a slide would cross the rows around it.
+ * The key a row is tracked by across commits. Archived and snoozed rows share their live row's
+ * key, so archiving, snoozing, and waking slide the row between the main list and its drawer.
  */
 export function sidebarFlipKey(testID: string): string {
-  return testID.replace(/^sidebar-archived-row-/, "sidebar-workspace-row-");
+  return testID.replace(/^sidebar-(?:archived|snoozed)-row-/, "sidebar-workspace-row-");
 }
 
 /** How long a removed row's spot is kept for a row that comes back under the same key. */

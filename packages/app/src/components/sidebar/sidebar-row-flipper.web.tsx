@@ -31,8 +31,10 @@ interface SidebarRowRect {
 }
 
 interface ActiveRowFlight {
+  kind: "target" | "closed-drawer";
   ghost: HTMLElement;
-  target: HTMLElement;
+  target: HTMLElement | null;
+  afterRect: SidebarRowRect;
   animation: Animation;
   cleanup: () => void;
   sourceInDrawer: boolean;
@@ -143,6 +145,75 @@ function findEnclosingDrawerMove(
   return drawer ? drawerMoveByElement.get(drawer) : undefined;
 }
 
+function findHiddenSnoozedRow(section: HTMLElement, workspaceKey: string): HTMLElement | null {
+  const expected = `sidebar-snoozed-row-${workspaceKey}`;
+  for (const element of section.querySelectorAll<HTMLElement>(
+    '[data-testid^="sidebar-snoozed-row-"]',
+  )) {
+    if (element.dataset.testid === expected) return element;
+  }
+  return null;
+}
+
+function resolveDrawerSurfaceBackground(section: HTMLElement | null): string {
+  const surface = section?.firstElementChild;
+  const bg = surface ? window.getComputedStyle(surface).backgroundColor : "";
+  if (!bg || bg === "rgba(0, 0, 0, 0)" || bg === "transparent") return "";
+  return bg;
+}
+
+function createFlightGhost(
+  source: HTMLElement,
+  rect: { left: number; top: number; width: number; height: number },
+  key: string,
+  fallbackSection: HTMLElement | null,
+): HTMLElement {
+  const ghost = source.cloneNode(true) as HTMLElement;
+  stripTestIds(ghost);
+  ghost.setAttribute("aria-hidden", "true");
+  ghost.dataset.sidebarFlipGhost = key;
+
+  const computed = window.getComputedStyle(source);
+  ghost.style.position = "fixed";
+  ghost.style.left = `${rect.left}px`;
+  ghost.style.top = `${rect.top}px`;
+  ghost.style.width = `${rect.width}px`;
+  ghost.style.height = `${rect.height}px`;
+  ghost.style.margin = "0";
+  ghost.style.pointerEvents = "none";
+  ghost.style.zIndex = "9999";
+  ghost.style.boxSizing = "border-box";
+  if (computed.fontFamily) ghost.style.fontFamily = computed.fontFamily;
+  ghost.style.willChange = "transform, opacity, box-shadow";
+  if (
+    !computed.backgroundColor ||
+    computed.backgroundColor === "rgba(0, 0, 0, 0)" ||
+    computed.backgroundColor === "transparent"
+  ) {
+    const fallbackBg = resolveDrawerSurfaceBackground(fallbackSection);
+    if (fallbackBg) ghost.style.backgroundColor = fallbackBg;
+  }
+  return ghost;
+}
+
+function resolveVisibleFlightDestination(
+  element: HTMLElement,
+  afterRect: SidebarRowRect,
+): { targetTop: number; fadeOut: boolean } {
+  if (!afterRect.inDrawer) return { targetTop: afterRect.top, fadeOut: false };
+  const scrollView = element.closest<HTMLElement>('[data-testid$="-rows-scroll"]');
+  if (!scrollView) return { targetTop: afterRect.top, fadeOut: false };
+  const clip = scrollView.getBoundingClientRect();
+  if (clip.height <= 0) return { targetTop: afterRect.top, fadeOut: false };
+  if (afterRect.top >= clip.bottom - 4) {
+    return { targetTop: Math.max(clip.top, clip.bottom - afterRect.height), fadeOut: true };
+  }
+  if (afterRect.top + afterRect.height <= clip.top + 4) {
+    return { targetTop: clip.top, fadeOut: true };
+  }
+  return { targetTop: afterRect.top, fadeOut: false };
+}
+
 function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
@@ -190,20 +261,48 @@ export class SidebarRowFlipper extends Component<SidebarRowFlipperProps> {
     if (!before) return;
     const rows = findRows();
     const drawers = findDrawers();
-    this.cancelAllFlights();
     cancelRowMoves(rows);
     for (const section of drawers.values()) {
       this.cancelDrawerMove(section);
     }
 
     const afterRowRects = measureRowRects(rows);
+    const keptFlights = this.reconcileActiveFlights(rows, afterRowRects);
     const hadContentBefore = before.rows.size > 0 || before.drawers.size > 0;
     const drawerMoveByElement = this.applyDrawerFlips(before.drawers, drawers, hadContentBefore);
-    this.applyRowFlips(before.rows, afterRowRects, rows, drawerMoveByElement);
+    this.applyRowFlips(before.rows, afterRowRects, rows, drawers, drawerMoveByElement, keptFlights);
   }
 
   componentWillUnmount(): void {
     this.cancelAllFlights();
+  }
+
+  private reconcileActiveFlights(
+    rows: ReadonlyMap<string, HTMLElement>,
+    afterRows: ReadonlyMap<string, SidebarRowRect>,
+  ): Set<string> {
+    const kept = new Set<string>();
+    for (const [key, flight] of this.activeFlights) {
+      if (flight.kind === "closed-drawer" && !rows.has(key)) {
+        kept.add(key);
+        continue;
+      }
+      const nextElement = rows.get(key);
+      const nextRect = afterRows.get(key);
+      if (
+        flight.kind === "target" &&
+        nextElement !== undefined &&
+        nextElement === flight.target &&
+        nextRect !== undefined &&
+        Math.abs(flight.afterRect.top - nextRect.top) < 1 &&
+        Math.abs(flight.afterRect.left - nextRect.left) < 1
+      ) {
+        kept.add(key);
+        continue;
+      }
+      this.cancelFlight(key, flight);
+    }
+    return kept;
   }
 
   private applyDrawerFlips(
@@ -227,13 +326,16 @@ export class SidebarRowFlipper extends Component<SidebarRowFlipperProps> {
     beforeRows: ReadonlyMap<string, SidebarRowRect>,
     afterRows: ReadonlyMap<string, SidebarRowRect>,
     rows: ReadonlyMap<string, HTMLElement>,
+    drawers: ReadonlyMap<string, HTMLElement>,
     drawerMoveByElement: ReadonlyMap<HTMLElement, SidebarDrawerFlipMove>,
+    keptFlights: ReadonlySet<string>,
   ): void {
     const now = performance.now();
     const effectiveBefore = this.removedRows.withRemembered(beforeRows, now);
     const plan = planSidebarRowFlip(rowTops(effectiveBefore), rowTops(afterRows));
     this.removedRows.update(beforeRows, afterRows, now);
     for (const { key, offsetY } of plan.moves) {
+      if (keptFlights.has(key)) continue;
       const element = rows.get(key);
       if (!element) continue;
       const beforeRect = effectiveBefore.get(key);
@@ -251,17 +353,47 @@ export class SidebarRowFlipper extends Component<SidebarRowFlipperProps> {
       );
     }
     for (const key of plan.enters) {
+      if (keptFlights.has(key)) continue;
       const element = rows.get(key);
       if (!element) continue;
       if (findEnclosingDrawerMove(element, drawerMoveByElement)?.clipChildren) continue;
       element.animate([{ opacity: 0 }, { opacity: 1 }], TIMING);
     }
+    this.startClosedScheduledFlights(beforeRows, afterRows, drawers, keptFlights);
+  }
+
+  private startClosedScheduledFlights(
+    beforeRows: ReadonlyMap<string, SidebarRowRect>,
+    afterRows: ReadonlyMap<string, SidebarRowRect>,
+    drawers: ReadonlyMap<string, HTMLElement>,
+    keptFlights: ReadonlySet<string>,
+  ): void {
+    const scheduledSection = drawers.get("sidebar-scheduled-section");
+    if (!scheduledSection) return;
+    const header = (scheduledSection.firstElementChild as HTMLElement | null) ?? scheduledSection;
+    const headerRect = header.getBoundingClientRect();
+    if (headerRect.height <= 0) return;
+
+    for (const [key, beforeRect] of beforeRows) {
+      if (
+        beforeRect.inDrawer ||
+        afterRows.has(key) ||
+        keptFlights.has(key) ||
+        !key.startsWith("sidebar-workspace-row-")
+      ) {
+        continue;
+      }
+      const workspaceKey = key.slice("sidebar-workspace-row-".length);
+      const hiddenRow = findHiddenSnoozedRow(scheduledSection, workspaceKey);
+      if (!hiddenRow) continue;
+      this.startFlightIntoClosedDrawer(key, hiddenRow, beforeRect, headerRect, scheduledSection);
+    }
   }
 
   /**
-   * Glides a row between the main workspace list and a bottom drawer (such as Done -> Archived
-   * or Archived -> Done) via a fixed overlay clone so scroll views and clipped drawer sections
-   * cannot mask the row while it travels across the sidebar.
+   * Glides a row between the main workspace list and a bottom drawer (such as Done -> Scheduled
+   * or Done -> Archived and back) via a fixed overlay clone so scroll views and clipped drawer
+   * sections cannot mask the row while it travels across the sidebar.
    */
   private startCrossDrawerFlight(
     key: string,
@@ -270,53 +402,112 @@ export class SidebarRowFlipper extends Component<SidebarRowFlipperProps> {
     afterRect: SidebarRowRect,
   ): void {
     if (typeof element.animate !== "function" || !document.body) return;
-    const ghost = element.cloneNode(true) as HTMLElement;
-    stripTestIds(ghost);
-    ghost.setAttribute("aria-hidden", "true");
-    ghost.dataset.sidebarFlipGhost = key;
-
-    const computed = window.getComputedStyle(element);
-    ghost.style.position = "fixed";
-    ghost.style.left = `${afterRect.left}px`;
-    ghost.style.top = `${afterRect.top}px`;
-    ghost.style.width = `${afterRect.width}px`;
-    ghost.style.height = `${afterRect.height}px`;
-    ghost.style.margin = "0";
-    ghost.style.pointerEvents = "none";
-    ghost.style.zIndex = "9999";
-    ghost.style.boxSizing = "border-box";
-    ghost.style.fontFamily = computed.fontFamily;
-    ghost.style.willChange = "transform, box-shadow";
-    if (
-      computed.backgroundColor === "rgba(0, 0, 0, 0)" ||
-      computed.backgroundColor === "transparent"
-    ) {
-      const surface = element.closest<HTMLElement>(DRAWER_SECTION_SELECTOR)?.firstElementChild;
-      const fallbackBg = surface ? window.getComputedStyle(surface).backgroundColor : "";
-      if (fallbackBg && fallbackBg !== "rgba(0, 0, 0, 0)" && fallbackBg !== "transparent") {
-        ghost.style.backgroundColor = fallbackBg;
-      }
-    }
+    const destination = resolveVisibleFlightDestination(element, afterRect);
+    const fallbackSection = element.closest<HTMLElement>(DRAWER_SECTION_SELECTOR);
+    const ghost = createFlightGhost(
+      element,
+      {
+        left: afterRect.left,
+        top: destination.targetTop,
+        width: afterRect.width,
+        height: afterRect.height,
+      },
+      key,
+      fallbackSection,
+    );
 
     element.style.visibility = "hidden";
     document.body.appendChild(ghost);
 
     const deltaX = beforeRect.left - afterRect.left;
-    const deltaY = beforeRect.top - afterRect.top;
+    const deltaY = beforeRect.top - destination.targetTop;
     const animation = ghost.animate(
       [
         {
           transform: `translate3d(${deltaX}px, ${deltaY}px, 0)`,
           boxShadow: "0 4px 14px rgba(0, 0, 0, 0.08)",
+          opacity: 1,
         },
         {
           transform: "translate3d(0, 0, 0)",
           boxShadow: "0 0 0 rgba(0, 0, 0, 0)",
+          opacity: destination.fadeOut ? 0 : 1,
         },
       ],
       { ...CROSS_DRAWER_TIMING, id: MOVE_ANIMATION_ID },
     );
 
+    this.registerFlight({
+      key,
+      kind: "target",
+      ghost,
+      target: element,
+      afterRect,
+      animation,
+      sourceInDrawer: beforeRect.inDrawer,
+    });
+  }
+
+  /**
+   * Glides an unselected row that moved into a collapsed Scheduled drawer down into the drawer's
+   * header bar, fading smoothly as it tucks in.
+   */
+  private startFlightIntoClosedDrawer(
+    key: string,
+    hiddenRow: HTMLElement,
+    beforeRect: SidebarRowRect,
+    headerRect: DOMRect,
+    scheduledSection: HTMLElement,
+  ): void {
+    if (typeof hiddenRow.animate !== "function" || !document.body) return;
+    const targetRect: SidebarRowRect = {
+      left: beforeRect.left,
+      top: headerRect.top,
+      width: beforeRect.width,
+      height: beforeRect.height,
+      inDrawer: true,
+    };
+    const ghost = createFlightGhost(hiddenRow, targetRect, key, scheduledSection);
+    document.body.appendChild(ghost);
+
+    const deltaY = beforeRect.top - targetRect.top;
+    const animation = ghost.animate(
+      [
+        {
+          transform: `translate3d(0, ${deltaY}px, 0) scale(1)`,
+          boxShadow: "0 4px 14px rgba(0, 0, 0, 0.08)",
+          opacity: 1,
+        },
+        {
+          transform: "translate3d(0, 0, 0) scale(0.96)",
+          boxShadow: "0 0 0 rgba(0, 0, 0, 0)",
+          opacity: 0,
+        },
+      ],
+      { ...CROSS_DRAWER_TIMING, id: MOVE_ANIMATION_ID },
+    );
+
+    this.registerFlight({
+      key,
+      kind: "closed-drawer",
+      ghost,
+      target: null,
+      afterRect: targetRect,
+      animation,
+      sourceInDrawer: false,
+    });
+  }
+
+  private registerFlight(params: {
+    key: string;
+    kind: "target" | "closed-drawer";
+    ghost: HTMLElement;
+    target: HTMLElement | null;
+    afterRect: SidebarRowRect;
+    animation: Animation;
+    sourceInDrawer: boolean;
+  }): void {
+    const { key, kind, ghost, target, afterRect, animation, sourceInDrawer } = params;
     let cleaned = false;
     const cleanup = () => {
       if (cleaned) return;
@@ -326,29 +517,35 @@ export class SidebarRowFlipper extends Component<SidebarRowFlipperProps> {
       }
       animation.removeEventListener("finish", cleanup);
       animation.removeEventListener("cancel", cleanup);
-      element.style.visibility = "";
+      if (target) target.style.visibility = "";
       ghost.remove();
     };
     const flight: ActiveRowFlight = {
+      kind,
       ghost,
-      target: element,
+      target,
+      afterRect,
       animation,
       cleanup,
-      sourceInDrawer: beforeRect.inDrawer,
+      sourceInDrawer,
     };
     this.activeFlights.set(key, flight);
     animation.addEventListener("finish", cleanup, { once: true });
     animation.addEventListener("cancel", cleanup, { once: true });
   }
 
+  private cancelFlight(key: string, flight: ActiveRowFlight): void {
+    this.activeFlights.delete(key);
+    flight.animation.removeEventListener("finish", flight.cleanup);
+    flight.animation.removeEventListener("cancel", flight.cleanup);
+    flight.animation.cancel();
+    if (flight.target) flight.target.style.visibility = "";
+    flight.ghost.remove();
+  }
+
   private cancelAllFlights(): void {
     for (const [key, flight] of this.activeFlights) {
-      this.activeFlights.delete(key);
-      flight.animation.removeEventListener("finish", flight.cleanup);
-      flight.animation.removeEventListener("cancel", flight.cleanup);
-      flight.animation.cancel();
-      flight.target.style.visibility = "";
-      flight.ghost.remove();
+      this.cancelFlight(key, flight);
     }
   }
 

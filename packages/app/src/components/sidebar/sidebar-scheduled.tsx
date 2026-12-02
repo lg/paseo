@@ -61,6 +61,7 @@ import {
 } from "@/schedules/sidebar-scheduled";
 import { groupHeartbeatsByWorkspaceKey } from "@/schedules/workspace-heartbeats";
 import { useSessionStore, type SessionState } from "@/stores/session-store";
+import { useActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
 import { useScheduleFormStore } from "@/stores/schedule-form-store";
 import { useHasVerticalBarRail, useHasWideVerticalBarRail } from "@/vertical-bar/has-rail";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
@@ -197,6 +198,56 @@ export function SidebarScheduled({
   const hasVerticalBar = useHasVerticalBarRail();
   const hasWideRail = useHasWideVerticalBarRail(false);
   const hasRail = hasVerticalBar || hasWideRail;
+  const activeWorkspaceSelection = useActiveWorkspaceSelection();
+  // Collapsed, Scheduled still lists the snoozed workspace you are on, like Working and Archived.
+  const selectedCollapsedWorkspace = useMemo(() => {
+    if (expanded || !activeWorkspaceSelection) return null;
+    for (const item of items) {
+      if (
+        item.kind === "snooze" &&
+        item.workspace.serverId === activeWorkspaceSelection.serverId &&
+        item.workspace.workspaceId === activeWorkspaceSelection.workspaceId
+      ) {
+        return item.workspace;
+      }
+    }
+    return null;
+  }, [activeWorkspaceSelection, expanded, items]);
+  const collapsedChildren = useMemo(
+    () =>
+      selectedCollapsedWorkspace ? (
+        <View testID="sidebar-scheduled-collapsed-row">
+          <SnoozedWorkspaceRow
+            workspace={selectedCollapsedWorkspace}
+            heartbeats={heartbeatsByWorkspaceKey.get(selectedCollapsedWorkspace.workspaceKey)}
+            now={now}
+            showHost={showHost}
+            serverName={
+              hostLabelByServerId.get(selectedCollapsedWorkspace.serverId) ??
+              selectedCollapsedWorkspace.serverId
+            }
+            iconDataUri={iconByViewKey.get(selectedCollapsedWorkspace.projectViewKey) ?? null}
+            hostBadge={resolveProjectIconHostBadge(
+              projectIconHostBadges,
+              selectedCollapsedWorkspace,
+            )}
+            onWorkspacePress={onWorkspacePress}
+            onEditSchedule={openEdit}
+          />
+        </View>
+      ) : null,
+    [
+      heartbeatsByWorkspaceKey,
+      hostLabelByServerId,
+      iconByViewKey,
+      now,
+      onWorkspacePress,
+      openEdit,
+      projectIconHostBadges,
+      selectedCollapsedWorkspace,
+      showHost,
+    ],
+  );
 
   return (
     <SidebarDrawerGroup
@@ -211,6 +262,7 @@ export function SidebarScheduled({
       onToggle={toggleScheduledExpanded}
       rowCount={items.length}
       name="scheduled"
+      collapsedChildren={collapsedChildren}
     >
       {items.map((item) =>
         item.kind === "schedule" ? (

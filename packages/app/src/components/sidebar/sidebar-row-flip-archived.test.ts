@@ -14,17 +14,19 @@ describe("archived sidebar rows", () => {
     expect(isSidebarFlipRow("sidebar-archived-rows-scroll")).toBe(false);
   });
 
-  it("share the live row's key, so archiving slides the row into the stack", () => {
+  it("share the live row's key for archived and snoozed rows so they glide into drawers", () => {
     expect(sidebarFlipKey("sidebar-archived-row-srv:wks_1")).toBe(
+      sidebarFlipKey("sidebar-workspace-row-srv:wks_1"),
+    );
+    expect(sidebarFlipKey("sidebar-snoozed-row-srv:wks_1")).toBe(
       sidebarFlipKey("sidebar-workspace-row-srv:wks_1"),
     );
     expect(sidebarFlipKey("sidebar-status-group-done")).toBe("sidebar-status-group-done");
   });
 
-  it("flip snoozed rows under their own key, so they fade into Scheduled instead of sliding", () => {
+  it("flip snoozed rows, not their menu controls", () => {
     expect(isSidebarFlipRow("sidebar-snoozed-row-srv:wks_1")).toBe(true);
     expect(isSidebarFlipRow("sidebar-snoozed-kebab-srv:wks_1")).toBe(false);
-    expect(sidebarFlipKey("sidebar-snoozed-row-srv:wks_1")).toBe("sidebar-snoozed-row-srv:wks_1");
   });
 });
 
