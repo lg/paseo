@@ -9,6 +9,7 @@ import type {
   ProviderToolCallDetail,
 } from "@getpaseo/plugin/server/provider";
 import { z } from "zod";
+import { mapUpdateStepsToTodo } from "./steps.js";
 
 const agyQuestionSchema = z.object({
   question: z.string().refine((value) => value.trim().length > 0),
@@ -38,23 +39,25 @@ interface QuestionRecord {
   resolution?: QuestionResolution;
 }
 
-interface SessionQuestionState {
+interface SessionState {
   ready: boolean;
   pending: QuestionRecord | null;
   pendingFallbackText: string | null;
   recordsByCallId: Map<string, QuestionRecord>;
   seenCallIds: Set<string>;
+  emittedStepsByCallId: Map<string, string>;
   internalPromptIds: Set<string>;
   internalInterrupts: Map<string, () => void>;
 }
 
-function createSessionState(): SessionQuestionState {
+function createSessionState(): SessionState {
   return {
     ready: false,
     pending: null,
     pendingFallbackText: null,
     recordsByCallId: new Map(),
     seenCallIds: new Set(),
+    emittedStepsByCallId: new Map(),
     internalPromptIds: new Set(),
     internalInterrupts: new Map(),
   };
@@ -142,7 +145,7 @@ function isPlainTextPrompt(input: Extract<ProviderInput, { type: "session.prompt
 }
 
 function getOrCreateQuestionRecord(
-  state: SessionQuestionState,
+  state: SessionState,
   item: ToolCallItem,
 ): QuestionRecord | undefined {
   const existing = state.recordsByCallId.get(item.callId);
@@ -197,7 +200,7 @@ function emitResolvedToolItem(
 function handleAskQuestionToolCall(
   event: TimelineEvent,
   item: ToolCallItem,
-  state: SessionQuestionState,
+  state: SessionState,
   emit: (event: ProviderEvent) => void,
 ): void {
   const record = getOrCreateQuestionRecord(state, item);
@@ -239,45 +242,75 @@ function handleAskQuestionToolCall(
   }
 }
 
-function handleTimelineEvent(
+function handleUpdateStepsToolCall(
   event: TimelineEvent,
-  state: SessionQuestionState,
+  item: ToolCallItem,
+  state: SessionState,
   emit: (event: ProviderEvent) => void,
 ): void {
+  const todo = mapUpdateStepsToTodo(item);
+  if (!todo) {
+    if (item.status === "running" || state.emittedStepsByCallId.has(item.callId)) {
+      return;
+    }
+    emit(event);
+    return;
+  }
+
+  const signature = JSON.stringify(todo.items);
+  if (state.emittedStepsByCallId.get(item.callId) === signature) {
+    return;
+  }
+  state.emittedStepsByCallId.set(item.callId, signature);
+  emit({ ...event, item: todo });
+}
+
+function handleTimelineEvent(options: {
+  event: TimelineEvent;
+  state: SessionState;
+  supportsPermission: boolean;
+  emit: (event: ProviderEvent) => void;
+}): void {
+  const { event, state, supportsPermission, emit } = options;
   const { item } = event;
-  if (
-    item.type === "user_message" &&
-    item.clientMessageId &&
-    state.internalPromptIds.has(item.clientMessageId)
-  ) {
+  if (item.type === "tool_call" && item.name === "update_steps") {
+    handleUpdateStepsToolCall(event, item, state, emit);
     return;
   }
-  if (item.type === "assistant_message" && state.pendingFallbackText !== null) {
-    const matchesFallback = item.text.trim() === state.pendingFallbackText;
-    state.pendingFallbackText = null;
-    if (matchesFallback) return;
-  }
-  if (item.type === "tool_call" && item.name === "ask_question") {
-    handleAskQuestionToolCall(event, item, state, emit);
-    return;
+  if (supportsPermission) {
+    if (
+      item.type === "user_message" &&
+      item.clientMessageId &&
+      state.internalPromptIds.has(item.clientMessageId)
+    ) {
+      return;
+    }
+    if (item.type === "assistant_message" && state.pendingFallbackText !== null) {
+      const matchesFallback = item.text.trim() === state.pendingFallbackText;
+      state.pendingFallbackText = null;
+      if (matchesFallback) return;
+    }
+    if (item.type === "tool_call" && item.name === "ask_question") {
+      handleAskQuestionToolCall(event, item, state, emit);
+      return;
+    }
   }
   emit(event);
 }
 
 /**
- * Bridges Antigravity ACP's `ask_question` tool into Paseo's structured question permission flow.
+ * Translates Antigravity ACP's `update_steps` tool calls into canonical `todo` timeline items, and
+ * bridges `ask_question` into Paseo's structured question permission flow when permissions are
+ * supported.
  *
  * `agy acp` does not send `session/request_permission` for `ask_question`. Instead it leaves the
  * tool call open across `end_turn`, emits a plain-text bulleted fallback message, and consumes the
  * next `session/prompt` text as the answer (or cancels the question on `session/cancel`).
  */
 export function wrapAntigravityConnection(inner: ProviderConnection): ProviderConnection {
-  if (!inner.capabilities.includes("permission")) {
-    return inner;
-  }
-
+  const supportsPermission = inner.capabilities.includes("permission");
   const listeners = new Set<(event: ProviderEvent) => void>();
-  const sessions = new Map<string, SessionQuestionState>();
+  const sessions = new Map<string, SessionState>();
 
   const emit = (event: ProviderEvent): void => {
     for (const listener of listeners) {
@@ -285,7 +318,7 @@ export function wrapAntigravityConnection(inner: ProviderConnection): ProviderCo
     }
   };
 
-  const sessionState = (sessionId: string): SessionQuestionState => {
+  const sessionState = (sessionId: string): SessionState => {
     let state = sessions.get(sessionId);
     if (!state) {
       state = createSessionState();
@@ -306,10 +339,7 @@ export function wrapAntigravityConnection(inner: ProviderConnection): ProviderCo
     return false;
   };
 
-  const cancelPendingInAgy = async (
-    sessionId: string,
-    state: SessionQuestionState,
-  ): Promise<void> => {
+  const cancelPendingInAgy = async (sessionId: string, state: SessionState): Promise<void> => {
     const requestId = `ask-cancel:${randomUUID()}`;
     let settled = false;
     let resolveAck!: () => void;
@@ -333,7 +363,7 @@ export function wrapAntigravityConnection(inner: ProviderConnection): ProviderCo
 
   const respondToPendingQuestion = async (
     input: PermissionInput,
-    state: SessionQuestionState,
+    state: SessionState,
     pending: QuestionRecord,
   ): Promise<void> => {
     if (input.response.behavior === "allow") {
@@ -419,7 +449,7 @@ export function wrapAntigravityConnection(inner: ProviderConnection): ProviderCo
       return;
     }
     if (event.type === "timeline.item") {
-      handleTimelineEvent(event, state, emit);
+      handleTimelineEvent({ event, state, supportsPermission, emit });
       return;
     }
     emit(event);

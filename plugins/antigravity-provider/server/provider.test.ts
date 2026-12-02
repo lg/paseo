@@ -2079,3 +2079,292 @@ it("resolves pending ask_question without cancelling when the user replies in pl
     await connection.close();
   }
 });
+
+it.each(["live", "replay"] as const)(
+  "maps Antigravity update_steps tool calls into canonical todo timeline items in %s timelines",
+  async (source) => {
+    const stepCalls = [
+      {
+        toolCallId: "steps-1",
+        rawInput: {
+          steps: [
+            { title: "Inspect provider", status: "in_progress" },
+            { title: "Add tests", status: "pending" },
+          ],
+        },
+      },
+      {
+        toolCallId: "steps-2",
+        rawInput: {
+          steps: [
+            { title: "Inspect provider", status: "done" },
+            { title: "Add tests", status: "in_progress" },
+          ],
+        },
+      },
+    ];
+    const { directory, launch } = await launchAgent(`
+      const { createInterface } = require("node:readline");
+      const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+      const calls = ${JSON.stringify(stepCalls)};
+      const modes = { currentModeId: "default", availableModes: [{ id: "default", name: "Default" }] };
+      createInterface({ input: process.stdin }).on("line", (line) => {
+        const { id, method, params } = JSON.parse(line);
+        const update = (update) => send({ method: "session/update", params: { sessionId: params.sessionId ?? "agy-session", update } });
+        switch (method) {
+          case "initialize":
+            send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+            break;
+          case "session/new":
+            send({ id, result: { sessionId: "agy-session", modes } });
+            update({ sessionUpdate: "available_commands_update", availableCommands: [] });
+            break;
+          case "session/load":
+          case "session/prompt":
+            for (const call of calls) {
+              if (method === "session/load") {
+                update({
+                  sessionUpdate: "tool_call",
+                  toolCallId: call.toolCallId,
+                  name: "update_steps",
+                  title: "Run update_steps",
+                  kind: "other",
+                  status: "completed",
+                  rawInput: call.rawInput,
+                });
+              } else {
+                update({
+                  sessionUpdate: "tool_call",
+                  toolCallId: call.toolCallId,
+                  name: "update_steps",
+                  title: "Run update_steps",
+                  kind: "other",
+                  status: "in_progress",
+                  rawInput: call.rawInput,
+                });
+                update({
+                  sessionUpdate: "tool_call_update",
+                  toolCallId: call.toolCallId,
+                  status: "completed",
+                  rawOutput: { ok: true },
+                });
+              }
+            }
+            send({ id, result: method === "session/load" ? { modes } : { stopReason: "end_turn" } });
+            break;
+          case "session/close":
+            send({ id, result: {} });
+            break;
+        }
+      });
+    `);
+    const connection = await createAntigravityProvider().connect({
+      launch,
+      versions: [1],
+      capabilities: ["session.persistence", "prompt.message"],
+    });
+    const events: ProviderEvent[] = [];
+    connection.onEvent((event) => events.push(event));
+    try {
+      await connection.send({
+        type: "session.open",
+        requestId: "open-steps",
+        sessionId: "agy-steps",
+        history: source === "replay" ? "replay" : "skip",
+        persistence:
+          source === "replay" ? { version: 1, data: { sessionId: "agy-session" } } : undefined,
+        config: { cwd: directory, env: {}, mcpServers: {}, settings: {}, persist: false },
+      });
+      await expect
+        .poll(() => events.find((event) => event.type === "session.ready"), { timeout: 3_000 })
+        .toBeDefined();
+
+      if (source === "live") {
+        await connection.send({
+          type: "session.prompt",
+          sessionId: "agy-steps",
+          prompt: {
+            clientMessageId: "prompt-steps",
+            delivery: "auto",
+            input: { type: "message", content: [{ type: "text", text: "run steps" }] },
+          },
+        });
+        await expect
+          .poll(
+            () =>
+              events.find((event) => event.type === "session.turn" && event.state === "completed"),
+            { timeout: 3_000 },
+          )
+          .toBeDefined();
+      }
+
+      const timelineItems = events.flatMap((event) =>
+        event.type === "timeline.item" ? [event.item] : [],
+      );
+      expect(
+        timelineItems.filter((item) => item.type === "tool_call" && item.name === "update_steps"),
+      ).toEqual([]);
+      expect(timelineItems.filter((item) => item.type === "todo")).toEqual([
+        {
+          type: "todo",
+          id: "steps-1",
+          items: [
+            { id: "0", text: "Inspect provider", status: "in_progress", completed: false },
+            { id: "1", text: "Add tests", status: "pending", completed: false },
+          ],
+        },
+        {
+          type: "todo",
+          id: "steps-2",
+          items: [
+            { id: "0", text: "Inspect provider", status: "completed", completed: true },
+            { id: "1", text: "Add tests", status: "in_progress", completed: false },
+          ],
+        },
+      ]);
+    } finally {
+      await connection.close();
+    }
+  },
+);
+
+it("maps all update_steps statuses, handles delayed input, clears empty lists, and preserves failed calls", async () => {
+  const { directory, launch } = await launchAgent(`
+    const { createInterface } = require("node:readline");
+    const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+    const modes = { currentModeId: "default", availableModes: [{ id: "default", name: "Default" }] };
+    createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id, method, params } = JSON.parse(line);
+      const update = (update) => send({ method: "session/update", params: { sessionId: params.sessionId ?? "agy-session", update } });
+      switch (method) {
+        case "initialize":
+          send({ id, result: { protocolVersion: 1, agentCapabilities: {} } });
+          break;
+        case "session/new":
+          send({ id, result: { sessionId: "agy-session", modes } });
+          update({ sessionUpdate: "available_commands_update", availableCommands: [] });
+          break;
+        case "session/prompt":
+          // Running call whose steps arrive only in tool_call_update.
+          update({
+            sessionUpdate: "tool_call",
+            toolCallId: "steps-delayed",
+            name: "update_steps",
+            title: "Run update_steps",
+            kind: "other",
+            status: "in_progress",
+          });
+          update({
+            sessionUpdate: "tool_call_update",
+            toolCallId: "steps-delayed",
+            status: "completed",
+            rawInput: {
+              steps: [
+                { title: "Done step", status: "done" },
+                { title: "   ", status: "pending" },
+                { title: "Skipped step", status: "skipped" },
+                { title: "Active step", status: "in_progress" },
+                { title: "Broken step", status: "failed" },
+                { title: "Queued step", status: "pending" },
+              ],
+            },
+          });
+          // Empty checklist clears tasks.
+          update({
+            sessionUpdate: "tool_call",
+            toolCallId: "steps-clear",
+            name: "update_steps",
+            title: "Run update_steps",
+            kind: "other",
+            status: "completed",
+            rawInput: { steps: [] },
+          });
+          // Malformed failed call stays visible as a failed tool call.
+          update({
+            sessionUpdate: "tool_call",
+            toolCallId: "steps-invalid",
+            name: "update_steps",
+            title: "Run update_steps",
+            kind: "other",
+            status: "failed",
+            rawInput: {},
+            rawOutput: { message: "steps is required" },
+          });
+          send({ id, result: { stopReason: "end_turn" } });
+          break;
+        case "session/close":
+          send({ id, result: {} });
+          break;
+      }
+    });
+  `);
+  const connection = await createAntigravityProvider().connect({
+    launch,
+    versions: [1],
+    capabilities: ["prompt.message"],
+  });
+  const events: ProviderEvent[] = [];
+  connection.onEvent((event) => events.push(event));
+  try {
+    await connection.send({
+      type: "session.open",
+      requestId: "open-edge",
+      sessionId: "agy-steps-edge",
+      history: "skip",
+      config: { cwd: directory, env: {}, mcpServers: {}, settings: {}, persist: false },
+    });
+    await expect
+      .poll(() => events.find((event) => event.type === "session.ready"), { timeout: 3_000 })
+      .toBeDefined();
+
+    await connection.send({
+      type: "session.prompt",
+      sessionId: "agy-steps-edge",
+      prompt: {
+        clientMessageId: "prompt-edge",
+        delivery: "auto",
+        input: { type: "message", content: [{ type: "text", text: "edge cases" }] },
+      },
+    });
+    await expect
+      .poll(
+        () => events.find((event) => event.type === "session.turn" && event.state === "completed"),
+        { timeout: 3_000 },
+      )
+      .toBeDefined();
+
+    const timelineItems = events.flatMap((event) =>
+      event.type === "timeline.item" ? [event.item] : [],
+    );
+    expect(timelineItems.filter((item) => item.type === "todo")).toEqual([
+      {
+        type: "todo",
+        id: "steps-delayed",
+        items: [
+          { id: "0", text: "Done step", status: "completed", completed: true },
+          { id: "1", text: "Skipped step (skipped)", status: "completed", completed: true },
+          { id: "2", text: "Active step", status: "in_progress", completed: false },
+          { id: "3", text: "Broken step (failed)", status: "pending", completed: false },
+          { id: "4", text: "Queued step", status: "pending", completed: false },
+        ],
+      },
+      {
+        type: "todo",
+        id: "steps-clear",
+        items: [],
+      },
+    ]);
+    expect(
+      timelineItems.filter((item) => item.type === "tool_call" && item.name === "update_steps"),
+    ).toEqual([
+      expect.objectContaining({
+        type: "tool_call",
+        callId: "steps-invalid",
+        name: "update_steps",
+        status: "failed",
+      }),
+    ]);
+  } finally {
+    await connection.close();
+  }
+});
