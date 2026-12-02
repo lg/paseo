@@ -281,7 +281,7 @@ test.describe("Schedules project target", () => {
     const scheduleId = await findScheduleIdByName(workspace, scheduleName);
     const row = await expandScheduledToRow(page, getServerId(), scheduleId);
     await expect(row).toContainText(scheduleName);
-    await expect(row).toContainText("Daily at 09:00");
+    await expect(row).toContainText(/Daily at \d+(?::\d{2})?(?:am|pm)(?: PT)?/);
   });
 
   test("clears the selected project and model when the host changes", async ({ page }) => {

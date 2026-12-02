@@ -158,7 +158,10 @@ const ScheduledWorkRow = memo(function ScheduledWorkRow({
   );
 
   const title = showCustomTitle ? resolveScheduleTitle(schedule) : t("message.scheduledWork.title");
-  const cadence = formatCadence(schedule.cadence);
+  const cadence = formatCadence(schedule.cadence, {
+    oneTime: schedule.maxRuns === 1,
+    referenceDate: schedule.nextRunAt,
+  });
   const expiresLabel = formatExpiry(schedule.expiresAt);
   let nextLabel: string;
   if (schedule.running) {

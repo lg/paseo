@@ -99,7 +99,13 @@ function ScheduledHoverCardContent({
         <Text style={styles.cardTitle}>{resolveScheduleTitle(schedule)}</Text>
       </View>
       <InfoRow icon={isHeartbeat ? ThemedBot : ThemedFolder} value={targetLabel} />
-      <InfoRow icon={ThemedRepeat} value={formatCadence(schedule.cadence)} />
+      <InfoRow
+        icon={ThemedRepeat}
+        value={formatCadence(schedule.cadence, {
+          oneTime: schedule.maxRuns === 1,
+          referenceDate: schedule.nextRunAt,
+        })}
+      />
       <InfoRow
         icon={ThemedCalendarClock}
         value={

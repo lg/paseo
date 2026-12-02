@@ -201,7 +201,13 @@ function WorkspaceScheduleItem({
           {resolveScheduleTitle(schedule)}
         </Text>
       ) : null}
-      <ScheduleInfoRow icon={ThemedRepeat} value={formatCadence(schedule.cadence)} />
+      <ScheduleInfoRow
+        icon={ThemedRepeat}
+        value={formatCadence(schedule.cadence, {
+          oneTime: schedule.maxRuns === 1,
+          referenceDate: schedule.nextRunAt,
+        })}
+      />
       <ScheduleInfoRow icon={ThemedCalendarClock} value={nextLabel} />
       <ScheduleInfoRow
         icon={ThemedHistory}

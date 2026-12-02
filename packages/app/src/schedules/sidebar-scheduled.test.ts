@@ -145,30 +145,30 @@ describe("listScheduledForSidebar", () => {
 });
 
 describe("formatScheduledRunTime", () => {
-  function time(date: Date): string {
-    return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  }
+  // Sat Oct 31, 2026 10:00am PDT (UTC-7).
+  const PT_NOW = new Date("2026-10-31T17:00:00.000Z");
 
-  it("shows the time today, the weekday within the week and the date after", () => {
-    const today = new Date(2026, 9, 31, 20);
-    const sunday = new Date(2026, 10, 1, 9);
-    const friday = new Date(2026, 10, 6, 9);
-    // Today's weekday again a week out, so it shows the date instead.
-    const nextSaturday = new Date(2026, 10, 7, 9);
+  it("shows PT time today, weekday within the week, date after, and appends PT off Pacific devices", () => {
+    // Same day 8:00pm PDT, overdue 9:00am PDT, Sun Nov 1 9:00am PST (after DST fallback),
+    // Fri Nov 6 9:30am PST, Sat Nov 7 9:00am PST, and next year Feb 25 2027 9:00am PST.
+    const today = "2026-11-01T03:00:00.000Z";
+    const earlierToday = "2026-10-31T16:00:00.000Z";
+    const sunday = "2026-11-01T17:00:00.000Z";
+    const friday = "2026-11-06T17:30:00.000Z";
+    const nextSaturday = "2026-11-07T17:00:00.000Z";
+    const nextYear = "2027-02-25T17:00:00.000Z";
 
-    expect(formatScheduledRunTime(today.toISOString(), NOW)).toBe(time(today));
-    expect(formatScheduledRunTime(new Date(2026, 9, 31, 9).toISOString(), NOW)).toBe(
-      time(new Date(2026, 9, 31, 9)),
-    );
-    expect(formatScheduledRunTime(sunday.toISOString(), NOW)).toBe(
-      `${sunday.toLocaleDateString(undefined, { weekday: "short" })} ${time(sunday)}`,
-    );
-    expect(formatScheduledRunTime(friday.toISOString(), NOW)).toBe(
-      `${friday.toLocaleDateString(undefined, { weekday: "short" })} ${time(friday)}`,
-    );
-    expect(formatScheduledRunTime(nextSaturday.toISOString(), NOW)).toBe(
-      nextSaturday.toLocaleDateString(undefined, { month: "short", day: "numeric" }),
-    );
-    expect(formatScheduledRunTime(null, NOW)).toBe("");
+    expect(formatScheduledRunTime(today, PT_NOW, "America/Los_Angeles")).toBe("8pm");
+    expect(formatScheduledRunTime(earlierToday, PT_NOW, "America/Los_Angeles")).toBe("9am");
+    expect(formatScheduledRunTime(sunday, PT_NOW, "America/Los_Angeles")).toBe("Sun 9am");
+    expect(formatScheduledRunTime(friday, PT_NOW, "America/Los_Angeles")).toBe("Fri 9:30am");
+    expect(formatScheduledRunTime(nextSaturday, PT_NOW, "America/Los_Angeles")).toBe("Nov 7");
+    expect(formatScheduledRunTime(nextYear, PT_NOW, "America/Los_Angeles")).toBe("Feb 25, 2027");
+    expect(formatScheduledRunTime(null, PT_NOW, "America/Los_Angeles")).toBe("");
+
+    // Non-PT devices show "PT" beside times, and leave date-only labels without a time zone.
+    expect(formatScheduledRunTime(today, PT_NOW, "America/New_York")).toBe("8pm PT");
+    expect(formatScheduledRunTime(friday, PT_NOW, "UTC")).toBe("Fri 9:30am PT");
+    expect(formatScheduledRunTime(nextYear, PT_NOW, "UTC")).toBe("Feb 25, 2027");
   });
 });

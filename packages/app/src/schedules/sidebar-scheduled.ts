@@ -1,9 +1,30 @@
 import type { AggregatedSchedule } from "@/schedules/aggregated-schedules";
-import { resolveScheduleTitle } from "@/utils/schedule-format";
-import { archivedDayKey } from "@/workspace/archived-workspaces";
+import {
+  formatShortTime,
+  getZonedDateParts,
+  resolveScheduleTitle,
+  SCHEDULE_DISPLAY_TIMEZONE,
+  scheduleTimeZoneSuffix,
+} from "@/utils/schedule-format";
 
 /** Within this many days a run shows its weekday, past it its date. */
 const WEEKDAY_RANGE_DAYS = 6;
+const MS_PER_DAY = 86_400_000;
+const SHORT_DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const SHORT_MONTH_NAMES = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
 
 /**
  * The schedules the Scheduled drawer lists: active ones soonest first, then the paused ones by
@@ -102,28 +123,34 @@ export function listScheduledItemsForSidebar<
 }
 
 /**
- * When a schedule next runs, as short as the row's time slot: "9:30 AM" today (or overdue),
- * "Mon 9:30 AM" within the week, "Nov 12" after that.
+ * When a schedule next runs in PT, as short as the row's time slot: "9:30am" today (or overdue),
+ * "Mon 9:30am" within the week, "Nov 12" after that. Appends "PT" when the device is not in PT.
  */
-export function formatScheduledRunTime(nextRunAt: string | null, now: Date): string {
+export function formatScheduledRunTime(
+  nextRunAt: string | null,
+  now: Date,
+  deviceTimeZone?: string,
+): string {
   if (!nextRunAt) return "";
   const runsAt = new Date(nextRunAt);
   if (Number.isNaN(runsAt.getTime())) return "";
-  const time = runsAt.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  if (runsAt <= now || archivedDayKey(runsAt) === archivedDayKey(now)) return time;
-  const weekdayLimit = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate() + WEEKDAY_RANGE_DAYS + 1,
-  );
-  if (runsAt < weekdayLimit) {
-    return `${runsAt.toLocaleDateString(undefined, { weekday: "short" })} ${time}`;
+  const runParts = getZonedDateParts(runsAt, SCHEDULE_DISPLAY_TIMEZONE);
+  const nowParts = getZonedDateParts(now, SCHEDULE_DISPLAY_TIMEZONE);
+  if (!runParts || !nowParts) return "";
+
+  const time = `${formatShortTime(runParts.hour, runParts.minute)}${scheduleTimeZoneSuffix(deviceTimeZone)}`;
+  const runDayNumber = Date.UTC(runParts.year, runParts.month - 1, runParts.day) / MS_PER_DAY;
+  const nowDayNumber = Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day) / MS_PER_DAY;
+  const dayDiff = runDayNumber - nowDayNumber;
+
+  if (runsAt <= now || dayDiff === 0) return time;
+  if (dayDiff > 0 && dayDiff <= WEEKDAY_RANGE_DAYS) {
+    return `${SHORT_DAY_NAMES[runParts.weekday]} ${time}`;
   }
-  return runsAt.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    ...(runsAt.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-  });
+  const month = SHORT_MONTH_NAMES[runParts.month - 1];
+  return runParts.year === nowParts.year
+    ? `${month} ${runParts.day}`
+    : `${month} ${runParts.day}, ${runParts.year}`;
 }
 
 function nextRunTime(schedule: AggregatedSchedule): number {

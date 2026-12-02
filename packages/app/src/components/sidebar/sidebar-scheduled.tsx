@@ -330,7 +330,11 @@ const ScheduledRow = memo(function ScheduledRow({
   const targetLabel = useSessionStore((state) =>
     selectScheduleTargetLabel(state, serverId, schedule.target, project?.projectName ?? null),
   );
-  const cadence = formatCadence(schedule.cadence);
+  const cadence = formatCadence(schedule.cadence, {
+    compact: true,
+    oneTime: schedule.maxRuns === 1,
+    referenceDate: schedule.nextRunAt,
+  });
   const isHeartbeat = schedule.target.type === "agent";
   const detail = useMemo<SidebarDrawerDetailItem[]>(
     () => [
