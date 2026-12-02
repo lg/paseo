@@ -7,7 +7,7 @@ import type {
   ProviderRegistration,
 } from "@getpaseo/plugin/server/provider";
 import { z } from "zod";
-import { wrapAntigravityConnection } from "./questions.js";
+import { wrapAntigravityStepsConnection } from "./steps.js";
 import { mapToolCall } from "./tool-calls.js";
 
 const legacySession = z.object({
@@ -195,10 +195,6 @@ export function createAntigravityProvider(): ProviderRegistration {
       // COMPAT(antigravityAcpV1DeferredTurn): added in v0.18.0, remove once Antigravity CLI supports ACP v2 state_update.
       deferTurnOnRunningTools: {
         keepsTurnOpen(toolCall) {
-          // ask_question stays in_progress across end_turn while agy waits for the user's next prompt.
-          if (toolCall.name === "ask_question") {
-            return false;
-          }
           const input = toolCall.input;
           if (typeof input !== "object" || input === null || Array.isArray(input)) return true;
           if (input.IsDaemon === true) return false;
@@ -233,7 +229,7 @@ export function createAntigravityProvider(): ProviderRegistration {
         ...request,
         launch: request.launch ? normalizeAcpLaunch(request.launch) : undefined,
       });
-      return wrapAntigravityConnection(connection);
+      return wrapAntigravityStepsConnection(connection);
     },
     // agy documents no update command and no release source, so there is nothing to check or run.
     installation: {
