@@ -1524,6 +1524,9 @@ export async function createPaseoDaemon(
     createDirectoryWorkspace: createScheduleLocalWorkspaceExternal,
     createPaseoWorktreeWorkspace: createSchedulePaseoWorktreeExternal,
     archiveWorkspace: archiveScheduleWorkspaceExternal,
+    markWorkspaceArchiving,
+    clearWorkspaceArchiving,
+    emitWorkspaceUpdates: emitWorkspaceUpdatesExternal,
     workspaceRegistry,
     onQuietCheckChange: (workspaceId) => {
       void wsServer?.publishWorkspaceUpdates([workspaceId]);

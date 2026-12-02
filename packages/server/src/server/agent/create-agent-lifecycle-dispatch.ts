@@ -20,7 +20,12 @@ import type {
   CreateAgentWorktreeTarget,
   SessionOutboundMessage,
 } from "../messages.js";
-import type { AgentManager, AgentSubscriber, SubscribeOptions } from "./agent-manager.js";
+import type {
+  AgentManager,
+  AgentSubscriber,
+  PendingTurnEndArchiveRegistration,
+  SubscribeOptions,
+} from "./agent-manager.js";
 import type { AgentStorage } from "./agent-storage.js";
 import type { PluginWorktreeManagerRuntime } from "../plugins/runtime.js";
 
@@ -57,6 +62,10 @@ export interface LifecycleRegistration {
 
 interface AgentLifecycleEvents {
   subscribe(callback: AgentSubscriber, options?: SubscribeOptions): () => void;
+  registerPendingTurnEndArchive?(
+    agentId: string,
+    registration: PendingTurnEndArchiveRegistration,
+  ): () => void;
 }
 
 const inactiveRegistration: LifecycleRegistration = { cancel: async () => undefined };
@@ -150,38 +159,68 @@ export class CreateAgentLifecycleDispatch {
     agentId: string,
     target: AutoArchiveTarget,
   ): LifecycleRegistration {
+    const workspaceId =
+      target.kind === "created-worktree" ? target.result.workspace.workspaceId : null;
+    let markedArchiving = false;
+    const clearPreMarkedArchiving = (archived: boolean) => {
+      if (!markedArchiving || !workspaceId) return;
+      markedArchiving = false;
+      this.dependencies.clearWorkspaceArchiving([workspaceId]);
+      if (!archived) {
+        void this.dependencies.emitWorkspaceUpdatesForWorkspaceIds([workspaceId]).catch((error) => {
+          this.dependencies.logger.warn(
+            { err: error, agentId, workspaceId },
+            "Failed to refresh workspace after auto-archive did not archive",
+          );
+        });
+      }
+    };
     return registerAgentAutoArchive({
       agentManager: this.dependencies.agentManager,
       agentId,
-      archive: () => this.autoArchiveAgentOnce(agentId, target),
+      onBeforeTurnEndEmit: workspaceId
+        ? () => {
+            if (markedArchiving) return;
+            markedArchiving = true;
+            this.dependencies.markWorkspaceArchiving([workspaceId], new Date().toISOString());
+          }
+        : undefined,
+      archive: async () => {
+        const archived = await this.autoArchiveAgentOnce(agentId, target);
+        clearPreMarkedArchiving(archived);
+      },
+      onCancel: () => {
+        clearPreMarkedArchiving(false);
+      },
     });
   }
 
-  private async autoArchiveAgentOnce(agentId: string, target: AutoArchiveTarget): Promise<void> {
+  private async autoArchiveAgentOnce(agentId: string, target: AutoArchiveTarget): Promise<boolean> {
     if (this.autoArchiveAgentIds.has(agentId)) {
-      return;
+      return false;
     }
     this.autoArchiveAgentIds.add(agentId);
 
     try {
       if (target.kind === "created-worktree") {
-        await this.archiveAutoCreatedWorktree({
+        return await this.archiveAutoCreatedWorktree({
           agentId,
           createdWorktree: target.result,
         });
-        return;
       }
 
       await this.dependencies.archiveAgentForClose(agentId);
+      return true;
     } catch (error) {
       this.dependencies.logger.warn({ err: error, agentId }, "Failed to auto-archive agent");
+      return false;
     }
   }
 
   private async archiveAutoCreatedWorktree(options: {
     agentId: string | null;
     createdWorktree: CreatePaseoWorktreeWorkflowResult;
-  }): Promise<void> {
+  }): Promise<boolean> {
     const { createdWorktree } = options;
     const worktreePath = createdWorktree.worktree.worktreePath;
     const ownership = await isPaseoOwnedWorktreeCwd(worktreePath, {
@@ -192,7 +231,7 @@ export class CreateAgentLifecycleDispatch {
       throw new Error("Auto-created worktree is not a Paseo-owned worktree");
     }
 
-    await archiveByScope(
+    const result = await archiveByScope(
       {
         lifecycle: this.dependencies.lifecycle,
         paseoHome: this.dependencies.paseoHome,
@@ -224,6 +263,7 @@ export class CreateAgentLifecycleDispatch {
     if (options.agentId) {
       await this.dependencies.emitAgentRemove(options.agentId);
     }
+    return result.archivedWorkspaceIds.includes(createdWorktree.workspace.workspaceId);
   }
 }
 
@@ -231,10 +271,18 @@ export function registerAgentAutoArchive(input: {
   agentManager: AgentLifecycleEvents;
   agentId: string;
   archive: () => Promise<unknown>;
+  onBeforeTurnEndEmit?: () => void;
+  onCancel?: () => void;
 }): LifecycleRegistration {
+  let unregisterTurnEnd: (() => void) | null = null;
   let unsubscribe: (() => void) | null = null;
   let archiveTask: Promise<unknown> | null = null;
   const release = () => {
+    if (unregisterTurnEnd) {
+      const unreg = unregisterTurnEnd;
+      unregisterTurnEnd = null;
+      unreg();
+    }
     if (!unsubscribe) return;
     const subscribed = unsubscribe;
     unsubscribe = null;
@@ -243,9 +291,18 @@ export function registerAgentAutoArchive(input: {
   const registration: LifecycleRegistration = {
     async cancel() {
       release();
-      await archiveTask;
+      if (archiveTask) {
+        await archiveTask;
+      } else {
+        input.onCancel?.();
+      }
     },
   };
+  unregisterTurnEnd =
+    input.agentManager.registerPendingTurnEndArchive?.(input.agentId, {
+      trigger: "any_terminal",
+      onBeforeEmit: input.onBeforeTurnEndEmit,
+    }) ?? null;
   unsubscribe = input.agentManager.subscribe(
     (event) => {
       if (event.type !== "agent_stream") return;

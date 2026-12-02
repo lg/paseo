@@ -1075,10 +1075,28 @@ describe("ScheduleService", () => {
       createDirectoryWorkspace: createScheduleDirectoryWorkspace,
       createArchiveWorkspace,
     } = await createRegistryBackedScheduleWorkspaceDeps(tempDir);
+    const attentionReasons: string[] = [];
     const manager = new AgentManager({
       logger: createTestLogger(),
       clients: createTestAgentClients(),
       registry: agentStorage,
+      onAgentAttention: ({ reason }) => attentionReasons.push(reason),
+    });
+    const order: string[] = [];
+    let sawRunning = false;
+    const markWorkspaceArchiving = vi.fn(() => {
+      order.push("markWorkspaceArchiving");
+    });
+    const clearWorkspaceArchiving = vi.fn(() => {
+      order.push("clearWorkspaceArchiving");
+    });
+    const unsub = manager.subscribe((event) => {
+      if (event.type !== "agent_state") return;
+      if (event.agent.lifecycle === "running") {
+        sawRunning = true;
+      } else if (sawRunning && event.agent.lifecycle === "idle") {
+        order.push(`idle:attention=${event.agent.attention.requiresAttention}`);
+      }
     });
     const archiveAgent = manager.archiveAgent.bind(manager);
     manager.archiveAgent = async (agentId) => {
@@ -1098,6 +1116,8 @@ describe("ScheduleService", () => {
         agentManager: manager,
         agentStorage,
       }),
+      markWorkspaceArchiving,
+      clearWorkspaceArchiving,
       now: () => now,
     });
 
@@ -1116,7 +1136,11 @@ describe("ScheduleService", () => {
       maxRuns: 1,
     });
 
-    await service.tick();
+    try {
+      await service.tick();
+    } finally {
+      unsub();
+    }
 
     const inspected = await service.inspect(created.id);
     expect(inspected.runs[0]?.status).toBe("succeeded");
@@ -1130,6 +1154,16 @@ describe("ScheduleService", () => {
         workspaceId: storedAgent?.workspaceId,
         archivedAt: expect.any(String),
       }),
+    );
+    expect(attentionReasons).toEqual([]);
+    expect(markWorkspaceArchiving).toHaveBeenCalledWith(
+      [storedAgent!.workspaceId!],
+      expect.any(String),
+    );
+    expect(clearWorkspaceArchiving).toHaveBeenCalledWith([storedAgent!.workspaceId!]);
+    expect(order.indexOf("markWorkspaceArchiving")).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf("markWorkspaceArchiving")).toBeLessThan(
+      order.indexOf("idle:attention=false"),
     );
   });
 

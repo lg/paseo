@@ -283,7 +283,12 @@ type ScheduleAgentManager = Pick<
     | "setDaemonBackgroundWork"
     | "removeDaemonBackgroundWork"
   > &
-  Partial<Pick<AgentManager, "beginQuietScheduledTurn" | "endQuietScheduledTurn">>;
+  Partial<
+    Pick<
+      AgentManager,
+      "beginQuietScheduledTurn" | "endQuietScheduledTurn" | "registerPendingTurnEndArchive"
+    >
+  >;
 
 interface ScheduleWorkspaceCreateInput {
   cwd: string;
@@ -303,6 +308,9 @@ export interface ScheduleServiceOptions {
     input: ScheduleWorkspaceCreateInput,
   ) => Promise<CreatePaseoWorktreeWorkflowResult>;
   archiveWorkspace: (workspaceId: string) => Promise<void>;
+  markWorkspaceArchiving?: (workspaceIds: Iterable<string>, archivingAt: string) => void;
+  clearWorkspaceArchiving?: (workspaceIds: Iterable<string>) => void;
+  emitWorkspaceUpdates?: (workspaceIds: Iterable<string>) => Promise<void>;
   workspaceRegistry?: Pick<WorkspaceRegistry, "get" | "update">;
   onQuietCheckChange?: (workspaceId: string) => void;
   getDefaultModel?: () => DefaultModelConfig | undefined;
@@ -323,6 +331,13 @@ export class ScheduleService {
     input: ScheduleWorkspaceCreateInput,
   ) => Promise<CreatePaseoWorktreeWorkflowResult>;
   private readonly archiveWorkspace: (workspaceId: string) => Promise<void>;
+  private readonly markWorkspaceArchiving:
+    | ((workspaceIds: Iterable<string>, archivingAt: string) => void)
+    | undefined;
+  private readonly clearWorkspaceArchiving: ((workspaceIds: Iterable<string>) => void) | undefined;
+  private readonly emitWorkspaceUpdates:
+    | ((workspaceIds: Iterable<string>) => Promise<void>)
+    | undefined;
   private readonly workspaceRegistry: Pick<WorkspaceRegistry, "get" | "update"> | undefined;
   private readonly onQuietCheckChange: ((workspaceId: string) => void) | undefined;
   private readonly getDefaultModel: (() => DefaultModelConfig | undefined) | undefined;
@@ -357,6 +372,9 @@ export class ScheduleService {
     this.createDirectoryWorkspace = options.createDirectoryWorkspace;
     this.createPaseoWorktreeWorkspace = options.createPaseoWorktreeWorkspace;
     this.archiveWorkspace = options.archiveWorkspace;
+    this.markWorkspaceArchiving = options.markWorkspaceArchiving;
+    this.clearWorkspaceArchiving = options.clearWorkspaceArchiving;
+    this.emitWorkspaceUpdates = options.emitWorkspaceUpdates;
     this.workspaceRegistry = options.workspaceRegistry;
     this.onQuietCheckChange = options.onQuietCheckChange;
     this.getDefaultModel = options.getDefaultModel;
@@ -1240,6 +1258,7 @@ export class ScheduleService {
     await this.assertNewAgentCwdDirectory(config.cwd);
     let workspace: PersistedWorkspaceRecord | null = null;
     let agentId: string | null = null;
+    const preArchive = this.createScheduleRunArchiveGuard();
     try {
       const resolvedRunConfig = resolveScheduleRunConfig(config, this.getDefaultModel?.());
       workspace = await this.createScheduleRunWorkspace(config, schedule.prompt);
@@ -1278,6 +1297,9 @@ export class ScheduleService {
       if (created.initialPromptError) {
         throw created.initialPromptError;
       }
+      if (shouldArchiveScheduleRunWorkspace({ agentId, archiveOnFinish: config.archiveOnFinish })) {
+        preArchive.arm(agent.id, workspace.workspaceId);
+      }
       const result = await this.agentManager.runAgent(agent.id, schedule.prompt);
       const waitResult = await this.agentManager.waitForAgentEvent(agent.id, {
         waitForActive: true,
@@ -1301,26 +1323,70 @@ export class ScheduleService {
         }),
       };
     } finally {
-      if (
-        workspace &&
-        shouldArchiveScheduleRunWorkspace({ agentId, archiveOnFinish: config.archiveOnFinish })
-      ) {
-        try {
-          await this.archiveWorkspace(workspace.workspaceId);
-        } catch (error) {
-          this.logger.warn(
-            {
-              err: error,
-              agentId,
-              workspaceId: workspace.workspaceId,
-              scheduleId: schedule.id,
-              runId,
-            },
-            "Failed to archive scheduled workspace after run",
-          );
-        }
-      }
+      await preArchive.finish({
+        workspace,
+        agentId,
+        archiveOnFinish: config.archiveOnFinish,
+        scheduleId: schedule.id,
+        runId,
+      });
     }
+  }
+
+  private createScheduleRunArchiveGuard(): {
+    arm: (agentId: string, workspaceId: string) => void;
+    finish: (input: {
+      workspace: PersistedWorkspaceRecord | null;
+      agentId: string | null;
+      archiveOnFinish: boolean | undefined;
+      scheduleId: string;
+      runId: string;
+    }) => Promise<void>;
+  } {
+    let unregister: (() => void) | null = null;
+    let preMarkedWorkspaceId: string | null = null;
+    return {
+      arm: (agentId, workspaceId) => {
+        unregister =
+          this.agentManager.registerPendingTurnEndArchive?.(agentId, {
+            trigger: "any_terminal",
+            onBeforeEmit: () => {
+              if (preMarkedWorkspaceId) return;
+              preMarkedWorkspaceId = workspaceId;
+              this.markWorkspaceArchiving?.([workspaceId], new Date().toISOString());
+            },
+          }) ?? null;
+      },
+      finish: async ({ workspace, agentId, archiveOnFinish, scheduleId, runId }) => {
+        unregister?.();
+        unregister = null;
+        let archived = false;
+        if (workspace && shouldArchiveScheduleRunWorkspace({ agentId, archiveOnFinish })) {
+          try {
+            await this.archiveWorkspace(workspace.workspaceId);
+            archived = true;
+          } catch (error) {
+            this.logger.warn(
+              { err: error, agentId, workspaceId: workspace.workspaceId, scheduleId, runId },
+              "Failed to archive scheduled workspace after run",
+            );
+          }
+        }
+        if (preMarkedWorkspaceId) {
+          const workspaceIdToClear = preMarkedWorkspaceId;
+          preMarkedWorkspaceId = null;
+          this.clearWorkspaceArchiving?.([workspaceIdToClear]);
+          if (!archived) {
+            void this.emitWorkspaceUpdates?.([workspaceIdToClear]).catch((error) => {
+              this.logger.warn(
+                { err: error, agentId, workspaceId: workspaceIdToClear, scheduleId },
+                "Failed to refresh scheduled workspace after archive failure",
+              );
+            });
+          }
+        }
+      },
+    };
   }
 
   private async createScheduleRunWorkspace(

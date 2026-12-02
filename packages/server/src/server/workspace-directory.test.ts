@@ -1357,3 +1357,110 @@ test("quiet scheduled checks keep the workspace in done and flag scheduledCheckR
   expect(descriptors.get("w-quiet")?.status).toBe("done");
   expect(descriptors.get("w-quiet")?.scheduledCheckRunning).toBe(true);
 });
+
+test("holds the last emitted status bucket while a workspace is archiving and recomputes after clear", async () => {
+  const ws = createPersistedWorkspaceRecord({
+    workspaceId: "w-archiving-hold",
+    projectId: "p-archiving-hold",
+    cwd: "/workspace/archiving-hold",
+    kind: "worktree",
+    displayName: "archiving-hold",
+    createdAt: NOW,
+    updatedAt: NOW,
+  });
+  let archivingAt: string | null = null;
+  let agents: AgentSnapshotPayload[] = [
+    {
+      id: "agent-running",
+      provider: "claude",
+      cwd: "/workspace/archiving-hold",
+      workspaceId: "w-archiving-hold",
+      status: "running",
+      createdAt: NOW,
+      updatedAt: NOW,
+      requiresAttention: false,
+      pendingPermissions: [],
+      labels: {},
+    } as unknown as AgentSnapshotPayload,
+  ];
+
+  const directory = new WorkspaceDirectory({
+    getArchivingAt: (id) => (id === "w-archiving-hold" ? archivingAt : null),
+    projectRegistry: {
+      list: async () => [
+        {
+          projectId: "p-archiving-hold",
+          rootPath: "/workspace/archiving-hold",
+          kind: "git",
+          displayName: "archiving-hold",
+          createdAt: NOW,
+          updatedAt: NOW,
+        },
+      ],
+    },
+    workspaceRegistry: {
+      listActive: async () => [ws],
+      get: async (id) => (id === "w-archiving-hold" ? ws : null),
+    },
+    listAgentPayloads: async () => agents,
+    workspaceLastUserMessageTimes: async () => new Map(),
+    listProviderSubagentActivity: async () => [],
+    listTerminalActivityContributions: async () => [],
+    isProviderVisibleToClient: () => true,
+    buildWorkspaceDescriptor: async ({ workspace: record }) => ({
+      id: record.workspaceId,
+      projectId: record.projectId,
+      projectDisplayName: "archiving-hold",
+      projectRootPath: record.cwd,
+      projectKind: "git",
+      workspaceDirectory: record.cwd,
+      workspaceKind: record.kind,
+      name: record.displayName,
+      status: "done",
+      activityAt: null,
+      diffStat: null,
+      scripts: [],
+      gitRuntime: null,
+      githubRuntime: null,
+    }),
+  });
+
+  // Initial running state seeds bucket history.
+  const initial = (await directory.buildDescriptorMap({ includeGitData: false })).get(
+    "w-archiving-hold",
+  );
+  expect(initial?.status).toBe("running");
+  const initialEnteredAt = initial?.statusEnteredAt;
+
+  // Begin archiving, then simulate agent finishing / being archived during teardown.
+  archivingAt = "2026-12-01T20:00:00.000Z";
+  agents = [
+    {
+      ...agents[0]!,
+      status: "idle",
+      requiresAttention: true,
+      attentionReason: "finished",
+    },
+  ];
+  const whileAgentIdle = (await directory.buildDescriptorMap({ includeGitData: false })).get(
+    "w-archiving-hold",
+  );
+  expect(whileAgentIdle?.status).toBe("running");
+  expect(whileAgentIdle?.statusEnteredAt).toBe(initialEnteredAt);
+  expect(whileAgentIdle?.archivingAt).toBe(archivingAt);
+
+  agents = [];
+  const whileAgentsRemoved = (await directory.buildDescriptorMap({ includeGitData: false })).get(
+    "w-archiving-hold",
+  );
+  expect(whileAgentsRemoved?.status).toBe("running");
+  expect(whileAgentsRemoved?.statusEnteredAt).toBe(initialEnteredAt);
+
+  // If archiving cancels or fails and clears archivingAt, status recomputes normally.
+  archivingAt = null;
+  const afterClear = (await directory.buildDescriptorMap({ includeGitData: false })).get(
+    "w-archiving-hold",
+  );
+  expect(afterClear?.status).toBe("done");
+  expect(afterClear?.archivingAt).toBeNull();
+});

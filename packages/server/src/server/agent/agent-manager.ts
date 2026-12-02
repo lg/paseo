@@ -777,7 +777,12 @@ function isAgentBusy(status: AgentLifecycleStatus): boolean {
   return BUSY_STATUSES.has(status);
 }
 
-function isTurnTerminalEvent(event: AgentStreamEvent): boolean {
+function isTurnTerminalEvent(
+  event: AgentStreamEvent,
+): event is Extract<
+  AgentStreamEvent,
+  { type: "turn_completed" | "turn_failed" | "turn_canceled" }
+> {
   return (
     event.type === "turn_completed" ||
     event.type === "turn_failed" ||
@@ -951,6 +956,18 @@ export interface RetiredInternalAgent {
   lastMessage: string | null;
 }
 
+export type PendingTurnEndArchiveTrigger = "turn_completed" | "any_terminal";
+
+export interface PendingTurnEndArchiveRegistration {
+  trigger: PendingTurnEndArchiveTrigger;
+  onBeforeEmit?: () => void;
+}
+
+interface SuppressedTurnEndAttention {
+  suppressFinished: boolean;
+  suppressError: boolean;
+}
+
 export class AgentManager {
   private readonly pluginLifecycle: PluginLifecycle | undefined;
   private readonly retiredInternalAgents = new Map<
@@ -968,6 +985,11 @@ export class AgentManager {
     string,
     { staySnoozed: boolean; summary: string | null }
   >();
+  private readonly pendingTurnEndArchives = new Map<
+    string,
+    Set<PendingTurnEndArchiveRegistration>
+  >();
+  private readonly suppressedTurnEndAttention = new Map<string, SuppressedTurnEndAttention>();
   private readonly agentsAwaitingInitialSnapshotPersist = new Set<string>();
   private readonly sessionEventTails = new Map<string, Promise<void>>();
   private readonly steerEventBarriers = new Map<string, SteerEventBarrier>();
@@ -1645,6 +1667,66 @@ export class AgentManager {
     const current = this.quietScheduledTurns.get(agentId) ?? null;
     this.quietScheduledTurns.delete(agentId);
     return current;
+  }
+
+  /**
+   * Registers a one-shot hook for an agent whose current turn will immediately archive the
+   * agent or its workspace on completion. Runs `onBeforeEmit` synchronously before turn-end
+   * state emission and suppresses the transient unread finish (or error, for `any_terminal`)
+   * notification so the sidebar does not jump up before archiving.
+   */
+  registerPendingTurnEndArchive(
+    agentId: string,
+    registration: PendingTurnEndArchiveRegistration,
+  ): () => void {
+    let entries = this.pendingTurnEndArchives.get(agentId);
+    if (!entries) {
+      entries = new Set();
+      this.pendingTurnEndArchives.set(agentId, entries);
+    }
+    entries.add(registration);
+    return () => {
+      const current = this.pendingTurnEndArchives.get(agentId);
+      if (!current) return;
+      current.delete(registration);
+      if (current.size === 0) {
+        this.pendingTurnEndArchives.delete(agentId);
+      }
+    };
+  }
+
+  private consumePendingTurnEndArchives(
+    agentId: string,
+    eventType: "turn_completed" | "turn_failed" | "turn_canceled",
+  ): SuppressedTurnEndAttention | null {
+    const entries = this.pendingTurnEndArchives.get(agentId);
+    if (!entries || entries.size === 0) {
+      return null;
+    }
+    this.pendingTurnEndArchives.delete(agentId);
+    let matched = false;
+    for (const entry of entries) {
+      const matches =
+        entry.trigger === "any_terminal" ||
+        (entry.trigger === "turn_completed" && eventType === "turn_completed");
+      if (!matches) continue;
+      matched = true;
+      try {
+        entry.onBeforeEmit?.();
+      } catch (error) {
+        this.logger.warn(
+          { err: error, agentId, eventType },
+          "Pending turn-end archive hook failed before state emission",
+        );
+      }
+    }
+    if (!matched) {
+      return null;
+    }
+    return {
+      suppressFinished: true,
+      suppressError: eventType === "turn_failed",
+    };
   }
 
   async stopAgentBackgroundWork({
@@ -5122,6 +5204,8 @@ export class AgentManager {
   private discardRetainedAgentState(agentId: string): void {
     this.timelineStore.delete(agentId);
     this.paseoToolPolicies.delete(agentId);
+    this.pendingTurnEndArchives.delete(agentId);
+    this.suppressedTurnEndAttention.delete(agentId);
     this.detachPluginTools(agentId);
     for (const event of this.providerSubagents.deleteParent(agentId)) {
       this.dispatch({ type: "provider_subagent", event });
@@ -5656,13 +5740,13 @@ export class AgentManager {
 
     if (!options?.fromHistory) {
       if (isTurnTerminalEvent(event)) {
-        this.runs.settleTerminalRun(agent.id, eventTurnId);
-        if (isForegroundEvent) {
-          this.finalizeForegroundTurn(agent, eventTurnId);
-        } else if (terminalDisposition !== "stale" && !agent.activeForegroundTurnId) {
-          // Publish autonomous readiness only after the tracked run has settled.
-          this.emitState(agent);
-        }
+        this.settleLiveTurnTerminal({
+          agent,
+          event,
+          eventTurnId,
+          isForegroundEvent,
+          terminalDisposition,
+        });
       }
 
       if (flags.shouldDispatchEvent) {
@@ -5673,6 +5757,36 @@ export class AgentManager {
     this.traceHandleStreamEventEnd(agent, event, eventTurnId, flags);
 
     return flags.shouldNotifyWaiters;
+  }
+
+  private settleLiveTurnTerminal(params: {
+    agent: ActiveManagedAgent;
+    event: Extract<AgentStreamEvent, { type: "turn_completed" | "turn_failed" | "turn_canceled" }>;
+    eventTurnId: string | undefined;
+    isForegroundEvent: boolean;
+    terminalDisposition: ActiveTurnTerminalDisposition;
+  }): void {
+    const { agent, event, eventTurnId, isForegroundEvent, terminalDisposition } = params;
+    this.runs.settleTerminalRun(agent.id, eventTurnId);
+    const suppressedAttention =
+      terminalDisposition !== "stale"
+        ? this.consumePendingTurnEndArchives(agent.id, event.type)
+        : null;
+    if (suppressedAttention) {
+      this.suppressedTurnEndAttention.set(agent.id, suppressedAttention);
+    }
+    try {
+      if (isForegroundEvent) {
+        this.finalizeForegroundTurn(agent, eventTurnId);
+      } else if (terminalDisposition !== "stale" && !agent.activeForegroundTurnId) {
+        // Publish autonomous readiness only after the tracked run has settled.
+        this.emitState(agent);
+      }
+    } finally {
+      if (suppressedAttention) {
+        this.suppressedTurnEndAttention.delete(agent.id);
+      }
+    }
   }
 
   private traceHandleStreamEventStart(
@@ -6441,14 +6555,22 @@ export class AgentManager {
       return;
     }
 
+    const suppressedAttention = this.suppressedTurnEndAttention.get(agent.id);
     if (previousStatus !== "error" && currentStatus === "error") {
       this.quietScheduledTurns.delete(agent.id);
+      if (suppressedAttention?.suppressError) {
+        return;
+      }
       this.raiseErrorAttention(agent);
       return;
     }
 
     const finished = previousStatus === "running" && currentStatus === "idle";
-    if (finished && this.quietScheduledTurns.get(agent.id)?.staySnoozed === true) {
+    if (
+      finished &&
+      (this.quietScheduledTurns.get(agent.id)?.staySnoozed === true ||
+        suppressedAttention?.suppressFinished === true)
+    ) {
       return;
     }
     if (agent.attention.requiresAttention) {

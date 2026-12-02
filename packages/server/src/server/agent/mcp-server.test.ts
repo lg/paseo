@@ -8820,11 +8820,22 @@ describe("workspace handoff and project creation MCP tools", () => {
     const workdir = await mkdtemp(join(tmpdir(), "mcp-deferred-archive-"));
     const storage = new AgentStorage(join(workdir, "agents"), logger);
     const client = new HeldTurnAgentClient("codex", true);
-    const manager = new AgentManager({ clients: { codex: client }, registry: storage, logger });
+    const attentionEvents: Array<{ agentId: string; reason: string }> = [];
+    const manager = new AgentManager({
+      clients: { codex: client },
+      registry: storage,
+      logger,
+      onAgentAttention: ({ agentId, reason }) => attentionEvents.push({ agentId, reason }),
+    });
     const archiveWorkspaceRecord = vi.fn(async () => {});
     const emitWorkspaceUpdatesForWorkspaceIds = vi.fn(async () => {});
-    const markWorkspaceArchiving = vi.fn();
-    const clearWorkspaceArchiving = vi.fn();
+    const eventsOrder: string[] = [];
+    const markWorkspaceArchiving = vi.fn(() => {
+      eventsOrder.push("markWorkspaceArchiving");
+    });
+    const clearWorkspaceArchiving = vi.fn(() => {
+      eventsOrder.push("clearWorkspaceArchiving");
+    });
     const deferredWorkspaceArchives = new Set<string>();
     let mcp: Client | undefined;
     try {
@@ -8835,6 +8846,17 @@ describe("workspace handoff and project creation MCP tools", () => {
       );
       const startTurn = manager.runAgent(caller.id, "Move this conversation");
       await vi.waitFor(() => expect(manager.getAgent(caller.id)?.lifecycle).toBe("running"));
+
+      const unsubObserver = manager.subscribe(
+        (event) => {
+          if (event.type === "agent_state" && event.agent.lifecycle === "idle") {
+            eventsOrder.push(
+              `agent_state:idle:attention=${event.agent.attention.requiresAttention}`,
+            );
+          }
+        },
+        { agentId: caller.id, replayState: false },
+      );
 
       const server = await createAgentMcpServer({
         agentManager: manager,
@@ -8882,13 +8904,23 @@ describe("workspace handoff and project creation MCP tools", () => {
       expect(second.structuredContent).toMatchObject({ workspaceId: "wks_self", deferred: true });
       // Not archived yet while the turn is still running.
       expect(archiveWorkspaceRecord).not.toHaveBeenCalled();
+      expect(markWorkspaceArchiving).not.toHaveBeenCalled();
 
-      // Finish the turn; the deferred archive should now run exactly once.
+      // Finish the turn; archiving is pre-marked before idle state emits and finished attention is suppressed.
       client.sessions[0]!.finishTurn("Moved to the new workspace.");
       await startTurn;
       await vi.waitFor(() => expect(archiveWorkspaceRecord).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(deferredWorkspaceArchives.size).toBe(0));
+      unsubObserver();
+
       expect(archiveWorkspaceRecord).toHaveBeenCalledWith("wks_self", expect.any(String));
-      expect(deferredWorkspaceArchives.size).toBe(0);
+      expect(attentionEvents).toEqual([]);
+      expect(eventsOrder[0]).toBe("markWorkspaceArchiving");
+      expect(eventsOrder).toContain("agent_state:idle:attention=false");
+      expect(eventsOrder.indexOf("markWorkspaceArchiving")).toBeLessThan(
+        eventsOrder.indexOf("agent_state:idle:attention=false"),
+      );
+      expect(clearWorkspaceArchiving).toHaveBeenCalledWith(["wks_self"]);
     } finally {
       await mcp?.close();
       await removeAgentStateDir(manager, storage, workdir);
@@ -8955,6 +8987,82 @@ describe("workspace handoff and project creation MCP tools", () => {
     } finally {
       await mcp?.close();
       await removeAgentStateDir(manager, storage, workdir);
+    }
+  });
+
+  it("pre-marks the workspace archiving before archiving self via archive_agent when the workspace will archive", async () => {
+    const workdir = await mkdtemp(join(tmpdir(), "mcp-self-archive-agent-order-"));
+    const cwd = join(workdir, "repo");
+    await mkdir(cwd);
+    const storage = new AgentStorage(join(workdir, "agents"), logger);
+    const agentManager = new AgentManager({
+      clients: createTestAgentClients(),
+      registry: storage,
+      logger,
+    });
+    const workspace = createPersistedWorkspaceRecord({
+      workspaceId: "wks_self_agent",
+      projectId: "prj_self_agent",
+      cwd,
+      kind: "local_checkout",
+      displayName: "main",
+      createdAt: "2026-11-04T06:02:52.840Z",
+      updatedAt: "2026-11-04T06:02:52.840Z",
+    });
+    const order: string[] = [];
+    const agent = await agentManager.createAgent({ provider: "codex", cwd }, undefined, {
+      workspaceId: workspace.workspaceId,
+    });
+    const unsub = agentManager.subscribe(
+      (event) => {
+        if (event.type === "agent_state" && event.agent.id === agent.id) {
+          order.push("agent_state");
+        }
+      },
+      { agentId: agent.id, replayState: false },
+    );
+    try {
+      const server = await createAgentMcpServer({
+        agentManager,
+        agentStorage: storage,
+        callerAgentId: agent.id,
+        providerSnapshotManager: createOpenCodeManager().manager,
+        workspaceRegistry: {
+          get: async (workspaceId) => (workspaceId === workspace.workspaceId ? workspace : null),
+          list: async () => [workspace],
+          upsert: async () => {},
+        },
+        terminalManager: createTerminalManagerStub({
+          listDirectories: vi.fn().mockReturnValue([]),
+          getTerminals: vi.fn().mockResolvedValue([]),
+        }),
+        workspaceGitService: {
+          getSnapshot: async () => ({ git: { isDirty: false, aheadOfOrigin: 0 } }),
+        } as unknown as WorkspaceGitService,
+        github: createGitHubServiceStub(),
+        findWorkspaceIdForCwd: async () => workspace.workspaceId,
+        listActiveWorkspaces: async () => [workspace],
+        archiveWorkspaceRecord: async () => {
+          order.push("archiveWorkspaceRecord");
+        },
+        emitWorkspaceUpdatesForWorkspaceIds: async () => {},
+        markWorkspaceArchiving: () => {
+          order.push("markWorkspaceArchiving");
+        },
+        clearWorkspaceArchiving: () => {
+          order.push("clearWorkspaceArchiving");
+        },
+        assertWorkspaceAutomationAllowed: async () => {},
+        isCheckoutUntrusted: async () => false,
+        logger,
+      });
+      await registeredTool(server, "archive_agent").handler({ agentId: agent.id });
+      expect(order[0]).toBe("markWorkspaceArchiving");
+      expect(order).toContain("archiveWorkspaceRecord");
+      expect(order).toContain("clearWorkspaceArchiving");
+    } finally {
+      unsub();
+      await removeAgentStateDir(agentManager, storage, workdir);
     }
   });
 });
