@@ -26,14 +26,18 @@ const rowExits = new Map<string, SidebarRowExit>();
 /**
  * Fades and collapses a workspace's sidebar row before it leaves the list, so the rows below slide
  * up into its place. Resolves once it has collapsed, or at once if the workspace has no row. Where
- * rows slide into drawers and Archived is open, an archived row slides onto the stack instead.
+ * rows slide into drawers, snoozed rows and archived rows into an open Archived stack glide into
+ * their drawer instead of collapsing in place.
  */
 export function collapseSidebarRow(
   workspaceKey: string,
   destination: SidebarRowDestination,
 ): Promise<void> {
   const { archivedExpanded } = useSidebarCollapsedSectionsStore.getState();
-  if (SIDEBAR_ROWS_SLIDE_INTO_DRAWERS && destination === "archived" && archivedExpanded) {
+  if (
+    SIDEBAR_ROWS_SLIDE_INTO_DRAWERS &&
+    (destination === "scheduled" || (destination === "archived" && archivedExpanded))
+  ) {
     return Promise.resolve();
   }
   return rowExits.get(workspaceKey)?.collapse() ?? Promise.resolve();

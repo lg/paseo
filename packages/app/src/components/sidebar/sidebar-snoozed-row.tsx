@@ -229,7 +229,9 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
 
   const renderIcon = useCallback(
     (isHovered: boolean) => {
-      const backdrop: SidebarSurfaceBackdrop = isHovered ? "surfaceSidebarHover" : "surfaceSidebar";
+      let backdrop: SidebarSurfaceBackdrop = "surfaceSidebar";
+      if (selected) backdrop = "surfaceSidebarSelected";
+      else if (isHovered) backdrop = "surfaceSidebarHover";
       if (isChecking) {
         return (
           <ProjectStatusIndicator
@@ -269,6 +271,7 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
       hostBadge,
       iconDataUri,
       isChecking,
+      selected,
       workspace.projectName,
       workspace.projectViewKey,
       workspaceKey,
