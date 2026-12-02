@@ -701,10 +701,11 @@ export async function applyProfileFromPicker(page: Page, name: string): Promise<
 
 /** A profile row does nothing while its provider is still loading its models. */
 export async function expectProviderModelsLoaded(page: Page, providerId: string): Promise<void> {
-  await expect(pickerViewport(page).getByTestId(`model-provider-${providerId}`)).toContainText(
-    /\d+ models?/,
-    { timeout: 30_000 },
-  );
+  const viewport = pickerViewport(page);
+  await viewport.getByTestId(`model-provider-${providerId}`).click();
+  await expect(viewport.locator(`[data-testid^="model-row-${providerId}-"]`).first()).toBeVisible({
+    timeout: 30_000,
+  });
 }
 
 export async function drillIntoProvider(page: Page, providerId: string): Promise<void> {
