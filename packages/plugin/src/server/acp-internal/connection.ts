@@ -593,7 +593,7 @@ interface DeferredTurnState {
   resolve(outcome: DeferredTurnOutcome): void;
 }
 
-type DeferredReplyState = "idle" | "open" | "settled";
+type DeferredReplyState = "idle" | "open" | "settled_with_open_tools" | "settled";
 
 interface ActivePrompt {
   turnId: string;
@@ -2413,9 +2413,10 @@ class AcpRuntime {
     if (!active || !this.isPostWirePrompt(active, wireSeq)) return;
     if (kind === "agent_message_chunk") {
       // Interim progress text that starts while qualifying background tools are still running
-      // cannot settle the turn, even if its remaining chunks finish after those tools complete.
+      // cannot settle the turn after those tools complete, even if trailing chunks arrive late.
       if (this.hasQualifyingOpenTools()) {
         active.interimReplyId = messageId;
+        active.replyState = "open";
       } else if (active.interimReplyId !== messageId) {
         active.interimReplyId = null;
         active.replyState = "open";
@@ -2434,10 +2435,11 @@ class AcpRuntime {
     if (active.replyState !== "open") {
       // A usage_update closes the interim reply step; clear its id so a later post-tool reply
       // reusing the anonymous fallback chunk id can settle normally.
-      if (!this.hasQualifyingOpenTools()) active.interimReplyId = null;
+      active.interimReplyId = null;
       return;
     }
-    active.replyState = this.hasQualifyingOpenTools() ? "idle" : "settled";
+    active.interimReplyId = null;
+    active.replyState = this.hasQualifyingOpenTools() ? "settled_with_open_tools" : "settled";
     if (active.deferred) this.scheduleDeferredSettle();
   }
 
@@ -2451,10 +2453,11 @@ class AcpRuntime {
       deferred.timer = null;
     }
     if (this.hasDeferredBlockers()) return;
-    const delayMs =
-      active.replyState === "settled"
-        ? (config.settleDelayMs ?? DEFAULT_DEFERRED_SETTLE_DELAY_MS)
-        : (config.quietLimitMs ?? DEFAULT_DEFERRED_QUIET_LIMIT_MS);
+    const settled =
+      active.replyState === "settled" || active.replyState === "settled_with_open_tools";
+    const delayMs = settled
+      ? (config.settleDelayMs ?? DEFAULT_DEFERRED_SETTLE_DELAY_MS)
+      : (config.quietLimitMs ?? DEFAULT_DEFERRED_QUIET_LIMIT_MS);
     deferred.timer = setTimeout(() => {
       deferred.timer = null;
       void this.trySettleDeferredTurn(active, deferred);

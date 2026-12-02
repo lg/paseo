@@ -194,6 +194,7 @@ function createServer(
     undefined,
     undefined,
     undefined,
+    undefined,
     options.finishSubscriptions,
   );
 
