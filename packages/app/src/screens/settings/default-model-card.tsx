@@ -390,7 +390,6 @@ export function DefaultModelCard({ serverId }: { serverId: string }) {
               disabled={mutation.isPending}
               serverId={serverId}
               desktopPlacement="bottom-start"
-              desktopMinWidth={360}
             />
           </View>
         </SettingsRow>

@@ -41,10 +41,10 @@
   },
   "scripts": {
     "clean": "node ../../scripts/clean-package-dist.mjs",
-    "build": "tsc -p tsconfig.json --incremental false",
-    "build:clean": "npm run clean && npm run build",
+    "build": "tsrs -p tsconfig.json --incremental false",
+    "build:clean": "bun run clean && bun run build",
     "prepack": "npm run build:clean",
-    "typecheck": "tsgo --noEmit && tsgo -p tsconfig.typecheck.json --noEmit",
+    "typecheck": "tsrs --noEmit && tsrs -p tsconfig.typecheck.json --noEmit",
     "test": "vitest run"
   },
   "dependencies": {

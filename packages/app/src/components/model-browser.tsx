@@ -1958,6 +1958,7 @@ function ModelBrowserContent({
   onRetryProvider,
   isRetryingProvider = false,
 }: ModelBrowserContentProps) {
+  const { t } = useTranslation();
   const hasHardwareKeyboard = useHardwareKeyboardPresent();
   const normalizedQuery = useMemo(() => normalizeSearchQuery(searchQuery), [searchQuery]);
   const profiledLookup = useMemo(
@@ -2086,7 +2087,7 @@ function ModelBrowserContent({
         ) : null}
         {showProviderRecent ? (
           <View style={styles.sectionHeading}>
-            <Text style={styles.sectionHeadingText}>{t("modelSelector.allModels")}</Text>
+            <Text style={styles.sectionHeadingText}>{t("modelSelector.allModelsHeading")}</Text>
           </View>
         ) : null}
       </View>

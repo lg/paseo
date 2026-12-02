@@ -1896,7 +1896,7 @@ export const ptBR: TranslationResources = {
     error: "Erro",
     defaultModel: "Padrão",
     recent: "Recentes",
-    allModels: "Todos os modelos",
+    allModelsHeading: "Todos os modelos",
     profiles: "Perfis",
     providers: "Provedores",
     models: "Modelos",

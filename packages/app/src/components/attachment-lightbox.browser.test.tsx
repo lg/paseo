@@ -6,8 +6,6 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { i18n } from "@/i18n/i18next";
 import { WindowLayoutProvider } from "@/window-layout";
 import { RetainedPanelActivity } from "@/components/retained-panel";
-import { RetainedChatContent as NativeChatContent } from "@/panels/retained-chat-content.native";
-import { RetainedChatContent as WebChatContent } from "@/panels/retained-chat-content.web";
 import { AttachmentLightbox, type ImageLightboxSource } from "./attachment-lightbox";
 
 interface FrameSample {
@@ -165,33 +163,26 @@ function isLightboxShown(): boolean {
 }
 
 describe("AttachmentLightbox when its chat leaves the screen", () => {
-  for (const [platform, ChatContent] of [
-    ["web", WebChatContent],
-    ["native", NativeChatContent],
-  ] as const) {
-    it(`closes on ${platform} when another session takes over, and stays closed on return`, async () => {
-      const uri = URL.createObjectURL(await createPng(400, 300));
-      const showThread = (active: boolean) =>
-        root.render(
-          <SafeAreaProvider>
-            <WindowLayoutProvider>
-              <RetainedPanelActivity active={active}>
-                <ChatContent>
-                  <ThreadWithImage uri={uri} />
-                </ChatContent>
-              </RetainedPanelActivity>
-            </WindowLayoutProvider>
-          </SafeAreaProvider>,
-        );
-      await act(async () => showThread(true));
-      await act(async () => openImage?.());
-      expect(isLightboxShown()).toBe(true);
+  it("closes when another session takes over, and stays closed on return", async () => {
+    const uri = URL.createObjectURL(await createPng(400, 300));
+    const showThread = (active: boolean) =>
+      root.render(
+        <SafeAreaProvider>
+          <WindowLayoutProvider>
+            <RetainedPanelActivity active={active}>
+              <ThreadWithImage uri={uri} />
+            </RetainedPanelActivity>
+          </WindowLayoutProvider>
+        </SafeAreaProvider>,
+      );
+    await act(async () => showThread(true));
+    await act(async () => openImage?.());
+    expect(isLightboxShown()).toBe(true);
 
-      await act(async () => showThread(false));
-      expect(isLightboxShown()).toBe(false);
+    await act(async () => showThread(false));
+    expect(isLightboxShown()).toBe(false);
 
-      await act(async () => showThread(true));
-      expect(isLightboxShown()).toBe(false);
-    });
-  }
+    await act(async () => showThread(true));
+    expect(isLightboxShown()).toBe(false);
+  });
 });

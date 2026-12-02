@@ -2681,7 +2681,7 @@ function isRunning(pid: number): boolean {
 }
 
 async function readIfPresent(file: string): Promise<string> {
-  return readFile(file, "utf8").catch(() => "");
+  return readFsFile(file, "utf8").catch(() => "");
 }
 
 describe("timed-out plugin catalogue refresh", () => {
@@ -2691,10 +2691,9 @@ describe("timed-out plugin catalogue refresh", () => {
     const catalogCwd = join(home, "catalog");
     const storage = new AgentStorage(join(home, "agents"), logger);
     const script = join(home, "agent.cjs");
-    const { mkdir } = await import("node:fs/promises");
-    await mkdir(catalogCwd);
+    await makeDir(catalogCwd);
     // The catalogue probe records its PID, never answers session/new, and ignores stdin EOF.
-    await writeFile(
+    await writeFsFile(
       script,
       `
       const fs = require("node:fs");
@@ -2744,7 +2743,7 @@ describe("timed-out plugin catalogue refresh", () => {
       });
       const pidFile = join(catalogCwd, "probe.pid");
       await expect.poll(() => readIfPresent(pidFile), { timeout: 5_000 }).not.toBe("");
-      const pid = Number(await readFile(pidFile, "utf8"));
+      const pid = Number(await readFsFile(pidFile, "utf8"));
       await expect(refresh).rejects.toThrow(
         "Timed out refreshing Hanging Catalog ACP after 1000ms",
       );

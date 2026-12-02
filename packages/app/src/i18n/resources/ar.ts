@@ -1862,7 +1862,7 @@ export const ar: TranslationResources = {
     error: "خطأ",
     defaultModel: "تقصير",
     recent: "الأخيرة",
-    allModels: "جميع النماذج",
+    allModelsHeading: "جميع النماذج",
     profiles: "الملفات الشخصية",
     providers: "المزودون",
     models: "النماذج",

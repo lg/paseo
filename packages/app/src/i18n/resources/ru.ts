@@ -1896,7 +1896,7 @@ export const ru: TranslationResources = {
     error: "Ошибка",
     defaultModel: "По умолчанию",
     recent: "Недавние",
-    allModels: "Все модели",
+    allModelsHeading: "Все модели",
     profiles: "Профили",
     providers: "Провайдеры",
     models: "Модели",

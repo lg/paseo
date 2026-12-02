@@ -1306,6 +1306,17 @@ function shouldShowFullscreenControl(
   return compact && !readOnly && !overlayVisible && renderedLines > 2;
 }
 
+function resolveComposerSubmitCapabilities(input: {
+  isCompact: boolean;
+  isInputFocused: boolean;
+  isSendButtonDisabled: boolean;
+}) {
+  return {
+    shouldSubmitOnEnter: isWeb && !input.isCompact,
+    isIosHardwareSubmitEnabled: input.isInputFocused && !input.isSendButtonDisabled,
+  };
+}
+
 export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
   function MessageInput(props, ref) {
     const {
@@ -1892,7 +1903,11 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
     );
 
     const shouldHandleWebKeyPress = isWeb;
-    const shouldSubmitOnEnter = isWeb && !isCompact;
+    const { shouldSubmitOnEnter } = resolveComposerSubmitCapabilities({
+      isCompact,
+      isInputFocused,
+      isSendButtonDisabled: false,
+    });
 
     const handleDesktopKeyPress = useCallback(
       (event: WebTextInputKeyPressEvent) => {
@@ -1950,8 +1965,13 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         defaultSendBehavior,
         isAgentRunning,
       });
+    const { isIosHardwareSubmitEnabled } = resolveComposerSubmitCapabilities({
+      isCompact,
+      isInputFocused,
+      isSendButtonDisabled,
+    });
     useIosHardwareKeyboardSubmit({
-      isEnabled: isInputFocused && !isSendButtonDisabled,
+      isEnabled: isIosHardwareSubmitEnabled,
       onSubmit: handleDefaultSendAction,
     });
     const submitAccessibilityLabel = resolveSubmitAccessibilityLabel({

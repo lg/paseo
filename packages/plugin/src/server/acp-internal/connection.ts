@@ -2370,7 +2370,7 @@ class AcpRuntime {
       this.replayWindow !== null ||
       this.closing ||
       this.processFailed ||
-      this.deferredRetirement ||
+      this.activeRetirement ||
       !this.options.options.acpOptions?.deferTurnOnRunningTools
     ) {
       return;
@@ -2387,6 +2387,7 @@ class AcpRuntime {
       turnId,
       settled: Promise.resolve(),
       cancelling: false,
+      retired: false,
       wirePromptsInFlight: 0,
       wirePromptLane: Promise.resolve(),
       lastPromptResponseWireSeq: 0,

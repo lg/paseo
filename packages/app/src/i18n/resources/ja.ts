@@ -1883,7 +1883,7 @@ export const ja: TranslationResources = {
     error: "エラー",
     defaultModel: "デフォルト",
     recent: "最近使ったモデル",
-    allModels: "すべてのモデル",
+    allModelsHeading: "すべてのモデル",
     profiles: "プロファイル",
     providers: "プロバイダー",
     models: "モデル",

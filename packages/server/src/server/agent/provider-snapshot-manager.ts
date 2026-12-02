@@ -1144,9 +1144,6 @@ export class ProviderSnapshotManager {
               const boundTargets = [...this.targets].flatMap(([cwd, target]) =>
                 target.bindings.get(provider)?.key === key ? [cwd] : [],
               );
-              const isGlobal =
-                catalogOptions.scope === "global" ||
-                boundTargets.includes(resolveProviderSnapshotTarget().snapshotCwd);
               if (
                 background &&
                 current.result &&

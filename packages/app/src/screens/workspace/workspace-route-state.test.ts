@@ -395,7 +395,7 @@ describe("resolveWorkspaceArchivePresentation", () => {
         hadLiveWorkspace: true,
         hasActiveWorkspace: false,
         isWorkspaceArchiving: false,
-        routeState: { kind: "loading", hostName: "Laptop" },
+        routeState: { kind: "loading", hostName: "Laptop", waitingFor: "workspace" },
         focusedPaneAgentId: "agent-1",
         workspaceHasMultiplePanes: false,
       }),

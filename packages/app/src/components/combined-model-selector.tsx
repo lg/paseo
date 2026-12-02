@@ -326,7 +326,6 @@ function DesktopCombinedModelSelector({
   defaultOption,
   isLoading,
   profiles = null,
-  recentModels,
   onApplyProfile,
   onEditProfiles,
   onCreateProfile,
@@ -362,6 +361,13 @@ function DesktopCombinedModelSelector({
     defaultOption?.onSelect();
     handleOpenChange(false);
   }, [defaultOption, handleOpenChange]);
+  const headerBanner = useMemo(
+    () =>
+      defaultOption ? (
+        <DefaultModelOptionRow option={defaultOption} onPress={handleSelectDefault} />
+      ) : null,
+    [defaultOption, handleSelectDefault],
+  );
   const actions = useModelSelectorActions({
     onOpenChange: handleOpenChange,
     onSelect,
@@ -404,11 +410,7 @@ function DesktopCombinedModelSelector({
         selectedModel={selectedModel}
         profiles={profiles}
         serverId={serverId}
-        headerBanner={
-          defaultOption ? (
-            <DefaultModelOptionRow option={defaultOption} onPress={handleSelectDefault} />
-          ) : null
-        }
+        headerBanner={headerBanner}
         onSelect={actions.handleSelect}
         onApplyProfile={actions.handleApplyProfile}
         onEditProfiles={onEditProfiles ? actions.handleEditProfiles : undefined}

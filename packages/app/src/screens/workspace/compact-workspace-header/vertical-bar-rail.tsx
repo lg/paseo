@@ -316,7 +316,6 @@ export function useTabsToolbarMenu(
       onCopyResumeCommand: props.onCopyResumeCommand,
       onCopyAgentId: props.onCopyAgentId,
       onCopyTerminalId: props.onCopyTerminalId,
-      onCopyFilePath: props.onCopyFilePath,
       onReloadAgent: props.onReloadAgent,
       onRenameTab: props.onRenameTab,
       onCloseTab: props.onCloseTab,

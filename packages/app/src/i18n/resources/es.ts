@@ -1912,7 +1912,7 @@ export const es: TranslationResources = {
     error: "Error",
     defaultModel: "Por defecto",
     recent: "Recientes",
-    allModels: "Todos los modelos",
+    allModelsHeading: "Todos los modelos",
     profiles: "Perfiles",
     providers: "Proveedores",
     models: "Modelos",

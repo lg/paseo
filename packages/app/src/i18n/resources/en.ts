@@ -1891,7 +1891,7 @@ export const en = {
     error: "Error",
     defaultModel: "Default",
     recent: "Recent",
-    allModels: "All models",
+    allModelsHeading: "All models",
     profiles: "Profiles",
     providers: "Providers",
     models: "Models",

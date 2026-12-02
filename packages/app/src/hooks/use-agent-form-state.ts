@@ -163,6 +163,43 @@ async function persistProviderPreferences(input: {
   );
 }
 
+function resolveHostDefaultModel(
+  rawHostDefaultModel:
+    | NonNullable<ReturnType<typeof useDaemonConfig>["config"]>["defaultModel"]
+    | null
+    | undefined,
+  snapshotAllProviderModels: Map<string, AgentModelDefinition[]>,
+) {
+  if (!rawHostDefaultModel) return null;
+  if (rawHostDefaultModel.model) return rawHostDefaultModel;
+  const defaultModelId = resolveDefaultModelId(
+    snapshotAllProviderModels.get(rawHostDefaultModel.provider) ?? null,
+  );
+  return defaultModelId ? { ...rawHostDefaultModel, model: defaultModelId } : rawHostDefaultModel;
+}
+
+function resolveAgentFormLoadingState(input: {
+  selectedEntry: ProviderSnapshotEntry | null;
+  isConnected: boolean;
+  resolutionStatus: string;
+  snapshotIsLoading: boolean;
+  isPreferencesLoading: boolean;
+  serverId: string | null;
+  isDaemonConfigLoading: boolean;
+}) {
+  const selectedProviderIsLoading = input.selectedEntry?.status === "loading";
+  const selectedProviderHasError =
+    input.selectedEntry?.status === "error" || input.selectedEntry?.status === "unavailable";
+  const isModelSelectionLoading =
+    input.isConnected &&
+    !selectedProviderHasError &&
+    (input.resolutionStatus === "pending" || input.snapshotIsLoading || selectedProviderIsLoading);
+  const isEffectivePreferencesLoading =
+    input.isPreferencesLoading ||
+    (input.isConnected && Boolean(input.serverId) && input.isDaemonConfigLoading);
+  return { isModelSelectionLoading, isEffectivePreferencesLoading };
+}
+
 export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFormStateResult {
   const { serverId, initialValues, workingDir, isVisible = true, isCreateFlow = true } = options;
   const projectScope = options.projectScope ?? null;
@@ -185,14 +222,10 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
     [snapshotEntries],
   );
   const rawHostDefaultModel = daemonConfig?.defaultModel ?? null;
-  const hostDefaultModel = useMemo(() => {
-    if (!rawHostDefaultModel) return null;
-    if (rawHostDefaultModel.model) return rawHostDefaultModel;
-    const defaultModelId = resolveDefaultModelId(
-      snapshotAllProviderModels.get(rawHostDefaultModel.provider) ?? null,
-    );
-    return defaultModelId ? { ...rawHostDefaultModel, model: defaultModelId } : rawHostDefaultModel;
-  }, [rawHostDefaultModel, snapshotAllProviderModels]);
+  const hostDefaultModel = useMemo(
+    () => resolveHostDefaultModel(rawHostDefaultModel, snapshotAllProviderModels),
+    [rawHostDefaultModel, snapshotAllProviderModels],
+  );
   const hostDefaultKey = useMemo(
     () => (hostDefaultModel ? JSON.stringify(hostDefaultModel) : null),
     [hostDefaultModel],
@@ -283,7 +316,6 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
   const snapshotSelectedProviderModels = filterSelectableModels(
     snapshotSelectedEntry?.models ?? null,
   );
-  const selectedProviderIsLoading = snapshotSelectedEntry?.status === "loading";
   const snapshotSelectedProviderModes = resolveSelectedProviderModes({
     selectedEntry: snapshotSelectedEntry,
     provider: formState.provider,
@@ -302,16 +334,16 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
   const modelSelectorProviders = snapshotModelSelectorProviders;
   const availableModels = snapshotSelectedProviderModels;
   const modeOptions = snapshotSelectedProviderModes;
-  const selectedProviderHasError =
-    snapshotSelectedEntry?.status === "error" || snapshotSelectedEntry?.status === "unavailable";
-  const isModelSelectionLoading =
-    isConnected &&
-    !selectedProviderHasError &&
-    (resolution.status === "pending" || snapshotIsLoading || selectedProviderIsLoading);
+  const { isModelSelectionLoading, isEffectivePreferencesLoading } = resolveAgentFormLoadingState({
+    selectedEntry: snapshotSelectedEntry,
+    isConnected,
+    resolutionStatus: resolution.status,
+    snapshotIsLoading,
+    isPreferencesLoading,
+    serverId,
+    isDaemonConfigLoading,
+  });
   const isAllModelsLoading = isModelSelectionLoading;
-
-  const isEffectivePreferencesLoading =
-    isPreferencesLoading || (isConnected && Boolean(serverId) && isDaemonConfigLoading);
 
   useEffect(() => {
     dispatch({

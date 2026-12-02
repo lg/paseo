@@ -1910,7 +1910,7 @@ export const fr: TranslationResources = {
     error: "Erreur",
     defaultModel: "Par défaut",
     recent: "Récents",
-    allModels: "Tous les modèles",
+    allModelsHeading: "Tous les modèles",
     profiles: "Profils",
     providers: "Fournisseurs",
     models: "Modèles",

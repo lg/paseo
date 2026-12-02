@@ -1238,6 +1238,19 @@ function useCompactColumnClearOfVerticalBar(isMobile: boolean) {
   return useMemo(() => [styles.centerColumn, { paddingRight }], [paddingRight]);
 }
 
+function resolveWorkspaceFocusAndDirectoryState(input: {
+  isFocusModeEnabled: boolean;
+  isMobile: boolean;
+  workspaceDescriptor: WorkspaceDescriptor | null;
+}) {
+  const workspaceDirectory = input.workspaceDescriptor?.workspaceDirectory || null;
+  return {
+    desktopFocusModeEnabled: input.isFocusModeEnabled && !input.isMobile,
+    workspaceDirectory,
+    isMissingWorkspaceDirectory: Boolean(input.workspaceDescriptor) && !workspaceDirectory,
+  };
+}
+
 function WorkspaceScreenContent({
   serverId,
   workspaceId,
@@ -1255,7 +1268,6 @@ function WorkspaceScreenContent({
   const canRenderDesktopPaneSplits = supportsDesktopPaneSplits();
   const layoutMode = useWorkspaceLayoutStore((state) => state.layoutMode);
   const isFocusModeEnabled = usePanelStore((state) => state.desktop.focusModeEnabled);
-  const desktopFocusModeEnabled = isFocusModeEnabled && !isMobile;
   const toggleFocusMode = usePanelStore((state) => state.toggleFocusMode);
 
   const normalizedServerId = useMemo(() => trimNonEmpty(decodeSegment(serverId)) ?? "", [serverId]);
@@ -1300,8 +1312,12 @@ function WorkspaceScreenContent({
   const supportsProvidersSnapshot = useSessionStore(
     (state) => state.sessions[normalizedServerId]?.serverInfo?.features?.providersSnapshot === true,
   );
-  const workspaceDirectory = workspaceDescriptor?.workspaceDirectory || null;
-  const isMissingWorkspaceDirectory = Boolean(workspaceDescriptor) && !workspaceDirectory;
+  const { desktopFocusModeEnabled, workspaceDirectory, isMissingWorkspaceDirectory } =
+    resolveWorkspaceFocusAndDirectoryState({
+      isFocusModeEnabled,
+      isMobile,
+      workspaceDescriptor,
+    });
   const [isImportSheetVisible, setIsImportSheetVisible] = useState(false);
   const canOpenImportSheet = [client, isConnected, workspaceDirectory].every(Boolean);
   const openImportSheet = useCallback(() => {
@@ -3687,7 +3703,6 @@ function WorkspaceScreenContent({
       onCopyResumeCommand: handleCopyResumeCommand,
       onCopyAgentId: handleCopyAgentId,
       onCopyTerminalId: handleCopyTerminalId,
-      onCopyFilePath: handleCopyFilePath,
       onReloadAgent: handleReloadAgent,
       onRenameTab: handleRenameTab,
       onCloseTab: handleCloseTabById,
@@ -3703,7 +3718,6 @@ function WorkspaceScreenContent({
       handleCloseTabsToLeft,
       handleCloseTabsToRight,
       handleCopyAgentId,
-      handleCopyFilePath,
       handleCopyResumeCommand,
       handleCopyTerminalId,
       handleCreateDraftTab,

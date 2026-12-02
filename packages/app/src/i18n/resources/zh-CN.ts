@@ -1843,7 +1843,7 @@ export const zhCN: TranslationResources = {
     error: "错误",
     defaultModel: "默认",
     recent: "最近使用",
-    allModels: "全部模型",
+    allModelsHeading: "全部模型",
     profiles: "配置文件",
     providers: "提供方",
     models: "模型",
