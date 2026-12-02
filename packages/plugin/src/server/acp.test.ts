@@ -8351,6 +8351,175 @@ describe("ACP tool call rows", () => {
       await connection.close();
     }
   });
+
+  it("degrades cleanly when session/load omits config options while keeping explicit configure strict", async () => {
+    const harness = connectorHarness({
+      capabilities: { loadSession: true },
+      handleRequest(instance, request) {
+        if (request.method !== "session/load") return false;
+        instance.respond(request, {
+          modes: {
+            currentModeId: "default",
+            availableModes: [
+              { id: "default", name: "Default" },
+              { id: "plan", name: "Plan" },
+            ],
+          },
+          configOptions: [],
+        });
+        return true;
+      },
+    });
+    const connection = await runAcpProvider({
+      id: "offline-resume",
+      label: "Offline resume",
+      connector: harness.connector,
+      acpOptions: {
+        autoAcceptMode: {
+          mode: { id: "full-access", label: "Full access" },
+          nativeMode: "default",
+          default: true,
+        },
+      },
+    }).connect({
+      versions: [1],
+      capabilities: ["prompt.message", "session.configure", "session.persistence"],
+    });
+    const events: ProviderEvent[] = [];
+    connection.onEvent((event) => events.push(event));
+    try {
+      await connection.send({
+        ...openInput(),
+        persistence: { version: 1, data: { sessionId: "saved-session" } },
+        history: "replay",
+        config: {
+          cwd: process.cwd(),
+          env: {},
+          mcpServers: {},
+          model: "gemini-4-neon",
+          mode: "full-access",
+          thinkingOption: "high",
+          settings: { fast: true },
+          persist: true,
+        },
+      });
+      await waitForEvent(events, (event) => event.type === "session.ready");
+      expect(events.some((event) => event.type === "request.failed")).toBe(false);
+      expect(
+        harness.instances.flatMap((instance) => instance.requests).map((request) => request.method),
+      ).not.toContain("session/set_config_option");
+      const config = events.findLast((event) => event.type === "session.config");
+      expect(config).toMatchObject({
+        type: "session.config",
+        config: { mode: "full-access", models: [], thinkingOptions: [] },
+      });
+
+      const cases: Array<[string, Record<string, unknown>, string]> = [
+        [
+          "cfg-model",
+          { model: "gemini-4-neon" },
+          "ACP session does not expose model configuration",
+        ],
+        [
+          "cfg-thinking",
+          { thinkingOption: "high" },
+          "ACP session does not expose thinking configuration",
+        ],
+        [
+          "cfg-setting",
+          { settings: { fast: true } },
+          "ACP session does not expose setting configuration",
+        ],
+      ];
+      for (const [requestId, changes, expectedMessage] of cases) {
+        await connection.send({
+          type: "session.configure",
+          requestId,
+          sessionId: "session-1",
+          changes,
+        });
+        const failed = await waitForEvent(
+          events,
+          (event) => event.type === "request.failed" && event.requestId === requestId,
+        );
+        expect(failed).toMatchObject({
+          type: "request.failed",
+          requestId,
+          error: { message: expectedMessage },
+        });
+      }
+    } finally {
+      await connection.close();
+    }
+  });
+
+  it("skips autoAcceptMode on open when the session exposes no mode configuration", async () => {
+    const harness = connectorHarness({
+      capabilities: { loadSession: true },
+      configOptions: [],
+    });
+    const connection = await runAcpProvider({
+      id: "no-modes",
+      label: "No modes",
+      connector: harness.connector,
+      acpOptions: {
+        autoAcceptMode: {
+          mode: { id: "full-access", label: "Full access" },
+          nativeMode: "default",
+          default: true,
+        },
+      },
+    }).connect({
+      versions: [1],
+      capabilities: ["prompt.message", "session.configure", "session.persistence"],
+    });
+    const events: ProviderEvent[] = [];
+    connection.onEvent((event) => events.push(event));
+    try {
+      await connection.send({
+        ...openInput(),
+        persistence: { version: 1, data: { sessionId: "saved-session" } },
+        history: "replay",
+        config: {
+          cwd: process.cwd(),
+          env: {},
+          mcpServers: {},
+          model: "gemini-4-neon",
+          mode: "full-access",
+          thinkingOption: "high",
+          settings: {},
+          persist: true,
+        },
+      });
+      await waitForEvent(events, (event) => event.type === "session.ready");
+      expect(events.some((event) => event.type === "request.failed")).toBe(false);
+      const sentMethods = harness.instances
+        .flatMap((instance) => instance.requests)
+        .map((request) => request.method);
+      expect(sentMethods).not.toContain("session/set_mode");
+      expect(sentMethods).not.toContain("session/set_config_option");
+      const config = events.findLast((event) => event.type === "session.config");
+      expect(config?.type === "session.config" ? config.config.mode : "unexpected").toBeUndefined();
+
+      await connection.send({
+        type: "session.configure",
+        requestId: "cfg-mode",
+        sessionId: "session-1",
+        changes: { mode: "full-access" },
+      });
+      const failed = await waitForEvent(
+        events,
+        (event) => event.type === "request.failed" && event.requestId === "cfg-mode",
+      );
+      expect(failed).toMatchObject({
+        type: "request.failed",
+        requestId: "cfg-mode",
+        error: { message: "ACP session does not expose mode configuration" },
+      });
+    } finally {
+      await connection.close();
+    }
+  });
 });
 
 describe("runAcpProvider launch wrap", () => {

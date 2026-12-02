@@ -2368,3 +2368,85 @@ it("maps all update_steps statuses, handles delayed input, clears empty lists, a
     await connection.close();
   }
 });
+
+it("resumes a persisted session when session/load omits config options", async () => {
+  const { directory, launch } = await launchAgent(`
+    const readline = require("node:readline");
+    const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+    readline.createInterface({ input: process.stdin }).on("line", (line) => {
+      if (!line.trim()) return;
+      const { id, method, params } = JSON.parse(line);
+      switch (method) {
+        case "initialize":
+          send({
+            id,
+            result: {
+              protocolVersion: params.protocolVersion,
+              agentCapabilities: { loadSession: true },
+            },
+          });
+          break;
+        case "session/load":
+          send({
+            method: "session/update",
+            params: {
+              sessionId: params.sessionId,
+              update: {
+                sessionUpdate: "agent_message_chunk",
+                content: { type: "text", text: "Offline history reply" },
+              },
+            },
+          });
+          send({ id, result: {} });
+          break;
+        case "session/close":
+          send({ id, result: {} });
+          break;
+      }
+    });
+  `);
+  const connection = await createAntigravityProvider().connect({
+    launch,
+    versions: [1],
+    capabilities: ["prompt.message", "session.configure", "session.persistence"],
+  });
+  const events: ProviderEvent[] = [];
+  connection.onEvent((event) => events.push(event));
+  try {
+    await connection.send({
+      type: "session.open",
+      requestId: "offline-load",
+      sessionId: "agy-offline",
+      history: "replay",
+      persistence: { version: 1, data: { sessionId: "saved-offline-session" } },
+      config: {
+        cwd: directory,
+        model: "gemini-4-neon",
+        thinkingOption: "high",
+        mode: "full-access",
+        env: {},
+        mcpServers: {},
+        settings: {},
+        persist: true,
+      },
+    });
+    await expect
+      .poll(
+        () =>
+          events.find((event) => event.type === "session.ready" || event.type === "request.failed"),
+        { timeout: 3_000 },
+      )
+      .toMatchObject({ type: "session.ready" });
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "timeline.item",
+        item: expect.objectContaining({
+          type: "assistant_message",
+          text: "Offline history reply",
+        }),
+      }),
+    );
+  } finally {
+    await connection.close();
+  }
+});

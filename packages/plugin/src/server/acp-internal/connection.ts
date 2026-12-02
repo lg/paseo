@@ -1424,7 +1424,12 @@ class AcpRuntime {
     for (const [id, value] of Object.entries(settings)) {
       requested.push({ target: "setting", id, value });
     }
-    for (const change of this.inAgentOrder(requested)) await this.applyConfigChange(change);
+    // A session may omit config options on open/load (for example when the agent is offline or
+    // the active model has no thinking levels). Skip unexposed options here so loading still
+    // succeeds; explicit session.configure calls remain strict.
+    for (const change of this.inAgentOrder(requested)) {
+      await this.applyConfigChange(change, { ignoreUnexposed: true });
+    }
   }
 
   private offersMode(mode: string | undefined): boolean {
@@ -1457,7 +1462,9 @@ class AcpRuntime {
   }
 
   private configIdFor(change: AcpConfigChange): string | undefined {
-    if (change.target === "setting") return change.id;
+    if (change.target === "setting") {
+      return this.configOptions.find((option) => option.id === change.id)?.id;
+    }
     if (change.target === "model") return modelOption(this.configOptions)?.id;
     if (change.target === "thinking") {
       return this.configOptions.find((option) => option.category === "thought_level")?.id;
@@ -1465,7 +1472,15 @@ class AcpRuntime {
     return modeOption(this.configOptions)?.id;
   }
 
-  private async applyConfigChange(change: AcpConfigChange): Promise<void> {
+  private hasNativeModeConfig(): boolean {
+    return this.modes !== null || modeOption(this.configOptions) !== undefined;
+  }
+
+  private async applyConfigChange(
+    change: AcpConfigChange,
+    options?: { ignoreUnexposed?: boolean },
+  ): Promise<void> {
+    const ignoreUnexposed = options?.ignoreUnexposed ?? false;
     const autoAcceptMode = this.options.options.acpOptions?.autoAcceptMode;
     if (
       change.target === "mode" &&
@@ -1476,6 +1491,7 @@ class AcpRuntime {
       const nativeMode = enableAutoAccept ? autoAcceptMode.nativeMode : change.value;
       this.autoAccept = false;
       if (nativeMode !== this.nativeModeId()) {
+        if (ignoreUnexposed && !this.hasNativeModeConfig()) return;
         await this.applyNativeConfigChange({ target: "mode", value: nativeMode });
       }
       if (nativeMode !== this.nativeModeId()) {
@@ -1487,19 +1503,23 @@ class AcpRuntime {
     const context: AcpConfigureContext = {
       ...this.configContext(),
       catalog: () => toProviderCatalog(this.modes, this.configOptions),
-      apply: (nativeChange) => this.applyNativeConfigChange(nativeChange),
+      apply: (nativeChange) => this.applyNativeConfigChange(nativeChange, options),
     };
     for (const transformer of this.transformers) {
       if ((await transformer.configure?.(change, context)) === "handled") {
         return;
       }
     }
-    await this.applyNativeConfigChange(change);
+    await this.applyNativeConfigChange(change, options);
   }
 
-  private async applyNativeConfigChange(change: AcpConfigChange): Promise<void> {
+  private async applyNativeConfigChange(
+    change: AcpConfigChange,
+    options?: { ignoreUnexposed?: boolean },
+  ): Promise<void> {
     if (change.target === "mode" && this.modes && !modeOption(this.configOptions)) {
       if (!change.value) {
+        if (options?.ignoreUnexposed) return;
         throw new Error("ACP session does not expose mode configuration");
       }
       await this.call(
@@ -1513,6 +1533,7 @@ class AcpRuntime {
     }
     const configId = this.configIdFor(change);
     if (!configId) {
+      if (options?.ignoreUnexposed) return;
       throw new Error(`ACP session does not expose ${change.target} configuration`);
     }
     if (change.value === null) {
