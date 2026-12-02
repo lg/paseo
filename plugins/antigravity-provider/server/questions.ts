@@ -41,6 +41,7 @@ interface QuestionRecord {
 
 interface SessionState {
   ready: boolean;
+  candidate: QuestionRecord | null;
   pending: QuestionRecord | null;
   pendingFallbackText: string | null;
   recordsByCallId: Map<string, QuestionRecord>;
@@ -53,6 +54,7 @@ interface SessionState {
 function createSessionState(): SessionState {
   return {
     ready: false,
+    candidate: null,
     pending: null,
     pendingFallbackText: null,
     recordsByCallId: new Map(),
@@ -197,6 +199,29 @@ function emitResolvedToolItem(
   });
 }
 
+function promoteCandidateQuestion(
+  sessionId: string,
+  state: SessionState,
+  emit: (event: ProviderEvent) => void,
+): void {
+  const record = state.candidate;
+  if (!record) return;
+  state.candidate = null;
+  if (state.pending && state.pending.callId !== record.callId) {
+    emit({
+      type: "session.permission_resolved",
+      sessionId,
+      permissionId: state.pending.permissionId,
+    });
+  }
+  state.pending = record;
+  emit({
+    type: "session.permission",
+    sessionId,
+    request: toPermissionRequest(record.callId, record.questions),
+  });
+}
+
 function handleAskQuestionToolCall(
   event: TimelineEvent,
   item: ToolCallItem,
@@ -213,21 +238,16 @@ function handleAskQuestionToolCall(
 
   if (item.status === "running" && !state.seenCallIds.has(record.callId)) {
     state.seenCallIds.add(record.callId);
-    if (state.pending && state.pending.callId !== record.callId) {
-      emit({
-        type: "session.permission_resolved",
-        sessionId: event.sessionId,
-        permissionId: state.pending.permissionId,
-      });
-    }
-    state.pending = record;
+    // Defer emitting a synthetic question permission until the turn or replay finishes, so a
+    // native ACP elicitation/create request from newer agy can claim the question first.
+    state.candidate = record;
     state.pendingFallbackText = record.fallbackText;
-    emit({
-      type: "session.permission",
-      sessionId: event.sessionId,
-      request: toPermissionRequest(record.callId, record.questions),
-    });
     return;
+  }
+
+  if (!state.ready && item.status !== "running" && state.candidate?.callId === record.callId) {
+    state.candidate = null;
+    state.pendingFallbackText = null;
   }
 
   if (!state.ready && state.pending?.callId === record.callId && item.status !== "running") {
@@ -418,8 +438,24 @@ export function wrapAntigravityConnection(inner: ProviderConnection): ProviderCo
 
     const state = sessionState(event.sessionId);
 
+    if (event.type === "session.permission") {
+      if (event.request.kind === "question") {
+        state.candidate = null;
+        state.pendingFallbackText = null;
+      }
+      emit(event);
+      return;
+    }
     if (event.type === "session.ready") {
       state.ready = true;
+      promoteCandidateQuestion(event.sessionId, state, emit);
+      emit(event);
+      return;
+    }
+    if (event.type === "session.turn") {
+      if (event.state === "completed") {
+        promoteCandidateQuestion(event.sessionId, state, emit);
+      }
       emit(event);
       return;
     }
