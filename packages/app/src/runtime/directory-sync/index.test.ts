@@ -2417,3 +2417,95 @@ it("coalesces duplicate upserts and removals within a single workspace_update ba
     directory.dispose();
   }
 });
+
+it("flushes pending workspace_update deltas before applying a subsequent agent_update", async () => {
+  const serverId = "workspace-update-before-agent-update";
+  serverIds.add(serverId);
+  const client = new FakeDirectoryClient();
+  const directory = new DirectorySync(serverId, {
+    onAgentStoppedRunning: () => {},
+    markAgentLoading: () => {},
+    markAgentReady: () => {},
+    markAgentError: () => {},
+  });
+  const store = useSessionStore.getState();
+  store.initializeSession(serverId, client as unknown as DaemonClient, 1);
+  store.updateSessionServerInfo(serverId, {
+    serverId,
+    hostname: null,
+    version: "test",
+    features: { workspaceMultiplicity: true, directorySync: true },
+  });
+  directory.connectionChanged({
+    client: client as unknown as DaemonClient,
+    status: "online",
+    source: { clientGeneration: 1, connectionEpoch: 1 },
+  });
+  directory.setDemand({}, true);
+  await directory.refreshDemand();
+
+  const observed: Array<{ archivingAt: string | null; hasAgent: boolean }> = [];
+  const unsubscribeStore = useSessionStore.subscribe((state) => {
+    const session = state.sessions[serverId];
+    if (!session) return;
+    observed.push({
+      archivingAt: session.workspaces.get("ws-archiving")?.archivingAt ?? null,
+      hasAgent: session.agents.has("agent-archiving"),
+    });
+  });
+
+  try {
+    client.emit({
+      type: "workspace_update",
+      payload: {
+        kind: "upsert",
+        workspace: createWorkspaceEntry("ws-archiving"),
+        generation: "gen-order",
+        seq: 1,
+      },
+    });
+    client.emit({
+      type: "agent_update",
+      payload: {
+        kind: "upsert",
+        agent: {
+          ...projectAgentSnapshot(createAgent(serverId, "agent-archiving")),
+          workspaceId: "ws-archiving",
+        },
+        generation: "gen-order",
+        seq: 1,
+      },
+    });
+    observed.length = 0;
+
+    // Archiving emits workspace_update (archivingAt set) followed immediately by agent removal.
+    const archivingAt = "2026-12-02T20:00:00.000Z";
+    client.emit({
+      type: "workspace_update",
+      payload: {
+        kind: "upsert",
+        workspace: { ...createWorkspaceEntry("ws-archiving"), archivingAt },
+        generation: "gen-order",
+        seq: 2,
+      },
+    });
+    client.emit({
+      type: "agent_update",
+      payload: {
+        kind: "remove",
+        agentId: "agent-archiving",
+        generation: "gen-order",
+        seq: 2,
+      },
+    });
+
+    // No store state may observe the agent removed while archivingAt is still null.
+    expect(observed.length).toBeGreaterThanOrEqual(2);
+    expect(observed.every((entry) => entry.archivingAt === archivingAt)).toBe(true);
+    expect(observed[0]).toEqual({ archivingAt, hasAgent: true });
+    expect(observed.at(-1)).toEqual({ archivingAt, hasAgent: false });
+  } finally {
+    unsubscribeStore();
+    directory.dispose();
+  }
+});

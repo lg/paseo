@@ -112,9 +112,11 @@ async function selectAppThemeInApp(
   await expect(page.getByTestId("settings-sidebar")).toBeVisible();
   await openSettingsSection(page, "appearance");
 
-  const themeRadio = page.getByRole("radio", { name: label, exact: true });
-  await themeRadio.click();
-  await expect(themeRadio).toBeChecked();
+  const modeButton = page
+    .getByTestId("theme-mode-options")
+    .getByRole("button", { name: label, exact: true });
+  await modeButton.click();
+  await expect(modeButton).toHaveAttribute("aria-selected", "true");
   await clickSettingsBackToWorkspace(page);
 }
 

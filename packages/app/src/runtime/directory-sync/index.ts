@@ -329,6 +329,10 @@ export class DirectorySync {
   private receiveAgentDelta(source: DirectorySourceToken, delta: AgentDirectoryDelta): void {
     this.revision += 1;
     if (this.agentTransactions.record(source, delta)) return;
+    // Flush queued workspace updates first so causal server order holds across streams (for
+    // example, `workspace_update` setting `archivingAt` commits before the workspace's agents
+    // are removed).
+    this.flushPendingWorkspaceDeltas();
     this.agents.applyDelta(delta);
     if (this.extendsRefreshedBaseline(source)) this.noteLiveCursor("agents", delta);
     this.persistCheckpoint();
