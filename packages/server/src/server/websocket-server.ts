@@ -156,6 +156,7 @@ import { DirectorySyncService } from "./directory-sync/index.js";
 import { WorkspaceFinishedNotifications } from "./workspace-finished-notifications.js";
 import { OWNER_PERMISSIONS, type DaemonPermission } from "./authorization/index.js";
 import { STAGE_BUILD } from "./stage-build.js";
+import { getCachedHasStageCheckout } from "./stage/stage-freshness.js";
 import type { WorkspaceLabelService } from "./workspace-labels/index.js";
 import {
   APPLICATION_SOCKET_LEASE_CHECK_INTERVAL_MS,
@@ -2318,6 +2319,7 @@ export class VoiceAssistantWebSocketServer {
         ...(this.advertiseDaemonStatusRpc ? { daemonStatusRpc: true } : {}),
         // COMPAT(daemonConfigReload): added in v0.4.0, remove gate after 2027-02-14.
         daemonConfigReload: true,
+        ...(getCachedHasStageCheckout() ? { stageFreshness: true } : {}),
         // COMPAT(tailscale): added in v0.16.0, remove after 2027-05-25 once daemon floor >= v0.16.0.
         ...(this.advertiseDaemonStatusRpc && this.daemonRuntimeConfig?.setTailscaleEnabled
           ? { tailscale: true }

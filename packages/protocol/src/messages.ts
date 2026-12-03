@@ -1676,6 +1676,62 @@ export const DaemonConfigReloadRequestSchema = z.object({
   requestId: z.string(),
 });
 
+export const StageTargetKindSchema = z.enum([
+  "desktop_ui",
+  "web_ui",
+  "mobile_ui",
+  "local_daemon",
+  "remote_daemon",
+]);
+
+export const StageTargetActionSchema = z.enum([
+  "up_to_date",
+  "reload",
+  "update_and_reload",
+  "unknown",
+]);
+
+export const StageFreshnessCommitSchema = z.object({
+  sha: z.string(),
+  shortSha: z.string(),
+  subject: z.string(),
+});
+
+export const StageFreshnessTargetInputSchema = z.object({
+  id: z.string(),
+  kind: StageTargetKindSchema,
+  label: z.string(),
+  hostname: z.string().nullable().optional(),
+  commit: z.string().nullable().optional(),
+  stagedAt: z.string().nullable().optional(),
+});
+
+export const StageFreshnessTargetStatusSchema = z.object({
+  id: z.string(),
+  kind: StageTargetKindSchema,
+  label: z.string(),
+  stageTarget: z.string().nullable(),
+  action: StageTargetActionSchema,
+  behindCount: z.number().int().nonnegative(),
+  commits: z.array(StageFreshnessCommitSchema),
+  installedCommit: z.string().nullable().optional(),
+  requiresDesktopRelaunch: z.boolean().optional(),
+});
+
+export const DaemonStageGetFreshnessRequestSchema = z.object({
+  type: z.literal("daemon.stage.get_freshness.request"),
+  requestId: z.string(),
+  fetch: z.boolean().optional(),
+  targets: z.array(StageFreshnessTargetInputSchema),
+});
+
+export const DaemonStageUpdateRequestSchema = z.object({
+  type: z.literal("daemon.stage.update.request"),
+  requestId: z.string(),
+  targets: z.array(z.string().min(1)).min(1),
+  ref: z.string().optional(),
+});
+
 export const HubManagementDaemonConnectRequestSchema = z.object({
   type: z.literal("hub.management.daemon.connect.request"),
   requestId: z.string(),
@@ -3783,6 +3839,8 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   DaemonTailscaleSetRequestSchema,
   DaemonGetPairingOfferRequestSchema,
   DaemonConfigReloadRequestSchema,
+  DaemonStageGetFreshnessRequestSchema,
+  DaemonStageUpdateRequestSchema,
   HubManagementDaemonConnectRequestSchema,
   HubManagementDaemonGetStatusRequestSchema,
   HubManagementDaemonDisconnectRequestSchema,
@@ -4127,6 +4185,8 @@ const ServerCapabilitiesFromUnknownSchema = z
 export const StageBuildSchema = z.object({
   label: z.string().nullable(),
   stagedAt: z.string().nullable(),
+  // COMPAT(stageBuildCommit): added after v0.18.2, optional while older daemons connect.
+  commit: z.string().nullable().optional(),
 });
 
 export type StageBuild = z.infer<typeof StageBuildSchema>;
@@ -4224,6 +4284,8 @@ export const ServerInfoStatusPayloadSchema = z
         tailscale: z.boolean().optional(),
         // COMPAT(daemonConfigReload): added in v0.4.0, remove gate after 2027-02-14.
         daemonConfigReload: z.boolean().optional(),
+        // Advertised by a host holding the lg fork checkout so clients can inspect and stage updates.
+        stageFreshness: z.boolean().optional(),
         // COMPAT(speechSettings): added in v0.12.0, remove gate after 2027-04-18.
         speechSettings: z.boolean().optional(),
         // COMPAT(relayConfig): added in v0.2.6, remove gate after 2027-01-31.
@@ -5888,6 +5950,29 @@ export const DaemonGetStatusResponseSchema = z.object({
       terminalsUnavailable: z.string().optional(),
     })
     .passthrough(),
+});
+
+export const DaemonStageGetFreshnessResponseSchema = z.object({
+  type: z.literal("daemon.stage.get_freshness.response"),
+  payload: z.object({
+    requestId: z.string(),
+    available: z.boolean(),
+    headCommit: z.string().nullable(),
+    headRef: z.string(),
+    checkedAt: z.string(),
+    error: z.string().nullable(),
+    targets: z.array(StageFreshnessTargetStatusSchema),
+  }),
+});
+
+export const DaemonStageUpdateResponseSchema = z.object({
+  type: z.literal("daemon.stage.update.response"),
+  payload: z.object({
+    requestId: z.string(),
+    ok: z.boolean(),
+    error: z.string().nullable(),
+    stagedTargets: z.array(z.string()),
+  }),
 });
 
 export const HubRelationshipStatusSchema = z.object({
@@ -8009,6 +8094,8 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   DaemonTailscaleSetResponseSchema,
   DaemonGetPairingOfferResponseSchema,
   DaemonConfigReloadResponseSchema,
+  DaemonStageGetFreshnessResponseSchema,
+  DaemonStageUpdateResponseSchema,
   HubManagementDaemonConnectResponseSchema,
   HubManagementDaemonGetStatusResponseSchema,
   HubManagementDaemonDisconnectResponseSchema,
@@ -8285,6 +8372,15 @@ export type ListAvailableProvidersResponse = z.infer<typeof ListAvailableProvide
 export type DaemonGetStatusResponse = z.infer<typeof DaemonGetStatusResponseSchema>;
 export type DaemonGetPairingOfferResponse = z.infer<typeof DaemonGetPairingOfferResponseSchema>;
 export type DaemonConfigReloadResponse = z.infer<typeof DaemonConfigReloadResponseSchema>;
+export type StageTargetKind = z.infer<typeof StageTargetKindSchema>;
+export type StageTargetAction = z.infer<typeof StageTargetActionSchema>;
+export type StageFreshnessCommit = z.infer<typeof StageFreshnessCommitSchema>;
+export type StageFreshnessTargetInput = z.infer<typeof StageFreshnessTargetInputSchema>;
+export type StageFreshnessTargetStatus = z.infer<typeof StageFreshnessTargetStatusSchema>;
+export type DaemonStageGetFreshnessRequest = z.infer<typeof DaemonStageGetFreshnessRequestSchema>;
+export type DaemonStageGetFreshnessResponse = z.infer<typeof DaemonStageGetFreshnessResponseSchema>;
+export type DaemonStageUpdateRequest = z.infer<typeof DaemonStageUpdateRequestSchema>;
+export type DaemonStageUpdateResponse = z.infer<typeof DaemonStageUpdateResponseSchema>;
 export type DiagnosticsResponse = z.infer<typeof DiagnosticsResponseSchema>;
 export type GetProvidersSnapshotResponseMessage = z.infer<
   typeof GetProvidersSnapshotResponseMessageSchema

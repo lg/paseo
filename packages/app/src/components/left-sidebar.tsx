@@ -98,6 +98,7 @@ import { usePanelStore } from "@/stores/panel-store";
 import { useHasOwnedWindowChromeObstruction, WindowChromeSafeArea } from "@/utils/desktop-window";
 import { headerIconSlotStyle } from "@/components/headers/header-toggle-button";
 import { StagePill } from "@/stage/stage-pill";
+import { OutOfDatePill } from "@/stage/out-of-date-pill";
 import { useCloseAgentListGesture } from "@/mobile-panels/gestures";
 import { useLeftPanelWidth } from "@/mobile-panels/provider";
 import { MobilePanelOverlay } from "@/mobile-panels/presentation";
@@ -581,7 +582,15 @@ function MobileSidebar({
     closeSidebar();
   }, [closeSidebar]);
 
-  const firstRowLeading = useMemo(() => <StagePill style={styles.mobileStagePill} />, []);
+  const firstRowLeading = useMemo(
+    () => (
+      <View style={styles.mobileStagePills}>
+        <StagePill />
+        <OutOfDatePill />
+      </View>
+    ),
+    [],
+  );
 
   const firstRowTrailing = useMemo(
     () => (
@@ -890,7 +899,10 @@ function DesktopSidebar({
               <TitlebarDragRegion />
               {/* The window draws the sidebar toggle over this row beside the traffic lights. */}
               {hasTrafficLights ? <View style={headerIconSlotStyle.slot} /> : null}
-              <StagePill style={styles.desktopStagePill} />
+              <View style={styles.desktopStagePills}>
+                <StagePill />
+                <OutOfDatePill />
+              </View>
               {DEV_BUILD_LABEL ? (
                 <View
                   pointerEvents="none"
@@ -1059,11 +1071,21 @@ const styles = StyleSheet.create((theme) => ({
     borderBottomWidth: theme.borderWidth[1],
     borderBottomColor: "transparent",
   },
-  // Pushes Search and the new workspace menu to the right, so the pill sits after the traffic lights.
-  desktopStagePill: {
+  // Pushes Search and the new workspace menu to the right, so the pills sit after the traffic lights.
+  desktopStagePills: {
+    minWidth: 0,
+    flexShrink: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1.5],
     marginRight: "auto",
   },
-  mobileStagePill: {
+  mobileStagePills: {
+    minWidth: 0,
+    flexShrink: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1.5],
     marginLeft: theme.spacing[3],
     marginRight: theme.spacing[2],
   },

@@ -3522,6 +3522,10 @@ export class Session {
         return this.daemonSession.handleGetPairingOfferRequest(msg);
       case "daemon.config.reload.request":
         return this.daemonSession.handleConfigReloadRequest(msg);
+      case "daemon.stage.get_freshness.request":
+        return this.daemonSession.handleStageGetFreshnessRequest(msg);
+      case "daemon.stage.update.request":
+        return this.daemonSession.handleStageUpdateRequest(msg);
       case "hub.management.daemon.connect.request":
       case "hub.management.daemon.get_status.request":
       case "hub.management.daemon.disconnect.request":

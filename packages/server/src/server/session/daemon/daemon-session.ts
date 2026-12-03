@@ -15,6 +15,7 @@ import type { ManagedAgent } from "../../agent/agent-manager.js";
 import type { PersistedProjectRecord, PersistedWorkspaceRecord } from "../../workspace-registry.js";
 import type { HubRelationshipManagement } from "../../hub/relationship-controller.js";
 import type { DaemonConfigReloadResult } from "../../daemon-config-store.js";
+import { getStageFreshness, runStageUpdate } from "../../stage/stage-freshness.js";
 
 export interface DaemonRuntimeConfig {
   listen: string | null;
@@ -359,5 +360,60 @@ export class DaemonSession {
     msg: Extract<SessionInboundMessage, { type: "daemon.update.request" }>,
   ): Promise<void> {
     await this.selfUpdate.dispatch(msg);
+  }
+
+  async handleStageGetFreshnessRequest(
+    msg: Extract<SessionInboundMessage, { type: "daemon.stage.get_freshness.request" }>,
+  ): Promise<void> {
+    try {
+      const result = await getStageFreshness({
+        targets: msg.targets,
+        ...(msg.fetch !== undefined ? { fetch: msg.fetch } : {}),
+      });
+      this.host.emit({
+        type: "daemon.stage.get_freshness.response",
+        payload: { requestId: msg.requestId, ...result },
+      });
+    } catch (error) {
+      this.logger.error({ err: error }, "Failed to inspect stage freshness");
+      this.host.emit({
+        type: "daemon.stage.get_freshness.response",
+        payload: {
+          requestId: msg.requestId,
+          available: false,
+          headCommit: null,
+          headRef: "origin/lg",
+          checkedAt: new Date().toISOString(),
+          error: error instanceof Error ? error.message : String(error),
+          targets: [],
+        },
+      });
+    }
+  }
+
+  async handleStageUpdateRequest(
+    msg: Extract<SessionInboundMessage, { type: "daemon.stage.update.request" }>,
+  ): Promise<void> {
+    try {
+      const result = await runStageUpdate({
+        targets: msg.targets,
+        ...(msg.ref !== undefined ? { ref: msg.ref } : {}),
+      });
+      this.host.emit({
+        type: "daemon.stage.update.response",
+        payload: { requestId: msg.requestId, ...result },
+      });
+    } catch (error) {
+      this.logger.error({ err: error }, "Failed to run stage update");
+      this.host.emit({
+        type: "daemon.stage.update.response",
+        payload: {
+          requestId: msg.requestId,
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+          stagedTargets: [],
+        },
+      });
+    }
   }
 }

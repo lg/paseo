@@ -124,6 +124,9 @@ import type {
   DaemonTailscaleSetResponse,
   DaemonGetPairingOfferResponse,
   DaemonConfigReloadResponse,
+  DaemonStageGetFreshnessResponse,
+  DaemonStageUpdateResponse,
+  StageFreshnessTargetInput,
   DiagnosticsResponse,
   AgentRewindResponseMessage,
   ListTerminalsResponse,
@@ -6357,6 +6360,46 @@ export class DaemonClientCore {
     return this.sendNamespacedCorrelatedSessionRequest({
       requestId,
       message: { type: "daemon.config.reload.request" },
+    });
+  }
+
+  async getStageFreshness(
+    input: { targets: StageFreshnessTargetInput[]; fetch?: boolean },
+    options?: { requestId?: string; timeout?: number },
+  ): Promise<DaemonStageGetFreshnessResponse["payload"]> {
+    if (!this.lastServerInfoMessage) throw new DaemonConnectionError("Transport not connected");
+    if (this.lastServerInfoMessage.features?.stageFreshness !== true) {
+      throw new Error("Host does not support stage freshness checks.");
+    }
+    return this.sendCorrelatedSessionRequest({
+      requestId: options?.requestId,
+      message: {
+        type: "daemon.stage.get_freshness.request",
+        targets: input.targets,
+        ...(input.fetch !== undefined ? { fetch: input.fetch } : {}),
+      },
+      responseType: "daemon.stage.get_freshness.response",
+      timeout: options?.timeout ?? 30_000,
+    });
+  }
+
+  async runStageUpdate(
+    input: { targets: string[]; ref?: string },
+    options?: { requestId?: string; timeout?: number },
+  ): Promise<DaemonStageUpdateResponse["payload"]> {
+    if (!this.lastServerInfoMessage) throw new DaemonConnectionError("Transport not connected");
+    if (this.lastServerInfoMessage.features?.stageFreshness !== true) {
+      throw new Error("Host does not support stage updates.");
+    }
+    return this.sendCorrelatedSessionRequest({
+      requestId: options?.requestId,
+      message: {
+        type: "daemon.stage.update.request",
+        targets: input.targets,
+        ...(input.ref !== undefined ? { ref: input.ref } : {}),
+      },
+      responseType: "daemon.stage.update.response",
+      timeout: options?.timeout ?? 600_000,
     });
   }
 
