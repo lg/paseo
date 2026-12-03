@@ -42,6 +42,9 @@ describe("summarizeShellCommand", () => {
     ["sleep 30; tail -5 /tmp/out.txt", "tail -5 /tmp/out.txt"],
     ["FOO=1 bun test", "FOO=1 bun test"],
     ["python3 - <<'EOF'\nimport json\nEOF", "python3 - <<'EOF'"],
+    ["ls -l /opt/homebrew/bin/ssh", "ls -l /opt/homebrew/bin/ssh"],
+    ['echo "run; ssh fakehost uptime"', 'echo "run; ssh fakehost uptime"'],
+    ["# /opt/homebrew/bin/ssh fakehost 'ls'\necho ok", "echo ok"],
   ])("cleans the local command %j", (command, expected) => {
     expect(summarizeShellCommand(command, cwd)).toEqual({ command: expected });
   });
@@ -184,6 +187,73 @@ describe("summarizeShellCommand", () => {
         { kind: "ssh", label: "192.168.1.1" },
       ],
       `scp -J kahiliholo-key /tmp/a.sql root@192.168.1.1:/tmp/a.sql`,
+    ],
+    [
+      `/opt/homebrew/bin/ssh -o BatchMode=yes -i ~/.ssh/lg-personal-keypair -o IdentitiesOnly=yes root@amd5950x '\necho hello\n'`,
+      [{ kind: "ssh", label: "amd5950x" }],
+      "echo hello",
+    ],
+    [
+      `/opt/homebrew/bin/ssh -o BatchMode=yes -i ~/.ssh/lg-personal-keypair -o IdentitiesOnly=yes lg@lg-mbp-m5 '\nbrew install 1password-cli\n'`,
+      [{ kind: "ssh", label: "lg-mbp-m5" }],
+      "brew install 1password-cli",
+    ],
+    [
+      `/opt/homebrew/bin/scp -q /tmp/q.sql lg-llm:/tmp/q.sql && /usr/bin/ssh lg-llm "/usr/bin/sudo /usr/local/bin/docker exec lg-llm-postgres /opt/homebrew/bin/bash -c 'psql -f /tmp/q.sql'"`,
+      [
+        { kind: "ssh", label: "lg-llm" },
+        { kind: "container", label: "lg-llm-postgres" },
+      ],
+      `/opt/homebrew/bin/scp -q /tmp/q.sql lg-llm:/tmp/q.sql && /usr/bin/ssh lg-llm "/usr/bin/sudo /usr/local/bin/docker exec lg-llm-postgres /opt/homebrew/bin/bash -c 'psql -f /tmp/q.sql'"`,
+    ],
+    [
+      `/opt/homebrew/bin/kubectl exec -n prod api-7f8b -- tail -n 50 /var/log/app.log`,
+      [
+        { kind: "k8s", label: "prod" },
+        { kind: "container", label: "api-7f8b" },
+      ],
+      "tail -n 50 /var/log/app.log",
+    ],
+    [
+      `echo "=== VERIFY LG-MBP-M5 SSHD HARDENING ==="\n/opt/homebrew/bin/ssh -o BatchMode=yes -i ~/.ssh/lg-personal-keypair -o IdentitiesOnly=yes lg@lg-mbp-m5 '\nsudo sshd -T\n'`,
+      [{ kind: "ssh", label: "lg-mbp-m5" }],
+      `echo "=== VERIFY LG-MBP-M5 SSHD HARDENING ==="`,
+    ],
+    [
+      `NEW_CA_B64=$(/opt/homebrew/bin/ssh -o BatchMode=yes -i ~/.ssh/lg-personal-keypair -o IdentitiesOnly=yes root@amd5950x 'base64 -w0 /etc/ssh/ca.pub')\necho "$NEW_CA_B64"`,
+      [{ kind: "ssh", label: "amd5950x" }],
+      `NEW_CA_B64=$(/opt/homebrew/bin/ssh -o BatchMode=yes -i ~/.ssh/lg-personal-keypair -o IdentitiesOnly=yes root@amd5950x 'base64 -w0 /etc/ssh/ca.pub')`,
+    ],
+    [
+      `NEW_CA_B64="$(/opt/homebrew/bin/ssh -o BatchMode=yes root@amd5950x 'docker exec app cat /etc/ssh/ca.pub')"\necho "$NEW_CA_B64"`,
+      [
+        { kind: "ssh", label: "amd5950x" },
+        { kind: "container", label: "app" },
+      ],
+      `NEW_CA_B64="$(/opt/homebrew/bin/ssh -o BatchMode=yes root@amd5950x 'docker exec app cat /etc/ssh/ca.pub')"`,
+    ],
+    [
+      `echo "=== CHECK TB-FORWARD KEY IN TB VM ==="\n/opt/homebrew/bin/ssh -o BatchMode=yes root@amd5950x '\nssh tb-vm "cat ~/.ssh/authorized_keys"\n'`,
+      [
+        { kind: "jump", label: "amd5950x" },
+        { kind: "ssh", label: "tb-vm" },
+      ],
+      `echo "=== CHECK TB-FORWARD KEY IN TB VM ==="`,
+    ],
+    [
+      `echo "=== VERIFY ==="\nif /opt/homebrew/bin/ssh -o BatchMode=yes lg@lg-mbp-m5 'test -f /etc/ssh/sshd_config'; then echo ok; fi`,
+      [{ kind: "ssh", label: "lg-mbp-m5" }],
+      `echo "=== VERIFY ==="`,
+    ],
+    [
+      `SSH_AUTH_SOCK="" /opt/homebrew/bin/ssh -o BatchMode=yes lg@lg-mbp-m5 'uptime'`,
+      [{ kind: "ssh", label: "lg-mbp-m5" }],
+      `SSH_AUTH_SOCK="" /opt/homebrew/bin/ssh -o BatchMode=yes lg@lg-mbp-m5 'uptime'`,
+    ],
+    [
+      `echo "=== VERIFY ==="\n/opt/homebrew/bin/ssh "\${SSH_OPTS[@]}" lg@lg-mbp-m5 'uptime'`,
+      [{ kind: "ssh", label: "lg-mbp-m5" }],
+      `echo "=== VERIFY ==="`,
     ],
   ])("shows where %j runs", (command, hops, expected) => {
     expect(summarizeShellCommand(command, cwd)).toEqual({

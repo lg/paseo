@@ -71,7 +71,7 @@ const LEADING_NOISE = [
   /^#[^\n]*\n/,
   /^unset\s+(?:\$\([^)]*\)|[^;&|\n])+?\s*(?:;|&&|\n)/,
   /^env\s+(?:-u\s+\S+\s+)+/,
-  /^(?:export\s+)?[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s;&|]+)\s*(?:;|&&|\n)/,
+  /^(?:export\s+)?[A-Za-z_]\w*=(?:"(?:[^"`$]|\$(?!\())*"|'[^']*'|(?!(?:\$\(|`))[^\s;&|]+)\s*(?:;|&&|\n)/,
   /^set\s+[-+][a-z]+\s*(?:;|&&|\n)/,
   /^(?:source|\.)\s+\S+(?:\s+2>\/dev\/null)?\s*(?:;|&&|\n)/,
   /^sleep\s+\d+\s*(?:;|&&|\n)/,
@@ -84,13 +84,36 @@ const TRAILING_NOISE = [
   /\s*;\s*echo\s+["']?(?:exit[=: ]*)?\$\?["']?\s*$/,
 ];
 
+// Optional directory prefix on a binary, like `/opt/homebrew/bin/` or `/usr/bin/`.
+const BIN_PATH = String.raw`(?:~?\/(?:[\w.+@-]+\/)*)?`;
+const SUDO_PREFIX = `(?:${BIN_PATH}sudo\\s+(?:-n\\s+)?)?`;
+// Shell keywords, `timeout`, or inline `VAR=val` prefixes that can precede a command.
+const INLINE_PREFIX = `(?:(?:if|then|elif|else|do|while|until|!)\\s+|${BIN_PATH}g?timeout\\s+\\d+[smh]?\\s+|[A-Za-z_]\\w*=(?:"[^"]*"|'[^']*'|[^\\s;&|()]*)\\s+)*`;
 // A command word starts the text or follows an operator or a subshell.
-const COMMAND_START = String.raw`(?:^|[;&|(\n])\s*`;
+const COMMAND_START = `(?:^|[;&|(\\n\`])\\s*${INLINE_PREFIX}`;
 const NAME = /^[\w.:/@-]+$/;
 const HOST_NAME = /^[\w.:-]+$/;
-const LATER_SSH = new RegExp(`${COMMAND_START}(?=ssh\\s)`, "g");
+const SSH_PREFIX = new RegExp(`^${BIN_PATH}ssh\\s`);
+const MOSH_PREFIX = new RegExp(`^${BIN_PATH}mosh\\s`);
+const REMOTE_TRANSFER_PREFIX = new RegExp(`^${BIN_PATH}(scp|sftp|rsync)\\s`);
+const SHELL_C_PREFIX = new RegExp(`^${BIN_PATH}(?:ba|z|a|da)?sh\\s+-[a-z]*c\\s+`);
+const COMPOSE_EXEC_PREFIX = new RegExp(
+  `^${SUDO_PREFIX}${BIN_PATH}(?:(?:docker|podman)\\s+compose|docker-compose)\\s+`,
+);
+const DOCKER_LIKE_EXEC_PREFIX = new RegExp(
+  `^${SUDO_PREFIX}${BIN_PATH}(?:docker|podman|nerdctl)\\s+exec\\s+`,
+);
+const INCUS_EXEC_PREFIX = new RegExp(`^${SUDO_PREFIX}${BIN_PATH}(?:incus|lxc)\\s+exec\\s+`);
+const DISTROBOX_EXEC_PREFIX = new RegExp(`^${BIN_PATH}distrobox\\s+enter\\s+`);
+const KUBECTL_EXEC_PREFIX = new RegExp(`^${BIN_PATH}kubectl\\s+`);
+const VAGRANT_EXEC_PREFIX = new RegExp(`^${BIN_PATH}vagrant\\s+ssh\\s+`);
+const ORB_PREFIX = new RegExp(`^${BIN_PATH}(?:orb|orbctl\\s+run)\\s+`);
+const LIMA_PREFIX = new RegExp(`^${BIN_PATH}limactl\\s+shell\\s+`);
+const MULTIPASS_PREFIX = new RegExp(`^${BIN_PATH}multipass\\s+exec\\s+`);
+const WSL_PREFIX = new RegExp(`^${BIN_PATH}wsl(?:\\.exe)?\\s+`);
+const LATER_SSH = new RegExp(`${COMMAND_START}(?=${BIN_PATH}ssh\\s)`, "g");
 const LATER_CONTAINER_EXEC = new RegExp(
-  `${COMMAND_START}(?=(?:sudo\\s+(?:-n\\s+)?)?(?:(?:docker|podman|nerdctl)(?:\\s+compose|\\-compose)?\\s+exec|(?:incus|lxc)\\s+exec)\\s)`,
+  `${COMMAND_START}(?=${SUDO_PREFIX}${BIN_PATH}(?:(?:docker|podman|nerdctl)(?:\\s+compose|\\-compose)?\\s+exec|(?:incus|lxc)\\s+exec)\\s)`,
   "g",
 );
 
@@ -105,7 +128,7 @@ interface Word {
 function readWord(text: string, start: number): Word {
   let value = "";
   let index = start;
-  while (index < text.length && !/[\s;&|]/.test(text[index])) {
+  while (index < text.length && !/[\s;&|)`]/.test(text[index])) {
     const char = text[index];
     if (char === "'") {
       const close = text.indexOf("'", index + 1);
@@ -209,11 +232,16 @@ function extractProxyJumpOption(optionText: string): string[] {
 }
 
 function parseSsh(command: string): ParsedSsh | null {
-  if (!/^ssh\s/.test(command)) return null;
-  let index = skipSpace(command, 3);
+  const prefix = SSH_PREFIX.exec(command);
+  if (!prefix) return null;
+  let index = skipSpace(command, prefix[0].length);
   const jumpHosts: string[] = [];
-  // A `$VAR` before the destination holds options, as in `ssh $KEY host`.
-  while (command[index] === "-" || command[index] === "$") {
+  // A `$VAR` or `"${ARR[@]}"` before the destination holds options, as in `ssh $KEY host`.
+  while (
+    command[index] === "-" ||
+    command[index] === "$" ||
+    (command[index] === '"' && command[index + 1] === "$")
+  ) {
     const flag = readWord(command, index);
     index = skipSpace(command, flag.end);
     if (flag.value === "--") break;
@@ -242,8 +270,9 @@ function parseSsh(command: string): ParsedSsh | null {
 }
 
 function parseMosh(command: string): { host: string; inner: string } | null {
-  if (!/^mosh\s/.test(command)) return null;
-  let index = skipSpace(command, 4);
+  const prefix = MOSH_PREFIX.exec(command);
+  if (!prefix) return null;
+  let index = skipSpace(command, prefix[0].length);
   while (command[index] === "-") {
     const flag = readWord(command, index);
     index = skipSpace(command, flag.end);
@@ -295,10 +324,10 @@ function consumeTransferFlag(
 }
 
 function parseRemoteTransfer(command: string): ShellTargetHop[] | null {
-  const match = /^(scp|sftp|rsync)\s/.exec(command);
+  const match = REMOTE_TRANSFER_PREFIX.exec(command);
   if (!match) return null;
   const tool = match[1];
-  let index = skipSpace(command, tool.length);
+  let index = skipSpace(command, match[0].length);
   const jumpHosts: string[] = [];
   const hosts: string[] = [];
 
@@ -336,7 +365,7 @@ function parseRemoteTransfer(command: string): ShellTargetHop[] | null {
 function unwrapShellCommand(raw: string): string {
   let inner = raw.trim();
   if (inner.startsWith("--")) inner = inner.slice(2).trim();
-  const shell = /^(?:(?:\/usr\/bin\/|\/bin\/)?(?:ba|z|a|da)?sh)\s+-[a-z]*c\s+/.exec(inner);
+  const shell = SHELL_C_PREFIX.exec(inner);
   if (shell) inner = readInnerCommand(inner.slice(shell[0].length));
   return inner;
 }
@@ -359,9 +388,7 @@ function skipFlagsWithValues(
 }
 
 function parseComposeExec(command: string): { container: string; inner: string } | null {
-  const prefix = /^(?:sudo\s+(?:-n\s+)?)?(?:(?:docker|podman)\s+compose|docker-compose)\s+/.exec(
-    command,
-  );
+  const prefix = COMPOSE_EXEC_PREFIX.exec(command);
   if (!prefix) return null;
   let index = skipFlagsWithValues(
     command,
@@ -381,7 +408,7 @@ function parseComposeExec(command: string): { container: string; inner: string }
 }
 
 function parseDockerLikeExec(command: string): { container: string; inner: string } | null {
-  const prefix = /^(?:sudo\s+(?:-n\s+)?)?(?:docker|podman|nerdctl)\s+exec\s+/.exec(command);
+  const prefix = DOCKER_LIKE_EXEC_PREFIX.exec(command);
   if (!prefix) return null;
   const index = skipFlagsWithValues(command, prefix[0].length, DOCKER_EXEC_FLAGS_WITH_VALUE);
   const container = readWord(command, index);
@@ -390,7 +417,7 @@ function parseDockerLikeExec(command: string): { container: string; inner: strin
 }
 
 function parseIncusExec(command: string): { container: string; inner: string } | null {
-  const prefix = /^(?:sudo\s+(?:-n\s+)?)?(?:incus|lxc)\s+exec\s+/.exec(command);
+  const prefix = INCUS_EXEC_PREFIX.exec(command);
   if (!prefix) return null;
   const index = skipFlagsWithValues(command, prefix[0].length, INCUS_EXEC_FLAGS_WITH_VALUE);
   const instance = readWord(command, index);
@@ -399,7 +426,7 @@ function parseIncusExec(command: string): { container: string; inner: string } |
 }
 
 function parseDistroboxExec(command: string): { container: string; inner: string } | null {
-  const prefix = /^distrobox\s+enter\s+/.exec(command);
+  const prefix = DISTROBOX_EXEC_PREFIX.exec(command);
   if (!prefix) return null;
   let index = prefix[0].length;
   let name = "";
@@ -432,7 +459,7 @@ function parseContainerExec(command: string): { container: string; inner: string
 }
 
 function parseKubectlExec(command: string): { hops: ShellTargetHop[]; inner: string } | null {
-  const prefix = /^kubectl\s+/.exec(command);
+  const prefix = KUBECTL_EXEC_PREFIX.exec(command);
   if (!prefix) return null;
   let index = prefix[0].length;
   let context: string | undefined;
@@ -539,7 +566,7 @@ const WSL_TARGET_FLAGS = new Set(["-d", "--distribution"]);
 const WSL_SKIP_FLAGS = new Set(["-u", "--user", "--cd"]);
 
 function parseVagrantExec(command: string): { vm: string; inner: string } | null {
-  const prefix = /^vagrant\s+ssh\s+/.exec(command);
+  const prefix = VAGRANT_EXEC_PREFIX.exec(command);
   if (!prefix) return null;
   let index = prefix[0].length;
   let vm = "vagrant";
@@ -557,34 +584,97 @@ function parseVagrantExec(command: string): { vm: string; inner: string } | null
 }
 
 function parseVmExec(command: string): { vm: string; inner: string } | null {
-  const orbPrefix = /^(?:orb|orbctl\s+run)\s+/.exec(command);
+  const orbPrefix = ORB_PREFIX.exec(command);
   if (orbPrefix) {
     return parseFlagTargetVm(command, orbPrefix[0].length, ORB_TARGET_FLAGS, ORB_SKIP_FLAGS);
   }
-  const limaPrefix = /^limactl\s+shell\s+/.exec(command);
+  const limaPrefix = LIMA_PREFIX.exec(command);
   if (limaPrefix) {
     const index = skipFlagsWithValues(command, limaPrefix[0].length, LIMA_SKIP_FLAGS);
     const vm = readWord(command, index);
     const inner = unwrapShellCommand(command.slice(vm.end));
     return NAME.test(vm.value) && inner ? { vm: vm.value, inner } : null;
   }
-  const multipassPrefix = /^multipass\s+exec\s+/.exec(command);
+  const multipassPrefix = MULTIPASS_PREFIX.exec(command);
   if (multipassPrefix) {
     const index = skipFlagsWithValues(command, multipassPrefix[0].length, MULTIPASS_SKIP_FLAGS);
     const vm = readWord(command, index);
     const inner = unwrapShellCommand(command.slice(vm.end));
     return NAME.test(vm.value) && inner ? { vm: vm.value, inner } : null;
   }
-  const wslPrefix = /^wsl(?:\.exe)?\s+/.exec(command);
+  const wslPrefix = WSL_PREFIX.exec(command);
   if (wslPrefix) {
     return parseFlagTargetVm(command, wslPrefix[0].length, WSL_TARGET_FLAGS, WSL_SKIP_FLAGS);
   }
   return parseVagrantExec(command);
 }
 
+// Masks literal characters inside quotes and `#` comments with spaces so regex searches
+// only match commands at the current shell level, while keeping `$(...)` inside double quotes.
+function maskQuotedForSearch(text: string): string {
+  const out = text.split("");
+  const maskDoubleQuoted = (start: number): number => {
+    let i = start + 1;
+    while (i < text.length && text[i] !== '"') {
+      if (text[i] === "\\" && i + 1 < text.length) {
+        out[i] = " ";
+        out[i + 1] = " ";
+        i += 2;
+      } else if (text[i] === "$" && text[i + 1] === "(") {
+        i = scanCommand(i + 2, ")");
+      } else if (text[i] === "`") {
+        i = scanCommand(i + 1, "`");
+      } else {
+        out[i] = " ";
+        i++;
+      }
+    }
+    return i < text.length ? i + 1 : i;
+  };
+
+  const scanCommand = (start: number, stopChar?: string): number => {
+    let i = start;
+    let atWordStart = true;
+    while (i < text.length) {
+      const ch = text[i];
+      if (stopChar && ch === stopChar) return i + 1;
+      if (ch === "'") {
+        const close = text.indexOf("'", i + 1);
+        const end = close === -1 ? text.length : close;
+        for (let k = i + 1; k < end; k++) out[k] = " ";
+        i = close === -1 ? text.length : close + 1;
+        atWordStart = false;
+      } else if (ch === '"') {
+        i = maskDoubleQuoted(i);
+        atWordStart = false;
+      } else if (ch === "\\" && i + 1 < text.length) {
+        i += 2;
+        atWordStart = false;
+      } else if (ch === "#" && atWordStart) {
+        while (i < text.length && text[i] !== "\n") {
+          out[i] = " ";
+          i++;
+        }
+        atWordStart = true;
+      } else if (ch === "(") {
+        i = scanCommand(i + 1, ")");
+        atWordStart = true;
+      } else {
+        atWordStart = /[\s;&|(`]/.test(ch);
+        i++;
+      }
+    }
+    return i;
+  };
+
+  scanCommand(0);
+  return out.join("");
+}
+
 function findLater<T>(command: string, pattern: RegExp, parse: (text: string) => T | null): T[] {
   const found: T[] = [];
-  for (const match of command.matchAll(pattern)) {
+  const searchable = maskQuotedForSearch(command);
+  for (const match of searchable.matchAll(pattern)) {
     const parsed = parse(command.slice(match.index + match[0].length));
     if (parsed) found.push(parsed);
   }
@@ -609,6 +699,19 @@ function withoutHeredocBodies(command: string): string {
 
 function onlyValue(values: string[]): string | undefined {
   return new Set(values).size === 1 ? values[0] : undefined;
+}
+
+function pushConsistentSshHop(calls: readonly ParsedSsh[], hops: ShellTargetHop[]): string | null {
+  const host = onlyValue(calls.map((call) => call.host));
+  if (!host) return null;
+  const prev = hops.at(-1);
+  if (prev && prev.kind === "ssh") prev.kind = "jump";
+  const jumpKey = onlyValue(calls.map((call) => call.jumpHosts.join(",")));
+  if (jumpKey) {
+    for (const jump of jumpKey.split(",")) hops.push({ kind: "jump", label: jump });
+  }
+  hops.push({ kind: "ssh", label: host });
+  return withoutHeredocBodies(calls.map((call) => stripRemoteBoilerplate(call.inner)).join("\n"));
 }
 
 function unwrapRemoteHostHops(
@@ -642,21 +745,16 @@ function unwrapRemoteHostHops(
     return { current, dir: undefined, laterScope: withoutHeredocBodies(current) };
   }
 
-  const laterSsh = findLater(laterScope, LATER_SSH, parseSsh);
+  let laterSsh = findLater(laterScope, LATER_SSH, parseSsh);
   if (laterSsh.length > 0) {
-    const host = onlyValue(laterSsh.map((call) => call.host));
-    if (host) {
-      const jumpKey = onlyValue(laterSsh.map((call) => call.jumpHosts.join(",")));
-      if (jumpKey) {
-        for (const jump of jumpKey.split(",")) hops.push({ kind: "jump", label: jump });
-      }
-      hops.push({ kind: "ssh", label: host });
+    let nestedScope = "";
+    for (let depth = 0; laterSsh.length > 0 && depth < MAX_SSH_NESTING; depth++) {
+      const next = pushConsistentSshHop(laterSsh, hops);
+      if (next === null) break;
+      nestedScope = next;
+      laterSsh = findLater(nestedScope, LATER_SSH, parseSsh);
     }
-    return {
-      current,
-      dir: nextDir,
-      laterScope: host ? laterSsh.map((call) => call.inner).join("\n") : "",
-    };
+    return { current, dir: nextDir, laterScope: nestedScope };
   }
 
   const transferHops = parseRemoteTransfer(current);
