@@ -17,7 +17,7 @@ import { recognizeTextLinks } from './recognizeTextLinks';
 import { RenderNode } from './renderers';
 import type { ASTNode, RendererCallbacks, RenderCapabilities } from './types';
 import { indexTaskItems, markInlineImages } from './utils';
-import { loadKaTeX } from './katex';
+import { getKaTeXSync, loadKaTeX } from './katex';
 import type { KaTeXInstance } from './katex';
 import { ENRM_TEXT_CLASS, ENRM_SELECTION_BG_VAR } from './globalStyles';
 import { filterNativeOnlyProps } from './nativeProps';
@@ -51,7 +51,9 @@ export const EnrichedMarkdownText = ({
     ast: ASTNode;
     markdown: string;
   } | null>(null);
-  const [katex, setKatex] = useState<KaTeXInstance | null>(null);
+  const [katex, setKatex] = useState<KaTeXInstance | null>(() =>
+    (md4cFlags.latexMath ?? true) ? getKaTeXSync() : null
+  );
   const [parseError, setParseError] = useState<boolean>(false);
 
   const {

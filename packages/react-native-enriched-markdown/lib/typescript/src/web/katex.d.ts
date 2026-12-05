@@ -6,6 +6,7 @@ export interface KaTeXInstance {
         output?: 'html' | 'mathml' | 'htmlAndMathml';
     }): string;
 }
-/** Lazily loads KaTeX. Resolves to null if not installed. */
+export declare function getKaTeXSync(): KaTeXInstance | null;
+/** Returns the installed KaTeX instance. */
 export declare function loadKaTeX(): Promise<KaTeXInstance | null>;
 //# sourceMappingURL=katex.d.ts.map

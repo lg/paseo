@@ -7,7 +7,7 @@ import { parseMarkdown, parseMarkdownSync } from "./parseMarkdown.js";
 import { recognizeTextLinks } from "./recognizeTextLinks.js";
 import { RenderNode } from "./renderers/index.js";
 import { indexTaskItems, markInlineImages } from "./utils.js";
-import { loadKaTeX } from "./katex.js";
+import { getKaTeXSync, loadKaTeX } from "./katex.js";
 import { ENRM_TEXT_CLASS, ENRM_SELECTION_BG_VAR } from "./globalStyles.js";
 import { filterNativeOnlyProps } from "./nativeProps.js";
 import { jsx as _jsx } from "react/jsx-runtime";
@@ -33,7 +33,7 @@ export const EnrichedMarkdownText = ({
 }) => {
   const normalizedStyle = useMemo(() => normalizeMarkdownStyle(markdownStyle), [markdownStyle]);
   const [parsed, setParsed] = useState(null);
-  const [katex, setKatex] = useState(null);
+  const [katex, setKatex] = useState(() => (md4cFlags.latexMath ?? true) ? getKaTeXSync() : null);
   const [parseError, setParseError] = useState(false);
   const {
     underline = false,

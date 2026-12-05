@@ -220,6 +220,7 @@ export default defineConfig({
       "@legendapp/list/react-native",
       "react-i18next",
       "i18next",
+      "katex",
       "@marijn/find-cluster-break",
       "tiny-invariant",
       "react/jsx-dev-runtime",

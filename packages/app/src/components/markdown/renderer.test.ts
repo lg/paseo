@@ -1132,6 +1132,67 @@ it.each([false, true])(
   },
 );
 
+it("derives block and inline math styles from theme colors and block gap", () => {
+  const dark = createMarkdownStyles(darkTheme, { blockGap: 16 }).markdownStyle;
+  const muted = createMarkdownStyles(lightTheme, {
+    compact: true,
+    muted: true,
+    blockGap: 12,
+  }).markdownStyle;
+
+  expect(dark.math).toMatchObject({
+    color: darkTheme.colors.foreground,
+    backgroundColor: darkTheme.colors.surface1,
+    marginTop: 0,
+    marginBottom: 16,
+    textAlign: "center",
+  });
+  expect(dark.inlineMath).toEqual({ color: darkTheme.colors.foreground });
+  expect(muted.math).toMatchObject({
+    color: lightTheme.colors.foregroundMuted,
+    backgroundColor: lightTheme.colors.surface1,
+    marginTop: 0,
+    marginBottom: 12,
+  });
+  expect(muted.inlineMath).toEqual({ color: lightTheme.colors.foregroundMuted });
+});
+
+it("parses inline and display LaTeX math while leaving currency and shell variables plain", async () => {
+  const source = [
+    "Azimuth $\\phi_w$ and position $p$ ($\\alpha$).",
+    "",
+    "$$p(\\alpha, \\phi) = p_0 + k \\cdot \\frac{\\tan(\\alpha)}{\\cos(\\phi - \\phi_w)}$$",
+    "",
+    "Costs $10 to $20 ($5-$15) with $HOME/foo and $BAR/baz.",
+  ].join("\n");
+  const ast = await parseMarkdown(source, {
+    latexMath: true,
+    hardSoftBreaks: true,
+    admonitions: true,
+  });
+  const mathNodes: { type: string; content: string }[] = [];
+  const collectText = (node: ASTNode): string =>
+    (node.content ?? "") + (node.children?.map(collectText).join("") ?? "");
+  const walk = (node: ASTNode) => {
+    if (node.type === "LatexMathInline" || node.type === "LatexMathDisplay") {
+      mathNodes.push({ type: node.type, content: collectText(node) });
+      return;
+    }
+    node.children?.forEach(walk);
+  };
+  walk(ast);
+
+  expect(mathNodes).toEqual([
+    { type: "LatexMathInline", content: "\\phi_w" },
+    { type: "LatexMathInline", content: "p" },
+    { type: "LatexMathInline", content: "\\alpha" },
+    {
+      type: "LatexMathDisplay",
+      content: "p(\\alpha, \\phi) = p_0 + k \\cdot \\frac{\\tan(\\alpha)}{\\cos(\\phi - \\phi_w)}",
+    },
+  ]);
+});
+
 describe("external Markdown", () => {
   const external = (source: string) => prepareMarkdownSource(source, undefined, { external: true });
 

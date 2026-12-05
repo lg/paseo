@@ -94,6 +94,19 @@ function createTurndown(flavor: "markdown" | "plain"): TurndownService {
   } else {
     turndown.escape = (text) => text;
   }
+  // Rendered MathML carries both glyphs and a hidden <annotation> with the LaTeX source;
+  // copy the source wrapped in $...$ or $$...$$ rather than duplicating both.
+  turndown.addRule("latexMath", {
+    filter: (node) => isMathElement(node),
+    replacement: (_content, node) => {
+      const element = node as HTMLElement;
+      const latex = element.getAttribute("aria-label") ?? "";
+      const isDisplay = element.style.display === "block";
+      const text = isDisplay ? `$$${latex}$$` : `$${latex}$`;
+      const rendered = flavor === "markdown" ? turndown.escape(text) : text;
+      return isDisplay ? `\n\n${rendered}\n\n` : rendered;
+    },
+  });
   // An admonition copies as its `> [!TYPE]` source.
   turndown.addRule("admonition", {
     filter: (node) => node.hasAttribute(MARKDOWN_ADMONITION_TYPE_ATTRIBUTE),
@@ -129,6 +142,14 @@ function createTurndown(flavor: "markdown" | "plain"): TurndownService {
 
 function isWebUrl(href: string): boolean {
   return /^https?:\/\//i.test(href);
+}
+
+function isMathElement(node: Node): node is HTMLElement {
+  return (
+    node.nodeName === "SPAN" &&
+    (node as Element).getAttribute("role") === "math" &&
+    (node as Element).hasAttribute("aria-label")
+  );
 }
 
 const markdownTurndown = createTurndown("markdown");
@@ -439,6 +460,9 @@ function shouldPreserveSemanticElement(range: Range, element: Element): boolean 
   if (!range.intersectsNode(element)) {
     return false;
   }
+  if (isMathElement(element)) {
+    return hasSelectedAllContents(range, element);
+  }
   const tag = semanticTag(element);
   // An image has no part to select, so touching it selects all of it.
   if (tag === "p" || tag === "img" || isTableStructure(tag)) {
@@ -593,6 +617,10 @@ function hasMarkdownContent(fragment: DocumentFragment, includeIgnored: boolean)
       ignored.remove();
     }
   }
+  // KaTeX MathML hides the raw TeX source in <annotation>; ignore it when measuring visible selection.
+  for (const annotation of fragment.querySelectorAll("annotation")) {
+    annotation.remove();
+  }
   if (fragment.textContent) {
     return true;
   }
@@ -680,10 +708,29 @@ function selectedMessageParts(range: Range): SelectedMessagePart[] | null {
   });
 }
 
+function stripHiddenMathAnnotations(container: Element): void {
+  // Drop hidden KaTeX MathML <annotation> nodes from partial selections outside a [role="math"] wrapper.
+  for (const annotation of container.querySelectorAll("annotation")) {
+    if (!annotation.closest('span[role="math"][aria-label]')) {
+      annotation.remove();
+    }
+  }
+}
+
+function unwrapPresentationalElements(container: Element): void {
+  const presentational = Array.from(container.querySelectorAll("div, span"));
+  for (const element of presentational.toReversed()) {
+    if (!isMathElement(element)) {
+      element.replaceWith(...element.childNodes);
+    }
+  }
+}
+
 function restoreMarkdownElements(container: HTMLElement): void {
   for (const ignored of container.querySelectorAll(`[${MARKDOWN_COPY_IGNORE_ATTRIBUTE}]`)) {
     ignored.remove();
   }
+  stripHiddenMathAnnotations(container);
 
   const marked = Array.from(container.querySelectorAll(`[${MARKDOWN_COPY_TAG_ATTRIBUTE}]`));
   for (const element of marked.toReversed()) {
@@ -731,10 +778,7 @@ function restoreMarkdownElements(container: HTMLElement): void {
     element.replaceWith(...element.childNodes);
   }
 
-  const presentational = Array.from(container.querySelectorAll("div, span"));
-  for (const element of presentational.toReversed()) {
-    element.replaceWith(...element.childNodes);
-  }
+  unwrapPresentationalElements(container);
   // Turndown escapes line-start Markdown per text node, so text split by an unwrapped
   // element, such as `#` and ` for`, has to be one node to keep `# for` literal.
   container.normalize();

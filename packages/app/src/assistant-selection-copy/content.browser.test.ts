@@ -1004,7 +1004,7 @@ describe("quote copy", () => {
               children: h(EnrichedMarkdownText, {
                 markdown,
                 flavor: "github",
-                md4cFlags: { latexMath: false, admonitions: true },
+                md4cFlags: { latexMath: true, admonitions: true },
                 renderers: WEB_RENDERERS,
               }),
             }),
@@ -1121,5 +1121,35 @@ describe("quote copy", () => {
     quote.innerHTML = '<button data-paseo-markdown-ignore="true">Copy quote</button>';
 
     expect(createElementClipboardContent(quote)).toBeNull();
+  });
+
+  it("renders inline and display LaTeX math and copies it as delimited TeX source", async () => {
+    const rendered = await renderMarkdown(
+      "Azimuth $\\phi_w$ follows:\n\n$$p(\\alpha) = p_0 + k$$\n\nDone.",
+      "Done.",
+    );
+    rendered.setAttribute("data-testid", "assistant-message");
+
+    const mathNodes = rendered.querySelectorAll('span[role="math"]');
+    expect(mathNodes).toHaveLength(2);
+    expect(rendered.querySelectorAll("math")).toHaveLength(2);
+
+    const whole = createAssistantSelectionClipboardContent(selectNodeContents(rendered));
+    expect(whole?.plainText).toBe(
+      "Azimuth $\\phi_w$ follows:\n\n$$p(\\alpha) = p_0 + k$$\n\nDone.",
+    );
+    expect(whole?.html).toContain("$\\phi_w$");
+    expect(whole?.html).not.toContain("<em>");
+
+    const displayMath = mathNodes.item(1);
+    const displayRow = displayMath.querySelector("mrow");
+    if (!displayRow) throw new Error("Expected rendered MathML row");
+    const wholeDisplay = createAssistantSelectionClipboardContent(selectNodeContents(displayRow));
+    expect(wholeDisplay?.plainText).toBe("$$p(\\alpha) = p_0 + k$$");
+
+    const firstToken = displayRow.querySelector("mi");
+    if (!firstToken) throw new Error("Expected MathML identifier token");
+    const partial = createAssistantSelectionClipboardContent(selectNodeContents(firstToken));
+    expect(partial?.plainText).toBe("p");
   });
 });

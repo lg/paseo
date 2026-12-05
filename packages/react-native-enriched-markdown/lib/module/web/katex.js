@@ -1,22 +1,15 @@
 "use strict";
 
-let katexLoadPromise = null;
+import katex from 'katex';
 
-/** Lazily loads KaTeX. Resolves to null if not installed. */
+const katexInstance = typeof katex?.renderToString === 'function' ? katex : null;
+
+export function getKaTeXSync() {
+  return katexInstance;
+}
+
+/** Returns the installed KaTeX instance. */
 export function loadKaTeX() {
-  if (!katexLoadPromise) {
-    let instance = null;
-    try {
-      const mod = require('katex');
-      const candidate = mod?.default ?? mod;
-      if (typeof candidate?.renderToString === 'function') {
-        instance = candidate;
-      }
-    } catch {
-      // katex not installed — math rendering will be skipped
-    }
-    katexLoadPromise = Promise.resolve(instance);
-  }
-  return katexLoadPromise;
+  return Promise.resolve(katexInstance);
 }
 //# sourceMappingURL=katex.js.map
