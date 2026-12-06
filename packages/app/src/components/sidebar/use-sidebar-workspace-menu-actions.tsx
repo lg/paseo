@@ -20,7 +20,7 @@ import { redirectIfArchivingActiveWorkspace } from "@/utils/sidebar-workspace-ar
 import { useWorkspaceArchive } from "@/workspace/use-workspace-archive";
 import { useSidebarWorkspaceRename, WorkspaceRenameModal } from "@/workspace-rename";
 import {
-  resolveActiveWorkspaceSnoozeWake,
+  canSnoozeWorkspace,
   type WorkspaceSnoozeChangeRequestOption,
   type WorkspaceSnoozeChoice,
 } from "@/workspace/snooze";
@@ -40,7 +40,7 @@ export interface SidebarWorkspaceMenuActions {
   onDelete?: () => void;
   isPinned: boolean;
   onTogglePin?: () => void;
-  /** Only for a done (or heartbeat-watching ready) unpinned workspace on a host that can snooze. */
+  /** Only for a done or ready-to-review unpinned workspace on a host that can snooze. */
   onSnooze?: (choice: WorkspaceSnoozeChoice) => void;
   /** One-click snooze until scheduled update, replacing hover archive when a heartbeat is active. */
   onSnoozeUntilUpdate?: () => void;
@@ -172,13 +172,11 @@ export function useSidebarWorkspaceMenuActions({
   );
   const supportsSnoozeSchedule = useHostFeature(workspace.serverId, "workspaceSnoozeSchedule");
   const snooze = useWorkspaceSnooze();
-  const hasSnoozeWake = resolveActiveWorkspaceSnoozeWake(workspace) !== null;
-  const canSnooze =
-    supportsSnooze &&
-    workspace.pinnedAt == null &&
-    (workspace.statusBucket === "done" ||
-      hasSnoozeWake ||
-      (supportsSnoozeSchedule && hasActiveHeartbeat && workspace.statusBucket === "attention"));
+  const canSnooze = canSnoozeWorkspace({
+    supportsSnooze,
+    pinnedAt: workspace.pinnedAt,
+    statusBucket: workspace.statusBucket,
+  });
   const snoozeUntilUpdate = Boolean(canSnooze && supportsSnoozeSchedule && hasActiveHeartbeat);
   const snoozeChangeRequest = useMemo<WorkspaceSnoozeChangeRequestOption | null>(() => {
     if (!canSnooze || !supportsSnoozeChangeRequest || workspace.prHint?.state !== "open") {

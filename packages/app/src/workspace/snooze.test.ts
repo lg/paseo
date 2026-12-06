@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   buildSnoozePresets,
+  canSnoozeWorkspace,
   isWorkspaceSnoozed,
   nextSnoozeWakeTime,
   resolveActiveWorkspaceSnoozeWake,
@@ -49,6 +50,39 @@ describe("buildSnoozePresets", () => {
     const monday = new Date(2026, 10, 9, 10, 0);
     const nextWeek = buildSnoozePresets(monday).find((preset) => preset.key === "nextWeek");
     expect(nextWeek?.until).toEqual(new Date(2026, 10, 16, 9, 0));
+  });
+});
+
+describe("canSnoozeWorkspace", () => {
+  test("allows Done and Ready to review unpinned workspaces when supported", () => {
+    expect(canSnoozeWorkspace({ supportsSnooze: true, pinnedAt: null, statusBucket: "done" })).toBe(
+      true,
+    );
+    expect(
+      canSnoozeWorkspace({ supportsSnooze: true, pinnedAt: null, statusBucket: "attention" }),
+    ).toBe(true);
+  });
+
+  test("disallows active, errored, needs-input, pinned, or unsupported workspaces", () => {
+    expect(
+      canSnoozeWorkspace({ supportsSnooze: true, pinnedAt: null, statusBucket: "running" }),
+    ).toBe(false);
+    expect(
+      canSnoozeWorkspace({ supportsSnooze: true, pinnedAt: null, statusBucket: "needs_input" }),
+    ).toBe(false);
+    expect(
+      canSnoozeWorkspace({ supportsSnooze: true, pinnedAt: null, statusBucket: "failed" }),
+    ).toBe(false);
+    expect(
+      canSnoozeWorkspace({
+        supportsSnooze: true,
+        pinnedAt: "2026-11-07T10:00:00.000Z",
+        statusBucket: "attention",
+      }),
+    ).toBe(false);
+    expect(
+      canSnoozeWorkspace({ supportsSnooze: false, pinnedAt: null, statusBucket: "attention" }),
+    ).toBe(false);
   });
 });
 

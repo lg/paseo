@@ -136,6 +136,7 @@ export function useWorkspaceHeaderSidebarMenu(workspace: SidebarWorkspaceEntry) 
     labelTarget,
     actions.onSnooze,
     actions.snoozeChangeRequest,
+    actions.snoozeUntilUpdate,
   );
   return { actions, renameModal, menuPages };
 }

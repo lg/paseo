@@ -9024,6 +9024,160 @@ test("workspace.snooze.set.request snoozes on changeRequestUrl, seeds runtime ba
   });
 });
 
+test("workspace.snooze.set.request clears Ready to review attention when setting a pending snooze", async () => {
+  const emitted: SessionOutboundMessage[] = [];
+  const clearedAgentIds: string[] = [];
+  const clearedTerminalIds: string[] = [];
+  const prUrl = "https://github.com/acme/repo/pull/5150";
+  const finishedAgent = {
+    id: "agent-finished",
+    workspaceId: "ws-1",
+    internal: false,
+    pendingPermissions: new Map(),
+    attention: { requiresAttention: true, attentionReason: "finished" as const },
+  };
+  const erroredAgent = {
+    id: "agent-error",
+    workspaceId: "ws-1",
+    internal: false,
+    pendingPermissions: new Map(),
+    attention: { requiresAttention: true, attentionReason: "error" as const },
+  };
+  const permissionAgent = {
+    id: "agent-permission",
+    workspaceId: "ws-1",
+    internal: false,
+    pendingPermissions: new Map([["perm-1", {}]]),
+    attention: { requiresAttention: true, attentionReason: "permission" as const },
+  };
+  const storedFinishedRecord = {
+    id: "agent-stored-finished",
+    workspaceId: "ws-1",
+    archivedAt: null,
+    internal: false,
+    requiresAttention: true,
+    attentionReason: "finished" as const,
+  };
+  const storedErroredRecord = {
+    id: "agent-stored-error",
+    workspaceId: "ws-1",
+    archivedAt: null,
+    internal: false,
+    requiresAttention: true,
+    attentionReason: "error" as const,
+  };
+  const finishedTerminal = {
+    id: "term-finished",
+    cwd: REPO_CWD,
+    workspaceId: "ws-1",
+    getActivity: () => ({ state: "attention" as const, attentionReason: "finished" as const }),
+  };
+  const needsInputTerminal = {
+    id: "term-input",
+    cwd: REPO_CWD,
+    workspaceId: "ws-1",
+    getActivity: () => ({ state: "attention" as const, attentionReason: "needs_input" as const }),
+  };
+
+  const session = asTestSession(
+    createSessionForWorkspaceTests({
+      onMessage: (message) => emitted.push(message),
+      changeRequestRouter: {
+        resolve: async () => ({ forge: "github", url: prUrl }),
+        source: () => null,
+      },
+      terminalManager: {
+        listDirectories: () => [REPO_CWD],
+        getTerminals: async () => [finishedTerminal, needsInputTerminal],
+        clearTerminalAttention: async (terminalId: string) => {
+          clearedTerminalIds.push(terminalId);
+        },
+      } as unknown as SessionOptions["terminalManager"],
+    }),
+  );
+  const project = createPersistedProjectRecord({
+    projectId: "proj-1",
+    rootPath: REPO_CWD,
+    kind: "git",
+    displayName: "acme/repo",
+    createdAt: "2026-03-01T12:00:00.000Z",
+    updatedAt: "2026-03-01T12:00:00.000Z",
+  });
+  const workspace = createPersistedWorkspaceRecord({
+    workspaceId: "ws-1",
+    projectId: project.projectId,
+    cwd: REPO_CWD,
+    kind: "local_checkout",
+    displayName: "main",
+    createdAt: "2026-03-01T12:00:00.000Z",
+    updatedAt: "2026-03-01T12:00:00.000Z",
+  });
+  const workspaces = new Map([[workspace.workspaceId, workspace]]);
+  session.projectRegistry.get = async (id: string) => (id === project.projectId ? project : null);
+  session.projectRegistry.list = async () => [project];
+  session.workspaceRegistry.listAll = async () => Array.from(workspaces.values());
+  session.workspaceRegistry.update = async (id, updater) => {
+    const existing = workspaces.get(id);
+    if (!existing) return null;
+    const updated = updater(existing);
+    workspaces.set(id, updated);
+    return updated;
+  };
+  session.agentManager.listAgents = () => [finishedAgent, erroredAgent, permissionAgent];
+  session.agentManager.clearAgentAttention = async (agentId: string) => {
+    clearedAgentIds.push(agentId);
+  };
+  session.agentStorage.listAll = async () => [
+    storedFinishedRecord as never,
+    storedErroredRecord as never,
+  ];
+
+  // Timed snooze clears Ready to review attention, leaving error/permission/needs_input untouched.
+  const until = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  await session.handleMessage({
+    type: "workspace.snooze.set.request",
+    workspaceId: "ws-1",
+    until,
+    requestId: "req-rtr-time",
+  });
+  expect(findByType(emitted, "workspace.snooze.set.response")?.payload).toMatchObject({
+    requestId: "req-rtr-time",
+    accepted: true,
+    snoozedUntil: until,
+  });
+  expect(clearedAgentIds).toEqual(["agent-finished", "agent-stored-finished"]);
+  expect(clearedTerminalIds).toEqual(["term-finished"]);
+
+  // Waking early does not clear attention.
+  clearedAgentIds.length = 0;
+  clearedTerminalIds.length = 0;
+  emitted.length = 0;
+  await session.handleMessage({
+    type: "workspace.snooze.set.request",
+    workspaceId: "ws-1",
+    until: null,
+    requestId: "req-rtr-wake",
+  });
+  expect(clearedAgentIds).toEqual([]);
+  expect(clearedTerminalIds).toEqual([]);
+
+  // PR snooze also clears Ready to review attention.
+  emitted.length = 0;
+  await session.handleMessage({
+    type: "workspace.snooze.set.request",
+    workspaceId: "ws-1",
+    until: null,
+    changeRequestUrl: prUrl,
+    requestId: "req-rtr-pr",
+  });
+  expect(findByType(emitted, "workspace.snooze.set.response")?.payload).toMatchObject({
+    requestId: "req-rtr-pr",
+    accepted: true,
+  });
+  expect(clearedAgentIds).toEqual(["agent-finished", "agent-stored-finished"]);
+  expect(clearedTerminalIds).toEqual(["term-finished"]);
+});
+
 test("workspace.snooze.set.request rejects changeRequestUrl when host has no changeRequestRouter", async () => {
   const emitted: SessionOutboundMessage[] = [];
   const session = asTestSession(

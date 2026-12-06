@@ -39,6 +39,19 @@ function parseValidDate(raw: string | null | undefined): Date | null {
   return Number.isFinite(parsed) ? new Date(parsed) : null;
 }
 
+/** A Done or Ready to review unpinned workspace on a host that supports snoozing can be snoozed. */
+export function canSnoozeWorkspace(input: {
+  supportsSnooze: boolean;
+  pinnedAt?: string | null;
+  statusBucket: WorkspaceStatus;
+}): boolean {
+  return (
+    input.supportsSnooze &&
+    input.pinnedAt == null &&
+    (input.statusBucket === "done" || input.statusBucket === "attention")
+  );
+}
+
 /**
  * Active unacknowledged snooze wake for a workspace in Ready to review, used to surface a wake
  * cue on its sidebar row until opened or marked read.

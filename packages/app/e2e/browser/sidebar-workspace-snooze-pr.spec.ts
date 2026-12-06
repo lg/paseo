@@ -226,4 +226,48 @@ test.describe("Sidebar PR snooze", () => {
       await workspace.cleanup().catch(() => undefined);
     }
   });
+
+  test("snoozes a Ready to review workspace into Scheduled", async ({ page }) => {
+    test.setTimeout(90_000);
+    const workspace = await seedMockAgentWorkspace({
+      repoPrefix: "snooze-ready-",
+      title: "Ready to review snooze",
+      initialPrompt: "Finish so the workspace is ready to review",
+    });
+
+    try {
+      const finished = await workspace.client.waitForFinish(workspace.agentId, 30_000);
+      expect(finished.status).toBe("idle");
+
+      const key = `${getServerId()}:${workspace.workspaceId}`;
+      await page.setViewportSize({ width: 960, height: 640 });
+      await gotoAppShell(page);
+
+      const attentionGroup = page.getByTestId("sidebar-status-group-rows-attention");
+      const doneGroup = page.getByTestId("sidebar-status-group-rows-done");
+      const row = attentionGroup.getByTestId(`sidebar-workspace-row-${key}`);
+      await expect(row).toBeVisible({ timeout: 30_000 });
+
+      await row.click({ button: "right" });
+      const snoozeTrigger = page.getByTestId(`sidebar-workspace-menu-snooze-${key}`);
+      await expect(snoozeTrigger).toBeVisible();
+      await snoozeTrigger.hover();
+
+      const inOneHourItem = page.getByTestId("workspace-snooze-preset-inOneHour");
+      await expect(inOneHourItem).toBeVisible();
+      await inOneHourItem.click();
+
+      await expect(row).toBeHidden({ timeout: 15_000 });
+      await expect(doneGroup.getByTestId(`sidebar-workspace-row-${key}`)).toHaveCount(0);
+
+      const scheduledToggle = page.getByTestId("sidebar-status-group-scheduled");
+      await expect(scheduledToggle).toBeVisible();
+      await scheduledToggle.click();
+
+      const snoozedRow = page.getByTestId(`sidebar-snoozed-row-${key}`);
+      await expect(snoozedRow).toBeVisible({ timeout: 10_000 });
+    } finally {
+      await workspace.cleanup().catch(() => undefined);
+    }
+  });
 });

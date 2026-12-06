@@ -4750,18 +4750,10 @@ export class Session {
     const trimmedChangeRequestUrl = changeRequestUrl?.trim() ?? "";
 
     let updater: (existing: PersistedWorkspaceRecord) => PersistedWorkspaceRecord;
+    let setsPendingSnooze = false;
 
     if (untilWake === true) {
-      // Snoozing a workspace until woken by its scheduled task also clears unread attention on its
-      // agents so one click from Ready to review moves it cleanly into Scheduled.
-      const records = await this.agentStorage.listAll();
-      for (const record of records) {
-        if (record.workspaceId !== workspaceId || record.archivedAt || record.internal) continue;
-        if (record.requiresAttention === true) {
-          await this.agentManager.clearAgentAttention(record.id);
-        }
-      }
-      await this.clearWorkspaceTerminalAttention(workspaceId);
+      setsPendingSnooze = true;
       updater = (existing) => ({
         ...existing,
         snooze: null,
@@ -4799,6 +4791,7 @@ export class Session {
         });
         return;
       }
+      setsPendingSnooze = true;
       const source = this.changeRequestRouter.source(resolved.forge);
       updater = (existing) => {
         const baseline = buildInitialChangeRequestSnoozeBaseline({
@@ -4838,6 +4831,7 @@ export class Session {
       }
       // Waking now stamps the wake as notified, so it sorts to the top of Done without a push.
       const wakesNow = requested <= now;
+      setsPendingSnooze = !wakesNow;
       updater = (existing) => {
         if (wakesNow) {
           if (isPendingChangeRequestSnooze(existing.changeRequestSnooze)) {
@@ -4891,6 +4885,9 @@ export class Session {
     }
 
     try {
+      if (setsPendingSnooze) {
+        await this.clearWorkspaceReadyToReviewAttention(workspaceId);
+      }
       const updated = await this.workspaceRegistry.update(workspaceId, updater);
       if (!updated) {
         respond({
@@ -6346,6 +6343,44 @@ export class Session {
       directories.map((cwd) => terminalManager.getTerminals(cwd)),
     );
     return terminalsByDirectory.flat();
+  }
+
+  /**
+   * Clears unread Ready to review attention (finished agents and finished terminals) on a
+   * workspace so snoozing from Ready to review moves it cleanly into Scheduled without clearing
+   * pending permissions or unread errors.
+   */
+  private async clearWorkspaceReadyToReviewAttention(workspaceId: string): Promise<void> {
+    const clearableAgentIds = new Set<string>();
+    const liveAgentsById = new Map(
+      this.agentManager.listAgents().map((agent) => [agent.id, agent] as const),
+    );
+    for (const agent of liveAgentsById.values()) {
+      if (agent.workspaceId !== workspaceId || agent.internal) continue;
+      if (!agent.attention.requiresAttention) continue;
+      if (
+        agent.pendingPermissions.size > 0 ||
+        agent.attention.attentionReason === "permission" ||
+        agent.attention.attentionReason === "error"
+      ) {
+        continue;
+      }
+      clearableAgentIds.add(agent.id);
+    }
+    const records = await this.agentStorage.listAll();
+    for (const record of records) {
+      if (record.workspaceId !== workspaceId || record.archivedAt || record.internal) continue;
+      if (liveAgentsById.has(record.id)) continue;
+      if (record.requiresAttention !== true) continue;
+      if (record.attentionReason === "permission" || record.attentionReason === "error") {
+        continue;
+      }
+      clearableAgentIds.add(record.id);
+    }
+    for (const agentId of clearableAgentIds) {
+      await this.agentManager.clearAgentAttention(agentId);
+    }
+    await this.clearWorkspaceTerminalAttention(workspaceId);
   }
 
   // A terminal belongs to the workspace it carries, whatever its cwd. Needs-input stays: the
