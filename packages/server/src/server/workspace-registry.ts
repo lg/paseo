@@ -58,6 +58,7 @@ const PersistedProjectRecordSchema = z.object({
 const WorkspaceSnoozeSchema = z.object({
   until: z.string(),
   notifiedAt: z.string().nullable(),
+  requiresAttention: z.boolean().optional(),
 });
 
 const WorkspaceChangeRequestSnoozeSchema = z.object({
@@ -89,6 +90,12 @@ export type WorkspaceScheduleSnooze = z.infer<typeof WorkspaceScheduleSnoozeSche
 
 export function isPendingTimeSnooze(snooze: WorkspaceSnooze | null | undefined): boolean {
   return snooze != null && snooze.notifiedAt === null;
+}
+
+export function hasUnacknowledgedTimeSnoozeWake(
+  snooze: WorkspaceSnooze | null | undefined,
+): snooze is WorkspaceSnooze & { notifiedAt: string; requiresAttention: true } {
+  return snooze != null && snooze.notifiedAt !== null && snooze.requiresAttention === true;
 }
 
 export function isPendingChangeRequestSnooze(

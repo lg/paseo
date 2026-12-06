@@ -1,13 +1,14 @@
 import type { WorkspaceLabelDefinition } from "@getpaseo/protocol/workspace-labels";
 import type { PrHint } from "@/git/pr-hint";
+import type { WorkspaceSnoozeWake } from "@/workspace/snooze";
 import { selectCheckSummary, type CheckSummary } from "./check-summary";
 import type { WorkspaceServiceSummary } from "./service-summary";
 
 /**
  * What ends up on the line under a workspace title, split into two groups:
  *
- * - Leading (left): where the workspace lives (its host, then its branch), what it is running,
- *   and what someone filed it under.
+ * - Leading (left): any unacknowledged snooze wake, where the workspace lives (its host, then
+ *   its branch), what it is running, and what someone filed it under.
  * - Trailing (right): the change request and its CI state, right-aligned under the title line's
  *   trailing stats so the leading items can use the rest of the row without being cut off early.
  *
@@ -15,6 +16,7 @@ import type { WorkspaceServiceSummary } from "./service-summary";
  * separator in front of them, so the line reads as peers however many labels a workspace carries.
  */
 export type LeadingMetaRowItem =
+  | { kind: "snoozeWake"; wake: WorkspaceSnoozeWake }
   | { kind: "host" }
   | { kind: "schedule"; label: string }
   | { kind: "branch"; name: string }
@@ -70,10 +72,15 @@ export function selectMetaRowItems(input: {
   serviceSummary: WorkspaceServiceSummary | null;
   labels: readonly WorkspaceLabelDefinition[];
   scheduledHint?: string | null;
+  snoozeWake?: WorkspaceSnoozeWake | null;
 }): MetaRowGroups {
-  const { currentBranch, hasHostBadge, prHint, serviceSummary, labels, scheduledHint } = input;
+  const { currentBranch, hasHostBadge, prHint, serviceSummary, labels, scheduledHint, snoozeWake } =
+    input;
   const leading: LeadingMetaRowItem[] = [];
 
+  if (snoozeWake) {
+    leading.push({ kind: "snoozeWake", wake: snoozeWake });
+  }
   if (hasHostBadge) {
     leading.push({ kind: "host" });
   }

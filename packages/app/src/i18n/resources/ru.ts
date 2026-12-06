@@ -1211,6 +1211,8 @@ export const ru: TranslationResources = {
   workspaceSnooze: {
     title: "Отложить",
     snoozed: "Отложено",
+    woke: "Возвращено",
+    wokeAt: "Возвращено {{time}}",
     wakeNow: "Вернуть сейчас",
     changeTime: "Изменить время",
     failed: "Не удалось отложить рабочее пространство",

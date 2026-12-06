@@ -4828,8 +4828,11 @@ export const WorkspaceDescriptorPayloadSchema = z
     pinnedAt: z.string().nullable().optional(),
     // COMPAT(workspaceSnooze): added in v0.15.x, remove optional after 2027-05-07.
     // While this is in the future and the workspace is done, the sidebar lists it under Scheduled
-    // instead of Done. Once it passes, the workspace sorts into Done as if it finished then.
+    // instead of Done. Once it passes, the workspace wakes into Ready to review until acknowledged.
     snoozedUntil: z.string().nullable().optional(),
+    // COMPAT(workspaceSnoozeWakeAttention): added in v0.18.x, remove optional after 2027-06-05.
+    // True while a timed snooze wake has not been acknowledged (opened or marked read).
+    snoozeRequiresAttention: z.boolean().optional(),
     // COMPAT(workspaceSnoozeChangeRequest): added in v0.16.x, remove optional after 2027-05-24.
     // Carries state for a workspace snoozed until a watched PR/MR has an actionable update.
     changeRequestSnooze: WorkspaceChangeRequestSnoozePayloadSchema.nullable().optional(),

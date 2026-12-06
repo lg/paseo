@@ -260,9 +260,10 @@ interface ActiveChangeRequestObservation {
 /**
  * Wakes snoozed workspaces.
  *
- * A timed snooze is pending until its time passes. Then the workspace is back in Done, and this
- * stores `notifiedAt` and sends one notification. Storing first means a restart never sends it
- * twice, and a snooze that came due while the daemon was down still notifies.
+ * A timed snooze is pending until its time passes. When it comes due, this stamps `notifiedAt` and
+ * `requiresAttention: true` and sends one notification, moving the workspace into Ready to review
+ * until opened or marked read. Storing first means a restart never sends it twice, and a snooze
+ * that came due while the daemon was down still notifies.
  *
  * A change-request snooze stays pending indefinitely until the watched PR/MR has an actionable
  * update (merged, closed, failed checks, changes requested, or new comments/reviews). Waking it
@@ -277,6 +278,7 @@ interface ActiveChangeRequestObservation {
 export class WorkspaceSnoozes {
   private readonly now: () => Date;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private nextWakeTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
   private unsubscribeActivity: (() => void) | null = null;
   private unsubscribeRegistry: (() => void) | null = null;
@@ -327,6 +329,7 @@ export class WorkspaceSnoozes {
     this.stopped = true;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.clearNextWakeTimer();
     this.unsubscribeRegistry?.();
     this.unsubscribeRegistry = null;
     this.watchActivity(false);
@@ -343,6 +346,7 @@ export class WorkspaceSnoozes {
       this.queuedCheck = null;
       if (this.stopped) return;
       let pending = 0;
+      let earliestPendingUntilMs: number | null = null;
       const activeChangeRequestWorkspaceIds = new Set<string>();
 
       for (const record of await this.deps.registry.listAll()) {
@@ -365,6 +369,13 @@ export class WorkspaceSnoozes {
         if (isPendingTimeSnooze(timeSnooze)) {
           if (await this.checkOne({ workspaceId: record.workspaceId, until: timeSnooze!.until })) {
             pending += 1;
+            const untilMs = Date.parse(timeSnooze!.until);
+            if (
+              Number.isFinite(untilMs) &&
+              (earliestPendingUntilMs === null || untilMs < earliestPendingUntilMs)
+            ) {
+              earliestPendingUntilMs = untilMs;
+            }
           }
         }
 
@@ -387,7 +398,10 @@ export class WorkspaceSnoozes {
         }
       }
 
-      if (this.timer && !this.stopped) this.watchActivity(pending > 0);
+      if (this.timer && !this.stopped) {
+        this.watchActivity(pending > 0);
+        this.scheduleNextWakeTimer(earliestPendingUntilMs);
+      }
     });
     return this.queuedCheck;
   }
@@ -420,7 +434,11 @@ export class WorkspaceSnoozes {
     const notifiedAt = now.toISOString();
     const updated = await this.deps.registry.update(workspaceId, (record) =>
       !this.stopped && isSameSnooze(record)
-        ? { ...record, snooze: { until, notifiedAt }, updatedAt: notifiedAt }
+        ? {
+            ...record,
+            snooze: { until, notifiedAt, requiresAttention: true },
+            updatedAt: notifiedAt,
+          }
         : record,
     );
     if (!this.stopped && updated?.snooze?.notifiedAt === notifiedAt) {
@@ -619,6 +637,28 @@ export class WorkspaceSnoozes {
     if (!existing) return;
     this.changeRequestObservations.delete(workspaceId);
     existing.release();
+  }
+
+  private clearNextWakeTimer(): void {
+    if (this.nextWakeTimer) {
+      clearTimeout(this.nextWakeTimer);
+      this.nextWakeTimer = null;
+    }
+  }
+
+  /** Arms a one-shot timer when the next timed snooze falls before the regular poll interval. */
+  private scheduleNextWakeTimer(earliestPendingUntilMs: number | null): void {
+    this.clearNextWakeTimer();
+    if (earliestPendingUntilMs === null || this.stopped) return;
+    const intervalMs = this.deps.intervalMs ?? SNOOZE_CHECK_INTERVAL_MS;
+    const delay = Math.max(0, earliestPendingUntilMs - this.now().getTime());
+    if (delay >= intervalMs) return;
+    const timer = setTimeout(() => {
+      this.nextWakeTimer = null;
+      void this.check();
+    }, delay);
+    (timer as unknown as { unref?: () => void }).unref?.();
+    this.nextWakeTimer = timer;
   }
 
   private watchActivity(watch: boolean): void {

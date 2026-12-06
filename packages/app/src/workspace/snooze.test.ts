@@ -3,6 +3,7 @@ import {
   buildSnoozePresets,
   isWorkspaceSnoozed,
   nextSnoozeWakeTime,
+  resolveActiveWorkspaceSnoozeWake,
   resolveSnoozedStatusEnteredAt,
 } from "./snooze";
 
@@ -222,5 +223,65 @@ describe("nextSnoozeWakeTime", () => {
         SATURDAY_MORNING,
       ),
     ).toBe(evening.getTime());
+  });
+});
+
+describe("resolveActiveWorkspaceSnoozeWake", () => {
+  const wokeAtIso = "2026-11-07T18:00:00.000Z";
+  const wokeAt = new Date(wokeAtIso);
+
+  test("returns timed wake when in attention with snoozeRequiresAttention", () => {
+    expect(
+      resolveActiveWorkspaceSnoozeWake({
+        statusBucket: "attention",
+        snoozedUntil: wokeAtIso,
+        snoozeRequiresAttention: true,
+      }),
+    ).toEqual({ kind: "time", wokeAt, reason: null });
+  });
+
+  test("returns null outside attention or once acknowledged", () => {
+    expect(
+      resolveActiveWorkspaceSnoozeWake({
+        statusBucket: "done",
+        snoozedUntil: wokeAtIso,
+        snoozeRequiresAttention: true,
+      }),
+    ).toBeNull();
+    expect(
+      resolveActiveWorkspaceSnoozeWake({
+        statusBucket: "attention",
+        snoozedUntil: wokeAtIso,
+        snoozeRequiresAttention: false,
+      }),
+    ).toBeNull();
+  });
+
+  test("returns PR wake reason and schedule wake timestamp when unacknowledged", () => {
+    expect(
+      resolveActiveWorkspaceSnoozeWake({
+        statusBucket: "attention",
+        snoozedUntil: null,
+        changeRequestSnooze: {
+          url: "https://github.com/acme/repo/pull/42",
+          wokeAt: wokeAtIso,
+          wakeReason: "Changes requested",
+          requiresAttention: true,
+        },
+      }),
+    ).toEqual({ kind: "changeRequest", wokeAt, reason: "Changes requested" });
+
+    expect(
+      resolveActiveWorkspaceSnoozeWake({
+        statusBucket: "attention",
+        snoozedUntil: null,
+        scheduleSnooze: {
+          snoozedAt: "2026-11-07T12:00:00.000Z",
+          wokeAt: wokeAtIso,
+          wakeReason: "Hourly check",
+          requiresAttention: true,
+        },
+      }),
+    ).toEqual({ kind: "schedule", wokeAt, reason: null });
   });
 });

@@ -3,14 +3,16 @@ import { Fragment, useCallback, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Text, View, type GestureResponderEvent } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { Clock, ExternalLink, GitBranch, Globe } from "lucide-react-native";
+import { AlarmClock, Clock, ExternalLink, GitBranch, Globe } from "lucide-react-native";
 import {
   workspaceLabelKey,
   type WorkspaceLabelDefinition,
 } from "@getpaseo/protocol/workspace-labels";
 import type { HostBadgeModel } from "@/hosts/appearance";
 import { HostBadge, HOST_BADGE_ICON_SIZE } from "@/hosts/host-badge";
+import { useTimeAgo } from "@/hooks/use-time-ago";
 import { WorkspaceLabelChip, WORKSPACE_LABEL_CHIP_INSET } from "@/workspace-labels/chip";
+import type { WorkspaceSnoozeWake } from "@/workspace/snooze";
 import type { PrHint } from "@/git/pr-hint";
 import { getForgePresentation, normalizeForge } from "@/git/forge";
 import { openExternalUrl } from "@/utils/open-external-url";
@@ -48,6 +50,7 @@ const META_ICON_SIZE = HOST_BADGE_ICON_SIZE;
 /** Widest a name gets, glyph included, when more of the line follows it. */
 const META_ITEM_MAX_WIDTH = 120;
 
+const ThemedAlarmClock = withUnistyles(AlarmClock);
 const ThemedClock = withUnistyles(Clock);
 const ThemedExternalLink = withUnistyles(ExternalLink);
 const ThemedGitBranch = withUnistyles(GitBranch);
@@ -85,6 +88,7 @@ export function WorkspaceMetaRow({
   serviceSummary,
   labels = EMPTY_LABELS,
   scheduledHint = null,
+  snoozeWake = null,
   workspace = null,
   backdrop,
 }: {
@@ -94,6 +98,7 @@ export function WorkspaceMetaRow({
   serviceSummary: WorkspaceServiceSummary | null;
   labels?: readonly WorkspaceLabelDefinition[];
   scheduledHint?: string | null;
+  snoozeWake?: WorkspaceSnoozeWake | null;
   /** The real workspace behind the row; previews leave it out and get no plugin items. */
   workspace?: { serverId: string; workspaceId: string } | null;
   backdrop: SidebarSurfaceBackdrop;
@@ -105,6 +110,7 @@ export function WorkspaceMetaRow({
     serviceSummary,
     labels,
     scheduledHint,
+    snoozeWake,
   });
   const pluginItems = usePluginWorkspaceRowBadgeItems(workspace?.serverId ?? null);
   const hasLeading = leading.length > 0 || (workspace !== null && pluginItems.length > 0);
@@ -204,6 +210,9 @@ function MetaItemNode({
   last: boolean;
 }): ReactNode {
   const fit = itemFit(capped, last);
+  if (item.kind === "snoozeWake") {
+    return <SnoozeWakeItem wake={item.wake} fit={fit} />;
+  }
   if (item.kind === "schedule") {
     return <ScheduleItem label={item.label} fit={fit} />;
   }
@@ -238,6 +247,29 @@ function itemFit(capped: boolean, last: boolean): ItemFit {
   if (capped) return styles.capped;
   if (last) return styles.fill;
   return null;
+}
+
+function SnoozeWakeItem({ wake, fit }: { wake: WorkspaceSnoozeWake; fit: ItemFit }) {
+  const { t } = useTranslation();
+  const timeAgo = useTimeAgo(wake.reason ? null : wake.wokeAt);
+  let label: string;
+  if (wake.reason) {
+    label = wake.reason;
+  } else if (timeAgo) {
+    label = t("workspaceSnooze.wokeAt", { time: timeAgo });
+  } else {
+    label = t("workspaceSnooze.woke");
+  }
+  return (
+    <View style={[styles.identityItem, fit]} testID="sidebar-workspace-snooze-wake">
+      <View style={styles.identityIcon}>
+        <ThemedAlarmClock size={META_ICON_SIZE} uniProps={warningMapping} />
+      </View>
+      <Text style={styles.identityText} numberOfLines={1}>
+        {label}
+      </Text>
+    </View>
+  );
 }
 
 function ScheduleItem({ label, fit }: { label: string; fit: ItemFit }) {

@@ -1358,6 +1358,93 @@ test("quiet scheduled checks keep the workspace in done and flag scheduledCheckR
   expect(descriptors.get("w-quiet")?.scheduledCheckRunning).toBe(true);
 });
 
+test("unacknowledged timed snooze wake promotes workspace into attention with snoozeRequiresAttention", async () => {
+  const wokeAt = "2026-03-02T15:00:00.000Z";
+  const wokenWs = createPersistedWorkspaceRecord({
+    workspaceId: "w-snooze-woke",
+    projectId: "p1",
+    cwd: "/workspace/woke",
+    kind: "local_checkout",
+    displayName: "woke",
+    createdAt: NOW,
+    updatedAt: wokeAt,
+    snooze: {
+      until: "2026-03-02T14:59:00.000Z",
+      notifiedAt: wokeAt,
+      requiresAttention: true,
+    },
+  });
+  const ackedWs = createPersistedWorkspaceRecord({
+    workspaceId: "w-snooze-acked",
+    projectId: "p1",
+    cwd: "/workspace/acked",
+    kind: "local_checkout",
+    displayName: "acked",
+    createdAt: NOW,
+    updatedAt: wokeAt,
+    snooze: {
+      until: "2026-03-02T14:59:00.000Z",
+      notifiedAt: wokeAt,
+      requiresAttention: false,
+    },
+  });
+  const directory = new WorkspaceDirectory({
+    getArchivingAt: () => null,
+    logger: createTestLogger(),
+    projectRegistry: {
+      list: async () => [
+        {
+          projectId: "p1",
+          rootPath: "/workspace/woke",
+          kind: "git",
+          displayName: "woke",
+          customName: null,
+          createdAt: NOW,
+          updatedAt: NOW,
+          archivedAt: null,
+        },
+      ],
+    },
+    workspaceRegistry: {
+      listActive: async () => [wokenWs, ackedWs],
+      get: async (id) => {
+        if (id === "w-snooze-woke") return wokenWs;
+        if (id === "w-snooze-acked") return ackedWs;
+        return null;
+      },
+    },
+    listAgentPayloads: async () => [],
+    workspaceLastUserMessageTimes: async () => new Map(),
+    listProviderSubagentActivity: async () => [],
+    listTerminalActivityContributions: async () => [],
+    isProviderVisibleToClient: () => true,
+    buildWorkspaceDescriptor: async ({ workspace: record }) => ({
+      id: record.workspaceId,
+      projectId: record.projectId,
+      projectDisplayName: "woke",
+      projectRootPath: record.cwd,
+      projectKind: "git",
+      workspaceDirectory: record.cwd,
+      workspaceKind: record.kind,
+      name: record.displayName,
+      snoozedUntil: record.snooze?.until ?? null,
+      status: "done",
+      activityAt: null,
+      diffStat: null,
+      scripts: [],
+      gitRuntime: null,
+      githubRuntime: null,
+    }),
+  });
+
+  const descriptors = await directory.buildDescriptorMap({ includeGitData: false });
+  expect(descriptors.get("w-snooze-woke")?.status).toBe("attention");
+  expect(descriptors.get("w-snooze-woke")?.statusEnteredAt).toBe(wokeAt);
+  expect(descriptors.get("w-snooze-woke")?.snoozeRequiresAttention).toBe(true);
+  expect(descriptors.get("w-snooze-acked")?.status).toBe("done");
+  expect(descriptors.get("w-snooze-acked")?.snoozeRequiresAttention).toBeUndefined();
+});
+
 test("holds the last emitted status bucket while a workspace is archiving and recomputes after clear", async () => {
   const ws = createPersistedWorkspaceRecord({
     workspaceId: "w-archiving-hold",

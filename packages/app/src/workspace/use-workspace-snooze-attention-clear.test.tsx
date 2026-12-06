@@ -128,4 +128,25 @@ describe("useWorkspaceSnoozeAttentionClear", () => {
     });
     expect(clearWorkspaceAttention).toHaveBeenCalledTimes(2);
   });
+
+  it("clears timed snooze attention once the workspace is viewed while visible", () => {
+    const clearWorkspaceAttention = vi.fn(async () => undefined);
+    const client = makeClient(clearWorkspaceAttention);
+
+    renderHook(() =>
+      useWorkspaceSnoozeAttentionClear({
+        workspaceId: "ws-timed",
+        workspace: {
+          snoozedUntil: "2026-11-23T12:00:00.000Z",
+          snoozeRequiresAttention: true,
+        },
+        client,
+        isConnected: true,
+        isWorkspaceFocused: true,
+      }),
+    );
+
+    expect(clearWorkspaceAttention).toHaveBeenCalledTimes(1);
+    expect(clearWorkspaceAttention).toHaveBeenCalledWith("ws-timed");
+  });
 });

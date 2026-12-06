@@ -1216,6 +1216,8 @@ export const ptBR: TranslationResources = {
   workspaceSnooze: {
     title: "Adiar",
     snoozed: "Adiado",
+    woke: "Retomado",
+    wokeAt: "Retomado {{time}}",
     wakeNow: "Retomar agora",
     changeTime: "Alterar horário",
     failed: "Não foi possível adiar o espaço de trabalho",

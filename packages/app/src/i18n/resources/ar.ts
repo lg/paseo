@@ -1192,6 +1192,8 @@ export const ar: TranslationResources = {
   workspaceSnooze: {
     title: "غفوة",
     snoozed: "مؤجَّل",
+    woke: "عاد من التأجيل",
+    wokeAt: "عاد {{time}}",
     wakeNow: "إيقاظ الآن",
     changeTime: "تغيير الوقت",
     failed: "تعذّر تأجيل مساحة العمل",

@@ -47,6 +47,7 @@ export interface SidebarWorkspaceEntry extends SidebarStatusWorkspacePlacement {
   title: string | null;
   pinnedAt?: string | null;
   snoozedUntil: string | null;
+  snoozeRequiresAttention?: boolean;
   changeRequestSnooze?: WorkspaceDescriptor["changeRequestSnooze"];
   scheduleSnooze?: WorkspaceDescriptor["scheduleSnooze"];
   scheduledCheckRunning?: boolean;
@@ -156,6 +157,7 @@ export function createSidebarWorkspaceEntry(input: {
   const projectViewKey = input.projectViewKey ?? input.workspace.projectId;
   const effectiveStatus = deriveEffectiveWorkspaceStatus(input);
   const snoozedUntil = input.workspace.snoozedUntil ?? null;
+  const snoozeRequiresAttention = input.workspace.snoozeRequiresAttention === true;
   const changeRequestSnooze = input.workspace.changeRequestSnooze ?? null;
   const scheduleSnooze = input.workspace.scheduleSnooze ?? null;
   const scheduledCheckRunning = input.workspace.scheduledCheckRunning === true;
@@ -176,6 +178,7 @@ export function createSidebarWorkspaceEntry(input: {
     title: input.workspace.title ?? null,
     pinnedAt: input.workspace.pinnedAt,
     snoozedUntil,
+    snoozeRequiresAttention,
     changeRequestSnooze,
     scheduleSnooze,
     scheduledCheckRunning,

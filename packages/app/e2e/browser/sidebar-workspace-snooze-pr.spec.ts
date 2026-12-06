@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
+import type { DaemonClient as InternalDaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { expect, test } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
+import { connectDaemonClient } from "../support/helpers/daemon-client-loader";
 import { createTempGithubRepo } from "../support/helpers/github-fixtures";
 import { getServerId } from "../support/helpers/server-id";
 import {
@@ -79,16 +81,76 @@ test.describe("Sidebar PR snooze", () => {
       // The next change-request poll wakes the workspace into Ready to review at the top.
       const wokenRow = attentionGroup.getByTestId(`sidebar-workspace-row-${key}`);
       await expect(wokenRow).toBeVisible({ timeout: 45_000 });
+      await expect(wokenRow.getByTestId("sidebar-workspace-snooze-wake")).toContainText(
+        "PR merged",
+      );
       await expect(snoozedRow).toBeHidden();
 
       // Opening the workspace acknowledges the wake and moves it back to Done.
       await wokenRow.click();
-      await expect(doneGroup.getByTestId(`sidebar-workspace-row-${key}`)).toBeVisible({
+      const restoredDoneRow = doneGroup.getByTestId(`sidebar-workspace-row-${key}`);
+      await expect(restoredDoneRow).toBeVisible({
         timeout: 15_000,
       });
+      await expect(restoredDoneRow.getByTestId("sidebar-workspace-snooze-wake")).toBeHidden();
       await expect(attentionGroup.getByTestId(`sidebar-workspace-row-${key}`)).toBeHidden();
     } finally {
       await repoFixture.cleanup().catch(() => undefined);
+      await seedClient.close().catch(() => undefined);
+    }
+  });
+
+  test("wakes a timed snooze into Ready to review with a wake cue and clears it when opened", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const seedClient = await connectWorkspaceSetupClient();
+    const snoozeClient = await connectDaemonClient<
+      Pick<InternalDaemonClient, "close" | "connect" | "setWorkspaceSnooze">
+    >({ clientIdPrefix: "snooze-time-test" });
+    const repoFixture = await createTempGithubRepo({
+      category: "snooze-time",
+      prs: [
+        {
+          title: "Timed snooze workspace",
+          state: "open",
+          checks: [],
+        },
+      ],
+    });
+
+    try {
+      const pr = repoFixture.prs[0]!;
+      const workspace = await openProjectViaDaemon(seedClient, pr.localPath);
+      const key = `${getServerId()}:${workspace.id}`;
+
+      await page.setViewportSize({ width: 960, height: 640 });
+      await gotoAppShell(page);
+
+      const doneGroup = page.getByTestId("sidebar-status-group-rows-done");
+      const attentionGroup = page.getByTestId("sidebar-status-group-rows-attention");
+      const doneRow = doneGroup.getByTestId(`sidebar-workspace-row-${key}`);
+      await expect(doneRow).toBeVisible({ timeout: 30_000 });
+
+      // Snooze for 2 seconds; once it expires, the daemon wakes it into Ready to review.
+      await snoozeClient.setWorkspaceSnooze(
+        workspace.id,
+        new Date(Date.now() + 2_000).toISOString(),
+      );
+      await expect(doneRow).toBeHidden({ timeout: 10_000 });
+
+      const wokenRow = attentionGroup.getByTestId(`sidebar-workspace-row-${key}`);
+      await expect(wokenRow).toBeVisible({ timeout: 25_000 });
+      await expect(wokenRow.getByTestId("sidebar-workspace-snooze-wake")).toContainText("Woke");
+
+      // Opening the workspace clears attention and drops the wake cue.
+      await wokenRow.click();
+      await expect(doneRow).toBeVisible({ timeout: 15_000 });
+      await expect(doneRow.getByTestId("sidebar-workspace-snooze-wake")).toBeHidden();
+      await expect(attentionGroup.getByTestId(`sidebar-workspace-row-${key}`)).toBeHidden();
+    } finally {
+      await repoFixture.cleanup().catch(() => undefined);
+      await snoozeClient.close().catch(() => undefined);
       await seedClient.close().catch(() => undefined);
     }
   });

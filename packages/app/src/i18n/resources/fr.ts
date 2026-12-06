@@ -1218,6 +1218,8 @@ export const fr: TranslationResources = {
   workspaceSnooze: {
     title: "Reporter",
     snoozed: "Reporté",
+    woke: "Réveillé",
+    wokeAt: "Réveillé {{time}}",
     wakeNow: "Réveiller maintenant",
     changeTime: "Changer l’heure",
     failed: "Impossible de reporter l’espace de travail",

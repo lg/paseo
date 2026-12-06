@@ -1199,6 +1199,8 @@ export const ko: TranslationResources = {
   workspaceSnooze: {
     title: "다시 알림",
     snoozed: "다시 알림 예정",
+    woke: "다시 열림",
+    wokeAt: "다시 열림 {{time}}",
     wakeNow: "지금 깨우기",
     changeTime: "시간 변경",
     failed: "워크스페이스를 다시 알림으로 설정하지 못했습니다",

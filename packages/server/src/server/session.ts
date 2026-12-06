@@ -193,6 +193,7 @@ import { resolveWorkspaceIdForPath } from "./resolve-workspace-id-for-path.js";
 import {
   hasUnacknowledgedScheduleSnoozeWake,
   hasUnacknowledgedSnoozeWake,
+  hasUnacknowledgedTimeSnoozeWake,
   isPendingChangeRequestSnooze,
   isPendingScheduleSnooze,
   isPendingTimeSnooze,
@@ -4873,7 +4874,7 @@ export class Session {
           if (!isPendingTimeSnooze(existing.snooze)) return existing;
           return {
             ...existing,
-            snooze: { until: nowIso, notifiedAt: nowIso },
+            snooze: { until: nowIso, notifiedAt: nowIso, requiresAttention: false },
             changeRequestSnooze: null,
             scheduleSnooze: null,
             updatedAt: nowIso,
@@ -4881,7 +4882,7 @@ export class Session {
         }
         return {
           ...existing,
-          snooze: { until: requested.toISOString(), notifiedAt: null },
+          snooze: { until: requested.toISOString(), notifiedAt: null, requiresAttention: false },
           changeRequestSnooze: null,
           scheduleSnooze: null,
           updatedAt: nowIso,
@@ -9222,7 +9223,8 @@ export class Session {
 
         if (
           hasUnacknowledgedSnoozeWake(workspace.changeRequestSnooze) ||
-          hasUnacknowledgedScheduleSnoozeWake(workspace.scheduleSnooze)
+          hasUnacknowledgedScheduleSnoozeWake(workspace.scheduleSnooze) ||
+          hasUnacknowledgedTimeSnoozeWake(workspace.snooze)
         ) {
           await this.workspaceRegistry.update(workspace.workspaceId, (existing) => ({
             ...existing,
@@ -9238,6 +9240,14 @@ export class Session {
               ? {
                   scheduleSnooze: {
                     ...existing.scheduleSnooze,
+                    requiresAttention: false,
+                  },
+                }
+              : {}),
+            ...(hasUnacknowledgedTimeSnoozeWake(existing.snooze)
+              ? {
+                  snooze: {
+                    ...existing.snooze,
                     requiresAttention: false,
                   },
                 }

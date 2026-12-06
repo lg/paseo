@@ -79,6 +79,17 @@ describe("selectMetaRowItems", () => {
     expect(leadingKinds(groups)).toEqual(["host", "branch", "services", "labels"]);
     expect(trailingKinds(groups)).toEqual(["changeRequest"]);
   });
+
+  it("places an active snooze wake first in the leading group", () => {
+    const wake = {
+      kind: "time" as const,
+      wokeAt: new Date("2026-11-07T18:00:00.000Z"),
+      reason: null,
+    };
+    const groups = select({ snoozeWake: wake });
+    expect(leadingKinds(groups)).toEqual(["snoozeWake", "host", "branch", "services", "labels"]);
+    expect(groups.leading[0]).toEqual({ kind: "snoozeWake", wake });
+  });
 });
 
 describe("isMetaItemCapped", () => {

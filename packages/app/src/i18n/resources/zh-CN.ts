@@ -1184,6 +1184,8 @@ export const zhCN: TranslationResources = {
   workspaceSnooze: {
     title: "稍后提醒",
     snoozed: "已延后",
+    woke: "已恢复",
+    wokeAt: "已恢复 {{time}}",
     wakeNow: "立即恢复",
     changeTime: "更改时间",
     failed: "无法延后工作区",

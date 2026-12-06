@@ -1203,6 +1203,8 @@ export const en = {
   workspaceSnooze: {
     title: "Snooze",
     snoozed: "Snoozed",
+    woke: "Woke",
+    wokeAt: "Woke {{time}}",
     wakeNow: "Wake now",
     changeTime: "Change time",
     failed: "Failed to snooze workspace",

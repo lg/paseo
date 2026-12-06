@@ -1206,6 +1206,8 @@ export const ja: TranslationResources = {
   workspaceSnooze: {
     title: "スヌーズ",
     snoozed: "スヌーズ中",
+    woke: "再開済み",
+    wokeAt: "再開 {{time}}",
     wakeNow: "今すぐ再開",
     changeTime: "時刻を変更",
     failed: "ワークスペースをスヌーズできませんでした",

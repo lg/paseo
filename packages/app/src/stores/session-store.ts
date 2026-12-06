@@ -139,6 +139,7 @@ export interface WorkspaceDescriptor {
   title?: string | null;
   pinnedAt?: string | null;
   snoozedUntil?: string | null;
+  snoozeRequiresAttention?: boolean;
   changeRequestSnooze?: WorkspaceDescriptorPayload["changeRequestSnooze"];
   scheduleSnooze?: WorkspaceDescriptorPayload["scheduleSnooze"];
   scheduledCheckRunning?: boolean;
@@ -160,6 +161,8 @@ function normalizeWorkspaceSnoozeFields(payload: WorkspaceDescriptorPayload) {
   return {
     // COMPAT(workspaceSnooze): old daemons omit it; remove after 2027-05-07.
     snoozedUntil: payload.snoozedUntil ?? null,
+    // COMPAT(workspaceSnoozeWakeAttention): old daemons omit it; remove after 2027-06-05.
+    snoozeRequiresAttention: payload.snoozeRequiresAttention === true,
     // COMPAT(workspaceSnoozeChangeRequest): old daemons omit it; remove after 2027-05-24.
     changeRequestSnooze: payload.changeRequestSnooze ?? null,
     // COMPAT(workspaceSnoozeSchedule): old daemons omit it; remove after 2027-06-01.

@@ -1226,6 +1226,8 @@ export const es: TranslationResources = {
   workspaceSnooze: {
     title: "Posponer",
     snoozed: "Pospuesto",
+    woke: "Reactivado",
+    wokeAt: "Reactivado {{time}}",
     wakeNow: "Reactivar ahora",
     changeTime: "Cambiar hora",
     failed: "No se pudo posponer el espacio de trabajo",

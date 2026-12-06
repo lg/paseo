@@ -146,7 +146,7 @@ describe("WorkspaceSnoozes", () => {
     expect(await snoozeOf("ws")).toEqual({ until: WAKE, notifiedAt: null });
   });
 
-  test("notifies once when the time passes and keeps the wake time", async () => {
+  test("notifies once when the time passes, flags attention, and keeps the wake time", async () => {
     await addWorkspace("ws", { until: WAKE, notifiedAt: null });
     now = AFTER_WAKE;
 
@@ -154,7 +154,11 @@ describe("WorkspaceSnoozes", () => {
     await snoozes.check();
 
     expect(notified).toEqual([{ workspaceId: "ws", reason: null }]);
-    expect(await snoozeOf("ws")).toEqual({ until: WAKE, notifiedAt: AFTER_WAKE.toISOString() });
+    expect(await snoozeOf("ws")).toEqual({
+      until: WAKE,
+      notifiedAt: AFTER_WAKE.toISOString(),
+      requiresAttention: true,
+    });
   });
 
   test("does not notify again after a restart", async () => {

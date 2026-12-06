@@ -19,7 +19,11 @@ import type { ShortcutKey } from "@/utils/format-shortcut";
 import { redirectIfArchivingActiveWorkspace } from "@/utils/sidebar-workspace-archive-redirect";
 import { useWorkspaceArchive } from "@/workspace/use-workspace-archive";
 import { useSidebarWorkspaceRename, WorkspaceRenameModal } from "@/workspace-rename";
-import type { WorkspaceSnoozeChangeRequestOption, WorkspaceSnoozeChoice } from "@/workspace/snooze";
+import {
+  resolveActiveWorkspaceSnoozeWake,
+  type WorkspaceSnoozeChangeRequestOption,
+  type WorkspaceSnoozeChoice,
+} from "@/workspace/snooze";
 import { useWorkspaceSnooze } from "@/workspace/use-workspace-snooze";
 
 export interface SidebarWorkspaceMenuActions {
@@ -168,10 +172,12 @@ export function useSidebarWorkspaceMenuActions({
   );
   const supportsSnoozeSchedule = useHostFeature(workspace.serverId, "workspaceSnoozeSchedule");
   const snooze = useWorkspaceSnooze();
+  const hasSnoozeWake = resolveActiveWorkspaceSnoozeWake(workspace) !== null;
   const canSnooze =
     supportsSnooze &&
     workspace.pinnedAt == null &&
     (workspace.statusBucket === "done" ||
+      hasSnoozeWake ||
       (supportsSnoozeSchedule && hasActiveHeartbeat && workspace.statusBucket === "attention"));
   const snoozeUntilUpdate = Boolean(canSnooze && supportsSnoozeSchedule && hasActiveHeartbeat);
   const snoozeChangeRequest = useMemo<WorkspaceSnoozeChangeRequestOption | null>(() => {

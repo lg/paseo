@@ -8724,7 +8724,11 @@ test("workspace.snooze.set.request snoozes, wakes now and is cleared by pinning"
     scheduleSnooze: null,
     error: null,
   });
-  expect(workspaces.get("ws-1")?.snooze).toEqual({ until, notifiedAt: null });
+  expect(workspaces.get("ws-1")?.snooze).toEqual({
+    until,
+    notifiedAt: null,
+    requiresAttention: false,
+  });
   expect(findByType(emitted, "workspace_update")?.payload).toMatchObject({
     kind: "upsert",
     workspace: { id: "ws-1", snoozedUntil: until, changeRequestSnooze: null },
@@ -8740,7 +8744,38 @@ test("workspace.snooze.set.request snoozes, wakes now and is cleared by pinning"
 
   const woken = workspaces.get("ws-1")?.snooze;
   expect(woken?.notifiedAt).toBe(woken?.until);
+  expect(woken?.requiresAttention).toBe(false);
   expect(Date.parse(woken!.until)).toBeLessThan(Date.parse(until));
+
+  // Simulate daemon waking a timed snooze into Ready to review (attention), then clearing it.
+  const timedWokeAt = "2026-03-02T15:00:00.000Z";
+  await session.workspaceRegistry.update("ws-1", (existing) => ({
+    ...existing,
+    snooze: { until: timedWokeAt, notifiedAt: timedWokeAt, requiresAttention: true },
+  }));
+  emitted.length = 0;
+  await session.handleMessage({
+    type: "fetch_workspaces_request",
+    requestId: "fetch-timed-woken",
+  });
+  const timedWokenEntry = findByType(emitted, "fetch_workspaces_response")?.payload.entries.find(
+    (entry) => entry.id === "ws-1",
+  );
+  expect(timedWokenEntry?.status).toBe("attention");
+  expect(timedWokenEntry?.snoozeRequiresAttention).toBe(true);
+
+  emitted.length = 0;
+  await session.handleMessage({
+    type: "workspace.clear_attention.request",
+    workspaceId: "ws-1",
+    requestId: "req-clear-timed",
+  });
+  expect(findByType(emitted, "workspace.clear_attention.response")?.payload.success).toBe(true);
+  expect(workspaces.get("ws-1")?.snooze?.requiresAttention).toBe(false);
+  expect(findByType(emitted, "workspace_update")?.payload).toMatchObject({
+    kind: "upsert",
+    workspace: { id: "ws-1", status: "done" },
+  });
 
   await session.handleMessage({
     type: "workspace.snooze.set.request",

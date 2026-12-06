@@ -31,6 +31,7 @@ import {
   SidebarWorkspaceSnoozeButton,
 } from "@/components/sidebar/sidebar-workspace-menu";
 import { useWorkspaceLabelDefinitions } from "@/workspace-labels";
+import { resolveActiveWorkspaceSnoozeWake } from "@/workspace/snooze";
 
 const needsInputColorMapping = (theme: Theme) => ({
   color: theme.colors.surface0,
@@ -194,6 +195,7 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   // The workspace carries label names; their colors live in its host's catalog, so the row is
   // where the two meet — the meta line is handed finished definitions.
   const labels = useWorkspaceLabelDefinitions(workspace.serverId, workspace.labels);
+  const snoozeWake = useMemo(() => resolveActiveWorkspaceSnoozeWake(workspace), [workspace]);
   const workspaceBranchTextStyle = useMemo(
     () => [
       styles.workspaceBranchText,
@@ -241,6 +243,7 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
             prHint={workspace.prHint}
             serviceSummary={serviceSummary}
             scheduledHint={scheduledHint}
+            snoozeWake={snoozeWake}
             labels={labels}
             workspace={workspace}
           />

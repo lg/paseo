@@ -18,6 +18,7 @@ import type { PersistedProjectRecord, PersistedWorkspaceRecord } from "./workspa
 import {
   hasUnacknowledgedScheduleSnoozeWake,
   hasUnacknowledgedSnoozeWake,
+  hasUnacknowledgedTimeSnoozeWake,
   resolveProjectDisplayName,
 } from "./workspace-registry.js";
 import {
@@ -536,10 +537,14 @@ export class WorkspaceDirectory {
   }): void {
     for (const workspace of params.workspaces) {
       let wokeAt: string | null = null;
+      let isTimeSnoozeWake = false;
       if (hasUnacknowledgedSnoozeWake(workspace.changeRequestSnooze)) {
         wokeAt = workspace.changeRequestSnooze.wokeAt;
       } else if (hasUnacknowledgedScheduleSnoozeWake(workspace.scheduleSnooze)) {
         wokeAt = workspace.scheduleSnooze.wokeAt;
+      } else if (hasUnacknowledgedTimeSnoozeWake(workspace.snooze)) {
+        wokeAt = workspace.snooze.notifiedAt;
+        isTimeSnoozeWake = true;
       }
       if (!wokeAt) {
         continue;
@@ -547,6 +552,9 @@ export class WorkspaceDirectory {
       const descriptor = params.descriptorsByWorkspaceId.get(workspace.workspaceId);
       if (!descriptor) {
         continue;
+      }
+      if (isTimeSnoozeWake) {
+        descriptor.snoozeRequiresAttention = true;
       }
       if (
         getWorkspaceStateBucketPriority("attention") <

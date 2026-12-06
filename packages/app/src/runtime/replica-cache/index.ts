@@ -335,6 +335,7 @@ const StoredWorkspaceSchema = z.strictObject({
   // Required, so a row cached before snoozes invalidates the cursor instead of showing a snoozed
   // workspace in Done until the daemon happens to resend it.
   snoozedUntil: z.string().nullable(),
+  snoozeRequiresAttention: z.boolean().optional(),
   // Required, so a row cached before PR snoozes invalidates the cursor instead of showing a
   // PR-snoozed workspace in Done until the daemon happens to resend it.
   changeRequestSnooze: z
@@ -791,6 +792,7 @@ function serializeWorkspace(workspace: WorkspaceDescriptor): StoredWorkspace {
     title: workspace.title ?? null,
     pinnedAt: workspace.pinnedAt ?? null,
     snoozedUntil: workspace.snoozedUntil ?? null,
+    ...(workspace.snoozeRequiresAttention ? { snoozeRequiresAttention: true } : {}),
     changeRequestSnooze: workspace.changeRequestSnooze ?? null,
     ...(workspace.scheduleSnooze !== undefined
       ? { scheduleSnooze: workspace.scheduleSnooze ?? null }

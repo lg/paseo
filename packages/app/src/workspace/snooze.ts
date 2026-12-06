@@ -27,6 +27,58 @@ export interface WorkspaceSnoozeChangeRequestOption {
   forge: string;
 }
 
+export interface WorkspaceSnoozeWake {
+  kind: "time" | "changeRequest" | "schedule";
+  wokeAt: Date | null;
+  reason: string | null;
+}
+
+function parseValidDate(raw: string | null | undefined): Date | null {
+  if (!raw) return null;
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? new Date(parsed) : null;
+}
+
+/**
+ * Active unacknowledged snooze wake for a workspace in Ready to review, used to surface a wake
+ * cue on its sidebar row until opened or marked read.
+ */
+export function resolveActiveWorkspaceSnoozeWake(workspace: {
+  statusBucket: WorkspaceStatus;
+  statusEnteredAt?: Date | null;
+  snoozedUntil: string | null;
+  snoozeRequiresAttention?: boolean;
+  changeRequestSnooze?: WorkspaceChangeRequestSnoozePayload | null;
+  scheduleSnooze?: WorkspaceScheduleSnoozePayload | null;
+}): WorkspaceSnoozeWake | null {
+  if (workspace.statusBucket !== "attention") return null;
+  if (
+    workspace.changeRequestSnooze?.requiresAttention === true &&
+    workspace.changeRequestSnooze.wokeAt
+  ) {
+    return {
+      kind: "changeRequest",
+      wokeAt: parseValidDate(workspace.changeRequestSnooze.wokeAt),
+      reason: workspace.changeRequestSnooze.wakeReason?.trim() || null,
+    };
+  }
+  if (workspace.scheduleSnooze?.requiresAttention === true && workspace.scheduleSnooze.wokeAt) {
+    return {
+      kind: "schedule",
+      wokeAt: parseValidDate(workspace.scheduleSnooze.wokeAt),
+      reason: null,
+    };
+  }
+  if (workspace.snoozeRequiresAttention === true) {
+    return {
+      kind: "time",
+      wokeAt: parseValidDate(workspace.snoozedUntil) ?? workspace.statusEnteredAt ?? null,
+      reason: null,
+    };
+  }
+  return null;
+}
+
 export function isPendingChangeRequestWorkspaceSnooze(
   changeRequestSnooze: WorkspaceChangeRequestSnoozePayload | null | undefined,
 ): changeRequestSnooze is WorkspaceChangeRequestSnoozePayload {

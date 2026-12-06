@@ -9,13 +9,15 @@ import { isWeb } from "@/constants/platform";
 import { getIsAppActivelyVisible } from "@/utils/app-visibility";
 
 /**
- * Clears workspace-level attention from a woken PR/MR or schedule snooze once the user views the
- * workspace while the app is visible. Deduplicates in-flight clears per wake timestamp.
+ * Clears workspace-level attention from a woken timed, PR/MR, or schedule snooze once the user
+ * views the workspace while the app is visible. Deduplicates in-flight clears per wake timestamp.
  */
 export function useWorkspaceSnoozeAttentionClear(input: {
   workspaceId: string;
   workspace:
     | {
+        snoozedUntil?: string | null;
+        snoozeRequiresAttention?: boolean;
         changeRequestSnooze?: WorkspaceChangeRequestSnoozePayload | null;
         scheduleSnooze?: WorkspaceScheduleSnoozePayload | null;
       }
@@ -36,6 +38,8 @@ export function useWorkspaceSnoozeAttentionClear(input: {
     wakeAt = changeRequestSnooze.wokeAt;
   } else if (scheduleSnooze?.requiresAttention && scheduleSnooze.wokeAt) {
     wakeAt = scheduleSnooze.wokeAt;
+  } else if (workspace?.snoozeRequiresAttention) {
+    wakeAt = workspace.snoozedUntil ?? "time-snooze";
   }
   const wakeKey = wakeAt ? `${workspaceId}:${wakeAt}` : null;
 
