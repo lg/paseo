@@ -9,10 +9,12 @@ import {
   nextTextRevealFrame,
   isTextRevealSettled,
   retargetTextReveal,
+  PENDING_MARKDOWN_LINK,
   TEXT_REVEAL_FRAME_INTERVAL_MS,
   TEXT_REVEAL_HORIZON_MS,
   visibleRevealedText,
   withholdPartialClosingFence,
+  withholdPartialLink,
 } from "./text-reveal";
 
 describe("computeRevealStep", () => {
@@ -398,5 +400,299 @@ describe("a closing fence still being typed", () => {
     const state = beginTextReveal(`${code}\``);
     expect(visibleRevealedText(state, { streaming: true })).toBe(code);
     expect(visibleRevealedText(state, { streaming: false })).toBe(`${code}\``);
+  });
+});
+
+describe("a markdown link still being typed", () => {
+  it("streams an inline link label letter by letter and turns it into a link once the url closes", () => {
+    const prefix = "See ";
+    const label = "the docs";
+    const link = `[${label}](https://example.com/guide/getting-started)`;
+    const full = `${prefix}${link} next.`;
+
+    const labelStart = prefix.length + 1;
+    const labelEnd = labelStart + label.length;
+    const linkEnd = prefix.length + link.length;
+
+    for (let index = 1; index <= full.length; index += 1) {
+      const slice = full.slice(0, index);
+      const shown = withholdPartialLink(slice);
+      if (index <= prefix.length) {
+        expect(shown).toBe(slice);
+      } else if (index <= labelEnd) {
+        // Opening `[` is hidden; label characters stream in place one by one.
+        expect(shown).toBe(`${prefix}${label.slice(0, index - labelStart)}`);
+      } else if (index < linkEnd) {
+        // Closing `]` and partial `(url...` stay hidden while the label remains in place.
+        expect(shown).toBe(`${prefix}${label}`);
+      } else {
+        // The moment `)` arrives, the full Markdown link is emitted in place.
+        expect(shown).toBe(slice);
+      }
+    }
+  });
+
+  it("handles multiple consecutive links on one line and across list items", () => {
+    const first = "[a.ts](https://example.com/a.ts)";
+    const second = "[b.ts](https://example.com/b.ts)";
+    expect(withholdPartialLink(`Check ${first}, [b.t`)).toBe(`Check ${first}, b.t`);
+    expect(withholdPartialLink(`Check ${first}, [b.ts](https://example.com/b`)).toBe(
+      `Check ${first}, b.ts`,
+    );
+    expect(withholdPartialLink(`Check ${first}, ${second}`)).toBe(`Check ${first}, ${second}`);
+    expect(withholdPartialLink(`- ${first}\n- [b.ts](https://example`)).toBe(`- ${first}\n- b.ts`);
+  });
+
+  it("handles nested parentheses, angle-bracketed destinations, and quoted titles", () => {
+    const nested = "[Wiki](https://en.wikipedia.org/wiki/Markdown_(markup_language))";
+    expect(withholdPartialLink(`See ${nested.slice(0, -1)}`)).toBe("See Wiki");
+    expect(withholdPartialLink(`See ${nested}`)).toBe(`See ${nested}`);
+
+    const angled = "[Spec](<https://example.com/a)b>)";
+    expect(withholdPartialLink("See [Spec](<https://example.com/a)")).toBe("See Spec");
+    expect(withholdPartialLink("See [Spec](<https://example.com/a)b>")).toBe("See Spec");
+    expect(withholdPartialLink(`See ${angled}`)).toBe(`See ${angled}`);
+
+    const titled = '[Guide](https://example.com "Read (v2)")';
+    expect(withholdPartialLink('See [Guide](https://example.com "Read (v2)')).toBe("See Guide");
+    expect(withholdPartialLink('See [Guide](https://example.com "Read (v2)"')).toBe("See Guide");
+    expect(withholdPartialLink(`See ${titled}`)).toBe(`See ${titled}`);
+  });
+
+  it("handles inline code, escaped brackets, and linked images inside labels", () => {
+    const codeLabel = "[`arr[0]`](file:///tmp/a.ts)";
+    expect(withholdPartialLink("Open [`arr[0]")).toBe("Open `arr[0]");
+    expect(withholdPartialLink("Open [`arr[0]`](")).toBe("Open `arr[0]`");
+    expect(withholdPartialLink(`Open ${codeLabel}`)).toBe(`Open ${codeLabel}`);
+
+    const escaped = "[a \\] b](https://example.com)";
+    expect(withholdPartialLink("See [a \\")).toBe("See a ");
+    expect(withholdPartialLink("See [a \\] b")).toBe("See a \\] b");
+    expect(withholdPartialLink(`See ${escaped}`)).toBe(`See ${escaped}`);
+
+    // Linked images wait until complete rather than flashing alt text.
+    const linkedImage = "[![badge](https://img.shields.io/a.svg)](https://example.com)";
+    expect(withholdPartialLink("Status: [!")).toBe("Status: ");
+    expect(withholdPartialLink("Status: [![badge](https://img.shields.io/a.svg)")).toBe("Status: ");
+    expect(withholdPartialLink("Status: [![badge](https://img.shields.io/a.svg)](https://ex")).toBe(
+      "Status: ",
+    );
+    expect(withholdPartialLink(`Status: ${linkedImage}`)).toBe(`Status: ${linkedImage}`);
+  });
+
+  it("withholds markdown images from `!` without stalling prose exclamation marks", () => {
+    expect(withholdPartialLink("Done!")).toBe("Done!");
+    expect(withholdPartialLink("See !")).toBe("See ");
+    expect(withholdPartialLink("See ![diagram](https://example.com/pic")).toBe("See ");
+    expect(withholdPartialLink("See ![diagram](https://example.com/pic.png)")).toBe(
+      "See ![diagram](https://example.com/pic.png)",
+    );
+  });
+
+  it("withholds line-start labels that would temporarily look like block syntax", () => {
+    expect(withholdPartialLink("[# heading](https://example.com")).toBe("");
+    expect(withholdPartialLink("[- item](https://example.com")).toBe("");
+    expect(withholdPartialLink("[> quote](https://example.com")).toBe("");
+    expect(withholdPartialLink("[#12](https://example.com")).toBe("#12");
+    expect(withholdPartialLink("[# heading](https://example.com)")).toBe(
+      "[# heading](https://example.com)",
+    );
+  });
+
+  it("handles reference links and releases non-link brackets once disambiguated", () => {
+    expect(withholdPartialLink("See [docs][ref")).toBe("See docs");
+    expect(withholdPartialLink("See [docs][ref]")).toBe("See docs");
+    expect(withholdPartialLink("See [docs][ref] now")).toBe("See [docs][ref] now");
+
+    // Literal `[1]` immediately followed by an inline link `[docs](...)`.
+    expect(withholdPartialLink("See [1][docs](https://example")).toBe("See [1]docs");
+    expect(withholdPartialLink("See [1][docs](https://example.com)")).toBe(
+      "See [1][docs](https://example.com)",
+    );
+
+    // Ordinary bracketed text and task checkboxes release as soon as the next char rules out a link.
+    expect(withholdPartialLink("[TODO] fix")).toBe("[TODO] fix");
+    expect(withholdPartialLink("- [x] done")).toBe("- [x] done");
+    expect(withholdPartialLink("See [item](not a link) and [real](https://ex")).toBe(
+      "See [item](not a link) and real",
+    );
+  });
+
+  it("withholds incomplete autolinks without interfering with comparisons or generics", () => {
+    expect(withholdPartialLink("Visit <")).toBe("Visit ");
+    expect(withholdPartialLink("Visit <https")).toBe("Visit ");
+    expect(withholdPartialLink("Visit <https://example.com/docs")).toBe("Visit ");
+    expect(withholdPartialLink("Visit <https://example.com/docs>")).toBe(
+      "Visit <https://example.com/docs>",
+    );
+
+    expect(withholdPartialLink("if a < b")).toBe("if a < b");
+    expect(withholdPartialLink("Map<string, number>")).toBe("Map<string, number>");
+    expect(withholdPartialLink("Map<http")).toBe("Map<http");
+  });
+
+  it("does not withhold brackets inside inline code, escaped delimiters, or code blocks", () => {
+    expect(withholdPartialLink("Use `arr[0`")).toBe("Use `arr[0`");
+    expect(withholdPartialLink("Use `arr[0")).toBe("Use `arr[0");
+    expect(withholdPartialLink("Literal \\[not a link")).toBe("Literal \\[not a link");
+    expect(withholdPartialLink("Literal \\<https://example.com")).toBe(
+      "Literal \\<https://example.com",
+    );
+
+    const fenced = "```ts\nconst items = [1, 2";
+    expect(withholdPartialLink(fenced)).toBe(fenced);
+
+    const listFenced = "- ```ts\n  const items = [1, 2";
+    expect(withholdPartialLink(listFenced)).toBe(listFenced);
+
+    const quoteFenced = "> ```ts\n> const items = [1, 2";
+    expect(withholdPartialLink(quoteFenced)).toBe(quoteFenced);
+
+    const indented = "    const items = [1, 2";
+    expect(withholdPartialLink(indented)).toBe(indented);
+
+    const fenceOpener = "```ts [meta";
+    expect(withholdPartialLink(fenceOpener)).toBe(fenceOpener);
+
+    // Three-backtick inline code span at line start is prose, not a fence opener.
+    expect(withholdPartialLink("```code``` [docs](https://example")).toBe("```code``` docs");
+
+    // After a fenced code block closes, links are handled again.
+    const afterFence = "```ts\nconst a = 1;\n```\nSee [docs](https://example";
+    expect(withholdPartialLink(afterFence)).toBe("```ts\nconst a = 1;\n```\nSee docs");
+  });
+
+  it("does not let an unclosed bracket on an earlier line hide later lines", () => {
+    const text = "Line 1 [unclosed\nLine 2 normal text";
+    expect(withholdPartialLink(text)).toBe(text);
+  });
+
+  it("never paints raw partial link syntax during a paced reveal and releases everything on completion", () => {
+    const full =
+      "Check [first](https://example.com/one), [second](https://example.com/two), and [third](https://example.com/three).";
+    let state = retargetTextReveal(beginTextReveal("Check "), full);
+    const painted: string[] = [];
+
+    for (let frame = 0; frame < 300 && !isTextRevealSettled(state); frame += 1) {
+      state = advanceTextReveal(state, 16, 1_000);
+      painted.push(visibleRevealedText(state, { streaming: true }));
+    }
+
+    expect(painted.at(-1)).toBe(full);
+    expect(painted.some((shown) => shown === "Check fir")).toBe(true);
+    expect(painted.some((shown) => shown === "Check first")).toBe(true);
+    for (const shown of painted) {
+      // Every link that has its brackets emitted in `shown` must already be closed.
+      const openCount = (shown.match(/\[/g) ?? []).length;
+      const completeCount = (shown.match(/\[[^\]]+\]\([^)]+\)/g) ?? []).length;
+      expect(openCount).toBe(completeCount);
+    }
+
+    // If a turn ends with an unclosed bracket, completion still paints it verbatim.
+    const truncated = "See [unfinished](https://example.com/partial";
+    const truncatedState = beginTextReveal(truncated);
+    expect(visibleRevealedText(truncatedState, { streaming: true })).toBe("See unfinished");
+    expect(visibleRevealedText(truncatedState, { streaming: false })).toBe(truncated);
+  });
+
+  it("does not turn a preceding paragraph into a setext heading while a bullet link streams", () => {
+    const headingLead = "Relevant references:\n";
+    expect(
+      visibleRevealedText(beginTextReveal(`${headingLead}- [`), {
+        streaming: true,
+      }),
+    ).toBe(headingLead);
+    expect(
+      visibleRevealedText(beginTextReveal(`${headingLead}- [G`), {
+        streaming: true,
+      }),
+    ).toBe(`${headingLead}- G`);
+    expect(
+      visibleRevealedText(beginTextReveal(`${headingLead}- [Guide](https://example.com/doc`), {
+        streaming: true,
+      }),
+    ).toBe(`${headingLead}- Guide`);
+    expect(
+      visibleRevealedText(beginTextReveal(`${headingLead}- [Guide](https://example.com/doc)`), {
+        streaming: true,
+      }),
+    ).toBe(`${headingLead}- [Guide](https://example.com/doc)`);
+
+    // Inside an already-started list, `- ` is a new list item, not a setext underline.
+    const listLead = `${headingLead}- [First](https://example.com/1)\n`;
+    expect(
+      visibleRevealedText(beginTextReveal(`${listLead}- [`), {
+        streaming: true,
+      }),
+    ).toBe(`${listLead}- `);
+    expect(
+      visibleRevealedText(beginTextReveal(`${listLead}- [Second](https://example.com/2`), {
+        streaming: true,
+      }),
+    ).toBe(`${listLead}- Second`);
+
+    // A genuine setext heading still renders once completed or followed by a newline.
+    const setext = "Title\n---";
+    expect(visibleRevealedText(beginTextReveal(setext), { streaming: false })).toBe(setext);
+    expect(visibleRevealedText(beginTextReveal(`${setext}\n`), { streaming: true })).toBe(
+      `${setext}\n`,
+    );
+  });
+
+  it("wraps streaming markdown link labels with the pending link sentinel from the first character", () => {
+    const opts = { markdown: true };
+    const prefix = "See ";
+    const label = "the docs";
+    const link = `[${label}](https://example.com/guide)`;
+    const full = `${prefix}${link}`;
+
+    expect(withholdPartialLink("See [", opts)).toBe("See ");
+    expect(withholdPartialLink("See [t", opts)).toBe(`See [t](${PENDING_MARKDOWN_LINK})`);
+    expect(withholdPartialLink("See [the docs", opts)).toBe(
+      `See [the docs](${PENDING_MARKDOWN_LINK})`,
+    );
+    expect(withholdPartialLink("See [the docs](https://example.com/gui", opts)).toBe(
+      `See [the docs](${PENDING_MARKDOWN_LINK})`,
+    );
+    expect(withholdPartialLink(full, opts)).toBe(full);
+
+    // Escapes unbalanced brackets inside the label while keeping closed inline code spans intact.
+    expect(withholdPartialLink("Open [array[0", opts)).toBe(
+      `Open [array\\[0](${PENDING_MARKDOWN_LINK})`,
+    );
+    expect(withholdPartialLink("Open [`arr[0]`", opts)).toBe(
+      `Open [\`arr[0]\`](${PENDING_MARKDOWN_LINK})`,
+    );
+    expect(withholdPartialLink("Open [`arr[0", opts)).toBe(
+      `Open [\`arr\\[0](${PENDING_MARKDOWN_LINK})`,
+    );
+
+    // Line-start block markers stay safely inside the pending link label.
+    expect(withholdPartialLink("[# heading", opts)).toBe(`[# heading](${PENDING_MARKDOWN_LINK})`);
+
+    // Task checkboxes and blockquote admonitions do not flash as pending links.
+    expect(withholdPartialLink("- [ ", opts)).toBe("- ");
+    expect(withholdPartialLink("- [x", opts)).toBe("- ");
+    expect(withholdPartialLink("- [x] done", opts)).toBe("- [x] done");
+    expect(withholdPartialLink("- [x](https://example", opts)).toBe(
+      `- [x](${PENDING_MARKDOWN_LINK})`,
+    );
+    expect(withholdPartialLink("> [!NOTE", opts)).toBe("> ");
+    expect(withholdPartialLink("> [!NOTE]\nBody", opts)).toBe("> [!NOTE]\nBody");
+
+    // Bullet link right under a paragraph highlights from the first character without a setext flash.
+    const headingLead = "Relevant references:\n";
+    expect(
+      visibleRevealedText(beginTextReveal(`${headingLead}- [`), {
+        streaming: true,
+        markdown: true,
+      }),
+    ).toBe(headingLead);
+    expect(
+      visibleRevealedText(beginTextReveal(`${headingLead}- [M`), {
+        streaming: true,
+        markdown: true,
+      }),
+    ).toBe(`${headingLead}- [M](${PENDING_MARKDOWN_LINK})`);
   });
 });

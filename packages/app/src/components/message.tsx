@@ -1407,7 +1407,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       renderFullContent ? { text: message, capped: false } : capAssistantMessageForRender(message),
     [message, renderFullContent],
   );
-  const revealedText = useRevealedText(renderedMessage.text, phase);
+  const revealedText = useRevealedText(renderedMessage.text, phase, { markdown: true });
   const revealedMessage = renderFullContent ? renderedMessage.text : revealedText;
   const fullMessageByteLength = useMemo(
     () => (renderedMessage.capped && phase === "complete" ? getUtf8ByteLength(message) : null),
@@ -1449,7 +1449,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       <MarkdownRenderer
         text={revealedMessage}
         agentCommands
-        streaming={phase !== "complete" || revealedMessage.length < renderedMessage.text.length}
+        streaming={phase !== "complete" || revealedMessage !== renderedMessage.text}
         client={client}
         workspaceRoot={workspaceRoot}
         serverId={serverId}

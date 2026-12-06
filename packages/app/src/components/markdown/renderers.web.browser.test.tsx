@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { EnrichedMarkdownText } from "react-native-enriched-markdown";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { PENDING_MARKDOWN_LINK } from "@/agent-stream/text-reveal";
 import { i18n } from "@/i18n/i18next";
 import { lightTheme } from "@/styles/theme";
 import { WEB_RENDERERS } from "./renderers.web";
@@ -12,6 +13,11 @@ import { createMarkdownStyles } from "./styles";
 const Link = WEB_RENDERERS.link;
 const LINK_TEXT = "src/index.ts";
 const TEST_MD4C_FLAGS = { latexMath: true, hardSoftBreaks: true, admonitions: true };
+const PENDING_TEST_LINK = { url: PENDING_MARKDOWN_LINK, sourceType: "markdown" as const };
+const PENDING_TEST_ANCHOR_PROPS = {
+  href: PENDING_MARKDOWN_LINK,
+  style: { color: "rgb(21, 128, 61)" },
+};
 
 let root: Root;
 let container: HTMLDivElement;
@@ -63,6 +69,26 @@ it("marks a link it recognized from a path for selection copy", () => {
 it("leaves an authored link wrapped", () => {
   const anchor = renderAnchor({ url: "https://example.test/doc", sourceType: "markdown" });
   expect(anchor.hasAttribute("data-paseo-markdown-recognized-link")).toBe(false);
+});
+
+it("renders a pending streaming link with link styling and without an anchor", () => {
+  if (!Link) {
+    throw new Error("Expected a web link renderer");
+  }
+  const client = new QueryClient();
+  act(() =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <Link link={PENDING_TEST_LINK} anchorProps={PENDING_TEST_ANCHOR_PROPS}>
+          Streaming label
+        </Link>
+      </QueryClientProvider>,
+    ),
+  );
+  expect(container.querySelector("a")).toBeNull();
+  const pending = container.querySelector<HTMLElement>('[data-paseo-pending-link="true"]');
+  expect(pending?.textContent).toBe("Streaming label");
+  expect(pending?.style.color).toBe("rgb(21, 128, 61)");
 });
 
 it("renders <br> inside GFM table cells as a line break without splitting the row", async () => {

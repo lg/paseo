@@ -19,6 +19,7 @@ import { useForgeShorthand } from "@/git/forge-shorthand";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { HighlightedCodeBlock } from "@/components/highlighted-code-block";
 import type { Theme } from "@/styles/theme";
+import { PENDING_MARKDOWN_LINK } from "@/agent-stream/text-reveal";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { useOpenLinkMenu } from "./link-menu";
 import { MermaidFence } from "./fence/mermaid";
@@ -42,7 +43,30 @@ function WebCodeBlock({ code, language }: CodeBlockRendererProps) {
 // The library styles links inline, so a stylesheet :hover rule cannot underline them.
 const LINK_HOVER_STYLE = { textDecoration: "underline" } as const;
 
-function WebLink({ link, anchorProps, children }: LinkRendererProps) {
+function PendingWebLink({ anchorProps, children }: LinkRendererProps) {
+  const pendingStyle = useMemo(
+    () => ({
+      ...anchorProps.style,
+      cursor: "inherit" as const,
+      overflowWrap: "anywhere" as const,
+    }),
+    [anchorProps.style],
+  );
+  return (
+    <span data-paseo-pending-link="true" style={pendingStyle}>
+      {children}
+    </span>
+  );
+}
+
+function WebLink(props: LinkRendererProps) {
+  if (props.link.url === PENDING_MARKDOWN_LINK) {
+    return <PendingWebLink {...props} />;
+  }
+  return <ResolvedWebLink {...props} />;
+}
+
+function ResolvedWebLink({ link, anchorProps, children }: LinkRendererProps) {
   const forgeShorthand = useForgeShorthand();
   // A forge reference like `#12` carries its web URL so hover, copy and new-tab opens work.
   const forgeUrl = link.sourceType === "text" ? forgeShorthand?.resolve(link.url) : null;
