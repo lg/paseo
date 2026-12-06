@@ -48,7 +48,9 @@ export function WorkspaceHeaderProjectRow({
     ) : null,
     branch ? (
       <View key="branch" style={styles.branch} testID="workspace-header-branch">
-        <ThemedGitBranch size={HOST_BADGE_ICON_SIZE} uniProps={mutedMapping} />
+        <View style={styles.branchIcon}>
+          <ThemedGitBranch size={HOST_BADGE_ICON_SIZE} uniProps={mutedMapping} />
+        </View>
         <Text style={textStyle} numberOfLines={1}>
           {branch}
         </Text>
@@ -106,6 +108,9 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.spacing[1],
     flexShrink: 1,
     minWidth: 0,
+  },
+  branchIcon: {
+    flexShrink: 0,
   },
   separator: {
     color: theme.colors.foregroundExtraMuted,

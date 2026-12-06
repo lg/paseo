@@ -437,12 +437,14 @@ function SidebarDrawerDetail({
                   fill && styles.detailItemFill,
                 ]}
               >
-                <Icon
-                  size={HOST_BADGE_ICON_SIZE}
-                  uniProps={
-                    iconTone === "warning" ? warningColorMapping : foregroundMutedColorMapping
-                  }
-                />
+                <View style={styles.detailIcon}>
+                  <Icon
+                    size={HOST_BADGE_ICON_SIZE}
+                    uniProps={
+                      iconTone === "warning" ? warningColorMapping : foregroundMutedColorMapping
+                    }
+                  />
+                </View>
                 <Text style={styles.detailText} numberOfLines={1}>
                   {text}
                 </Text>
@@ -633,13 +635,15 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.spacing[1.5],
     flex: 1,
     minWidth: 0,
+    overflow: "hidden",
   },
   detailItem: {
     flexDirection: "row",
     alignItems: "center",
     gap: 3,
-    minWidth: 0,
+    minWidth: HOST_BADGE_ICON_SIZE,
     flexShrink: 1,
+    overflow: "hidden",
   },
   detailItemKept: {
     flexShrink: 0,
@@ -650,11 +654,15 @@ const styles = StyleSheet.create((theme) => ({
     flexShrink: 100000,
     minWidth: HOST_BADGE_ICON_SIZE,
   },
+  detailIcon: {
+    flexShrink: 0,
+  },
   detailText: {
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
     lineHeight: 14,
     flexShrink: 1,
+    minWidth: 0,
   },
   detailSeparator: {
     color: theme.colors.foregroundExtraMuted,

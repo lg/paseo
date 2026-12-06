@@ -400,4 +400,40 @@ describe("SidebarScheduled collapsed selected row", () => {
       vi.useRealTimers();
     }
   });
+
+  it("keeps detail icons non-shrinking and clips detail overflow without collapsing items", () => {
+    render([SNOOZED_WORKSPACE], true);
+
+    const row = requireElement(ROW_TEST_ID);
+    const findLeafByText = (text: string): HTMLElement => {
+      const match = Array.from(row.querySelectorAll<HTMLElement>("*")).find(
+        (node) => node.textContent === text && node.children.length === 0,
+      );
+      if (!match) throw new Error(`Expected leaf text "${text}" inside ${ROW_TEST_ID}`);
+      return match;
+    };
+
+    const snoozedText = findLeafByText("Snoozed");
+    const branchText = findLeafByText("main");
+    for (const textNode of [snoozedText, branchText]) {
+      expect(getComputedStyle(textNode).flexShrink).toBe("1");
+      expect(getComputedStyle(textNode).minWidth).toBe("0px");
+
+      const detailItem = textNode.parentElement;
+      expect(detailItem).not.toBeNull();
+      expect(getComputedStyle(detailItem!).minWidth).toBe("12px");
+      expect(getComputedStyle(detailItem!).overflowX).toBe("hidden");
+      expect(getComputedStyle(detailItem!).overflowY).toBe("hidden");
+
+      const iconWrapper = detailItem?.firstElementChild as HTMLElement | null;
+      expect(iconWrapper).not.toBeNull();
+      expect(iconWrapper).not.toBe(textNode);
+      expect(getComputedStyle(iconWrapper!).flexShrink).toBe("0");
+    }
+
+    const detailLeading = snoozedText.parentElement?.parentElement;
+    expect(detailLeading).not.toBeNull();
+    expect(getComputedStyle(detailLeading!).overflowX).toBe("hidden");
+    expect(getComputedStyle(detailLeading!).overflowY).toBe("hidden");
+  });
 });

@@ -438,7 +438,9 @@ function ServiceItem({ summary, fit }: { summary: WorkspaceServiceSummary; fit: 
       accessibilityLabel={t(workspaceServiceLabelKey(summary), { name: summary.name })}
       testID={unhealthy ? "workspace-service-unhealthy" : "workspace-service"}
     >
-      <ThemedGlobe size={META_ICON_SIZE} uniProps={unhealthy ? dangerMapping : successMapping} />
+      <View style={styles.identityIcon}>
+        <ThemedGlobe size={META_ICON_SIZE} uniProps={unhealthy ? dangerMapping : successMapping} />
+      </View>
       <Text style={unhealthy ? styles.serviceNameUnhealthy : styles.serviceName} numberOfLines={1}>
         {summary.name}
       </Text>
@@ -518,6 +520,7 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.sm,
     lineHeight: 14,
     flexShrink: 1,
+    minWidth: 0,
   },
   itemPressed: {
     opacity: 0.82,
@@ -557,12 +560,14 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.sm,
     lineHeight: 14,
     flexShrink: 1,
+    minWidth: 0,
   },
   serviceNameUnhealthy: {
     color: theme.colors.statusDanger,
     fontSize: theme.fontSize.sm,
     lineHeight: 14,
     flexShrink: 1,
+    minWidth: 0,
   },
   prText: {
     color: theme.colors.foregroundMuted,

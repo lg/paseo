@@ -48,11 +48,13 @@ export function WorkspaceRowBadge({
   return (
     <View style={styles.item} accessibilityLabel={accessibilityLabel ?? (label || itemTitle)}>
       {parsedIcon ? (
-        <ThemedPluginIconView
-          icon={parsedIcon}
-          size={HOST_BADGE_ICON_SIZE}
-          uniProps={TONE_MAPPINGS[tone]}
-        />
+        <View style={styles.icon}>
+          <ThemedPluginIconView
+            icon={parsedIcon}
+            size={HOST_BADGE_ICON_SIZE}
+            uniProps={TONE_MAPPINGS[tone]}
+          />
+        </View>
       ) : null}
       {label ? (
         <Text style={[styles.text, textToneStyle(tone)]} numberOfLines={1}>
@@ -80,10 +82,14 @@ const styles = StyleSheet.create((theme) => ({
     minWidth: 0,
     flexShrink: 1,
   },
+  icon: {
+    flexShrink: 0,
+  },
   text: {
     fontSize: theme.fontSize.sm,
     lineHeight: 16,
     flexShrink: 1,
+    minWidth: 0,
   },
   muted: { color: toneColor(theme, "muted") },
   success: { color: toneColor(theme, "success") },
