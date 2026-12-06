@@ -209,6 +209,144 @@ test("legacy cancel_agent_request reports refusal through the activity log", asy
   ]);
 });
 
+test("cancel_agent_request waits for an in-flight send_agent_message_request and cancels the run it starts", async () => {
+  const agentId = "11111111-1111-4111-8111-111111111111";
+  const messages: SessionOutboundMessage[] = [];
+  let running = false;
+  let releaseStorageRead!: () => void;
+  const storageReadBlocked = new Promise<void>((resolve) => {
+    releaseStorageRead = resolve;
+  });
+  let storageReads = 0;
+  let storageBlockedReached!: () => void;
+  const storageBlockedPromise = new Promise<void>((resolve) => {
+    storageBlockedReached = resolve;
+  });
+  let finishStream!: () => void;
+  const streamDone = new Promise<void>((resolve) => {
+    finishStream = resolve;
+  });
+  const cancelAgentRun = vi.fn(async () => {
+    if (!running) return { status: "not_running" as const };
+    running = false;
+    finishStream();
+    return { status: "settled" as const };
+  });
+  const session = createSessionForTest({
+    messages,
+    agentManager: {
+      waitForAgentClose: async () => undefined,
+      getAgent: vi.fn(() => ({
+        id: agentId,
+        provider: "mock",
+        lifecycle: running ? "running" : "idle",
+        config: { cwd: "/tmp", title: "Test", modeId: "default", model: "mock" },
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        lastActivityAt: new Date(),
+        capabilities: {
+          supportsStreaming: true,
+          supportsSessionPersistence: false,
+          supportsDynamicModes: false,
+          supportsMcpServers: false,
+          supportsReasoningStream: false,
+          supportsToolInvocations: false,
+        },
+        pendingPermissions: new Map(),
+        availableModes: [],
+        labels: {},
+        attention: {
+          requiresAttention: false,
+          attentionReason: null,
+          attentionTimestamp: null,
+        },
+      })),
+      hasInFlightRun: vi.fn(() => running),
+      tryRunOutOfBand: vi.fn(async () => false),
+      reloadStalePluginSession: vi.fn(async () => false),
+      streamAgent: vi.fn(async function* (
+        _id: string,
+        _prompt: unknown,
+        _options?: unknown,
+        promptStart?: {
+          bind(run: {
+            token: string;
+            kind: "foreground";
+            stagedEvents: [];
+            start: { status: "started"; turnId: string };
+            turnStartedPromise: Promise<void>;
+            resolveTurnStarted: () => void;
+            settled: boolean;
+            settledPromise: Promise<void>;
+            resolveSettled: () => void;
+          }): void;
+        },
+      ) {
+        running = true;
+        promptStart?.bind({
+          token: "tok-1",
+          kind: "foreground",
+          stagedEvents: [],
+          start: { status: "started", turnId: "turn-1" },
+          turnStartedPromise: Promise.resolve(),
+          resolveTurnStarted: () => {},
+          settled: false,
+          settledPromise: streamDone,
+          resolveSettled: finishStream,
+        });
+        await streamDone;
+        yield* [];
+      }),
+      cancelAgentRun,
+    },
+    agentStorage: {
+      get: vi.fn(async () => {
+        storageReads += 1;
+        if (storageReads === 1) {
+          storageBlockedReached();
+          await storageReadBlocked;
+        }
+        return null;
+      }),
+    },
+  });
+
+  const sendPromise = session.handleMessage({
+    type: "send_agent_message_request",
+    requestId: "send-1",
+    agentId,
+    text: "Start a turn",
+  });
+  await storageBlockedPromise;
+
+  const cancelPromise = session.handleMessage({
+    type: "cancel_agent_request",
+    requestId: "cancel-1",
+    agentId,
+  });
+  await Promise.resolve();
+  expect(messages.some((m) => m.type === "cancel_agent_response")).toBe(false);
+
+  releaseStorageRead();
+  await Promise.all([sendPromise, cancelPromise]);
+
+  expect(messages.find((m) => m.type === "send_agent_message_response")).toMatchObject({
+    payload: { requestId: "send-1", agentId, accepted: true, error: null },
+  });
+  expect(cancelAgentRun).toHaveBeenCalledWith(agentId);
+  expect(running).toBe(false);
+  expect(messages).toContainEqual(
+    expect.objectContaining({
+      type: "cancel_agent_response",
+      payload: expect.objectContaining({
+        requestId: "cancel-1",
+        agentId,
+        error: null,
+      }),
+    }),
+  );
+});
+
 const checkoutGitMocks = vi.hoisted(() => ({
   checkoutResolvedBranch: vi.fn(),
   commitChanges: vi.fn(),

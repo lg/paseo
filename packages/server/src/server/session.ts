@@ -869,6 +869,7 @@ export class Session {
   private readonly projectIcons: ProjectIconReader;
   private readonly worktreesRoot: string | undefined;
   private readonly rewindInitiators = new Map<string, object | undefined>();
+  private readonly pendingAgentMessageStarts = new Map<string, Set<Promise<void>>>();
 
   private agentManager: AgentManager;
   private readonly agentStorage: AgentStorage;
@@ -3438,8 +3439,11 @@ export class Session {
         return this.handleProjectRenameRequest(msg.projectId, msg.customName, msg.requestId);
       case "project.icon.set.request":
         return this.handleProjectIconSetRequest(msg);
-      case "send_agent_message_request":
-        return this.handleSendAgentMessageRequest(msg);
+      case "send_agent_message_request": {
+        const startPromise = this.handleSendAgentMessageRequest(msg);
+        this.trackPendingAgentMessageStart(msg.agentId, startPromise);
+        return startPromise;
+      }
       case "wait_for_finish_request":
         return this.handleWaitForFinish(msg.agentId, msg.requestId, msg.timeoutMs);
       case "create_agent_request":
@@ -5846,14 +5850,40 @@ export class Session {
     return snapshot;
   }
 
+  private trackPendingAgentMessageStart(agentId: string, promise: Promise<void>): void {
+    let entries = this.pendingAgentMessageStarts.get(agentId);
+    if (!entries) {
+      entries = new Set();
+      this.pendingAgentMessageStarts.set(agentId, entries);
+    }
+    entries.add(promise);
+    void promise.finally(() => {
+      entries.delete(promise);
+      if (entries.size === 0 && this.pendingAgentMessageStarts.get(agentId) === entries) {
+        this.pendingAgentMessageStarts.delete(agentId);
+      }
+    });
+  }
+
   private async handleCancelAgentRequest(agentId: string, requestId?: string): Promise<void> {
     this.sessionLogger.info({ agentId }, `Cancel request received for agent ${agentId}`);
 
     try {
+      // Wait for any in-flight send_agent_message_request on this session that has not yet
+      // started its provider turn, so an immediate Stop click cannot miss a message still in
+      // prompt resolution or agent preparation.
+      const pendingStarts = [...(this.pendingAgentMessageStarts.get(agentId) ?? [])];
       await cancelAgentRunCommand(
         { agentManager: this.agentManager, logger: this.sessionLogger },
         agentId,
       );
+      if (pendingStarts.length > 0) {
+        await Promise.allSettled(pendingStarts);
+        await cancelAgentRunCommand(
+          { agentManager: this.agentManager, logger: this.sessionLogger },
+          agentId,
+        );
+      }
       if (requestId) {
         const agent = this.agentManager.getAgent(agentId);
         const payload = agent ? await this.buildAgentPayload(agent) : null;

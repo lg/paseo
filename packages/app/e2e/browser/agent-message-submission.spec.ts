@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test as baseTest } from "../support/fixtures";
 import {
+  awaitAssistantMessage,
   awaitToolCall,
   expectAgentIdle,
   expectAgentReadyToInterrupt,
@@ -1138,6 +1139,7 @@ test.describe("Agent message submission", () => {
       await expectComposerVisible(page);
       await submitMessage(page, "Interrupt this submitted turn.");
       await expectRunningAgentChrome(page, title);
+      await awaitAssistantMessage(page);
 
       await cancelAgent(page);
 
@@ -1160,6 +1162,7 @@ test.describe("Agent message submission", () => {
       await expectComposerVisible(page);
       await submitMessage(page, "Interrupt without delivering the terminal event.");
       await expectRunningAgentChrome(page, title);
+      await awaitAssistantMessage(page);
       gate.setAgentStreamEventSuppressed("turn_canceled", true);
 
       await cancelAgent(page);
