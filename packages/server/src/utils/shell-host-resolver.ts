@@ -14,6 +14,9 @@ const REVERSE_DNS_TIMEOUT_MS = 1_200;
 const MAX_REVERSE_DNS_CACHE = 512;
 const MAX_SSH_INCLUDE_DEPTH = 4;
 const MAX_JUMP_DEPTH = 4;
+const SSH_FLAGS_WITH_VALUE = new Set("BbcDEeFIiJLlmOoPpQRSWw");
+const SSH_PROXY_NON_EXEC_FLAGS = new Set("GOVQ");
+const PROXY_HOST_PATTERN = /^[\w.:-]+$/;
 
 const IGNORED_ETC_HOSTS_IPS = new Set(["127.0.0.1", "::1", "0.0.0.0", "255.255.255.255"]);
 const IGNORED_ETC_HOSTS_NAMES = new Set([
@@ -160,6 +163,123 @@ async function expandIncludePatterns(
   return files;
 }
 
+function readShellWord(text: string, start: number): { value: string; end: number } {
+  let value = "";
+  let i = start;
+  while (i < text.length && !/[\s;&|)`]/.test(text[i])) {
+    const ch = text[i];
+    if (ch === "'") {
+      const close = text.indexOf("'", i + 1);
+      const stop = close === -1 ? text.length : close;
+      value += text.slice(i + 1, stop);
+      i = close === -1 ? text.length : close + 1;
+    } else if (ch === '"') {
+      i++;
+      while (i < text.length && text[i] !== '"') {
+        if (text[i] === "\\" && i + 1 < text.length) i++;
+        value += text[i++];
+      }
+      if (i < text.length) i++;
+    } else {
+      value += ch;
+      i++;
+    }
+  }
+  return { value, end: i };
+}
+
+function splitShellWords(text: string): string[] {
+  const words: string[] = [];
+  let i = 0;
+  while (i < text.length) {
+    while (i < text.length && /\s/.test(text[i])) i++;
+    if (i >= text.length) break;
+    const word = readShellWord(text, i);
+    if (!word.value) break;
+    words.push(word.value);
+    i = word.end;
+  }
+  return words;
+}
+
+function parseJumpTargets(raw: string): string[] {
+  if (!raw || raw.toLowerCase() === "none") return [];
+  return raw
+    .split(",")
+    .map(stripJumpHostTarget)
+    .filter((host) => Boolean(host) && PROXY_HOST_PATTERN.test(host));
+}
+
+function parseSshOptionJumpHosts(optValue: string, depth: number): string[] | null {
+  const trimmed = optValue.trim();
+  if (/^proxycommand\s*(?:=|\s)\s*(?:\/(?:usr\/)?bin\/)?false$/i.test(trimmed)) return null;
+  const pj = /^proxyjump\s*(?:=|\s)\s*(.+)$/i.exec(trimmed);
+  if (pj) return parseJumpTargets(pj[1]);
+  const pc = /^proxycommand\s*(?:=|\s)\s*(.+)$/i.exec(trimmed);
+  return pc ? extractProxyCommandJumps(pc[1], depth + 1) : [];
+}
+
+function parseProxyCommandFlags(
+  words: readonly string[],
+  start: number,
+  depth: number,
+): { jumpHosts: string[]; nextIndex: number } | null {
+  let i = start;
+  const jumpHosts: string[] = [];
+  while (i < words.length && (words[i].startsWith("-") || words[i].startsWith("$"))) {
+    const flag = words[i++];
+    if (flag === "--") break;
+    if (!flag.startsWith("-") || flag.startsWith("--")) continue;
+    for (let k = 1; k < flag.length; k++) {
+      const ch = flag[k];
+      if (SSH_PROXY_NON_EXEC_FLAGS.has(ch)) return null;
+      if (!SSH_FLAGS_WITH_VALUE.has(ch)) continue;
+      const optValue = k + 1 < flag.length ? flag.slice(k + 1) : (words[i++] ?? "");
+      if (ch === "J") {
+        jumpHosts.push(...parseJumpTargets(optValue));
+      } else if (ch === "o") {
+        const optionJumps = parseSshOptionJumpHosts(optValue, depth);
+        if (optionJumps === null) return null;
+        jumpHosts.push(...optionJumps);
+      }
+      break;
+    }
+  }
+  return { jumpHosts, nextIndex: i };
+}
+
+function extractProxyCommandWords(words: readonly string[], depth: number): string[] {
+  if (depth >= MAX_JUMP_DEPTH) return [];
+  let i = words[0] === "exec" ? 1 : 0;
+  const bin = words[i];
+  if (!bin || !/(?:^|\/)ssh$/.test(bin)) return [];
+
+  const parsedFlags = parseProxyCommandFlags(words, i + 1, depth);
+  if (!parsedFlags) return [];
+  i = parsedFlags.nextIndex;
+
+  const destination = words[i++];
+  if (!destination) return parsedFlags.jumpHosts;
+  const host = stripJumpHostTarget(destination);
+  if (!host || !PROXY_HOST_PATTERN.test(host)) return parsedFlags.jumpHosts;
+
+  const rest = words.slice(i);
+  let nested: string[] = [];
+  if (rest.length === 1) {
+    nested = extractProxyCommandJumps(rest[0], depth + 1);
+  } else if (rest.length > 1) {
+    nested = extractProxyCommandWords(rest, depth + 1);
+  }
+  return [...parsedFlags.jumpHosts, host, ...nested];
+}
+
+export function extractProxyCommandJumps(commandText: string, depth = 0): string[] {
+  if (depth >= MAX_JUMP_DEPTH) return [];
+  const trimmed = commandText.trim();
+  if (!trimmed || trimmed.toLowerCase() === "none") return [];
+  return extractProxyCommandWords(splitShellWords(trimmed), depth);
+}
+
 function applyStanzaDirective(stanza: SshStanza, key: string, value: string): void {
   if (key === "hostname" && !stanza.hostname) {
     const words = splitSshConfigWords(value);
@@ -168,11 +288,21 @@ function applyStanzaDirective(stanza: SshStanza, key: string, value: string): vo
     }
     return;
   }
-  if (key === "proxyjump" && !stanza.proxyJump) {
+  if (key === "proxyjump" && stanza.proxyJump === undefined) {
     const raw = splitSshConfigWords(value)[0];
-    if (!raw || raw.toLowerCase() === "none") return;
-    const hops = raw.split(",").map(stripJumpHostTarget).filter(Boolean);
+    if (!raw) return;
+    if (raw.toLowerCase() === "none") {
+      stanza.proxyJump = [];
+      return;
+    }
+    const hops = parseJumpTargets(raw);
     if (hops.length > 0) stanza.proxyJump = hops;
+    return;
+  }
+  if (key === "proxycommand" && stanza.proxyJump === undefined) {
+    const trimmed = value.trim();
+    if (!trimmed) return;
+    stanza.proxyJump = extractProxyCommandJumps(trimmed);
   }
 }
 

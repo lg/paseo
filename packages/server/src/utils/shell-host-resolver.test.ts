@@ -188,4 +188,69 @@ Host hop-b
     const result = await resolver.resolveHosts(["hop-a"]);
     expect(result["hop-a"]).toEqual({ name: "hop-a", jumpHosts: ["hop-b"] });
   });
+
+  it("extracts and resolves SSH ProxyCommand jump hosts and honors ProxyCommand none", async () => {
+    const dir = await makeTempDir();
+    const sshConfig = path.join(dir, "config");
+    const etcHosts = path.join(dir, "hosts");
+
+    await writeFile(
+      sshConfig,
+      `
+Host amd5950x
+  HostName 10.0.1.96
+
+Host tb-vm
+  HostName 192.168.150.10
+  User tbadmin
+  ProxyCommand /usr/bin/ssh -i ~/.ssh/lg-rsa4096 -o BatchMode=yes -W %h:%p root@10.0.1.96
+
+Host legacy-vm
+  HostName 192.168.150.11
+  ProxyCommand ssh -q amd5950x nc %h %p
+
+Host chained-vm
+  HostName 192.168.150.12
+  ProxyCommand ssh -J kahiliholo -W %h:%p amd5950x
+
+Host cf.internal
+  HostName app.example.com
+  ProxyCommand cloudflared access ssh --hostname %h
+
+Host direct.internal
+  HostName 10.0.1.50
+  ProxyCommand none
+
+Host *.internal
+  ProxyCommand ssh -W %h:%p fallback-bastion
+`,
+    );
+
+    await writeFile(etcHosts, "");
+
+    const resolver = new ShellHostResolver({
+      sshConfigPath: sshConfig,
+      etcHostsPath: etcHosts,
+      loadTailscaleIpMap: async () => new Map(),
+      lookupReverseDns: async () => null,
+    });
+
+    const result = await resolver.resolveHosts([
+      "tb-vm",
+      "legacy-vm",
+      "chained-vm",
+      "cf.internal",
+      "direct.internal",
+      "other.internal",
+    ]);
+
+    expect(result).toEqual({
+      "tb-vm": { name: "tb-vm", jumpHosts: ["amd5950x"] },
+      "legacy-vm": { name: "legacy-vm", jumpHosts: ["amd5950x"] },
+      "chained-vm": { name: "chained-vm", jumpHosts: ["kahiliholo", "amd5950x"] },
+      "cf.internal": { name: "cf.internal" },
+      "direct.internal": { name: "direct.internal" },
+      "other.internal": { name: "other.internal", jumpHosts: ["fallback-bastion"] },
+    });
+  });
 });

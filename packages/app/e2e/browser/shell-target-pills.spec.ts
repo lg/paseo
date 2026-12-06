@@ -137,6 +137,26 @@ const SAMPLE_ENTRIES = [
       exitCode: 0,
     },
   },
+  {
+    type: "tool_call",
+    callId: "call-10",
+    name: "Bash",
+    status: "completed",
+    error: null,
+    detail: {
+      type: "shell",
+      command: [
+        "K=~/.ssh/lg-rsa4096",
+        '/usr/bin/ssh -i "$K" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$HOME/.ssh/known_hosts.tb" \\',
+        '  -o ProxyCommand="/usr/bin/ssh -i $K -o BatchMode=yes -W %h:%p root@10.0.1.96" tbadmin@192.168.150.10 \\',
+        `  'python3 - << "PY"`,
+        "print(1)",
+        "PY'",
+      ].join("\n"),
+      output: "1",
+      exitCode: 0,
+    },
+  },
 ];
 
 function buildSampleTimelineEntries() {
@@ -228,6 +248,9 @@ test("renders multi-hop shell target pills on every shell row and resolves host 
             if ("kahiliholo-key" in resolved) {
               resolved["kahiliholo-key"] = { name: "kahiliholo" };
             }
+            if ("10.0.1.96" in resolved) {
+              resolved["10.0.1.96"] = { name: "amd5950x" };
+            }
             ws.send(JSON.stringify(envelope));
             return;
           }
@@ -240,8 +263,8 @@ test("renders multi-hop shell target pills on every shell row and resolves host 
 
     await openAgentRoute(page, agent);
     const pills = page.getByTestId("shell-target-pill");
-    // 9 shell rows total: call-8 (`ssh -G example.com`) produces no pill, leaving 8 pills.
-    await expect(pills).toHaveCount(8, { timeout: 20_000 });
+    // 10 shell rows total: call-8 (`ssh -G example.com`) produces no pill, leaving 9 pills.
+    await expect(pills).toHaveCount(9, { timeout: 20_000 });
 
     // Wait for daemon host resolution (`kahiliholo-key` -> `kahiliholo`) to apply on both repeated rows.
     await expect(pills.nth(0)).toContainText("kahiliholo");
@@ -258,6 +281,8 @@ test("renders multi-hop shell target pills on every shell row and resolves host 
     await expect(pills.nth(5)).toContainText("api-7f8b");
     await expect(pills.nth(6)).toContainText("ubuntu");
     await expect(pills.nth(7)).toHaveText("lg-llm");
+    await expect(pills.nth(8)).toContainText("amd5950x");
+    await expect(pills.nth(8)).toContainText("192.168.150.10");
     expect(sawResolveRequest).toBe(true);
 
     if (process.env.SHELL_PILLS_SCREENSHOT) {

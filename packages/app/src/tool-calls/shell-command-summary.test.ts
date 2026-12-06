@@ -116,6 +116,83 @@ describe("summarizeShellCommand", () => {
       "uptime",
     ],
     [
+      `K=~/.ssh/lg-rsa4096\n/usr/bin/ssh -i "$K" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$HOME/.ssh/known_hosts.tb" \\\n  -o ProxyCommand="/usr/bin/ssh -i $K -o BatchMode=yes -W %h:%p root@10.0.1.96" tbadmin@192.168.150.10 \\\n  'python3 - << "PY"\nprint(1)\nPY'`,
+      [
+        { kind: "jump", label: "10.0.1.96" },
+        { kind: "ssh", label: "192.168.150.10" },
+      ],
+      'python3 - << "PY"',
+    ],
+    [
+      `ssh -oProxyCommand="ssh -N -W %h:%p user@bastion.taile65d0.ts.net" target 'uptime'`,
+      [
+        { kind: "jump", label: "bastion" },
+        { kind: "ssh", label: "target" },
+      ],
+      "uptime",
+    ],
+    [
+      `ssh -o "ProxyCommand ssh -q bastion nc %h %p" target 'uptime'`,
+      [
+        { kind: "jump", label: "bastion" },
+        { kind: "ssh", label: "target" },
+      ],
+      "uptime",
+    ],
+    [
+      `ssh -o ProxyCommand="ssh -J hop1 -W %h:%p hop2" target 'uptime'`,
+      [
+        { kind: "jump", label: "hop1" },
+        { kind: "jump", label: "hop2" },
+        { kind: "ssh", label: "target" },
+      ],
+      "uptime",
+    ],
+    [
+      `ssh -o ProxyCommand="ssh hop1 ssh -W %h:%p hop2" target 'uptime'`,
+      [
+        { kind: "jump", label: "hop1" },
+        { kind: "jump", label: "hop2" },
+        { kind: "ssh", label: "target" },
+      ],
+      "uptime",
+    ],
+    [
+      `ssh -o ProxyCommand="cloudflared access ssh --hostname %h" app.example.com 'uptime'`,
+      [{ kind: "ssh", label: "app.example.com" }],
+      "uptime",
+    ],
+    [`ssh -o ProxyCommand=none target 'uptime'`, [{ kind: "ssh", label: "target" }], "uptime"],
+    [
+      `ssh -o ProxyCommand="ssh -W %h:%p %h" target 'uptime'`,
+      [{ kind: "ssh", label: "target" }],
+      "uptime",
+    ],
+    [
+      `echo "=== VM ==="\n/usr/bin/ssh -i "$K" -o ProxyCommand="/usr/bin/ssh -i $K -W %h:%p root@10.0.1.96" tbadmin@192.168.150.10 'uptime'`,
+      [
+        { kind: "jump", label: "10.0.1.96" },
+        { kind: "ssh", label: "192.168.150.10" },
+      ],
+      `echo "=== VM ==="`,
+    ],
+    [
+      `scp -o ProxyCommand="/usr/bin/ssh -W %h:%p root@10.0.1.96" /tmp/a.txt tbadmin@192.168.150.10:/tmp/a.txt`,
+      [
+        { kind: "jump", label: "10.0.1.96" },
+        { kind: "ssh", label: "192.168.150.10" },
+      ],
+      `scp -o ProxyCommand="/usr/bin/ssh -W %h:%p root@10.0.1.96" /tmp/a.txt tbadmin@192.168.150.10:/tmp/a.txt`,
+    ],
+    [
+      `rsync -az -e 'ssh -o ProxyCommand="ssh -W %h:%p root@10.0.1.96"' /tmp/a tbadmin@192.168.150.10:/tmp/a`,
+      [
+        { kind: "jump", label: "10.0.1.96" },
+        { kind: "ssh", label: "192.168.150.10" },
+      ],
+      `rsync -az -e 'ssh -o ProxyCommand="ssh -W %h:%p root@10.0.1.96"' /tmp/a tbadmin@192.168.150.10:/tmp/a`,
+    ],
+    [
       `ssh kahiliholo 'ssh root@192.168.1.1 "docker exec unifi-os journalctl -u unifi -n 50"'`,
       [
         { kind: "jump", label: "kahiliholo" },

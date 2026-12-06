@@ -24,6 +24,8 @@ export interface ShellCommandSummary {
 const SSH_FLAGS_WITH_VALUE = new Set("BbcDEeFIiJLlmOoPpQRSWw");
 // Flags that make `ssh` exit locally or skip executing a remote command.
 const SSH_NON_EXEC_FLAGS = new Set("GNOVQ");
+// Inside a ProxyCommand, `-N` is valid alongside `-W %h:%p`.
+const SSH_PROXY_NON_EXEC_FLAGS = new Set("GOVQ");
 const SCP_FLAGS_WITH_VALUE = new Set("cFiJloPS");
 const MOSH_FLAGS_WITH_VALUE = new Set(["--ssh", "--port", "-p", "--bind-server", "--family"]);
 const DOCKER_EXEC_FLAGS_WITH_VALUE = new Set([
@@ -333,19 +335,42 @@ interface ParsedSsh {
   inner: string;
 }
 
-function extractProxyJumpOption(optionText: string): string[] {
-  const match = /^proxyjump\s*(?:=|\s)\s*(.+)$/i.exec(optionText.trim());
-  return match ? parseJumpList(match[1]) : [];
-}
-
 function isDisabledProxyCommandOption(optionText: string): boolean {
   return /^proxycommand\s*(?:=|\s)\s*(?:\/(?:usr\/)?bin\/)?false$/i.test(optionText.trim());
 }
 
-function parseSsh(command: string): ParsedSsh | null {
-  const prefix = SSH_PREFIX.exec(command);
-  if (!prefix) return null;
-  let index = skipInlineSpace(command, prefix[0].length);
+function extractProxyCommandJumps(commandText: string, depth: number): string[] {
+  if (depth >= MAX_SSH_NESTING) return [];
+  const trimmed = commandText.trim().replace(/^exec\s+/, "");
+  if (!trimmed || trimmed.toLowerCase() === "none") return [];
+  const prefix = SSH_PREFIX.exec(trimmed);
+  if (!prefix) return [];
+  const parsedFlags = parseSshFlags(trimmed, prefix[0].length, depth + 1, SSH_PROXY_NON_EXEC_FLAGS);
+  if (!parsedFlags) return [];
+  const destination = readWord(trimmed, parsedFlags.end);
+  const host = shortHost(destination.value);
+  if (!HOST_NAME.test(host)) return parsedFlags.jumpHosts;
+  const inner = readInnerCommand(trimmed.slice(destination.end));
+  const nested = inner ? extractProxyCommandJumps(inner, depth + 1) : [];
+  return [...parsedFlags.jumpHosts, host, ...nested];
+}
+
+function extractProxyOptionJumps(optionText: string, depth = 0): string[] {
+  const trimmed = optionText.trim();
+  const proxyJump = /^proxyjump\s*(?:=|\s)\s*(.+)$/i.exec(trimmed);
+  if (proxyJump) return parseJumpList(proxyJump[1]);
+  const proxyCommand = /^proxycommand\s*(?:=|\s)\s*(.+)$/i.exec(trimmed);
+  if (proxyCommand) return extractProxyCommandJumps(proxyCommand[1], depth);
+  return [];
+}
+
+function parseSshFlags(
+  command: string,
+  start: number,
+  depth: number,
+  nonExecFlags: ReadonlySet<string>,
+): { jumpHosts: string[]; end: number } | null {
+  let index = skipInlineSpace(command, start);
   const jumpHosts: string[] = [];
   // A `$VAR` or `"${ARR[@]}"` before the destination holds options, as in `ssh $KEY host`.
   while (
@@ -359,7 +384,7 @@ function parseSsh(command: string): ParsedSsh | null {
     if (!flag.value.startsWith("-") || flag.value.startsWith("--")) continue;
     for (let k = 1; k < flag.value.length; k++) {
       const ch = flag.value[k];
-      if (SSH_NON_EXEC_FLAGS.has(ch)) return null;
+      if (nonExecFlags.has(ch)) return null;
       if (!SSH_FLAGS_WITH_VALUE.has(ch)) continue;
       let optValue: string;
       if (k + 1 < flag.value.length) {
@@ -373,15 +398,23 @@ function parseSsh(command: string): ParsedSsh | null {
         jumpHosts.push(...parseJumpList(optValue));
       } else if (ch === "o") {
         if (isDisabledProxyCommandOption(optValue)) return null;
-        jumpHosts.push(...extractProxyJumpOption(optValue));
+        jumpHosts.push(...extractProxyOptionJumps(optValue, depth));
       }
       break;
     }
   }
-  const destination = readWord(command, index);
+  return { jumpHosts, end: index };
+}
+
+function parseSsh(command: string): ParsedSsh | null {
+  const prefix = SSH_PREFIX.exec(command);
+  if (!prefix) return null;
+  const parsedFlags = parseSshFlags(command, prefix[0].length, 0, SSH_NON_EXEC_FLAGS);
+  if (!parsedFlags) return null;
+  const destination = readWord(command, parsedFlags.end);
   const host = shortHost(destination.value);
   const inner = readInnerCommand(command.slice(destination.end));
-  return HOST_NAME.test(host) && inner ? { jumpHosts, host, inner } : null;
+  return HOST_NAME.test(host) && inner ? { jumpHosts: parsedFlags.jumpHosts, host, inner } : null;
 }
 
 function parseMosh(command: string): { host: string; inner: string } | null {
@@ -417,8 +450,12 @@ function consumeTransferFlag(
   if (tool === "rsync") {
     if (flag !== "-e" && flag !== "--rsh") return index;
     const val = readWord(command, index);
-    const jumpMatch = /-J\s+(\S+)/.exec(val.value);
-    if (jumpMatch) jumpHosts.push(...parseJumpList(jumpMatch[1]));
+    const rsh = val.value.trim();
+    const sshPrefix = SSH_PREFIX.exec(rsh);
+    if (sshPrefix) {
+      const parsedFlags = parseSshFlags(rsh, sshPrefix[0].length, 0, SSH_NON_EXEC_FLAGS);
+      if (parsedFlags) jumpHosts.push(...parsedFlags.jumpHosts);
+    }
     return skipSpace(command, val.end);
   }
   if (flag === "-J") {
@@ -432,8 +469,12 @@ function consumeTransferFlag(
   }
   if (flag === "-o") {
     const val = readWord(command, index);
-    jumpHosts.push(...extractProxyJumpOption(val.value));
+    jumpHosts.push(...extractProxyOptionJumps(val.value));
     return skipSpace(command, val.end);
+  }
+  if (flag.startsWith("-o") && flag.length > 2) {
+    jumpHosts.push(...extractProxyOptionJumps(flag.slice(2)));
+    return index;
   }
   if (flag.length === 2 && SCP_FLAGS_WITH_VALUE.has(flag[1])) {
     return skipSpace(command, readWord(command, index).end);
