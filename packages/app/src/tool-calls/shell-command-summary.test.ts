@@ -45,6 +45,31 @@ describe("summarizeShellCommand", () => {
     ["ls -l /opt/homebrew/bin/ssh", "ls -l /opt/homebrew/bin/ssh"],
     ['echo "run; ssh fakehost uptime"', 'echo "run; ssh fakehost uptime"'],
     ["# /opt/homebrew/bin/ssh fakehost 'ls'\necho ok", "echo ok"],
+    [
+      'TMPD=$(mktemp -d)\nssh -G -F "$TMPD/cfg" example.com | grep identityfile\nssh -G -F "$TMPD/cfg" example.com | grep addkeystoagent\nrm -rf "$TMPD"',
+      "TMPD=$(mktemp -d)",
+    ],
+    ["ssh -vG example.com | head -5", "ssh -vG example.com"],
+    ["ssh -V\necho done", "ssh -V"],
+    ["ssh -Q cipher\necho done", "ssh -Q cipher"],
+    ["ssh -O check example.com\necho done", "ssh -O check example.com"],
+    [
+      "ssh -fN -L 8080:localhost:80 example.com\necho done",
+      "ssh -fN -L 8080:localhost:80 example.com",
+    ],
+    [
+      'TMPD=$(mktemp -d)\nssh -o BatchMode=yes -i "$TMPD/test_rsa" example.com </dev/null 2>&1\nssh -o BatchMode=yes -i "$TMPD/test_pq" example.com </dev/null 2>&1\nrm -rf "$TMPD"',
+      "TMPD=$(mktemp -d)",
+    ],
+    [
+      'TMPD=$(mktemp -d)\nssh -o BatchMode=yes -o ProxyCommand=false -i "$TMPD/test_rsa" example.com true\nssh -o BatchMode=yes -o ProxyCommand=false -i "$TMPD/test_pq" example.com true\nrm -rf "$TMPD"',
+      "TMPD=$(mktemp -d)",
+    ],
+    [
+      "ssh -oProxyCommand=/usr/bin/false example.com true",
+      "ssh -oProxyCommand=/usr/bin/false example.com true",
+    ],
+    ["docker exec web\necho done", "docker exec web"],
   ])("cleans the local command %j", (command, expected) => {
     expect(summarizeShellCommand(command, cwd)).toEqual({ command: expected });
   });
@@ -255,6 +280,22 @@ describe("summarizeShellCommand", () => {
       [{ kind: "ssh", label: "lg-mbp-m5" }],
       `echo "=== VERIFY ==="`,
     ],
+    [
+      `echo "Checking lg-llm"\nssh -o BatchMode=yes lg-llm uptime\nssh -o BatchMode=yes lg-llm whoami`,
+      [{ kind: "ssh", label: "lg-llm" }],
+      `echo "Checking lg-llm"`,
+    ],
+    [
+      `echo check && ssh -o BatchMode=yes lg-llm uptime && ssh -o BatchMode=yes lg-llm whoami`,
+      [{ kind: "ssh", label: "lg-llm" }],
+      `echo check && ssh -o BatchMode=yes lg-llm uptime && ssh -o BatchMode=yes lg-llm whoami`,
+    ],
+    [
+      `ssh -o BatchMode=yes \\\n  lg-llm \\\n  'uptime'`,
+      [{ kind: "ssh", label: "lg-llm" }],
+      "uptime",
+    ],
+    [`ssh -i/tmp/GoodKey lg-llm uptime`, [{ kind: "ssh", label: "lg-llm" }], "uptime"],
   ])("shows where %j runs", (command, hops, expected) => {
     expect(summarizeShellCommand(command, cwd)).toEqual({
       hops,

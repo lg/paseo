@@ -102,6 +102,41 @@ const SAMPLE_ENTRIES = [
       exitCode: 0,
     },
   },
+  {
+    type: "tool_call",
+    callId: "call-8",
+    name: "Bash",
+    status: "completed",
+    error: null,
+    detail: {
+      type: "shell",
+      command: [
+        "TMPD=$(mktemp -d)",
+        'ssh -G -F "$TMPD/cfg" example.com | grep identityfile',
+        'ssh -G -F "$TMPD/cfg" example.com | grep addkeystoagent',
+        'rm -rf "$TMPD"',
+      ].join("\n"),
+      output: "identityfile ~/.ssh/id_ed25519",
+      exitCode: 0,
+    },
+  },
+  {
+    type: "tool_call",
+    callId: "call-9",
+    name: "Bash",
+    status: "completed",
+    error: null,
+    detail: {
+      type: "shell",
+      command: [
+        'echo "Checking lg-llm"',
+        "ssh -o BatchMode=yes lg-llm uptime",
+        "ssh -o BatchMode=yes lg-llm whoami",
+      ].join("\n"),
+      output: "up 12 days\nlg",
+      exitCode: 0,
+    },
+  },
 ];
 
 function buildSampleTimelineEntries() {
@@ -205,7 +240,8 @@ test("renders multi-hop shell target pills on every shell row and resolves host 
 
     await openAgentRoute(page, agent);
     const pills = page.getByTestId("shell-target-pill");
-    await expect(pills).toHaveCount(7, { timeout: 20_000 });
+    // 9 shell rows total: call-8 (`ssh -G example.com`) produces no pill, leaving 8 pills.
+    await expect(pills).toHaveCount(8, { timeout: 20_000 });
 
     // Wait for daemon host resolution (`kahiliholo-key` -> `kahiliholo`) to apply on both repeated rows.
     await expect(pills.nth(0)).toContainText("kahiliholo");
@@ -221,6 +257,7 @@ test("renders multi-hop shell target pills on every shell row and resolves host 
     await expect(pills.nth(5)).toContainText("prod");
     await expect(pills.nth(5)).toContainText("api-7f8b");
     await expect(pills.nth(6)).toContainText("ubuntu");
+    await expect(pills.nth(7)).toHaveText("lg-llm");
     expect(sawResolveRequest).toBe(true);
 
     if (process.env.SHELL_PILLS_SCREENSHOT) {

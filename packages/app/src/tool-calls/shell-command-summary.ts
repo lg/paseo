@@ -22,6 +22,8 @@ export interface ShellCommandSummary {
 // to cap the output. A row has one line, so the boilerplate pushes the command out of view.
 
 const SSH_FLAGS_WITH_VALUE = new Set("BbcDEeFIiJLlmOoPpQRSWw");
+// Flags that make `ssh` exit locally or skip executing a remote command.
+const SSH_NON_EXEC_FLAGS = new Set("GNOVQ");
 const SCP_FLAGS_WITH_VALUE = new Set("cFiJloPS");
 const MOSH_FLAGS_WITH_VALUE = new Set(["--ssh", "--port", "-p", "--bind-server", "--family"]);
 const DOCKER_EXEC_FLAGS_WITH_VALUE = new Set([
@@ -93,8 +95,10 @@ const INLINE_PREFIX = `(?:(?:if|then|elif|else|do|while|until|!)\\s+|${BIN_PATH}
 const COMMAND_START = `(?:^|[;&|(\\n\`])\\s*${INLINE_PREFIX}`;
 const NAME = /^[\w.:/@-]+$/;
 const HOST_NAME = /^[\w.:-]+$/;
-const SSH_PREFIX = new RegExp(`^${BIN_PATH}ssh\\s`);
-const MOSH_PREFIX = new RegExp(`^${BIN_PATH}mosh\\s`);
+const INLINE_SPACE = String.raw`(?:[ \t]|\\\r?\n)`;
+const REDIRECTION_OP = /^(?:\d*(?:<<-|<<|<<<|<&|<>|<|>>|>&|>\|?|&>>|&>))/;
+const SSH_PREFIX = new RegExp(`^${BIN_PATH}ssh${INLINE_SPACE}`);
+const MOSH_PREFIX = new RegExp(`^${BIN_PATH}mosh${INLINE_SPACE}`);
 const REMOTE_TRANSFER_PREFIX = new RegExp(`^${BIN_PATH}(scp|sftp|rsync)\\s`);
 const SHELL_C_PREFIX = new RegExp(`^${BIN_PATH}(?:ba|z|a|da)?sh\\s+-[a-z]*c\\s+`);
 const COMPOSE_EXEC_PREFIX = new RegExp(
@@ -111,7 +115,7 @@ const ORB_PREFIX = new RegExp(`^${BIN_PATH}(?:orb|orbctl\\s+run)\\s+`);
 const LIMA_PREFIX = new RegExp(`^${BIN_PATH}limactl\\s+shell\\s+`);
 const MULTIPASS_PREFIX = new RegExp(`^${BIN_PATH}multipass\\s+exec\\s+`);
 const WSL_PREFIX = new RegExp(`^${BIN_PATH}wsl(?:\\.exe)?\\s+`);
-const LATER_SSH = new RegExp(`${COMMAND_START}(?=${BIN_PATH}ssh\\s)`, "g");
+const LATER_SSH = new RegExp(`${COMMAND_START}(?=${BIN_PATH}ssh${INLINE_SPACE})`, "g");
 const LATER_CONTAINER_EXEC = new RegExp(
   `${COMMAND_START}(?=${SUDO_PREFIX}${BIN_PATH}(?:(?:docker|podman|nerdctl)(?:\\s+compose|\\-compose)?\\s+exec|(?:incus|lxc)\\s+exec)\\s)`,
   "g",
@@ -155,10 +159,113 @@ function skipSpace(text: string, index: number): number {
   return index;
 }
 
-// A quoted remote command is one word, and what follows it (`2>&1 | tail -8`) runs locally.
+// Skips horizontal whitespace and `\` line continuations, stopping at unescaped newlines.
+function skipInlineSpace(text: string, index: number): number {
+  let i = index;
+  while (i < text.length) {
+    if (text[i] === " " || text[i] === "\t" || text[i] === "\r") {
+      i++;
+    } else if (text[i] === "\\" && text[i + 1] === "\n") {
+      i += 2;
+    } else if (text[i] === "\\" && text[i + 1] === "\r" && text[i + 2] === "\n") {
+      i += 3;
+    } else {
+      break;
+    }
+  }
+  return i;
+}
+
+function scanParenGroup(text: string, start: number): number {
+  let i = start;
+  let depth = 1;
+  while (i < text.length && depth > 0) {
+    const ch = text[i];
+    if (ch === "'") {
+      const close = text.indexOf("'", i + 1);
+      i = close === -1 ? text.length : close + 1;
+    } else if (ch === '"') {
+      i++;
+      while (i < text.length && text[i] !== '"') {
+        if (text[i] === "\\" && i + 1 < text.length) i += 2;
+        else if (text[i] === "$" && text[i + 1] === "(") i = scanParenGroup(text, i + 2);
+        else i++;
+      }
+      if (i < text.length) i++;
+    } else if (ch === "\\" && i + 1 < text.length) {
+      i += 2;
+    } else if (ch === "(") {
+      depth++;
+      i++;
+    } else if (ch === ")") {
+      depth--;
+      i++;
+    } else {
+      i++;
+    }
+  }
+  return i;
+}
+
+function readRawWordEnd(text: string, start: number): number {
+  let i = start;
+  while (i < text.length && !/[ \t\r\n;|&)`<>]/.test(text[i])) {
+    const ch = text[i];
+    if (ch === "'") {
+      const close = text.indexOf("'", i + 1);
+      i = close === -1 ? text.length : close + 1;
+    } else if (ch === '"') {
+      i++;
+      while (i < text.length && text[i] !== '"') {
+        if (text[i] === "\\" && i + 1 < text.length) i += 2;
+        else if (text[i] === "$" && text[i + 1] === "(") i = scanParenGroup(text, i + 2);
+        else i++;
+      }
+      if (i < text.length) i++;
+    } else if (ch === "\\" && i + 1 < text.length) {
+      i += 2;
+    } else if (ch === "$" && text[i + 1] === "(") {
+      i = scanParenGroup(text, i + 2);
+    } else {
+      i++;
+    }
+  }
+  return i;
+}
+
+// Reads the argument words of a single simple shell command, stopping at unquoted command
+// separators (`\n`, `;`, `|`, `&`, `)`, `` ` ``, `#`) and skipping local I/O redirections.
+function readSimpleCommandTokens(rest: string): string[] {
+  const tokens: string[] = [];
+  let index = skipInlineSpace(rest, 0);
+  while (index < rest.length) {
+    const ch = rest[index];
+    if (ch === "\n" || ch === ";" || ch === "|" || ch === ")" || ch === "`" || ch === "#") {
+      break;
+    }
+    const redir = REDIRECTION_OP.exec(rest.slice(index));
+    if (redir) {
+      index = skipInlineSpace(rest, index + redir[0].length);
+      index = skipInlineSpace(rest, readRawWordEnd(rest, index));
+      continue;
+    }
+    if (ch === "&") break;
+    const end = readRawWordEnd(rest, index);
+    if (end === index) break;
+    tokens.push(rest.slice(index, end));
+    index = skipInlineSpace(rest, end);
+  }
+  return tokens;
+}
+
+// A quoted remote command is one word, and what follows it (`2>&1 | tail -8` or later lines) runs locally.
 function readInnerCommand(rest: string): string {
-  const trimmed = rest.trim();
-  return trimmed.startsWith("'") || trimmed.startsWith('"') ? readWord(trimmed, 0).value : trimmed;
+  const tokens = readSimpleCommandTokens(rest);
+  if (tokens.length === 0) return "";
+  if (tokens.length === 1 && (tokens[0].startsWith("'") || tokens[0].startsWith('"'))) {
+    return readWord(tokens[0], 0).value;
+  }
+  return tokens.join(" ");
 }
 
 function stripRepeatedly(command: string, patterns: RegExp[]): string {
@@ -231,10 +338,14 @@ function extractProxyJumpOption(optionText: string): string[] {
   return match ? parseJumpList(match[1]) : [];
 }
 
+function isDisabledProxyCommandOption(optionText: string): boolean {
+  return /^proxycommand\s*(?:=|\s)\s*(?:\/(?:usr\/)?bin\/)?false$/i.test(optionText.trim());
+}
+
 function parseSsh(command: string): ParsedSsh | null {
   const prefix = SSH_PREFIX.exec(command);
   if (!prefix) return null;
-  let index = skipSpace(command, prefix[0].length);
+  let index = skipInlineSpace(command, prefix[0].length);
   const jumpHosts: string[] = [];
   // A `$VAR` or `"${ARR[@]}"` before the destination holds options, as in `ssh $KEY host`.
   while (
@@ -243,24 +354,28 @@ function parseSsh(command: string): ParsedSsh | null {
     (command[index] === '"' && command[index + 1] === "$")
   ) {
     const flag = readWord(command, index);
-    index = skipSpace(command, flag.end);
+    index = skipInlineSpace(command, flag.end);
     if (flag.value === "--") break;
-    if (flag.value.startsWith("-J") && flag.value.length > 2) {
-      jumpHosts.push(...parseJumpList(flag.value.slice(2)));
-      continue;
-    }
-    if (flag.value.startsWith("-o") && flag.value.length > 2) {
-      jumpHosts.push(...extractProxyJumpOption(flag.value.slice(2)));
-      continue;
-    }
-    if (flag.value.length === 2 && SSH_FLAGS_WITH_VALUE.has(flag.value[1])) {
-      const valueWord = readWord(command, index);
-      index = skipSpace(command, valueWord.end);
-      if (flag.value === "-J") {
-        jumpHosts.push(...parseJumpList(valueWord.value));
-      } else if (flag.value === "-o") {
-        jumpHosts.push(...extractProxyJumpOption(valueWord.value));
+    if (!flag.value.startsWith("-") || flag.value.startsWith("--")) continue;
+    for (let k = 1; k < flag.value.length; k++) {
+      const ch = flag.value[k];
+      if (SSH_NON_EXEC_FLAGS.has(ch)) return null;
+      if (!SSH_FLAGS_WITH_VALUE.has(ch)) continue;
+      let optValue: string;
+      if (k + 1 < flag.value.length) {
+        optValue = flag.value.slice(k + 1);
+      } else {
+        const valueWord = readWord(command, index);
+        index = skipInlineSpace(command, valueWord.end);
+        optValue = valueWord.value;
       }
+      if (ch === "J") {
+        jumpHosts.push(...parseJumpList(optValue));
+      } else if (ch === "o") {
+        if (isDisabledProxyCommandOption(optValue)) return null;
+        jumpHosts.push(...extractProxyJumpOption(optValue));
+      }
+      break;
     }
   }
   const destination = readWord(command, index);
@@ -272,20 +387,23 @@ function parseSsh(command: string): ParsedSsh | null {
 function parseMosh(command: string): { host: string; inner: string } | null {
   const prefix = MOSH_PREFIX.exec(command);
   if (!prefix) return null;
-  let index = skipSpace(command, prefix[0].length);
+  let index = skipInlineSpace(command, prefix[0].length);
   while (command[index] === "-") {
     const flag = readWord(command, index);
-    index = skipSpace(command, flag.end);
+    index = skipInlineSpace(command, flag.end);
     if (flag.value === "--") break;
     if (MOSH_FLAGS_WITH_VALUE.has(flag.value)) {
-      index = skipSpace(command, readWord(command, index).end);
+      index = skipInlineSpace(command, readWord(command, index).end);
     }
   }
   const destination = readWord(command, index);
   const host = shortHost(destination.value);
-  let rest = command.slice(destination.end).trim();
-  if (rest.startsWith("--")) rest = rest.slice(2).trim();
-  const inner = readInnerCommand(rest);
+  const tokens = readSimpleCommandTokens(command.slice(destination.end));
+  if (tokens[0] === "--") tokens.shift();
+  const inner =
+    tokens.length === 1 && (tokens[0].startsWith("'") || tokens[0].startsWith('"'))
+      ? readWord(tokens[0], 0).value
+      : tokens.join(" ");
   return HOST_NAME.test(host) && inner ? { host, inner } : null;
 }
 
@@ -363,8 +481,9 @@ function parseRemoteTransfer(command: string): ShellTargetHop[] | null {
 }
 
 function unwrapShellCommand(raw: string): string {
-  let inner = raw.trim();
-  if (inner.startsWith("--")) inner = inner.slice(2).trim();
+  const tokens = readSimpleCommandTokens(raw);
+  if (tokens[0] === "--") tokens.shift();
+  let inner = tokens.join(" ");
   const shell = SHELL_C_PREFIX.exec(inner);
   if (shell) inner = readInnerCommand(inner.slice(shell[0].length));
   return inner;
