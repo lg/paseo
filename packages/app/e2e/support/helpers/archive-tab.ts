@@ -178,6 +178,9 @@ export async function openWorkspaceWithAgents(
 
     await waitForWorkspaceTabsVisible(page);
     await expectWorkspaceTabVisible(page, agent.id);
+    await expect(
+      page.getByTestId(`workspace-tab-agent_${agent.id}`).filter({ visible: true }).first(),
+    ).toHaveAttribute("aria-selected", "true", { timeout: 30_000 });
   }
 }
 

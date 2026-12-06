@@ -41,7 +41,10 @@ export function createBottomSheetVisibilityTracker(opts: {
    * the press itself, such as stepping back a page inside the sheet.
    */
   onBack?: () => boolean;
+  /** Schedules a retry dismiss after Gorhom finishes settling its completion state. */
+  scheduleRetry?: (callback: () => void) => void;
 }): BottomSheetVisibilityTracker {
+  const scheduleRetry = opts.scheduleRetry ?? queueMicrotask;
   let controller: BottomSheetController | null = null;
   let visible = false;
   let isEnabled: boolean | undefined;
@@ -113,6 +116,11 @@ export function createBottomSheetVisibilityTracker(opts: {
         hasNotifiedClose = false;
         return;
       }
+      // Do not dismiss while Gorhom is still presenting: calling `dismiss()` before the sheet
+      // leaves its closed detent sets `status = DISMISSING` / `isForcedClosing = true` and can
+      // return early without firing `onClose`, wedging the portal open. Wait until
+      // `handleSheetIndexChange` reports it open, then dismiss once Gorhom settles.
+      if (phase === "presenting") return;
       dismiss();
     },
     handleSheetIndexChange(index) {
@@ -120,10 +128,14 @@ export function createBottomSheetVisibilityTracker(opts: {
         if (phase === "presenting" || phase === "dismissing") {
           setPhase("presented");
         }
-        // A dismiss sent before the sheet measured its layout is dropped, and the sheet still
-        // finishes opening. The owner wants it hidden, so it goes again.
+        // Defer the dismiss by a microtask so Gorhom's `animateToPositionCompleted` finishes
+        // updating `animatedCurrentIndex` and clearing `animatedAnimationState` after `onChange`.
         if (!visible && isEnabled !== false) {
-          dismiss();
+          scheduleRetry(() => {
+            if (!visible && isEnabled !== false && phase === "presented") {
+              dismiss();
+            }
+          });
         }
         return;
       }

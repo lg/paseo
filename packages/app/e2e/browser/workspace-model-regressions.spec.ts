@@ -1,4 +1,5 @@
 import { test, expect } from "../support/fixtures";
+import { expectComposerModel } from "../support/helpers/agent-profiles";
 import { expectWorkspaceTabVisible } from "../support/helpers/archive-tab";
 import {
   expectComposerEditable,
@@ -225,6 +226,7 @@ test.describe("Workspace model regressions", () => {
 
       await expectComposerVisible(page);
       await expectComposerEditable(page);
+      await expectComposerModel(page, "Five minute stream");
       const prompt = `Create agent default model ${Date.now()}`;
       await submitMessage(page, prompt);
       await expect(page.getByText("No model is available for the selected provider")).toHaveCount(

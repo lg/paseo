@@ -120,7 +120,27 @@ function installSharedStylesheetWatch(): void {
   });
 }
 
+async function flushPendingStyleFinalizers(page: Page): Promise<void> {
+  // Unistyles web falls back to FinalizationRegistry to delete CSS rules for detached elements
+  // (for example an unmounted ScrollView content container from a previous route). Force GC and
+  // yield a task + frame before taking the baseline snapshot so stale rules from earlier screens
+  // are finalized before the measured interaction begins.
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send("HeapProfiler.collectGarbage");
+  } finally {
+    await cdp.detach().catch(() => undefined);
+  }
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        setTimeout(() => requestAnimationFrame(() => resolve()), 0);
+      }),
+  );
+}
+
 export async function rememberSharedStylesheet(page: Page): Promise<void> {
+  await flushPendingStyleFinalizers(page);
   await page.evaluate(`(() => {
     (${installSharedStylesheetWatch.toString()})();
     window.__PASEO_SHARED_STYLESHEET_WATCH__ = {

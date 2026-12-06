@@ -890,9 +890,12 @@ test("a scheduled heartbeat opens a separate turn without reopening the previous
     await panel.getByTestId(`scheduled-work-cancel-${scheduleId}`).click();
     await expect(scheduledPill).toHaveCount(0);
     await expect(running).toHaveCount(0);
-    const remaining = await schedules.scheduleList();
-    expect(remaining.error).toBeNull();
-    expect(remaining.schedules.map((schedule) => schedule.id)).not.toContain(scheduleId);
+    await expect
+      .poll(async () => {
+        const remaining = await schedules.scheduleList();
+        return remaining.error === null && !remaining.schedules.some((s) => s.id === scheduleId);
+      })
+      .toBe(true);
   } finally {
     if (scheduleId) await schedules.scheduleDelete({ id: scheduleId });
     await agent.cleanup();

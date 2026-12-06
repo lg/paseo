@@ -88,6 +88,14 @@ export async function typeIntoFocusedComposer(page: Page, text: string): Promise
 }
 
 export async function sendDraftToQueue(page: Page): Promise<void> {
+  const submitButton = page
+    .getByTestId("message-input-root")
+    .filter({ visible: true })
+    .getByRole("button", {
+      name: /^(Queue message|Send and interrupt|Send and steer|Send message)$/,
+    })
+    .first();
+  await expect(submitButton).toBeEnabled({ timeout: 15_000 });
   await composerInput(page).press("Control+Enter");
 }
 

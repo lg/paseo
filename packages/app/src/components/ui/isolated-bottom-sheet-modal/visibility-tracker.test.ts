@@ -84,20 +84,38 @@ describe("bottom sheet visibility tracker", () => {
     tracker.syncDesired({ visible: true });
     expect(sheet.events).toEqual([{ type: "present" }]);
 
+    tracker.handleSheetIndexChange(0);
     tracker.syncDesired({ visible: false });
     expect(sheet.events).toEqual([{ type: "present" }, { type: "dismiss" }]);
   });
 
-  it("dismisses again when a sheet hidden while opening finishes opening anyway", () => {
+  it("waits to dismiss until a sheet hidden while opening finishes opening", async () => {
     const { sheet, tracker } = setup();
     tracker.attachController(sheet);
     tracker.syncDesired({ visible: true });
 
-    // The owner hides the sheet before its open animation reports in; the sheet still lands open.
+    // The owner hides the sheet before its open animation reports in; wait until Gorhom lands
+    // open and settles its completion state before dismissing.
+    tracker.syncDesired({ visible: false });
+    expect(sheet.events).toEqual([{ type: "present" }]);
+
+    tracker.handleSheetIndexChange(0);
+    expect(sheet.events).toEqual([{ type: "present" }]);
+
+    await Promise.resolve();
+    expect(sheet.events).toEqual([{ type: "present" }, { type: "dismiss" }]);
+  });
+
+  it("cancels the deferred dismiss when the sheet becomes visible again before opening settles", async () => {
+    const { sheet, tracker } = setup();
+    tracker.attachController(sheet);
+    tracker.syncDesired({ visible: true });
     tracker.syncDesired({ visible: false });
     tracker.handleSheetIndexChange(0);
+    tracker.syncDesired({ visible: true });
 
-    expect(sheet.events).toEqual([{ type: "present" }, { type: "dismiss" }, { type: "dismiss" }]);
+    await Promise.resolve();
+    expect(sheet.events).toEqual([{ type: "present" }]);
   });
 
   it("waits to present until the sheet controller becomes available", () => {

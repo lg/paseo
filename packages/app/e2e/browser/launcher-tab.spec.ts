@@ -322,10 +322,14 @@ test.describe("Tab transitions (no flash)", () => {
   }) => {
     const isolatedWorkspace = await withWorkspace({ prefix: "launcher-no-flash-" });
     await isolatedWorkspace.navigateTo();
+    const tabCountBeforeNewTab = (await getTabTestIds(page)).length;
     await pressNewTabShortcut(page);
     await expect(
       page.getByTestId("workspace-new-tab-panel").filter({ visible: true }),
     ).toBeVisible();
+    await expect
+      .poll(async () => (await getTabTestIds(page)).length)
+      .toBe(tabCountBeforeNewTab + 1);
 
     // Sample the single New → Agent replacement, not the separate action that
     // creates the New tab in the first place.
@@ -341,9 +345,13 @@ test.describe("Tab transitions (no flash)", () => {
     // Replacement is atomic: the set of identities changes once, while its size stays fixed.
     const counts = snapshots.map((snapshot) => snapshot.length);
     const initialCount = counts[0] ?? 0;
+    const uniqueSnapshots = [...new Set(snapshots.map(tabIdentityKey))];
 
-    expect(counts.every((count) => count === initialCount)).toBe(true);
-    expect(new Set(snapshots.map(tabIdentityKey)).size).toBeLessThanOrEqual(2);
+    expect(
+      counts.every((count) => count === initialCount),
+      `Tab counts changed across transition: ${uniqueSnapshots.join(" -> ")}`,
+    ).toBe(true);
+    expect(uniqueSnapshots.length).toBeLessThanOrEqual(2);
     await expectTabTitleFits(page, "New Agent", { min: 64, max: 160 });
   });
 });
