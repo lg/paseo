@@ -1,4 +1,4 @@
-import { Component, type ReactNode } from "react";
+import { Component, createRef, type CSSProperties, type ReactNode } from "react";
 import {
   isSidebarDrawerSection,
   isSidebarFlipRow,
@@ -20,6 +20,24 @@ const TIMING: KeyframeAnimationOptions = { duration: 200, easing: "cubic-bezier(
 const CROSS_DRAWER_TIMING: KeyframeAnimationOptions = {
   duration: 320,
   easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+};
+
+const ROOT_STYLE: CSSProperties = {
+  position: "relative",
+  display: "flex",
+  flexDirection: "column",
+  flex: 1,
+  minHeight: 0,
+  minWidth: 0,
+  isolation: "isolate",
+};
+
+const FLIGHT_LAYER_STYLE: CSSProperties = {
+  position: "absolute",
+  inset: 0,
+  pointerEvents: "none",
+  overflow: "hidden",
+  zIndex: 2,
 };
 
 interface SidebarRowRect {
@@ -50,9 +68,9 @@ interface FlipSnapshot {
  * leaves for one collapses in place instead of sliding. Drawer headers are left out too because
  * their enclosing drawer section slides them together with their opaque backgrounds.
  */
-function findRows(): Map<string, HTMLElement> {
+function findRows(root: ParentNode): Map<string, HTMLElement> {
   const rows = new Map<string, HTMLElement>();
-  for (const element of document.querySelectorAll<HTMLElement>('[data-testid^="sidebar-"]')) {
+  for (const element of root.querySelectorAll<HTMLElement>('[data-testid^="sidebar-"]')) {
     const testID = element.dataset.testid;
     if (!testID || !isSidebarFlipRow(testID) || element.getClientRects().length === 0) continue;
     if (
@@ -66,9 +84,9 @@ function findRows(): Map<string, HTMLElement> {
   return rows;
 }
 
-function findDrawers(): Map<string, HTMLElement> {
+function findDrawers(root: ParentNode): Map<string, HTMLElement> {
   const drawers = new Map<string, HTMLElement>();
-  for (const element of document.querySelectorAll<HTMLElement>(DRAWER_SECTION_SELECTOR)) {
+  for (const element of root.querySelectorAll<HTMLElement>(DRAWER_SECTION_SELECTOR)) {
     const testID = element.dataset.testid;
     if (testID && isSidebarDrawerSection(testID) && element.getClientRects().length > 0) {
       drawers.set(testID, element);
@@ -165,6 +183,7 @@ function resolveDrawerSurfaceBackground(section: HTMLElement | null): string {
 function createFlightGhost(
   source: HTMLElement,
   rect: { left: number; top: number; width: number; height: number },
+  hostRect: { left: number; top: number },
   key: string,
   fallbackSection: HTMLElement | null,
 ): HTMLElement {
@@ -174,14 +193,13 @@ function createFlightGhost(
   ghost.dataset.sidebarFlipGhost = key;
 
   const computed = window.getComputedStyle(source);
-  ghost.style.position = "fixed";
-  ghost.style.left = `${rect.left}px`;
-  ghost.style.top = `${rect.top}px`;
+  ghost.style.position = "absolute";
+  ghost.style.left = `${rect.left - hostRect.left}px`;
+  ghost.style.top = `${rect.top - hostRect.top}px`;
   ghost.style.width = `${rect.width}px`;
   ghost.style.height = `${rect.height}px`;
   ghost.style.margin = "0";
   ghost.style.pointerEvents = "none";
-  ghost.style.zIndex = "9999";
   ghost.style.boxSizing = "border-box";
   if (computed.fontFamily) ghost.style.fontFamily = computed.fontFamily;
   ghost.style.willChange = "transform, opacity, box-shadow";
@@ -228,13 +246,17 @@ interface SidebarRowFlipperProps {
  * already mid-animation starts its next slide from where it is drawn.
  */
 export class SidebarRowFlipper extends Component<SidebarRowFlipperProps> {
+  private readonly rootRef = createRef<HTMLDivElement>();
+  private readonly flightLayerRef = createRef<HTMLDivElement>();
   private readonly removedRows = new RemovedRowMemory<SidebarRowRect>();
   private readonly clippedDrawers = new WeakSet<HTMLElement>();
   private readonly activeFlights = new Map<string, ActiveRowFlight>();
 
   getSnapshotBeforeUpdate(): FlipSnapshot | null {
     if (prefersReducedMotion()) return null;
-    const rows = measureRowRects(findRows());
+    const root = this.rootRef.current;
+    if (!root) return null;
+    const rows = measureRowRects(findRows(root));
     for (const [key, flight] of this.activeFlights) {
       const rect = flight.ghost.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
@@ -249,7 +271,7 @@ export class SidebarRowFlipper extends Component<SidebarRowFlipperProps> {
     }
     return {
       rows,
-      drawers: measureDrawers(findDrawers(), this.clippedDrawers),
+      drawers: measureDrawers(findDrawers(root), this.clippedDrawers),
     };
   }
 
@@ -259,8 +281,10 @@ export class SidebarRowFlipper extends Component<SidebarRowFlipperProps> {
     before: FlipSnapshot | null,
   ) {
     if (!before) return;
-    const rows = findRows();
-    const drawers = findDrawers();
+    const root = this.rootRef.current;
+    if (!root) return;
+    const rows = findRows(root);
+    const drawers = findDrawers(root);
     cancelRowMoves(rows);
     for (const section of drawers.values()) {
       this.cancelDrawerMove(section);
@@ -392,8 +416,9 @@ export class SidebarRowFlipper extends Component<SidebarRowFlipperProps> {
 
   /**
    * Glides a row between the main workspace list and a bottom drawer (such as Done -> Scheduled
-   * or Done -> Archived and back) via a fixed overlay clone so scroll views and clipped drawer
-   * sections cannot mask the row while it travels across the sidebar.
+   * or Done -> Archived and back) inside the sidebar's own flight layer so scroll views and
+   * clipped drawer sections cannot mask the row while it still stays inside the sidebar stacking
+   * context (below full-window modals and overlays).
    */
   private startCrossDrawerFlight(
     key: string,
@@ -401,7 +426,10 @@ export class SidebarRowFlipper extends Component<SidebarRowFlipperProps> {
     beforeRect: SidebarRowRect,
     afterRect: SidebarRowRect,
   ): void {
-    if (typeof element.animate !== "function" || !document.body) return;
+    const flightLayer = this.flightLayerRef.current;
+    if (typeof element.animate !== "function" || !flightLayer) return;
+    const hostRect = flightLayer.getBoundingClientRect();
+    if (hostRect.width <= 0 || hostRect.height <= 0) return;
     const destination = resolveVisibleFlightDestination(element, afterRect);
     const fallbackSection = element.closest<HTMLElement>(DRAWER_SECTION_SELECTOR);
     const ghost = createFlightGhost(
@@ -412,12 +440,13 @@ export class SidebarRowFlipper extends Component<SidebarRowFlipperProps> {
         width: afterRect.width,
         height: afterRect.height,
       },
+      hostRect,
       key,
       fallbackSection,
     );
 
     element.style.visibility = "hidden";
-    document.body.appendChild(ghost);
+    flightLayer.appendChild(ghost);
 
     const deltaX = beforeRect.left - afterRect.left;
     const deltaY = beforeRect.top - destination.targetTop;
@@ -459,7 +488,10 @@ export class SidebarRowFlipper extends Component<SidebarRowFlipperProps> {
     headerRect: DOMRect,
     scheduledSection: HTMLElement,
   ): void {
-    if (typeof hiddenRow.animate !== "function" || !document.body) return;
+    const flightLayer = this.flightLayerRef.current;
+    if (typeof hiddenRow.animate !== "function" || !flightLayer) return;
+    const hostRect = flightLayer.getBoundingClientRect();
+    if (hostRect.width <= 0 || hostRect.height <= 0) return;
     const targetRect: SidebarRowRect = {
       left: beforeRect.left,
       top: headerRect.top,
@@ -467,8 +499,8 @@ export class SidebarRowFlipper extends Component<SidebarRowFlipperProps> {
       height: beforeRect.height,
       inDrawer: true,
     };
-    const ghost = createFlightGhost(hiddenRow, targetRect, key, scheduledSection);
-    document.body.appendChild(ghost);
+    const ghost = createFlightGhost(hiddenRow, targetRect, hostRect, key, scheduledSection);
+    flightLayer.appendChild(ghost);
 
     const deltaY = beforeRect.top - targetRect.top;
     const animation = ghost.animate(
@@ -587,7 +619,12 @@ export class SidebarRowFlipper extends Component<SidebarRowFlipperProps> {
   }
 
   render() {
-    return this.props.children;
+    return (
+      <div ref={this.rootRef} style={ROOT_STYLE}>
+        {this.props.children}
+        <div ref={this.flightLayerRef} aria-hidden="true" style={FLIGHT_LAYER_STYLE} />
+      </div>
+    );
   }
 }
 

@@ -1,4 +1,4 @@
-import React, { act, useCallback, useState } from "react";
+import React, { act, useCallback, useMemo, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { persistAttachmentFromBlob } from "@/attachments/service";
@@ -6,6 +6,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { i18n } from "@/i18n/i18next";
 import { WindowLayoutProvider } from "@/window-layout";
 import { RetainedPanelActivity } from "@/components/retained-panel";
+import { SidebarRowFlipper } from "@/components/sidebar/sidebar-row-flipper";
 import { AttachmentLightbox, type ImageLightboxSource } from "./attachment-lightbox";
 
 interface FrameSample {
@@ -184,5 +185,131 @@ describe("AttachmentLightbox when its chat leaves the screen", () => {
 
     await act(async () => showThread(true));
     expect(isLightboxShown()).toBe(false);
+  });
+});
+
+const SIDEBAR_STYLE: React.CSSProperties = {
+  position: "fixed",
+  left: 0,
+  top: 0,
+  width: 280,
+  height: 500,
+  display: "flex",
+  flexDirection: "column",
+  backgroundColor: "#f4f4f5",
+};
+const SIDEBAR_BODY_STYLE: React.CSSProperties = {
+  position: "relative",
+  flex: 1,
+  display: "flex",
+  flexDirection: "column",
+};
+const SIDEBAR_LIST_STYLE: React.CSSProperties = { flex: 1, padding: 8 };
+const SIDEBAR_ROW_STYLE: React.CSSProperties = { height: 32, backgroundColor: "#ffffff" };
+const SIDEBAR_DRAWERS_STYLE: React.CSSProperties = {
+  position: "absolute",
+  left: 0,
+  right: 0,
+  bottom: 0,
+};
+const ARCHIVED_SECTION_STYLE: React.CSSProperties = { backgroundColor: "#f4f4f5" };
+const ARCHIVED_HEADER_STYLE: React.CSSProperties = { height: 28 };
+const ARCHIVED_SCROLL_STYLE: React.CSSProperties = { height: 120 };
+
+function ArchivedDrawerStub({ movedToDrawer }: { movedToDrawer: boolean }) {
+  return (
+    <div data-testid="sidebar-drawers" style={SIDEBAR_DRAWERS_STYLE}>
+      <div data-testid="sidebar-archived-section" style={ARCHIVED_SECTION_STYLE}>
+        <div data-testid="sidebar-status-group-archived" style={ARCHIVED_HEADER_STYLE}>
+          Archived
+        </div>
+        <div data-testid="sidebar-archived-rows-scroll" style={ARCHIVED_SCROLL_STYLE}>
+          {movedToDrawer ? (
+            <div data-testid="sidebar-archived-row-srv:wks_1" style={SIDEBAR_ROW_STYLE}>
+              Workspace 1
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SidebarAndLightboxHarness({
+  movedToDrawer,
+  uri,
+}: {
+  movedToDrawer: boolean;
+  uri: string;
+}) {
+  const source = useMemo<ImageLightboxSource>(() => ({ type: "uri", uri }), [uri]);
+  return (
+    <SafeAreaProvider>
+      <WindowLayoutProvider>
+        <div data-testid="left-sidebar" style={SIDEBAR_STYLE}>
+          <SidebarRowFlipper>
+            <div style={SIDEBAR_BODY_STYLE}>
+              <div style={SIDEBAR_LIST_STYLE}>
+                {movedToDrawer ? null : (
+                  <div data-testid="sidebar-workspace-row-srv:wks_1" style={SIDEBAR_ROW_STYLE}>
+                    Workspace 1
+                  </div>
+                )}
+              </div>
+              <ArchivedDrawerStub movedToDrawer={movedToDrawer} />
+            </div>
+          </SidebarRowFlipper>
+        </div>
+        <AttachmentLightbox source={source} onClose={noop} />
+      </WindowLayoutProvider>
+    </SafeAreaProvider>
+  );
+}
+
+describe("AttachmentLightbox stacking over sidebar row flights", () => {
+  it("keeps cross-drawer sidebar flight ghosts inside the sidebar and beneath the lightbox shade", async () => {
+    const uri = URL.createObjectURL(await createPng(400, 300));
+    await act(async () => {
+      root.render(<SidebarAndLightboxHarness movedToDrawer={false} uri={uri} />);
+    });
+    await nextFrame();
+
+    const sidebar = document.querySelector<HTMLElement>('[data-testid="left-sidebar"]');
+    const backdrop = document.querySelector<HTMLElement>(
+      '[data-testid="attachment-lightbox-backdrop"]',
+    );
+    expect(sidebar).not.toBeNull();
+    expect(backdrop).not.toBeNull();
+    expect(document.getElementById("overlay-root")?.contains(backdrop)).toBe(true);
+
+    await act(async () => {
+      root.render(<SidebarAndLightboxHarness movedToDrawer uri={uri} />);
+    });
+
+    const ghost = document.querySelector<HTMLElement>("[data-sidebar-flip-ghost]");
+    expect(ghost).not.toBeNull();
+    expect(sidebar?.contains(ghost)).toBe(true);
+    expect(ghost?.parentElement).not.toBe(document.body);
+
+    const animations = ghost!.getAnimations();
+    expect(animations.length).toBeGreaterThan(0);
+    for (const animation of animations) {
+      animation.pause();
+      animation.currentTime = 100;
+    }
+
+    const rect = ghost!.getBoundingClientRect();
+    expect(rect.width).toBeGreaterThan(0);
+    expect(rect.height).toBeGreaterThan(0);
+
+    // Temporarily allow pointer events on the ghost so elementFromPoint reflects visual paint order.
+    ghost!.style.pointerEvents = "auto";
+    const topElement = document.elementFromPoint(
+      rect.left + rect.width / 2,
+      rect.top + rect.height / 2,
+    );
+    expect(topElement).not.toBeNull();
+    expect(ghost!.contains(topElement)).toBe(false);
+    expect(document.getElementById("overlay-root")?.contains(topElement)).toBe(true);
   });
 });

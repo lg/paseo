@@ -1,6 +1,8 @@
 import { useOverlayRegistration, type KeyboardInputEvent } from "@/keyboard";
 import { Modal } from "@/components/ui/modal";
+import { useDismissibleOverlay } from "@/components/ui/overlay-dismissal";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Pressable, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { StyleSheet } from "react-native-unistyles";
@@ -12,13 +14,13 @@ import {
   type AttachmentPreviewUrl,
   useAttachmentPreviewUrl,
 } from "@/attachments/use-attachment-preview-url";
-import { isNative } from "@/constants/platform";
+import { isNative, isWeb } from "@/constants/platform";
 import { useRetainedPanelActive } from "@/components/retained-panel";
 import { SPACING } from "@/styles/theme";
 import { WindowChromeRootRegion } from "@/utils/desktop-window";
 import { ZoomableImage } from "@/components/zoomable-viewport/image";
 import type { ViewportSize } from "@/components/zoomable-viewport/geometry";
-import { useGlobalOverlayLayer } from "@/lib/overlay-root";
+import { getOverlayRoot, OverlayLayerProvider, useGlobalOverlayLayer } from "@/lib/overlay-root";
 import { WindowSafeArea } from "@/window-layout";
 
 export type ImageLightboxSource =
@@ -46,6 +48,7 @@ export function AttachmentLightbox({ source, onClose }: AttachmentLightboxProps)
   const panelActive = useRetainedPanelActive();
   const open = source !== null && panelActive;
   const modalLayer = useGlobalOverlayLayer("modal", open);
+  useDismissibleOverlay(isWeb && open, onClose);
 
   useEffect(() => {
     setErrored(false);
@@ -89,12 +92,14 @@ export function AttachmentLightbox({ source, onClose }: AttachmentLightboxProps)
 
   const handleImageError = useCallback(() => setErrored(true), []);
 
+  const webOverlayStyle = useMemo(() => [styles.webOverlay, { zIndex: modalLayer }], [modalLayer]);
+
   if (!open) {
     return null;
   }
 
-  return (
-    <Modal transparent animationType="fade" statusBarTranslucent visible onRequestClose={onClose}>
+  const content = (
+    <OverlayLayerProvider layer={modalLayer}>
       <ModalRoot style={styles.root}>
         {/* The modal draws over the whole window: its insets are the window's, not the ones left
             where the image was opened (inside a sheet tab, the bottom one is already spent). */}
@@ -130,6 +135,23 @@ export function AttachmentLightbox({ source, onClose }: AttachmentLightboxProps)
           </WindowChromeRootRegion>
         </WindowSafeArea>
       </ModalRoot>
+    </OverlayLayerProvider>
+  );
+
+  // On web, portal into the shared overlay root so the lightbox participates in the app-wide
+  // overlay stack above the app root, resident browser surfaces, and lower modals.
+  if (isWeb && typeof document !== "undefined") {
+    return createPortal(
+      <View aria-modal role="dialog" style={webOverlayStyle}>
+        {content}
+      </View>,
+      getOverlayRoot(),
+    );
+  }
+
+  return (
+    <Modal transparent animationType="fade" statusBarTranslucent visible onRequestClose={onClose}>
+      {content}
     </Modal>
   );
 }
@@ -158,6 +180,14 @@ function LightboxImageArea({ children }: { children: ReactNode }) {
 }
 
 const styles = StyleSheet.create((theme) => ({
+  webOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    pointerEvents: "auto" as const,
+  },
   root: {
     flex: 1,
     minHeight: 0,
