@@ -1,11 +1,10 @@
 import { useMemo, type ComponentProps, type PropsWithChildren, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { GestureResponderEvent, PressableStateCallbackType } from "react-native";
+import type { PressableStateCallbackType } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
   AlarmClock,
   Archive,
-  CheckSquare,
   Circle,
   CircleCheck,
   Copy,
@@ -62,7 +61,6 @@ const ThemedMoreVertical = withUnistyles(MoreVertical);
 const ThemedCopy = withUnistyles(Copy);
 const ThemedAlarmClock = withUnistyles(AlarmClock);
 const ThemedArchive = withUnistyles(Archive);
-const ThemedCheckSquare = withUnistyles(CheckSquare);
 const ThemedCircle = withUnistyles(Circle);
 const ThemedPencil = withUnistyles(Pencil);
 const ThemedCircleCheck = withUnistyles(CircleCheck);
@@ -77,7 +75,6 @@ const markAsReadLeadingIcon = (
   <ThemedCircleCheck size={14} uniProps={foregroundMutedColorMapping} />
 );
 const markAsUnreadLeadingIcon = <ThemedCircle size={14} uniProps={foregroundMutedColorMapping} />;
-const selectLeadingIcon = <ThemedCheckSquare size={14} uniProps={foregroundMutedColorMapping} />;
 const archiveLeadingIcon = <ThemedArchive size={14} uniProps={foregroundMutedColorMapping} />;
 const deleteLeadingIcon = <ThemedTrash2 size={14} uniProps={foregroundMutedColorMapping} />;
 const pinLeadingIcon = <ThemedPin size={14} uniProps={foregroundMutedColorMapping} />;
@@ -164,7 +161,6 @@ export interface SidebarWorkspaceMenuProps {
   onRename?: () => void;
   onMarkAsRead?: () => void;
   onMarkAsUnread?: () => void;
-  onSelectWorkspace?: () => void;
   onArchive: () => void;
   archiveLabel?: string;
   archiveStatus?: "idle" | "pending" | "success";
@@ -216,28 +212,14 @@ export function SidebarWorkspaceMenuItems({
   /** Rows of the surface's own, after the shared groups and before Delete, which stays last. */
   beforeDelete?: ReactNode;
 }): ReactNode {
-  const {
-    onArchive,
-    onSnooze,
-    onRename,
-    onMarkAsRead,
-    onMarkAsUnread,
-    onTogglePin,
-    onSelectWorkspace,
-  } = props;
+  const { onArchive, onSnooze, onRename, onMarkAsRead, onMarkAsUnread, onTogglePin } = props;
   const { serverId, workspaceId, onCopyWorkspaceId, onCopyWorkspaceName, openInFileManagerPath } =
     props;
   // Four groups, separated where there's a row on both sides: what to do with the workspace, how
   // it sits in the list, copying its details, and deleting it.
   const groups = [
     Boolean(onArchive || onSnooze || onRename),
-    Boolean(
-      onMarkAsRead ||
-      onMarkAsUnread ||
-      onTogglePin ||
-      onSelectWorkspace ||
-      (serverId && workspaceId),
-    ),
+    Boolean(onMarkAsRead || onMarkAsUnread || onTogglePin || (serverId && workspaceId)),
     Boolean(onCopyWorkspaceId || onCopyWorkspaceName || openInFileManagerPath),
   ];
   const separatorBefore = (index: number) =>
@@ -336,7 +318,6 @@ function WorkspaceListRows({
   onMarkAsUnread,
   isPinned,
   onTogglePin,
-  onSelectWorkspace,
 }: GroupProps) {
   const { t } = useTranslation();
   const labelLeading = useMemo(
@@ -383,16 +364,6 @@ function WorkspaceListRows({
         >
           {t("workspaceLabels.title")}
         </DropdownMenuSubTrigger>
-      ) : null}
-      {onSelectWorkspace ? (
-        <WorkspaceMenuItem
-          surface={surface}
-          testID={`sidebar-workspace-menu-select-${workspaceKey}`}
-          leading={selectLeadingIcon}
-          onSelect={onSelectWorkspace}
-        >
-          {t("sidebar.workspace.actions.select")}
-        </WorkspaceMenuItem>
       ) : null}
     </>
   );
@@ -448,7 +419,6 @@ export function SidebarWorkspaceMenu({
   onRename,
   onMarkAsRead,
   onMarkAsUnread,
-  onSelectWorkspace,
   onArchive,
   archiveLabel,
   archiveStatus,
@@ -504,7 +474,6 @@ export function SidebarWorkspaceMenu({
           onRename={onRename}
           onMarkAsRead={onMarkAsRead}
           onMarkAsUnread={onMarkAsUnread}
-          onSelectWorkspace={onSelectWorkspace}
           onArchive={onArchive}
           archiveLabel={archiveLabel}
           archiveStatus={archiveStatus}
@@ -540,7 +509,6 @@ export function SidebarWorkspaceContextMenu({
   onRename,
   onMarkAsRead,
   onMarkAsUnread,
-  onSelectWorkspace,
   onArchive,
   archiveLabel,
   archiveStatus,
@@ -599,37 +567,11 @@ export function SidebarWorkspaceContextMenu({
     snoozeChangeRequest,
     snoozeUntilUpdate,
   );
-  const checkboxSpaceKeyProps = useMemo(() => {
-    if (!isWeb || triggerProps.accessibilityRole !== "checkbox" || !triggerProps.onPress) {
-      return {};
-    }
-    const onPress = triggerProps.onPress;
-    return {
-      // React Native Web's Pressable activates Space only for role="button", not checkbox.
-      onKeyDown: (event: {
-        key?: string;
-        repeat?: boolean;
-        target?: unknown;
-        currentTarget?: unknown;
-        preventDefault?: () => void;
-      }) => {
-        if (triggerProps.disabled) return;
-        if (event.target !== event.currentTarget) return;
-        if (event.key === " " || event.key === "Spacebar") {
-          event.preventDefault?.();
-          if (!event.repeat) {
-            onPress(event as unknown as GestureResponderEvent);
-          }
-        }
-      },
-    };
-  }, [triggerProps.accessibilityRole, triggerProps.disabled, triggerProps.onPress]);
 
   return (
     <ContextMenu open={contextMenuOpen} onOpenChange={onContextMenuOpenChange}>
       <ContextMenuTrigger
         {...triggerProps}
-        {...checkboxSpaceKeyProps}
         enabledOnMobile={false}
         accessibilityLabel={accessibilityLabel ?? rowAccessibilityLabel}
         highlightStyle={highlightStyle}
@@ -653,7 +595,6 @@ export function SidebarWorkspaceContextMenu({
           onRename={onRename}
           onMarkAsRead={onMarkAsRead}
           onMarkAsUnread={onMarkAsUnread}
-          onSelectWorkspace={onSelectWorkspace}
           onArchive={onArchive}
           archiveLabel={archiveLabel}
           archiveStatus={archiveStatus}

@@ -2,9 +2,7 @@ import { useWorkspaceRowPress } from "../../../modules/paseo-press-feedback";
 import {
   memo,
   useCallback,
-  useEffect,
   useMemo,
-  useRef,
   useState,
   type MutableRefObject,
   type ReactNode,
@@ -65,13 +63,6 @@ import {
   shouldShowSidebarNoTasks,
 } from "@/components/sidebar/sidebar-group-visibility";
 import { useLimitedSidebarGroup } from "@/components/sidebar/use-limited-sidebar-group";
-import {
-  registerSidebarVisibleWorkspaceKeysReader,
-  useIsSidebarSelectionMode,
-  useIsWorkspaceBulkSelected,
-  useSidebarSelectionStore,
-  useWorkspaceSelectionPress,
-} from "@/sidebar-selection";
 import type { ToggleSidebarWorkspacePin } from "@/hooks/use-sidebar-workspace-pin";
 import { DraggableList, type DraggableRenderItemInfo } from "@/components/draggable-list";
 import type { DraggableListDragHandleProps } from "@/components/draggable-list.types";
@@ -183,45 +174,6 @@ export function SidebarStatusWorkspaceList({
     selection: activeWorkspaceSelection,
     expanded: pinnedWorkspacesExpanded,
   });
-
-  const visibleOrderInputRef = useRef({
-    pinnedCollapsed,
-    leadingPinnedWorkspace,
-    visiblePinnedWorkspaces,
-    groups,
-    collapsedWorkspaceGroupKeys,
-  });
-  visibleOrderInputRef.current = {
-    pinnedCollapsed,
-    leadingPinnedWorkspace,
-    visiblePinnedWorkspaces,
-    groups,
-    collapsedWorkspaceGroupKeys,
-  };
-
-  useEffect(() => {
-    return registerSidebarVisibleWorkspaceKeysReader(() => {
-      const current = visibleOrderInputRef.current;
-      const keys: string[] = [];
-      if (!current.pinnedCollapsed) {
-        if (current.leadingPinnedWorkspace) {
-          keys.push(current.leadingPinnedWorkspace.workspaceKey);
-        }
-        for (const item of current.visiblePinnedWorkspaces) {
-          keys.push(item.workspaceKey);
-        }
-      }
-      for (const group of current.groups) {
-        if (current.collapsedWorkspaceGroupKeys.has(group.key) || group.rows.length === 0) {
-          continue;
-        }
-        for (const item of group.rows) {
-          keys.push(item.workspaceKey);
-        }
-      }
-      return keys;
-    });
-  }, []);
 
   const statusShortcutIndex = showShortcutBadges
     ? shortcutIndexByWorkspaceKey
@@ -795,10 +747,6 @@ function StatusWorkspaceRowWithMenu({
     onToggleWorkspacePin: canPin ? onToggleWorkspacePin : undefined,
   });
 
-  const handleSelectWorkspace = useCallback(() => {
-    useSidebarSelectionStore.getState().enter(workspace.workspaceKey);
-  }, [workspace.workspaceKey]);
-
   return (
     <Animated.View style={exitAnimation.style} onLayout={exitAnimation.onLayout}>
       <SidebarFlipRow flipKey={`workspace:${workspace.workspaceKey}`}>
@@ -815,7 +763,6 @@ function StatusWorkspaceRowWithMenu({
           archiveLabel={actions.archiveLabel}
           archiveStatus={actions.archiveStatus}
           archivePendingLabel={actions.archivePendingLabel}
-          onSelectWorkspace={handleSelectWorkspace}
           onArchive={actions.onArchive}
           onDelete={actions.onDelete}
           onCopyWorkspaceId={actions.onCopyWorkspaceId}
@@ -857,7 +804,6 @@ interface StatusWorkspaceRowInnerProps {
   archiveLabel?: string;
   archiveStatus?: "idle" | "pending" | "success";
   archivePendingLabel?: string;
-  onSelectWorkspace?: () => void;
   onArchive?: () => void;
   onDelete?: () => void;
   onCopyWorkspaceId?: () => void;
@@ -913,7 +859,6 @@ function StatusWorkspaceRowInnerContent({
   archiveLabel,
   archiveStatus = "idle",
   archivePendingLabel,
-  onSelectWorkspace,
   onArchive,
   onDelete,
   onCopyWorkspaceId,
@@ -943,8 +888,6 @@ function StatusWorkspaceRowInnerContent({
   // A right inset means a vertical status bar, as on the iPhone Duo's front screen.
   const besideVerticalBar = hasVerticalStatusBar(useSafeAreaInsets());
   const [isHighlighted, setIsHighlighted] = useState(false);
-  const isSelectionMode = useIsSidebarSelectionMode();
-  const isBulkSelected = useIsWorkspaceBulkSelected(workspace.workspaceKey);
   const {
     role: _dragRole,
     tabIndex: _dragTabIndex,
@@ -955,13 +898,8 @@ function StatusWorkspaceRowInnerContent({
   const isDesktop = !isTouchPlatform;
   const serviceSummary = isDesktop ? selectWorkspaceServiceSummary(workspace.scripts) : null;
 
-  const rowSelected = isSelectionMode ? isBulkSelected : selected;
-  const accessibilityState = useMemo(
-    () => (isSelectionMode ? { checked: isBulkSelected } : { selected }),
-    [isSelectionMode, isBulkSelected, selected],
-  );
+  const accessibilityState = useMemo(() => ({ selected }), [selected]);
   const isEditingTitle = titleEditor !== null;
-  const disableDrag = isEditingTitle || isSelectionMode;
   const didLongPressRef = dragInteraction?.didLongPressRef;
   const startDragPress = dragInteraction?.handlePressIn;
   const moveDragPress = dragInteraction?.handleTouchMove;
@@ -972,18 +910,11 @@ function StatusWorkspaceRowInnerContent({
     selected,
   });
 
-  const { onPress: handleRowPress, onPressIn: handleRowPressIn } = useWorkspaceSelectionPress({
-    workspaceKey: workspace.workspaceKey,
-    onNavigate: handleNavigatePress,
-    onPressIn: startDragPress,
-  });
-
   return (
     <SidebarWorkspaceRowFrame
       workspace={workspace}
       isDragging={isDragging}
       isEditingTitle={isEditingTitle}
-      isSelectionMode={isSelectionMode}
     >
       {({ isHovered, contextMenuOpen, onContextMenuOpenChange, hoverHandlers }) => {
         const showShortcut = showShortcutBadge && shortcutNumber !== null;
@@ -1000,10 +931,9 @@ function StatusWorkspaceRowInnerContent({
           isHovered,
           isTouchPlatform,
           showShortcut,
-          isSelectionMode,
         });
         const workspaceRowStyle = getStatusWorkspaceRowStyle({
-          selected: rowSelected,
+          selected,
           isHovered,
           inStatusGroup,
           isDragging,
@@ -1012,13 +942,13 @@ function StatusWorkspaceRowInnerContent({
         const backdrop = getSidebarRowBackdrop({
           isDragging,
           isHighlighted,
-          selected: rowSelected,
+          selected,
           isHovered,
         });
         return (
           <View
             {...dragAttributes}
-            {...(disableDrag ? null : dragHandleProps?.listeners)}
+            {...(isEditingTitle ? null : dragHandleProps?.listeners)}
             ref={dragHandleProps?.setActivatorNodeRef as unknown as Ref<View>}
             style={styles.workspaceRowContainer}
             {...hoverHandlers}
@@ -1036,7 +966,6 @@ function StatusWorkspaceRowInnerContent({
               onRename={onRename}
               onMarkAsRead={onMarkAsRead}
               onMarkAsUnread={onMarkAsUnread}
-              onSelectWorkspace={onSelectWorkspace}
               onArchive={onArchive}
               onDelete={onDelete}
               archiveLabel={archiveLabel}
@@ -1050,18 +979,17 @@ function StatusWorkspaceRowInnerContent({
               snoozeChangeRequest={snoozeChangeRequest}
               openInFileManagerPath={workspace.workspaceDirectory}
               disabled={isArchiving}
-              enabled={!isEditingTitle && !isSelectionMode}
-              aria-selected={isSelectionMode ? undefined : selected}
-              aria-checked={isSelectionMode ? isBulkSelected : undefined}
-              accessibilityRole={isSelectionMode ? "checkbox" : "button"}
+              enabled={!isEditingTitle}
+              aria-selected={selected}
+              accessibilityRole="button"
               accessibilityState={accessibilityState}
               style={workspaceRowStyle}
               highlightStyle={isEditingTitle ? undefined : readWorkspaceRowPressedStyle}
               onHighlightChange={setIsHighlighted}
-              onPressIn={isEditingTitle ? undefined : handleRowPressIn}
-              onTouchMove={disableDrag ? undefined : moveDragPress}
-              onPressOut={disableDrag ? undefined : endDragPress}
-              onPress={isEditingTitle ? undefined : handleRowPress}
+              onPressIn={isEditingTitle ? undefined : startDragPress}
+              onTouchMove={isEditingTitle ? undefined : moveDragPress}
+              onPressOut={isEditingTitle ? undefined : endDragPress}
+              onPress={isEditingTitle ? undefined : handleNavigatePress}
               testID={`sidebar-workspace-row-${workspace.workspaceKey}`}
             >
               <SidebarWorkspaceRowContent
@@ -1074,8 +1002,6 @@ function StatusWorkspaceRowInnerContent({
                 backdrop={backdrop}
                 isHovered={isHovered}
                 isLoading={isArchiving}
-                isSelectionMode={isSelectionMode}
-                isBulkSelected={isBulkSelected}
                 shortcutNumber={shortcutNumber}
                 showShortcutBadge={showShortcutBadge}
                 reserveIdleStatusIndicatorSpace={reserveIdleStatusIndicatorSpace}
@@ -1102,7 +1028,6 @@ function StatusWorkspaceRowInnerContent({
                     onRename={onRename}
                     onMarkAsRead={onMarkAsRead}
                     onMarkAsUnread={onMarkAsUnread}
-                    onSelectWorkspace={onSelectWorkspace}
                     onArchive={onArchive}
                     onDelete={onDelete}
                     archiveLabel={archiveLabel}
@@ -1140,7 +1065,6 @@ function StatusWorkspaceActionSlot({
   onRename,
   onMarkAsRead,
   onMarkAsUnread,
-  onSelectWorkspace,
   onArchive,
   onDelete,
   archiveLabel,
@@ -1166,7 +1090,6 @@ function StatusWorkspaceActionSlot({
   onRename?: () => void;
   onMarkAsRead?: () => void;
   onMarkAsUnread?: () => void;
-  onSelectWorkspace?: () => void;
   onArchive?: () => void;
   onDelete?: () => void;
   archiveLabel?: string;
@@ -1199,7 +1122,6 @@ function StatusWorkspaceActionSlot({
             onRename={onRename}
             onMarkAsRead={onMarkAsRead}
             onMarkAsUnread={onMarkAsUnread}
-            onSelectWorkspace={onSelectWorkspace}
             onArchive={onArchive}
             onDelete={onDelete}
             archiveLabel={archiveLabel}

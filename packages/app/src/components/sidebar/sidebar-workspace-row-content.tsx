@@ -1,8 +1,7 @@
 import { memo, useMemo, useCallback, useState, type ReactNode } from "react";
 import { Text, View, type ViewStyle } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { Check, CircleAlert, Folder, FolderGit2, Monitor } from "lucide-react-native";
-import { bySizing } from "@/components/ui/control-geometry";
+import { CircleAlert, Folder, FolderGit2, Monitor } from "lucide-react-native";
 import { ProjectStatusIndicator } from "@/components/sidebar/project-leading-visual";
 import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import {
@@ -37,26 +36,19 @@ const needsInputColorMapping = (theme: Theme) => ({
   color: theme.colors.surface0,
   fill: getStatusDotColor({ theme, bucket: "needs_input" }) ?? undefined,
 });
-const checkedIconMapping = (theme: Theme) => ({
-  color: theme.colors.accentForeground,
-});
 
-const ThemedCheck = withUnistyles(Check);
 const ThemedCircleAlert = withUnistyles(CircleAlert);
 
 export function SidebarWorkspaceRowFrame({
   workspace,
   isDragging = false,
   isEditingTitle = false,
-  isSelectionMode = false,
   children,
 }: {
   workspace: SidebarWorkspaceEntry;
   isDragging?: boolean;
   /** Hover would fade the kebab in over the title being edited and open the hover card. */
   isEditingTitle?: boolean;
-  /** Hover cards would cover neighbouring rows while the user clicks through a selection. */
-  isSelectionMode?: boolean;
   children: (input: {
     isHovered: boolean;
     contextMenuOpen: boolean;
@@ -84,7 +76,7 @@ export function SidebarWorkspaceRowFrame({
       workspace={workspace}
       prHint={workspace.prHint}
       isDragging={isDragging}
-      disabled={contextMenuOpen || isEditingTitle || isSelectionMode}
+      disabled={contextMenuOpen || isEditingTitle}
     >
       {children({
         isHovered: isHovered && !contextMenuOpen && !isDragging && !isEditingTitle,
@@ -98,8 +90,6 @@ export function SidebarWorkspaceRowFrame({
 
 function SidebarWorkspaceLeadingVisual({
   workspace,
-  isSelectionMode,
-  isBulkSelected,
   leadingProjectName,
   leadingProjectIconDataUri,
   backdrop,
@@ -107,19 +97,12 @@ function SidebarWorkspaceLeadingVisual({
   reserveIdleStatusIndicatorSpace,
 }: {
   workspace: SidebarWorkspaceEntry;
-  isSelectionMode: boolean;
-  isBulkSelected: boolean;
   leadingProjectName: string | null;
   leadingProjectIconDataUri: string | null;
   backdrop: SidebarSurfaceBackdrop;
   isLoading: boolean;
   reserveIdleStatusIndicatorSpace: boolean;
 }): ReactNode {
-  if (isSelectionMode) {
-    return (
-      <WorkspaceSelectionCheckbox checked={isBulkSelected} workspaceKey={workspace.workspaceKey} />
-    );
-  }
   if (leadingProjectName) {
     return (
       <ProjectStatusIndicator
@@ -149,8 +132,6 @@ function resolveRowContentProps(props: {
   serviceSummary?: WorkspaceServiceSummary | null;
   scheduledHint?: string | null;
   isCreating?: boolean;
-  isSelectionMode?: boolean;
-  isBulkSelected?: boolean;
   shortcutNumber?: number | null;
   showShortcutBadge?: boolean;
   reserveIdleStatusIndicatorSpace?: boolean;
@@ -163,8 +144,6 @@ function resolveRowContentProps(props: {
     serviceSummary: props.serviceSummary ?? null,
     scheduledHint: props.scheduledHint ?? null,
     isCreating: props.isCreating ?? false,
-    isSelectionMode: props.isSelectionMode ?? false,
-    isBulkSelected: props.isBulkSelected ?? false,
     shortcutNumber: props.shortcutNumber ?? null,
     showShortcutBadge: props.showShortcutBadge ?? false,
     reserveIdleStatusIndicatorSpace: props.reserveIdleStatusIndicatorSpace ?? true,
@@ -186,8 +165,6 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   isHovered: boolean;
   isLoading: boolean;
   isCreating?: boolean;
-  isSelectionMode?: boolean;
-  isBulkSelected?: boolean;
   shortcutNumber?: number | null;
   showShortcutBadge?: boolean;
   /** Keep the empty leading slot when the workspace has no active status. */
@@ -208,8 +185,6 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
     serviceSummary,
     scheduledHint,
     isCreating,
-    isSelectionMode,
-    isBulkSelected,
     shortcutNumber,
     showShortcutBadge,
     reserveIdleStatusIndicatorSpace,
@@ -222,13 +197,13 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   const workspaceBranchTextStyle = useMemo(
     () => [
       styles.workspaceBranchText,
-      (isHovered || isBulkSelected) && styles.workspaceBranchTextHovered,
+      isHovered && styles.workspaceBranchTextHovered,
       isCreating && styles.workspaceBranchTextCreating,
     ],
-    [isHovered, isBulkSelected, isCreating],
+    [isHovered, isCreating],
   );
 
-  const showShortcutOverlay = !isSelectionMode && showShortcutBadge && shortcutNumber !== null;
+  const showShortcutOverlay = showShortcutBadge && shortcutNumber !== null;
   const trailingSlot = trailingCentered ? null : (
     <View style={sidebarWorkspaceRowStyles.rowRight}>{children}</View>
   );
@@ -238,8 +213,6 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
       <View style={styles.workspaceRowMain}>
         <SidebarWorkspaceLeadingVisual
           workspace={workspace}
-          isSelectionMode={isSelectionMode}
-          isBulkSelected={isBulkSelected}
           leadingProjectName={leadingProjectName}
           leadingProjectIconDataUri={leadingProjectIconDataUri}
           backdrop={backdrop}
@@ -284,22 +257,6 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
     </View>
   );
 });
-
-function WorkspaceSelectionCheckbox({
-  checked,
-  workspaceKey,
-}: {
-  checked: boolean;
-  workspaceKey: string;
-}) {
-  return (
-    <View style={styles.workspaceStatusDot} testID={`sidebar-workspace-checkbox-${workspaceKey}`}>
-      <View style={checked ? styles.selectionCheckboxChecked : styles.selectionCheckbox}>
-        {checked ? <ThemedCheck size={11} strokeWidth={2.5} uniProps={checkedIconMapping} /> : null}
-      </View>
-    </View>
-  );
-}
 
 function WorkspaceStatusIndicator({
   bucket,
@@ -479,14 +436,12 @@ export function resolveTrailingActionVisibility({
   isHovered,
   isTouchPlatform,
   showShortcut,
-  isSelectionMode = false,
 }: {
   workspace: SidebarWorkspaceEntry;
   hasArchiveAction: boolean;
   isHovered: boolean;
   isTouchPlatform: boolean;
   showShortcut: boolean;
-  isSelectionMode?: boolean;
 }): {
   trailingPresentation: SidebarWorkspaceTrailingPresentation;
   showKebab: boolean;
@@ -496,11 +451,10 @@ export function resolveTrailingActionVisibility({
   reserveSlotWidth: boolean;
 } {
   const hasTrailing = hasSidebarWorkspaceTrailing(workspace);
-  const allowRowActions = hasArchiveAction && !isSelectionMode;
-  const showKebab = Boolean(allowRowActions && (isHovered || isTouchPlatform)) && !showShortcut;
+  const showKebab = Boolean(hasArchiveAction && (isHovered || isTouchPlatform)) && !showShortcut;
   // Touch permanently replaces the stats with the menu. Only temporary shortcut hints
   // conceal content while retaining its width, so desktop rows do not shift.
-  const hasContent = hasTrailing && !(allowRowActions && isTouchPlatform);
+  const hasContent = hasTrailing && !(hasArchiveAction && isTouchPlatform);
   let trailingPresentation: SidebarWorkspaceTrailingPresentation = "absent";
   if (hasContent) trailingPresentation = showShortcut ? "hidden" : "visible";
   return {
@@ -513,12 +467,12 @@ export function resolveTrailingActionVisibility({
     // row — over an unhovered one the gradient fades to the wrong color. That is also why
     // touch, which shows the kebab without ever hovering, never gets one.
     showScrim: showKebab && isHovered,
-    renderSlot: allowRowActions || hasTrailing,
+    renderSlot: hasArchiveAction || hasTrailing,
     // The slot only holds width for something that permanently sits in it. Trailing content
     // does; the kebab only does on touch, where there is no hover for it to appear on and so
     // no scrim to let it overlay the title. Everywhere else the width goes back to the title
     // and the kebab fades in over its tail.
-    reserveSlotWidth: hasContent || (allowRowActions && isTouchPlatform),
+    reserveSlotWidth: hasContent || (hasArchiveAction && isTouchPlatform),
   };
 }
 
@@ -649,25 +603,6 @@ const styles = StyleSheet.create((theme) => ({
     height: TITLE_LINE_HEIGHT,
     borderRadius: theme.borderRadius.full,
     flexShrink: 0,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  selectionCheckbox: {
-    width: bySizing({ touch: 18, pointer: 15 }),
-    height: bySizing({ touch: 18, pointer: 15 }),
-    borderRadius: theme.borderRadius.sm,
-    borderWidth: 1.5,
-    borderColor: theme.colors.borderAccent,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  selectionCheckboxChecked: {
-    width: bySizing({ touch: 18, pointer: 15 }),
-    height: bySizing({ touch: 18, pointer: 15 }),
-    borderRadius: theme.borderRadius.sm,
-    borderWidth: 1.5,
-    borderColor: theme.colors.accent,
-    backgroundColor: theme.colors.accent,
     alignItems: "center",
     justifyContent: "center",
   },
