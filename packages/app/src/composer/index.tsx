@@ -52,6 +52,7 @@ import {
   Square,
   Pencil,
   AudioLines,
+  Camera,
   CircleDot,
   FileText,
   GitPullRequest,
@@ -1628,7 +1629,7 @@ function ComposerContentImpl({
     [blurOnSubmit, clearDraft, replaceUserInput, resetSuppression, setSelectedAttachments],
   );
 
-  const { pickImages } = useImageAttachmentPicker();
+  const { pickImages, takePhoto } = useImageAttachmentPicker();
   const { pickFiles } = useFilePicker();
   const agentIdRef = useRef(agentId);
   const sendAgentMessageRef = useRef<
@@ -1914,6 +1915,20 @@ function ComposerContentImpl({
     if (newImages.length === 0) return;
     addImages(newImages);
   }, [addImages, pickImages]);
+
+  const handleTakePhoto = useCallback(async () => {
+    try {
+      const newImages = await pickAndPersistImages({
+        pickImages: takePhoto,
+        persister: composerImageAttachmentPersister,
+      });
+      if (newImages.length === 0) return;
+      addImages(newImages);
+    } catch (error) {
+      console.error("[Composer] Failed to attach captured photo:", error);
+      toastErrorRef.current(t("imageAttachmentPicker.failedToCapture"));
+    }
+  }, [addImages, t, takePhoto]);
 
   const handlePasteImage = useCallback(async () => {
     try {
@@ -2343,14 +2358,24 @@ function ComposerContentImpl({
       },
     ];
     if (isNative) {
-      items.push({
-        id: "paste-image",
-        label: t("composer.attachments.pasteImage"),
-        icon: <ThemedClipboardPaste size={ICON_SIZE.md} uniProps={iconForegroundMutedMapping} />,
-        onSelect: () => {
-          void handlePasteImage();
+      items.push(
+        {
+          id: "take-photo",
+          label: t("composer.attachments.takePhoto"),
+          icon: <ThemedCamera size={ICON_SIZE.md} uniProps={iconForegroundMutedMapping} />,
+          onSelect: () => {
+            void handleTakePhoto();
+          },
         },
-      });
+        {
+          id: "paste-image",
+          label: t("composer.attachments.pasteImage"),
+          icon: <ThemedClipboardPaste size={ICON_SIZE.md} uniProps={iconForegroundMutedMapping} />,
+          onSelect: () => {
+            void handlePasteImage();
+          },
+        },
+      );
     }
     items.push(
       {
@@ -2379,6 +2404,7 @@ function ComposerContentImpl({
     handlePasteImage,
     handlePickFile,
     handlePickImage,
+    handleTakePhoto,
     pluginAttachments.menuItems,
     t,
   ]);
@@ -2892,6 +2918,7 @@ const ThemedGitPullRequest = withUnistyles(GitPullRequest);
 const ThemedCircleDot = withUnistyles(CircleDot);
 const ThemedAudioLines = withUnistyles(AudioLines);
 const ThemedPaperclip = withUnistyles(Paperclip);
+const ThemedCamera = withUnistyles(Camera);
 const ThemedImageIcon = withUnistyles(ImageIcon);
 const ThemedClipboardPaste = withUnistyles(ClipboardPaste);
 const ThemedFileText = withUnistyles(FileText);

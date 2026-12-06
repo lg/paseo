@@ -4,6 +4,7 @@ import * as ImagePicker from "expo-image-picker";
 import { useTranslation } from "react-i18next";
 import { getDesktopHost, isElectronRuntime } from "@/desktop/host";
 import {
+  capturePhotoWithCamera,
   normalizePickedImageAssets,
   pickImagesWithDesktopDialog,
   type PickedImageAttachmentInput,
@@ -12,6 +13,7 @@ import { isWeb } from "@/constants/platform";
 
 interface UseImageAttachmentPickerResult {
   pickImages: () => Promise<PickedImageAttachmentInput[] | null>;
+  takePhoto: () => Promise<PickedImageAttachmentInput[] | null>;
 }
 
 export function useImageAttachmentPicker(): UseImageAttachmentPickerResult {
@@ -88,5 +90,37 @@ export function useImageAttachmentPicker(): UseImageAttachmentPickerResult {
     }
   }, [ensurePermission, t]);
 
-  return { pickImages };
+  const takePhoto = useCallback(async () => {
+    if (isPickingRef.current) {
+      return null;
+    }
+
+    isPickingRef.current = true;
+
+    try {
+      const outcome = await capturePhotoWithCamera(ImagePicker);
+      if (outcome.status === "permission_denied") {
+        Alert.alert(
+          t("imageAttachmentPicker.permissionTitle"),
+          t("imageAttachmentPicker.cameraPermissionMessage"),
+        );
+        return null;
+      }
+      if (outcome.status === "canceled") {
+        return null;
+      }
+      return outcome.assets;
+    } catch (error) {
+      console.error("[ImageAttachmentPicker] Failed to take photo:", error);
+      Alert.alert(
+        t("imageAttachmentPicker.errorTitle"),
+        t("imageAttachmentPicker.failedToCapture"),
+      );
+      return null;
+    } finally {
+      isPickingRef.current = false;
+    }
+  }, [t]);
+
+  return { pickImages, takePhoto };
 }

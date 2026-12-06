@@ -174,6 +174,7 @@ export const ptBR: TranslationResources = {
     },
     attachments: {
       addImage: "Adicionar imagem",
+      takePhoto: "Tirar foto",
       pasteImage: "Colar imagem",
       addFile: "Enviar arquivo",
       addIssueOrPr: "Adicionar issue ou PR",
@@ -1807,8 +1808,10 @@ export const ptBR: TranslationResources = {
   imageAttachmentPicker: {
     permissionTitle: "Permissão obrigatória",
     permissionMessage: "Permita acesso à sua biblioteca de fotos para anexar imagens.",
+    cameraPermissionMessage: "Permita acesso à câmera para tirar fotos.",
     errorTitle: "Erro",
     failedToSelect: "Falha ao selecionar imagem",
+    failedToCapture: "Falha ao tirar foto",
     dialogTitle: "Anexar imagens",
     dialogFilterName: "Imagens",
   },

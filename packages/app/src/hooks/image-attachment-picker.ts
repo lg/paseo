@@ -1,3 +1,4 @@
+import type * as ImagePicker from "expo-image-picker";
 import type { DesktopDialogBridge } from "@/desktop/host";
 import { RASTER_IMAGE_FILE_EXTENSIONS, resolveRasterImageMimeType } from "@/attachments/file-types";
 import { getFileNameFromPath } from "@/attachments/utils";
@@ -24,6 +25,31 @@ export interface ExpoImagePickerAssetLike {
   height?: number | null;
   fileSize?: number | null;
 }
+
+export interface CameraPermissionResponseLike {
+  granted: boolean;
+}
+
+export type ImagePickerLaunchResultLike =
+  | { canceled: true; assets: null }
+  | { canceled: false; assets: readonly ExpoImagePickerAssetLike[] };
+
+export interface CameraImagePickerApi {
+  getCameraPermissionsAsync: () => Promise<CameraPermissionResponseLike>;
+  requestCameraPermissionsAsync: () => Promise<CameraPermissionResponseLike>;
+  getPendingResultAsync: () => Promise<
+    ImagePickerLaunchResultLike | { code: string; message: string } | null
+  >;
+  launchCameraAsync: (options: {
+    mediaTypes: ImagePicker.MediaType[];
+    quality: number;
+  }) => Promise<ImagePickerLaunchResultLike>;
+}
+
+export type CapturePhotoResult =
+  | { status: "captured"; assets: PickedImageAttachmentInput[] }
+  | { status: "canceled" }
+  | { status: "permission_denied" };
 
 function shouldTreatAsFileUri(uri: string): boolean {
   return uri.startsWith("file://") || isAbsolutePath(uri);
@@ -127,4 +153,43 @@ export async function pickImagesWithDesktopDialog(
       fileName: getFileNameFromPath(path),
     };
   });
+}
+
+export async function capturePhotoWithCamera(
+  api: CameraImagePickerApi,
+): Promise<CapturePhotoResult> {
+  let permission = await api.getCameraPermissionsAsync();
+  if (!permission.granted) {
+    permission = await api.requestCameraPermissionsAsync();
+  }
+  if (!permission.granted) {
+    return { status: "permission_denied" };
+  }
+
+  const pendingResult = await api.getPendingResultAsync();
+  if (
+    pendingResult &&
+    "canceled" in pendingResult &&
+    !pendingResult.canceled &&
+    pendingResult.assets.length > 0
+  ) {
+    return {
+      status: "captured",
+      assets: await normalizePickedImageAssets(pendingResult.assets),
+    };
+  }
+
+  const result = await api.launchCameraAsync({
+    mediaTypes: ["images"],
+    quality: 1,
+  });
+
+  if (result.canceled || result.assets.length === 0) {
+    return { status: "canceled" };
+  }
+
+  return {
+    status: "captured",
+    assets: await normalizePickedImageAssets(result.assets),
+  };
 }

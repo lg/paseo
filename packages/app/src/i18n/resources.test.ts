@@ -564,12 +564,17 @@ describe("translation resources", () => {
   });
 
   it("includes hook and modal utility keys for the Batch 4M migration", () => {
+    expect(en.composer.attachments.takePhoto).toBe("Take photo");
     expect(en.imageAttachmentPicker.permissionTitle).toBe("Permission required");
     expect(en.imageAttachmentPicker.permissionMessage).toBe(
       "Please allow access to your photo library to attach images.",
     );
+    expect(en.imageAttachmentPicker.cameraPermissionMessage).toBe(
+      "Please allow access to your camera to take photos.",
+    );
     expect(en.imageAttachmentPicker.errorTitle).toBe("Error");
     expect(en.imageAttachmentPicker.failedToSelect).toBe("Failed to select image");
+    expect(en.imageAttachmentPicker.failedToCapture).toBe("Failed to take photo");
     expect(en.imageAttachmentPicker.dialogTitle).toBe("Attach images");
     expect(en.imageAttachmentPicker.dialogFilterName).toBe("Images");
     expect(en.common.states.copied).toBe("Copied");
