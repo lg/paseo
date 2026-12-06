@@ -3386,7 +3386,7 @@ function createToolCatalog(
     {
       title: "Create heartbeat",
       description:
-        "Schedule a follow-up prompt back into this conversation/workspace on a cron cadence (use maxRuns: 1 for a one-shot check or reminder). Prefer this by default over create_schedule for reminders, follow-up checks, PR/build watches, or any future task tied to the current thread.",
+        "Schedule a follow-up prompt back into this conversation/workspace on a cron cadence (use maxRuns: 1 for a one-shot check or reminder). Prefer this by default over create_schedule for reminders, follow-up checks, PR/build watches, or any future task tied to the current thread. Creating a heartbeat automatically snoozes the workspace once your turn finishes.",
       inputSchema: z
         .object({
           prompt: z.string().trim().min(1, "prompt is required"),

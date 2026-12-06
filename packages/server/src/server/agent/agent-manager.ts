@@ -1695,6 +1695,15 @@ export class AgentManager {
     };
   }
 
+  /**
+   * Registers a one-shot hook to suppress the transient unread "finished" attention when the
+   * agent's current turn completes normally (for example, when a workspace auto-snoozes after
+   * creating a heartbeat). Errors and cancellations are not suppressed.
+   */
+  suppressNextTurnEndFinishedAttention(agentId: string): () => void {
+    return this.registerPendingTurnEndArchive(agentId, { trigger: "turn_completed" });
+  }
+
   private consumePendingTurnEndArchives(
     agentId: string,
     eventType: "turn_completed" | "turn_failed" | "turn_canceled",

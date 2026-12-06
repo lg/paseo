@@ -286,7 +286,13 @@ type ScheduleAgentManager = Pick<
   Partial<
     Pick<
       AgentManager,
-      "beginQuietScheduledTurn" | "endQuietScheduledTurn" | "registerPendingTurnEndArchive"
+      | "beginQuietScheduledTurn"
+      | "endQuietScheduledTurn"
+      | "isQuietScheduledTurn"
+      | "registerPendingTurnEndArchive"
+      | "suppressNextTurnEndFinishedAttention"
+      | "subscribe"
+      | "clearAgentAttention"
     >
   >;
 
@@ -348,6 +354,7 @@ export class ScheduleService {
   ) => Promise<ScheduleExecutionResult>;
   private readonly runningScheduleIds = new Set<string>();
   private readonly heartbeatStops = new Map<string, () => Promise<void>>();
+  private readonly pendingTurnEndSnoozes = new Map<string, () => void>();
   private recovering = false;
   private readonly changeListeners = new Set<(change: ScheduleChange) => void>();
   private tickTimer: ReturnType<typeof setInterval> | null = null;
@@ -418,16 +425,24 @@ export class ScheduleService {
       clearInterval(this.tickTimer);
       this.tickTimer = null;
     }
+    for (const release of this.pendingTurnEndSnoozes.values()) {
+      release();
+    }
+    this.pendingTurnEndSnoozes.clear();
   }
 
   async create(input: CreateScheduleInput): Promise<StoredSchedule> {
     const prompt = normalizePrompt(input.prompt);
     validateScheduleCadence(input.cadence);
-    return this.createScheduleRecord(input, {
+    const created = await this.createScheduleRecord(input, {
       name: trimOptionalName(input.name),
       prompt,
       target: input.target,
     });
+    if (created.target.type === "agent") {
+      await this.scheduleAutoSnoozeForAgentSafe(created.target.agentId, created.id);
+    }
+    return created;
   }
 
   private async createScheduleRecord(
@@ -468,35 +483,40 @@ export class ScheduleService {
     const name = trimOptionalName(input.name);
     const prompt = normalizePrompt(input.prompt);
     validateScheduleCadence(input.cadence);
+    let schedule: StoredSchedule;
     if (name === null) {
-      return this.createScheduleRecord(input, { name, prompt, target: input.target });
+      schedule = await this.createScheduleRecord(input, { name, prompt, target: input.target });
+    } else {
+      const inputTarget = input.target;
+      schedule = await this.store.upsertByNameAndTarget(name, inputTarget, {
+        create: async () => {
+          return this.buildScheduleRecord(input, { name, prompt, target: inputTarget });
+        },
+        update: async (current) => {
+          const now = this.now();
+          const cadence = mergeScheduleCadenceTimezone(current.cadence, input.cadence);
+          const runOnCreate = input.runOnCreate ?? cadence.type === "every";
+          const nextRunAt = runOnCreate ? now : computeNextRunAt(cadence, now);
+          return {
+            ...current,
+            name,
+            prompt,
+            cadence,
+            target: mergeArchiveOnFinish(current.target, inputTarget),
+            status: "active",
+            pausedAt: null,
+            nextRunAt: nextRunAt.toISOString(),
+            expiresAt: input.expiresAt ?? null,
+            maxRuns: normalizeMaxRuns(input.maxRuns),
+            updatedAt: now.toISOString(),
+          };
+        },
+      });
     }
-
-    const inputTarget = input.target;
-    return this.store.upsertByNameAndTarget(name, inputTarget, {
-      create: async () => {
-        return this.buildScheduleRecord(input, { name, prompt, target: inputTarget });
-      },
-      update: async (current) => {
-        const now = this.now();
-        const cadence = mergeScheduleCadenceTimezone(current.cadence, input.cadence);
-        const runOnCreate = input.runOnCreate ?? cadence.type === "every";
-        const nextRunAt = runOnCreate ? now : computeNextRunAt(cadence, now);
-        return {
-          ...current,
-          name,
-          prompt,
-          cadence,
-          target: mergeArchiveOnFinish(current.target, inputTarget),
-          status: "active",
-          pausedAt: null,
-          nextRunAt: nextRunAt.toISOString(),
-          expiresAt: input.expiresAt ?? null,
-          maxRuns: normalizeMaxRuns(input.maxRuns),
-          updatedAt: now.toISOString(),
-        };
-      },
-    });
+    if (schedule.target.type === "agent") {
+      await this.scheduleAutoSnoozeForAgentSafe(schedule.target.agentId, schedule.id);
+    }
+    return schedule;
   }
 
   async list(): Promise<StoredSchedule[]> {
@@ -530,7 +550,11 @@ export class ScheduleService {
         updatedAt: now.toISOString(),
       };
     });
-    return requireSchedule(paused, id);
+    const result = requireSchedule(paused, id);
+    if (result.target.type === "agent") {
+      await this.releasePendingTurnEndAutoSnoozeIfNoActiveHeartbeatsSafe(result.target.agentId);
+    }
+    return result;
   }
 
   async resume(id: string): Promise<StoredSchedule> {
@@ -602,6 +626,7 @@ export class ScheduleService {
     const existing = await this.store.get(id);
     await this.store.delete(id);
     if (existing?.target.type === "agent") {
+      await this.releasePendingTurnEndAutoSnoozeIfNoActiveHeartbeatsSafe(existing.target.agentId);
       await this.clearOrphanedScheduleSnoozeSafe(existing.target.agentId, id);
     }
   }
@@ -634,6 +659,7 @@ export class ScheduleService {
             throw new ScheduleStateConflictError("Background work is no longer available to stop");
           }
         });
+        await this.releasePendingTurnEndAutoSnoozeIfNoActiveHeartbeatsSafe(agentId);
         await this.clearOrphanedScheduleSnoozeSafe(agentId, id);
       };
       this.heartbeatStops.set(id, stopHeartbeat);
@@ -652,6 +678,7 @@ export class ScheduleService {
   }
 
   async completeForAgent(agentId: string): Promise<number> {
+    this.releasePendingTurnEndAutoSnooze(agentId);
     const now = this.now();
     const schedules = await this.store.list();
     const matches = schedules.filter(
@@ -1077,6 +1104,240 @@ export class ScheduleService {
       ),
     }));
     requireSchedule(updatedSchedule, params.scheduleId);
+  }
+
+  private releasePendingTurnEndAutoSnooze(agentId: string): void {
+    const release = this.pendingTurnEndSnoozes.get(agentId);
+    if (!release) return;
+    release();
+  }
+
+  private async releasePendingTurnEndAutoSnoozeIfNoActiveHeartbeatsSafe(
+    agentId: string,
+  ): Promise<void> {
+    if (!this.pendingTurnEndSnoozes.has(agentId)) return;
+    try {
+      const liveAgent = this.agentManager.getAgent(agentId);
+      const workspaceId =
+        liveAgent?.workspaceId ?? (await this.agentStorage.get(agentId))?.workspaceId;
+      if (!workspaceId || !(await this.hasActiveWorkspaceHeartbeat(workspaceId, agentId))) {
+        this.releasePendingTurnEndAutoSnooze(agentId);
+      }
+    } catch (err) {
+      this.logger.warn(
+        { err, agentId },
+        "Failed to check remaining heartbeats for pending turn-end auto-snooze",
+      );
+    }
+  }
+
+  private async scheduleAutoSnoozeForAgentSafe(agentId: string, scheduleId: string): Promise<void> {
+    try {
+      await this.scheduleAutoSnoozeForAgent(agentId);
+    } catch (err) {
+      this.logger.warn(
+        { err, agentId, scheduleId },
+        "Failed to auto-snooze workspace after creating heartbeat",
+      );
+    }
+  }
+
+  private async resolveAutoSnoozeTarget(agentId: string): Promise<{
+    workspaceId: string;
+    workspace: PersistedWorkspaceRecord;
+    liveAgent: ReturnType<ScheduleAgentManager["getAgent"]>;
+    storedAgent: Awaited<ReturnType<AgentStorage["get"]>>;
+  } | null> {
+    if (!this.workspaceRegistry) return null;
+    const liveAgent = this.agentManager.getAgent(agentId);
+    if (liveAgent?.internal) return null;
+    const storedAgent = await this.agentStorage.get(agentId);
+    if (storedAgent?.internal || storedAgent?.archivedAt) return null;
+    const workspaceId = liveAgent?.workspaceId ?? storedAgent?.workspaceId;
+    if (!workspaceId) return null;
+    const workspace = await this.workspaceRegistry.get(workspaceId);
+    if (!workspace || workspace.archivedAt || workspace.pinnedAt) return null;
+    return { workspaceId, workspace, liveAgent, storedAgent };
+  }
+
+  private async scheduleAutoSnoozeForAgent(agentId: string): Promise<void> {
+    // A quiet scheduled turn already runs inside a snoozed workspace and decides via
+    // `stay_snoozed` whether to stay snoozed or wake on completion.
+    if (this.agentManager.isQuietScheduledTurn?.(agentId)) return;
+
+    const target = await this.resolveAutoSnoozeTarget(agentId);
+    if (!target) return;
+
+    // Re-read live agent state after awaits. If the agent is mid-turn, defer auto-snooze until
+    // the turn completes so WorkspaceSnoozes does not immediately drop the snooze while Running,
+    // and suppress the transient unread finish attention when the turn ends cleanly.
+    const currentAgent = this.agentManager.getAgent(agentId);
+    if (currentAgent?.lifecycle === "running" || this.agentManager.hasInFlightRun(agentId)) {
+      this.armPendingTurnEndAutoSnooze(agentId);
+      return;
+    }
+
+    await this.autoSnoozeWorkspaceForAgent(agentId);
+  }
+
+  private armPendingTurnEndAutoSnooze(agentId: string): void {
+    if (this.pendingTurnEndSnoozes.has(agentId)) return;
+    if (!this.agentManager.subscribe) return;
+
+    let unregisterTurnEnd: (() => void) | null = null;
+    let unsubscribe: (() => void) | null = null;
+    const release = () => {
+      if (this.pendingTurnEndSnoozes.get(agentId) === release) {
+        this.pendingTurnEndSnoozes.delete(agentId);
+      }
+      if (unregisterTurnEnd) {
+        const unreg = unregisterTurnEnd;
+        unregisterTurnEnd = null;
+        unreg();
+      }
+      if (unsubscribe) {
+        const unsub = unsubscribe;
+        unsubscribe = null;
+        unsub();
+      }
+    };
+
+    this.pendingTurnEndSnoozes.set(agentId, release);
+    unregisterTurnEnd = this.agentManager.suppressNextTurnEndFinishedAttention?.(agentId) ?? null;
+    unsubscribe = this.agentManager.subscribe(
+      (event) => {
+        if (event.type === "agent_state" && event.agent.lifecycle === "closed") {
+          release();
+          return;
+        }
+        if (event.type !== "agent_stream") return;
+        if (
+          event.event.type !== "turn_completed" &&
+          event.event.type !== "turn_failed" &&
+          event.event.type !== "turn_canceled"
+        ) {
+          return;
+        }
+        release();
+        if (event.event.type !== "turn_completed") return;
+        void this.autoSnoozeWorkspaceForAgentSafe(agentId);
+      },
+      { agentId, replayState: false },
+    );
+  }
+
+  private async autoSnoozeWorkspaceForAgentSafe(agentId: string): Promise<void> {
+    try {
+      await this.autoSnoozeWorkspaceForAgent(agentId);
+    } catch (err) {
+      this.logger.warn(
+        { err, agentId },
+        "Failed to auto-snooze workspace after heartbeat turn completed",
+      );
+    }
+  }
+
+  private isAgentUnavailableForAutoSnooze(
+    agent: ReturnType<ScheduleAgentManager["getAgent"]>,
+    agentId: string,
+  ): boolean {
+    if (
+      agent &&
+      (agent.internal ||
+        agent.lifecycle === "running" ||
+        agent.lifecycle === "error" ||
+        agent.lifecycle === "closed" ||
+        agent.pendingPermissions.size > 0)
+    ) {
+      return true;
+    }
+    return this.agentManager.hasInFlightRun(agentId);
+  }
+
+  private async hasActiveWorkspaceHeartbeat(
+    workspaceId: string,
+    agentId: string,
+  ): Promise<boolean> {
+    const schedules = await this.store.list();
+    for (const schedule of schedules) {
+      if (schedule.target.type !== "agent" || schedule.status !== "active") continue;
+      if (schedule.target.agentId === agentId) return true;
+      const otherAgent = await this.agentStorage.get(schedule.target.agentId);
+      if (otherAgent && !otherAgent.archivedAt && otherAgent.workspaceId === workspaceId) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private async clearFinishedAttentionForAutoSnooze(
+    agentId: string,
+    liveAgent: ReturnType<ScheduleAgentManager["getAgent"]>,
+    storedAgent: Awaited<ReturnType<AgentStorage["get"]>>,
+  ): Promise<boolean> {
+    if (liveAgent) {
+      if (!liveAgent.attention.requiresAttention) return true;
+      // Leave errors and permission requests awake so the user sees them.
+      if (liveAgent.attention.attentionReason !== "finished") return false;
+      await this.agentManager.clearAgentAttention?.(agentId);
+      return true;
+    }
+    if (storedAgent?.requiresAttention !== true) return true;
+    if (storedAgent.attentionReason !== "finished") return false;
+    await this.agentManager.clearAgentAttention?.(agentId);
+    return true;
+  }
+
+  private async applyScheduleSnooze(workspaceId: string): Promise<void> {
+    if (!this.workspaceRegistry) return;
+    const nowIso = this.now().toISOString();
+    const updated = await this.workspaceRegistry.update(workspaceId, (existing) => {
+      if (
+        existing.archivedAt ||
+        existing.pinnedAt ||
+        isPendingScheduleSnooze(existing.scheduleSnooze)
+      ) {
+        return existing;
+      }
+      return {
+        ...existing,
+        snooze: null,
+        changeRequestSnooze: null,
+        scheduleSnooze: {
+          snoozedAt: nowIso,
+          wokeAt: null,
+          wakeReason: null,
+          requiresAttention: false,
+          notifiedAt: null,
+        },
+        updatedAt: nowIso,
+      };
+    });
+    if (updated?.scheduleSnooze?.snoozedAt === nowIso) {
+      await this.onQuietCheckChange?.(workspaceId);
+    }
+  }
+
+  private async autoSnoozeWorkspaceForAgent(agentId: string): Promise<void> {
+    if (this.isAgentUnavailableForAutoSnooze(this.agentManager.getAgent(agentId), agentId)) return;
+
+    const target = await this.resolveAutoSnoozeTarget(agentId);
+    if (!target || isPendingScheduleSnooze(target.workspace.scheduleSnooze)) return;
+    if (!(await this.hasActiveWorkspaceHeartbeat(target.workspaceId, agentId))) return;
+
+    const cleared = await this.clearFinishedAttentionForAutoSnooze(
+      agentId,
+      target.liveAgent,
+      target.storedAgent,
+    );
+    if (!cleared) return;
+
+    // Re-check live state after async work in case a new turn started meanwhile.
+    if (this.isAgentUnavailableForAutoSnooze(this.agentManager.getAgent(agentId), agentId)) {
+      return;
+    }
+
+    await this.applyScheduleSnooze(target.workspaceId);
   }
 
   private async clearOrphanedScheduleSnoozeSafe(
