@@ -170,6 +170,8 @@ function StickyLastMessageBubble({
           messageId={message.id}
           text={message.text}
           style={styles.clipBox}
+          capProbeStyle={styles.clipCapProbe}
+          baseMaxHeight={styles.clipBox.maxHeight}
           bodyStyle={styles.body}
           onMeasure={handleClipMeasure}
           fade={fadeElement}
@@ -257,6 +259,9 @@ const styles = StyleSheet.create((theme) => {
     },
     clipBox: {
       maxHeight: lineHeight * MAX_STICKY_LINES,
+    },
+    clipCapProbe: {
+      height: lineHeight * MAX_STICKY_LINES,
     },
     body: {
       flexShrink: 0,

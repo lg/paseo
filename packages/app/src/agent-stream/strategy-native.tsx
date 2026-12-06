@@ -37,6 +37,7 @@ import { useStableEvent } from "@/hooks/use-stable-event";
 import { useIsMobilePanelActive } from "@/mobile-panels/provider";
 import {
   EMPTY_STICKY_STATE,
+  resolveNativeStickyAnchorBounds,
   resolveStickyPromptFrame,
   type StickyLastMessageState,
   type StickyLastMessageStore,
@@ -128,10 +129,12 @@ function resolveNativeStickyPromptFrame(input: {
       }
       const position = listState.positionAtIndex(index);
       if (position !== undefined) {
-        return {
+        return resolveNativeStickyAnchorBounds({
+          anchor,
           top: HISTORY_START_SLOT_HEIGHT + position - offsetY,
-          bottom: null,
-        };
+          inlineMetrics: stickyStore.getInlineMetrics(anchor.id),
+          isRowVisible: typeof listState.start === "number" && index >= listState.start,
+        });
       }
       return {
         top: index < listState.start ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY,
@@ -379,7 +382,15 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
   });
 
   useEffect(() => {
-    return stickyStore?.subscribeHeight(publishStickyPromptFrame);
+    if (!stickyStore) {
+      return;
+    }
+    const unsubscribeHeight = stickyStore.subscribeHeight(publishStickyPromptFrame);
+    const unsubscribeInlineMetrics = stickyStore.subscribeInlineMetrics(publishStickyPromptFrame);
+    return () => {
+      unsubscribeHeight();
+      unsubscribeInlineMetrics();
+    };
   }, [publishStickyPromptFrame, stickyStore]);
 
   const scrollToBottom = useCallback(

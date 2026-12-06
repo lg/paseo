@@ -1,4 +1,8 @@
 import { useDisclosureHold } from "@/agent-stream/disclosure";
+import {
+  useStickyLastMessageStoreContext,
+  type StickyLastMessageStore,
+} from "@/agent-stream/sticky-last-message/model";
 import { MessagePreview, MessageSender } from "@/components/user-message";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { getAgentAttachmentPillContent } from "@/attachments/attachment-pill-content";
@@ -80,6 +84,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -299,6 +304,9 @@ const userMessageStylesheet = StyleSheet.create((theme) => ({
     minWidth: 0,
     flexShrink: 1,
   },
+  bubbleHidden: {
+    opacity: 0,
+  },
   text: {
     color: theme.colors.foreground,
     fontSize: theme.fontSize.content,
@@ -447,6 +455,93 @@ function UserMessageImagePill({
 
 const MESSAGE_TEXT_DATASET = { messageText: "true" };
 
+function noopUnsubscribe(): void {}
+
+function useIsStickyInlineBubbleHidden(
+  store: StickyLastMessageStore | null,
+  itemId: string,
+  enabled: boolean,
+): boolean {
+  const subscribe = useCallback(
+    (onStoreChange: () => void) =>
+      enabled && store ? store.subscribeMountedId(onStoreChange) : noopUnsubscribe,
+    [enabled, store],
+  );
+  const getSnapshot = useCallback(
+    () => (enabled && store ? store.getMountedId() === itemId : false),
+    [enabled, itemId, store],
+  );
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+function useNativeStickyInlineBubble(input: {
+  itemId: string;
+  hasText: boolean;
+  hasLeadingMedia: boolean;
+  isHumanAuthored: boolean;
+}) {
+  const { itemId, hasText, hasLeadingMedia, isHumanAuthored } = input;
+  const stickyStore = useStickyLastMessageStoreContext();
+  const enabled = !isWeb && stickyStore !== null && isHumanAuthored && hasText;
+  const metricsRef = useRef<{
+    itemId: string;
+    bubbleHeight: number;
+    textOffset: number | null;
+  }>({
+    itemId,
+    bubbleHeight: 0,
+    textOffset: hasLeadingMedia ? null : 0,
+  });
+
+  const syncItem = useCallback(() => {
+    if (metricsRef.current.itemId !== itemId) {
+      metricsRef.current = {
+        itemId,
+        bubbleHeight: 0,
+        textOffset: hasLeadingMedia ? null : 0,
+      };
+    }
+  }, [hasLeadingMedia, itemId]);
+
+  const report = useCallback(() => {
+    if (!enabled || !stickyStore) return;
+    const { bubbleHeight, textOffset } = metricsRef.current;
+    const resolvedTextOffset = hasLeadingMedia ? textOffset : 0;
+    if (bubbleHeight > 0 && resolvedTextOffset !== null) {
+      stickyStore.setInlineMetrics(itemId, {
+        textOffset: resolvedTextOffset,
+        bubbleHeight,
+      });
+    }
+  }, [enabled, hasLeadingMedia, itemId, stickyStore]);
+
+  const handleBubbleLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      syncItem();
+      metricsRef.current.bubbleHeight = event.nativeEvent.layout.height;
+      report();
+    },
+    [report, syncItem],
+  );
+
+  const handleTextLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      syncItem();
+      metricsRef.current.textOffset = Math.max(0, event.nativeEvent.layout.y);
+      report();
+    },
+    [report, syncItem],
+  );
+
+  const isHidden = useIsStickyInlineBubbleHidden(stickyStore, itemId, enabled);
+
+  return {
+    isHidden,
+    onBubbleLayout: enabled ? handleBubbleLayout : undefined,
+    onTextLayout: enabled && hasLeadingMedia ? handleTextLayout : undefined,
+  };
+}
+
 export const UserMessage = memo(function UserMessage({
   itemId,
   sender,
@@ -477,6 +572,12 @@ export const UserMessage = memo(function UserMessage({
   const hasText = message.trim().length > 0;
   const hasImages = images.length > 0;
   const hasAttachments = attachments.length > 0;
+  const nativeStickyBubble = useNativeStickyInlineBubble({
+    itemId,
+    hasText,
+    hasLeadingMedia: hasImages || hasAttachments,
+    isHumanAuthored: !sender,
+  });
   const showTrailingRow = !isPending && hasText && (isCompact || isNative || isHovered);
   const formattedTimestamp = useMemo(
     () => formatMessageTimestamp(new Date(timestamp)),
@@ -519,6 +620,13 @@ export const UserMessage = memo(function UserMessage({
     ],
     [hasText],
   );
+  const bubbleStyle = useMemo(
+    () => [
+      userMessageStylesheet.bubble,
+      nativeStickyBubble.isHidden ? userMessageStylesheet.bubbleHidden : undefined,
+    ],
+    [nativeStickyBubble.isHidden],
+  );
   const trailingRowStyle = useMemo(
     () => [
       userMessageStylesheet.trailingRow,
@@ -537,7 +645,11 @@ export const UserMessage = memo(function UserMessage({
         onPointerLeave={handlePointerLeave}
       >
         {sender ? <MessageSender sender={sender} serverId={serverId} /> : null}
-        <View style={userMessageStylesheet.bubble} testID="user-message-bubble">
+        <View
+          style={bubbleStyle}
+          onLayout={nativeStickyBubble.onBubbleLayout}
+          testID="user-message-bubble"
+        >
           <MessagePreview itemId={itemId}>
             {hasImages ? (
               <View style={imagePreviewContainerStyle}>
@@ -572,7 +684,12 @@ export const UserMessage = memo(function UserMessage({
               </View>
             ) : null}
             {hasText ? (
-              <Text selectable style={userMessageStylesheet.text} dataSet={MESSAGE_TEXT_DATASET}>
+              <Text
+                selectable
+                style={userMessageStylesheet.text}
+                dataSet={MESSAGE_TEXT_DATASET}
+                onLayout={nativeStickyBubble.onTextLayout}
+              >
                 {message}
               </Text>
             ) : null}

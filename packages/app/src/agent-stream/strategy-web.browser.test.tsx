@@ -91,6 +91,7 @@ interface MountTimelineOptions {
   viewportHeight?: number;
   stickyAnchors?: readonly StickyUserMessageAnchor[];
   stickyStore?: StickyLastMessageStore;
+  renderRow?: (item: StreamItem) => React.ReactNode;
 }
 
 function mountTimeline(
@@ -102,6 +103,7 @@ function mountTimeline(
     viewportHeight = VIEWPORT_HEIGHT,
     stickyAnchors,
     stickyStore,
+    renderRow: customRenderRow = renderRow,
   }: MountTimelineOptions = {},
 ) {
   host.style.height = `${viewportHeight}px`;
@@ -116,9 +118,9 @@ function mountTimeline(
       hasLiveHead: false,
     },
     renderers: {
-      renderHistoryVirtualizedRow: renderRow,
-      renderHistoryMountedRow: renderRow,
-      renderLiveHeadRow: renderRow,
+      renderHistoryVirtualizedRow: customRenderRow,
+      renderHistoryMountedRow: customRenderRow,
+      renderLiveHeadRow: customRenderRow,
       renderLiveAuxiliary: () => null,
     },
     listEmptyComponent: null,
@@ -522,6 +524,10 @@ describe("web virtualizer reconcile stability", () => {
   });
 });
 
+const MEDIA_BUBBLE_STYLE: React.CSSProperties = { paddingTop: 16, paddingBottom: 16 };
+const MEDIA_IMAGE_SPACER_STYLE: React.CSSProperties = { height: 50, marginBottom: 8 };
+const MEDIA_TEXT_STYLE: React.CSSProperties = { height: 21 };
+
 describe("web sticky prompt tracking", () => {
   it("tracks the prompt owning the viewport top, pushes it up as the next arrives, and hands off", async () => {
     const stickyStore = createStickyLastMessageStore();
@@ -574,5 +580,51 @@ describe("web sticky prompt tracking", () => {
     await timeline.settle();
 
     expect(stickyStore.getMessage()?.id).toBe("earlier-prompt");
+  });
+
+  it("waits for images above message text to scroll past before docking", async () => {
+    const stickyStore = createStickyLastMessageStore();
+    stickyStore.setHeight("message-1", 53);
+    const history = [row(1, 111), ...[2, 3, 4, 5, 6, 7, 8].map((index) => row(index, 60))];
+    const stickyAnchors: StickyUserMessageAnchor[] = [
+      {
+        id: "message-1",
+        messageId: "message-1",
+        text: "Prompt with image",
+        aboveWindow: false,
+        hasMedia: true,
+      },
+    ];
+    const timeline = mountTimeline(history, {
+      stickyAnchors,
+      stickyStore,
+      renderRow: (item) =>
+        item.id === "message-1" ? (
+          <div data-testid="user-message-bubble" style={MEDIA_BUBBLE_STYLE}>
+            <div style={MEDIA_IMAGE_SPACER_STYLE} />
+            <div data-message-text="true" style={MEDIA_TEXT_STYLE}>
+              Prompt with image
+            </div>
+          </div>
+        ) : (
+          renderRow(item)
+        ),
+    });
+    await timeline.settle();
+
+    // message-1 sits at 48px (32px history slot + 16px top padding):
+    // bubble top = 48px, text top = 48 + 16 + 58 = 122px, dockTop = 122 - 16 = 106px.
+    // At scrollTop = 74: bubble top = -26px (image halfway scrolled out), dockTop = 32px (> 4px).
+    timeline.wheelUpTo(74);
+    await timeline.settle();
+    expect(stickyStore.getMessage()).toBeNull();
+
+    // At scrollTop = 102: dockTop = 4px (restTop) -> docks seamlessly with zero shadow or scrim.
+    timeline.wheelUpTo(102);
+    await timeline.settle();
+    expect(stickyStore.getMessage()?.id).toBe("message-1");
+    expect(stickyStore.getMotion().extraHeight).toBe(0);
+    expect(stickyStore.getMotion().shadowOpacity).toBe(0);
+    expect(stickyStore.getMotion().scrimOpacity).toBe(0);
   });
 });

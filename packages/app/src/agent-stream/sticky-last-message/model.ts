@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useState, useSyncExternalStore } from "react";
 import { getStreamItemMessageId, type StreamItem } from "@/types/stream";
 
 export const STICKY_REST_TOP_PX = 4;
@@ -31,11 +31,26 @@ export interface StickyUserMessageAnchor {
   messageId: string;
   text: string;
   aboveWindow: boolean;
+  /** True when images or attachments render above the text inside the inline bubble. */
+  hasMedia?: boolean;
 }
 
 export interface StickyAnchorBounds {
+  /** Top of the full inline bubble (including any images or attachments above the text). */
   top: number;
+  /**
+   * Top of the text-only handoff region (`textTop - bubblePaddingTop`).
+   * Omit when identical to `top` (text-only messages).
+   */
+  dockTop?: number;
   bottom: number | null;
+}
+
+export interface StickyInlineBubbleMetrics {
+  /** Vertical offset (px) from the bubble's top to the text's sticky dock top (`text.layout.y`). */
+  textOffset: number;
+  /** Measured height (px) of the inline user-message bubble (excluding trailing metadata). */
+  bubbleHeight: number;
 }
 
 export interface StickyLastMessageMotion {
@@ -80,10 +95,29 @@ export interface StickyLastMessageStore {
   setHeight: (messageId: string, height: number) => void;
   getHeight: (messageId: string) => number;
   subscribeHeight: (listener: () => void) => () => void;
+  setInlineMetrics: (messageId: string, metrics: StickyInlineBubbleMetrics) => void;
+  getInlineMetrics: (messageId: string) => StickyInlineBubbleMetrics | undefined;
+  subscribeInlineMetrics: (listener: () => void) => () => void;
   setMountedId: (messageId: string) => void;
   clearMountedId: (messageId: string) => void;
   getMountedId: () => string | null;
   subscribeMountedId: (listener: (messageId: string | null) => void) => () => void;
+}
+
+function toStickyAnchor(
+  item: Extract<StreamItem, { kind: "user_message" }>,
+  aboveWindow: boolean,
+): StickyUserMessageAnchor {
+  const hasMedia =
+    (item.images !== undefined && item.images.length > 0) ||
+    (item.attachments !== undefined && item.attachments.length > 0);
+  return {
+    id: item.id,
+    messageId: getStreamItemMessageId(item),
+    text: item.text.trim(),
+    aboveWindow,
+    ...(hasMedia ? { hasMedia: true } : {}),
+  };
 }
 
 export function collectUserMessageAnchorsFromItems(
@@ -94,12 +128,7 @@ export function collectUserMessageAnchorsFromItems(
   for (let index = 0; index < items.length; index += 1) {
     const item = items[index];
     if (item && item.kind === "user_message" && !item.sender) {
-      anchors.push({
-        id: item.id,
-        messageId: getStreamItemMessageId(item),
-        text: item.text.trim(),
-        aboveWindow: index < historyWindowStart,
-      });
+      anchors.push(toStickyAnchor(item, index < historyWindowStart));
     }
   }
   return anchors;
@@ -113,12 +142,7 @@ export function combineStickyUserMessageAnchors(
   for (const item of head) {
     if (item.kind === "user_message" && !item.sender) {
       if (!headAnchors) headAnchors = [];
-      headAnchors.push({
-        id: item.id,
-        messageId: getStreamItemMessageId(item),
-        text: item.text.trim(),
-        aboveWindow: false,
-      });
+      headAnchors.push(toStickyAnchor(item, false));
     }
   }
   return headAnchors ? [...tailAnchors, ...headAnchors] : tailAnchors;
@@ -130,15 +154,30 @@ function clampUnit(value: number): number {
   return value;
 }
 
+function resolveEffectiveDockTop(bounds: StickyAnchorBounds, stickyHeight: number): number {
+  const rawDockTop = bounds.dockTop ?? bounds.top;
+  if (bounds.bottom === null) {
+    return rawDockTop;
+  }
+  // When images or attachments push the text past MessagePreview's collapsed clip height, never
+  // delay docking past the bubble's own bottom leaving the sticky slot.
+  const maxDockTop =
+    stickyHeight > 0
+      ? Math.max(bounds.top, bounds.bottom - stickyHeight)
+      : Math.max(bounds.top, bounds.bottom);
+  return Math.min(rawDockTop, maxDockTop);
+}
+
 function computeStickyMotion(input: {
   bounds: StickyAnchorBounds;
+  dockTop: number;
   nextTop: number | null;
   stickyHeight: number;
   restTop: number;
   pushGap: number;
 }): StickyLastMessageMotion | null {
-  const { bounds, nextTop, stickyHeight, restTop, pushGap } = input;
-  const scrolledPast = Math.max(0, restTop - bounds.top);
+  const { bounds, dockTop, nextTop, stickyHeight, restTop, pushGap } = input;
+  const scrolledPast = Math.max(0, restTop - dockTop);
   const hasBottom = bounds.bottom !== null && stickyHeight > 0;
   const extraHeight = hasBottom ? Math.max(0, bounds.bottom! - (restTop + stickyHeight)) : 0;
   // When a user expands a multi-screen prompt, keep the inline bubble visible while they are
@@ -221,10 +260,17 @@ export function resolveStickyPromptFrame(input: {
       return EMPTY_STICKY_STATE;
     }
 
+    const stickyHeight = getStickyHeight(anchor.id);
+    const dockTop = resolveEffectiveDockTop(bounds, stickyHeight);
+    if (dockTop > restTop) {
+      return EMPTY_STICKY_STATE;
+    }
+
     const motion = computeStickyMotion({
       bounds,
+      dockTop,
       nextTop,
-      stickyHeight: getStickyHeight(anchor.id),
+      stickyHeight,
       restTop,
       pushGap,
     });
@@ -242,6 +288,32 @@ export function resolveStickyPromptFrame(input: {
   }
 
   return EMPTY_STICKY_STATE;
+}
+
+/**
+ * Projects a native list row's top coordinate into sticky anchor bounds using the inline bubble's
+ * measured text offset and bubble height. Defers docking for visible media bubbles until layout
+ * reports the text offset so an unmeasured image above the text cannot produce a duplicate box.
+ */
+export function resolveNativeStickyAnchorBounds(input: {
+  anchor: StickyUserMessageAnchor;
+  top: number;
+  inlineMetrics: StickyInlineBubbleMetrics | undefined;
+  isRowVisible: boolean;
+}): StickyAnchorBounds {
+  const { anchor, top, inlineMetrics, isRowVisible } = input;
+  if (inlineMetrics) {
+    return {
+      top,
+      dockTop: top + inlineMetrics.textOffset,
+      bottom: top + inlineMetrics.bubbleHeight,
+    };
+  }
+  return {
+    top,
+    dockTop: anchor.hasMedia && isRowVisible ? Number.POSITIVE_INFINITY : top,
+    bottom: null,
+  };
 }
 
 function sameStickyMessage(
@@ -277,11 +349,13 @@ export function createStickyLastMessageStore(): StickyLastMessageStore {
   let message: StickyLastMessage | null = null;
   let motion: StickyLastMessageMotion = DEFAULT_STICKY_MOTION;
   const heightsById = new Map<string, number>();
+  const inlineMetricsById = new Map<string, StickyInlineBubbleMetrics>();
   let lastMeasuredHeight = 0;
   let mountedId: string | null = null;
   const messageListeners = new Set<() => void>();
   const motionListeners = new Set<(value: StickyLastMessageMotion) => void>();
   const heightListeners = new Set<() => void>();
+  const inlineMetricsListeners = new Set<() => void>();
   const mountedListeners = new Set<(value: string | null) => void>();
 
   return {
@@ -332,6 +406,28 @@ export function createStickyLastMessageStore(): StickyLastMessageStore {
         heightListeners.delete(listener);
       };
     },
+    setInlineMetrics(id, nextMetrics) {
+      if (nextMetrics.bubbleHeight <= 0) return;
+      const textOffset = Math.max(0, Math.round(nextMetrics.textOffset));
+      const bubbleHeight = Math.round(nextMetrics.bubbleHeight);
+      const previous = inlineMetricsById.get(id);
+      if (
+        previous &&
+        previous.textOffset === textOffset &&
+        previous.bubbleHeight === bubbleHeight
+      ) {
+        return;
+      }
+      inlineMetricsById.set(id, { textOffset, bubbleHeight });
+      for (const listener of inlineMetricsListeners) listener();
+    },
+    getInlineMetrics: (id) => inlineMetricsById.get(id),
+    subscribeInlineMetrics(listener) {
+      inlineMetricsListeners.add(listener);
+      return () => {
+        inlineMetricsListeners.delete(listener);
+      };
+    },
     setMountedId(id) {
       if (mountedId === id) return;
       mountedId = id;
@@ -350,6 +446,12 @@ export function createStickyLastMessageStore(): StickyLastMessageStore {
       };
     },
   };
+}
+
+export const StickyLastMessageStoreContext = createContext<StickyLastMessageStore | null>(null);
+
+export function useStickyLastMessageStoreContext(): StickyLastMessageStore | null {
+  return useContext(StickyLastMessageStoreContext);
 }
 
 export function useStickyLastMessageStore(agentId: string): StickyLastMessageStore {

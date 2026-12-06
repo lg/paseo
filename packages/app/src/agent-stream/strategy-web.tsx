@@ -446,11 +446,19 @@ function resolveWebStickyPromptFrame(input: {
         `[data-history-row-id="${CSS.escape(anchor.id)}"]`,
       );
       if (rowEl) {
-        const targetEl =
+        const bubbleEl =
           rowEl.querySelector<HTMLElement>('[data-testid="user-message-bubble"]') ?? rowEl;
-        const rect = targetEl.getBoundingClientRect();
+        const rect = bubbleEl.getBoundingClientRect();
+        const top = rect.top - containerTop;
+        const textEl = bubbleEl.querySelector<HTMLElement>('[data-message-text="true"]');
+        let dockTop = top;
+        if (textEl) {
+          const paddingTop = Number.parseFloat(window.getComputedStyle(bubbleEl).paddingTop) || 0;
+          dockTop = Math.max(top, textEl.getBoundingClientRect().top - paddingTop - containerTop);
+        }
         return {
-          top: rect.top - containerTop,
+          top,
+          dockTop,
           bottom: rect.bottom - containerTop,
         };
       }

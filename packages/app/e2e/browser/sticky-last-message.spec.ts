@@ -1,9 +1,20 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "../support/fixtures";
 import { waitForScrollableChat } from "../support/helpers/agent-bottom-anchor";
+import { attachImageFromMenu, submitMessage } from "../support/helpers/composer";
 import { openAgentRoute, seedMockAgentWorkspace } from "../support/helpers/mock-agent";
 
 const CAPTURE_SCREENSHOTS = process.env.CAPTURE_STICKY_SCREENSHOTS === "1";
+const SCREENSHOT_SUFFIX = process.env.STICKY_SCREENSHOT_SUFFIX ?? "";
+
+const TEST_IMAGE = {
+  name: "window-sky.png",
+  mimeType: "image/png",
+  buffer: Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAFElEQVR42mP8z8AARMAgBoYGBgYAET0BA78+a/8AAAAASUVORK5CYII=",
+    "base64",
+  ),
+};
 
 function readSlotTransform(page: Page): Promise<string> {
   return page.getByTestId("sticky-last-message-slot").evaluate((node) => node.style.transform);
@@ -251,6 +262,83 @@ test.describe("Sticky prompt header", () => {
       if (CAPTURE_SCREENSHOTS) {
         await page.screenshot({ path: "/tmp/sticky-prompt-quickchat.png" });
       }
+    } finally {
+      await agent.cleanup();
+    }
+  });
+
+  test("waits for an image attachment to scroll past before docking the text-only sticky bubble", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 900, height: 760 });
+
+    const imagePrompt = "it'll be a good day for this today!";
+    const agent = await seedMockAgentWorkspace({
+      repoPrefix: "sticky-prompt-image-",
+      title: "Sticky image prompt",
+      model: "ten-second-stream",
+    });
+
+    try {
+      await openAgentRoute(page, agent);
+      await attachImageFromMenu(page, TEST_IMAGE);
+      await submitMessage(page, imagePrompt);
+      await waitForScrollableChat(page, { minScrollableDistance: 400, timeout: 30_000 });
+      await agent.client.waitForFinish(agent.agentId, 20_000);
+
+      const scrollContainer = page.locator('[data-testid="agent-chat-scroll"]:visible').first();
+      const sticky = page.getByTestId("sticky-last-message");
+
+      const geometry = await scrollContainer.evaluate((container) => {
+        const bubble = container.querySelector<HTMLElement>('[data-testid="user-message-bubble"]');
+        const text = bubble?.querySelector<HTMLElement>('[data-message-text="true"]');
+        if (!bubble || !text) return null;
+        const containerRect = container.getBoundingClientRect();
+        const bubbleRect = bubble.getBoundingClientRect();
+        const textRect = text.getBoundingClientRect();
+        const paddingTop = Number.parseFloat(window.getComputedStyle(bubble).paddingTop) || 0;
+        return {
+          bubbleTopInContent: bubbleRect.top - containerRect.top + container.scrollTop,
+          dockTopInContent: textRect.top - paddingTop - containerRect.top + container.scrollTop,
+          bubbleHeight: bubbleRect.height,
+        };
+      });
+      expect(geometry).not.toBeNull();
+      expect(geometry!.dockTopInContent).toBeGreaterThan(geometry!.bubbleTopInContent + 30);
+
+      // Scroll so the image is halfway past the top of the viewport, while the prompt text is still
+      // visible below it inside the inline bubble.
+      const midImageScrollTop = Math.round(
+        (geometry!.bubbleTopInContent + geometry!.dockTopInContent) / 2 - 4,
+      );
+      await scrollContainer.evaluate((container, targetScrollTop) => {
+        container.scrollTop = Math.max(0, targetScrollTop);
+      }, midImageScrollTop);
+      await page.waitForTimeout(150);
+
+      if (CAPTURE_SCREENSHOTS) {
+        const suffix = SCREENSHOT_SUFFIX ? `-${SCREENSHOT_SUFFIX}` : "";
+        await page.screenshot({ path: `/tmp/sticky-prompt-image${suffix}.png` });
+      }
+
+      // While the image is still scrolling out and the text has not reached restTop, the sticky
+      // bubble must stay unmounted and the inline bubble must stay visible.
+      await expect(sticky).toHaveCount(0);
+      await expect.poll(() => readInlineBubbleOpacity(page, 0)).toBe("1");
+
+      // Once scrolled past the image so the text reaches restTop (4px), the sticky bubble docks
+      // and atomically hides the inline bubble.
+      await scrollContainer.evaluate(
+        (container, targetScrollTop) => {
+          container.scrollTop = Math.max(0, targetScrollTop);
+        },
+        Math.ceil(geometry!.dockTopInContent - 4),
+      );
+      await expect(sticky).toBeVisible();
+      await expect(sticky).toContainText(imagePrompt);
+      await expect.poll(() => readInlineBubbleOpacity(page, 0)).toBe("0");
     } finally {
       await agent.cleanup();
     }

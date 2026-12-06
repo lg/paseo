@@ -6,6 +6,7 @@ import {
   createStickyLastMessageStore,
   DEFAULT_STICKY_MOTION,
   EMPTY_STICKY_STATE,
+  resolveNativeStickyAnchorBounds,
   resolveStickyPromptFrame,
   STICKY_PUSH_GAP_PX,
   STICKY_REST_TOP_PX,
@@ -63,6 +64,33 @@ describe("collectUserMessageAnchorsFromItems", () => {
       { id: "u1", messageId: "u1", text: "First prompt", aboveWindow: true },
       { id: "u3", messageId: "u3", text: "Second prompt", aboveWindow: false },
       { id: "u4", messageId: "u4", text: "Live head prompt", aboveWindow: false },
+    ]);
+  });
+
+  it("marks anchors with leading images or attachments as hasMedia", () => {
+    const items: StreamItem[] = [
+      userMessage("u-img", "With image", {
+        images: [
+          {
+            storageType: "daemon-upload",
+            id: "img-1",
+            fileName: "photo.jpg",
+            mimeType: "image/jpeg",
+            size: 1024,
+            path: "/tmp/photo.jpg",
+          },
+        ],
+      }),
+      userMessage("u-att", "With file", {
+        attachments: [{ type: "text", mimeType: "text/plain", text: "attached snippet" }],
+      }),
+      userMessage("u-text", "Text only"),
+    ];
+
+    expect(collectUserMessageAnchorsFromItems(items, 0)).toEqual([
+      { id: "u-img", messageId: "u-img", text: "With image", aboveWindow: false, hasMedia: true },
+      { id: "u-att", messageId: "u-att", text: "With file", aboveWindow: false, hasMedia: true },
+      { id: "u-text", messageId: "u-text", text: "Text only", aboveWindow: false },
     ]);
   });
 });
@@ -242,6 +270,145 @@ describe("resolveStickyPromptFrame", () => {
       motion: DEFAULT_STICKY_MOTION,
     });
   });
+
+  it("pushes the previous prompt using the image bubble top and waits for dockTop before docking", () => {
+    // Turn 2 has a 58px image above a 1-line 53px text region -> total bubble height 111px.
+    // Approaching from below: bubble top (50) pushes u1 upward before touching u2's image.
+    const pushingFrame = resolveStickyPromptFrame({
+      anchors,
+      canScroll: true,
+      measureAnchorBounds: boundsMap({
+        u1: { top: -400, bottom: -347 },
+        u2: { top: 50, dockTop: 108, bottom: 161 },
+      }),
+      getStickyHeight: () => 53,
+    });
+    expect(pushingFrame.message?.id).toBe("u1");
+    expect(pushingFrame.motion.translateY).toBe(
+      50 - (STICKY_REST_TOP_PX + 53 + STICKY_PUSH_GAP_PX),
+    );
+
+    // Image scrolling past top (top = -20 <= 4, dockTop = 38 > 4): u2 owns the top so u1 stays
+    // hidden, and u2 waits until its text reaches restTop so no duplicate box appears.
+    expect(
+      resolveStickyPromptFrame({
+        anchors,
+        canScroll: true,
+        measureAnchorBounds: boundsMap({
+          u1: { top: -470, bottom: -417 },
+          u2: { top: -20, dockTop: 38, bottom: 91 },
+        }),
+        getStickyHeight: () => 53,
+      }),
+    ).toEqual(EMPTY_STICKY_STATE);
+
+    // Once the image clears and dockTop reaches restTop (4px), u2 docks flush with zero shadow/scrim.
+    const dockedFrame = resolveStickyPromptFrame({
+      anchors,
+      canScroll: true,
+      measureAnchorBounds: boundsMap({
+        u1: { top: -504, bottom: -451 },
+        u2: { top: -54, dockTop: STICKY_REST_TOP_PX, bottom: STICKY_REST_TOP_PX + 53 },
+      }),
+      getStickyHeight: () => 53,
+    });
+    expect(dockedFrame).toEqual({
+      message: { id: "u2", messageId: "u2", text: "Second prompt" },
+      motion: {
+        translateY: 0,
+        extraHeight: 0,
+        fadeOpacity: 1,
+        shadowOpacity: 0,
+        scrimOpacity: 0,
+      },
+    });
+  });
+
+  it("unfolds multi-line text below an image starting from dockTop and clamps clipped media", () => {
+    // 58px image + 3-line text (95px text region -> 153px total bubble), 2-line sticky height 74px.
+    const unfoldedFrame = resolveStickyPromptFrame({
+      anchors,
+      canScroll: true,
+      measureAnchorBounds: boundsMap({
+        u1: { top: -54, dockTop: STICKY_REST_TOP_PX, bottom: STICKY_REST_TOP_PX + 95 },
+      }),
+      getStickyHeight: () => 74,
+    });
+    expect(unfoldedFrame.motion).toEqual({
+      translateY: 0,
+      extraHeight: 21,
+      fadeOpacity: 0,
+      shadowOpacity: 0,
+      scrimOpacity: 0,
+    });
+
+    // Clipped gallery: images push text to dockTop = 100 while collapsed bubble bottom is already
+    // at restTop + stickyHeight (57). Clamping ensures the sticky bubble docks once the bubble leaves.
+    const clippedFrame = resolveStickyPromptFrame({
+      anchors,
+      canScroll: true,
+      measureAnchorBounds: boundsMap({
+        u1: { top: -240, dockTop: 100, bottom: STICKY_REST_TOP_PX + 53 },
+      }),
+      getStickyHeight: () => 53,
+    });
+    expect(clippedFrame.message?.id).toBe("u1");
+    expect(clippedFrame.motion.extraHeight).toBe(0);
+  });
+});
+
+describe("resolveNativeStickyAnchorBounds", () => {
+  it("projects measured inline text offset and bubble height and defers unmeasured visible media", () => {
+    const mediaAnchor: StickyUserMessageAnchor = {
+      id: "u-img",
+      messageId: "u-img",
+      text: "With image",
+      aboveWindow: false,
+      hasMedia: true,
+    };
+
+    // Visible media row whose onLayout has not reported yet defers docking without losing top.
+    expect(
+      resolveNativeStickyAnchorBounds({
+        anchor: mediaAnchor,
+        top: -20,
+        inlineMetrics: undefined,
+        isRowVisible: true,
+      }),
+    ).toEqual({
+      top: -20,
+      dockTop: Number.POSITIVE_INFINITY,
+      bottom: null,
+    });
+
+    // Offscreen media row scrolled above the viewport still floats immediately.
+    expect(
+      resolveNativeStickyAnchorBounds({
+        anchor: mediaAnchor,
+        top: -800,
+        inlineMetrics: undefined,
+        isRowVisible: false,
+      }),
+    ).toEqual({
+      top: -800,
+      dockTop: -800,
+      bottom: null,
+    });
+
+    // Once onLayout reports textOffset and bubbleHeight, exact dockTop and bottom are projected.
+    expect(
+      resolveNativeStickyAnchorBounds({
+        anchor: mediaAnchor,
+        top: -54,
+        inlineMetrics: { textOffset: 58, bubbleHeight: 111 },
+        isRowVisible: true,
+      }),
+    ).toEqual({
+      top: -54,
+      dockTop: 4,
+      bottom: 57,
+    });
+  });
 });
 
 describe("createStickyLastMessageStore", () => {
@@ -308,5 +475,24 @@ describe("createStickyLastMessageStore", () => {
     store.clearMountedId("u2");
     expect(store.getMountedId()).toBeNull();
     expect(onMounted).toHaveBeenLastCalledWith(null);
+  });
+
+  it("caches inline bubble metrics per message id and notifies listeners on change", () => {
+    const store = createStickyLastMessageStore();
+    const onMetrics = vi.fn();
+    store.subscribeInlineMetrics(onMetrics);
+
+    store.setInlineMetrics("u1", { textOffset: 58.2, bubbleHeight: 111.4 });
+    expect(store.getInlineMetrics("u1")).toEqual({ textOffset: 58, bubbleHeight: 111 });
+    expect(onMetrics).toHaveBeenCalledTimes(1);
+
+    // Same rounded values do not re-notify.
+    store.setInlineMetrics("u1", { textOffset: 57.9, bubbleHeight: 110.8 });
+    expect(onMetrics).toHaveBeenCalledTimes(1);
+
+    // Height changes notify listeners.
+    store.setInlineMetrics("u1", { textOffset: 58, bubbleHeight: 160 });
+    expect(store.getInlineMetrics("u1")).toEqual({ textOffset: 58, bubbleHeight: 160 });
+    expect(onMetrics).toHaveBeenCalledTimes(2);
   });
 });

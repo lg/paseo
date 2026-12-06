@@ -94,6 +94,8 @@ interface StickyClipBoxProps {
   messageId: string;
   text: string;
   style: StyleProp<ViewStyle>;
+  capProbeStyle?: StyleProp<ViewStyle>;
+  baseMaxHeight?: number;
   bodyStyle: StyleProp<ViewStyle>;
   onMeasure: (metrics: { baseClipHeight: number; bodyHeight: number }) => void;
   fade: ReactNode;

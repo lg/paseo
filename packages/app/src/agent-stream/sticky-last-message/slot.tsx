@@ -21,6 +21,12 @@ const slotStyles = RNStyleSheet.create({
   clipOverflow: {
     overflow: "scroll",
   },
+  capProbe: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    width: 0,
+  },
 });
 
 interface StickyMessageSlotProps {
@@ -102,28 +108,64 @@ interface StickyClipBoxProps {
   messageId: string;
   text: string;
   style: StyleProp<ViewStyle>;
+  capProbeStyle?: StyleProp<ViewStyle>;
+  baseMaxHeight?: number;
   bodyStyle: StyleProp<ViewStyle>;
   onMeasure: (metrics: { baseClipHeight: number; bodyHeight: number }) => void;
   fade: ReactNode;
   children: ReactNode;
 }
 
-export function StickyClipBox({ style, bodyStyle, onMeasure, fade, children }: StickyClipBoxProps) {
-  const clipHeightRef = useRef(0);
+export function StickyClipBox({
+  store,
+  messageId,
+  capProbeStyle,
+  baseMaxHeight = 0,
+  bodyStyle,
+  onMeasure,
+  fade,
+  children,
+}: StickyClipBoxProps) {
+  const baseClipHeightRef = useRef(baseMaxHeight);
   const bodyHeightRef = useRef(0);
+  const baseMaxHeightValue = useSharedValue(baseMaxHeight);
+  const extraHeight = useSharedValue(store.getMotion().extraHeight);
+
+  useEffect(() => {
+    if (baseMaxHeight > 0) {
+      baseClipHeightRef.current = baseMaxHeight;
+      baseMaxHeightValue.value = baseMaxHeight;
+    }
+  }, [baseMaxHeight, baseMaxHeightValue]);
+
+  useEffect(() => {
+    extraHeight.value = store.getMotion().extraHeight;
+    return store.subscribeMotion((next) => {
+      extraHeight.value = next.extraHeight;
+    });
+  }, [extraHeight, messageId, store]);
 
   const report = useCallback(() => {
-    if (clipHeightRef.current > 0 && bodyHeightRef.current > 0) {
-      onMeasure({ baseClipHeight: clipHeightRef.current, bodyHeight: bodyHeightRef.current });
+    if (baseClipHeightRef.current > 0 && bodyHeightRef.current > 0) {
+      onMeasure({
+        baseClipHeight: baseClipHeightRef.current,
+        bodyHeight: bodyHeightRef.current,
+      });
     }
   }, [onMeasure]);
 
-  const handleClipLayout = useCallback(
+  // Tracks live Appearance font-size updates via Unistyles ShadowRegistry without putting a
+  // Unistyles style on Animated.View.
+  const handleCapProbeLayout = useCallback(
     (event: LayoutChangeEvent) => {
-      clipHeightRef.current = event.nativeEvent.layout.height;
-      report();
+      const nextBase = event.nativeEvent.layout.height;
+      if (nextBase > 0 && nextBase !== baseClipHeightRef.current) {
+        baseClipHeightRef.current = nextBase;
+        baseMaxHeightValue.value = nextBase;
+        report();
+      }
     },
-    [report],
+    [baseMaxHeightValue, report],
   );
 
   const handleBodyLayout = useCallback(
@@ -134,16 +176,25 @@ export function StickyClipBox({ style, bodyStyle, onMeasure, fade, children }: S
     [report],
   );
 
+  const animatedClipStyle = useAnimatedStyle(() => ({
+    maxHeight:
+      baseMaxHeightValue.value > 0 ? baseMaxHeightValue.value + extraHeight.value : undefined,
+  }));
+
   return (
-    <View
-      style={[style, slotStyles.clipOverflow]}
-      onLayout={handleClipLayout}
+    <Animated.View
+      style={[slotStyles.clipOverflow, animatedClipStyle]}
       testID="sticky-last-message-clip"
     >
+      <View
+        style={[slotStyles.capProbe, capProbeStyle]}
+        onLayout={handleCapProbeLayout}
+        pointerEvents="none"
+      />
       <View style={bodyStyle} onLayout={handleBodyLayout}>
         {children}
       </View>
       {fade}
-    </View>
+    </Animated.View>
   );
 }
