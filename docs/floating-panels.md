@@ -201,7 +201,12 @@ transform when it creates or resizes the view, in the same mount as the layout,
 and the driver follows a frame later. Change `enabled` on the translate view
 that the change resizes. Without a resize the old lift stays on screen until the
 driver catches up, and a mode sent to the driver from the commit can paint over
-the old layout: either way one frame draws the new layout at the old lift.
+the old layout: either way one frame draws the new layout at the old lift. The
+driver also pushes whenever the resting lift changes: if a resize commits after
+`onKeyboardMoveStart` while still carrying the previous resting lift (such as
+clearing attachments on Send while blurring), `updateLayoutMetrics` stamps that
+stale lift onto the layer, and `updateProps` skips `transform` once the new
+target shift arrives.
 
 `ComposerDock` keeps the surface at full height and moves it with two
 `KeyboardTranslateView`s on the same translation: one holds the content, one

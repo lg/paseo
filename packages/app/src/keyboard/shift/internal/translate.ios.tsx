@@ -88,11 +88,14 @@ export function KeyboardTranslateView({
   // are not ordered with a mount: sent from the commit, they could paint the new mode
   // over the old layout. After the mount they repaint what Fabric already painted. A
   // rebuilt graph (a new bottomClearance after rotation) needs the same push, or it
-  // keeps the old lift until the keyboard next moves.
+  // keeps the old lift until the keyboard next moves. So does a target-shift change:
+  // if the view resized after onKeyboardMoveStart while carrying the previous resting
+  // lift, Fabric's updateLayoutMetrics repainted that stale lift onto the layer, and
+  // updateProps skips transform while Animated manages it.
   useEffect(() => {
     const frame = requestAnimationFrame(() => enabledValue.setValue(enabled ? 1 : 0));
     return () => cancelAnimationFrame(frame);
-  }, [enabled, enabledValue, translateY]);
+  }, [enabled, enabledValue, restingLift, translateY]);
 
   const frameRef = useRef<View>(null);
   const translation = useMemo(
