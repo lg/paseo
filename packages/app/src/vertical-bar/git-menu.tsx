@@ -1,33 +1,14 @@
-// Native menu items are plain props that UIKit rebuilds with the menu, not memoized children, so
-// their handlers are built with them.
-/* oxlint-disable react-perf/jsx-no-new-function-as-prop */
 import { Stack } from "expo-router";
-import { useMemo, type ReactElement } from "react";
-import type { SFSymbol } from "sf-symbols-typescript";
-import { GitBranch, GitCommitHorizontal } from "lucide-react-native";
+import { useMemo, useState, type ReactElement } from "react";
+import { GitBranch } from "lucide-react-native";
+import { HeadlessNativeMenu, type NativeMenuSnapshot } from "@/components/ui/menu/menu-headless";
 import { GIT_ACTION_ICONS } from "@/git/action-icons";
-import { actionsWithoutPrimary, type GitAction, type GitActionId } from "@/git/policy";
-import { useGitActions } from "@/git/use-actions";
+import { GitActionMenuItems } from "@/git/actions-split-button";
+import { actionsWithoutPrimary } from "@/git/policy";
+import { useGitActionRunner, useGitActions } from "@/git/use-actions";
 import { svgMenuIcon } from "./menu-icon";
 import { iconComponentToSvgMarkup } from "./svg-markup";
-
-const GIT_ACTION_SYMBOLS: Record<GitActionId, SFSymbol> = {
-  commit: "checkmark.circle",
-  pull: "arrow.down.circle",
-  push: "arrow.up.circle",
-  "pull-and-push": "arrow.up.arrow.down.circle",
-  pr: "arrow.triangle.pull",
-  "merge-pr-squash": "arrow.triangle.merge",
-  "merge-pr-merge": "arrow.triangle.merge",
-  "merge-pr-rebase": "arrow.triangle.merge",
-  "enable-pr-auto-merge-squash": "clock.arrow.circlepath",
-  "enable-pr-auto-merge-merge": "clock.arrow.circlepath",
-  "enable-pr-auto-merge-rebase": "clock.arrow.circlepath",
-  "disable-pr-auto-merge": "xmark.circle",
-  "merge-branch": "arrow.triangle.merge",
-  "merge-from-base": "arrow.triangle.branch",
-  "archive-workspace": "archivebox",
-};
+import { toolbarMenuItems } from "./toolbar-menu";
 
 /** A Lucide icon as a bar icon, a little heavier than Lucide's default to sit with SF Symbols. */
 function lucideBarIcon(icon: typeof GitBranch) {
@@ -38,23 +19,19 @@ function lucideBarIcon(icon: typeof GitBranch) {
   return markup ? svgMenuIcon(markup) : null;
 }
 
-/** The commit mark the desktop shows beside Commit, which SF Symbols has no match for. */
-const GIT_COMMIT_ICON = lucideBarIcon(GitCommitHorizontal);
 /** The branch mark the desktop's git menu uses, for the menu itself. */
 const GIT_MENU_ICON = lucideBarIcon(GitBranch);
 
 /**
- * The git actions as a bar menu under the commit mark: the primary action on its own, then the
- * rest in the groups the dropdown separates. Null without any actions.
+ * The git actions as a bar menu, collected from the shared `GitActionMenuItems` so the toolbar
+ * and dropdown menus stay in sync. Null without any actions.
  */
 export function gitActionsToolbarMenu(input: {
   key: string;
   title: string;
-  actions: readonly GitAction[];
-  run: (action: GitAction) => void;
+  menu: NativeMenuSnapshot | null;
 }): ReactElement | null {
-  const groups = groupGitActions(input.actions);
-  if (groups.length === 0) return null;
+  if (!input.menu || input.menu.nodes.length === 0) return null;
   return (
     <Stack.Toolbar.Menu
       key={input.key}
@@ -62,49 +39,14 @@ export function gitActionsToolbarMenu(input: {
       iconRenderingMode="template"
       title={input.title}
     >
-      {groups.map((group) => (
-        <Stack.Toolbar.Menu key={group[0].id} inline>
-          {group.map((action) => (
-            <Stack.Toolbar.MenuAction
-              key={action.id}
-              icon={
-                action.id === "commit" && GIT_COMMIT_ICON
-                  ? GIT_COMMIT_ICON
-                  : GIT_ACTION_SYMBOLS[action.id]
-              }
-              iconRenderingMode="template"
-              disabled={action.disabled || action.status === "pending"}
-              subtitle={action.unavailableMessage}
-              onPress={() => input.run(action)}
-            >
-              {gitActionLabel(action)}
-            </Stack.Toolbar.MenuAction>
-          ))}
-        </Stack.Toolbar.Menu>
-      ))}
+      {toolbarMenuItems(input.menu)}
     </Stack.Toolbar.Menu>
   );
 }
 
-function gitActionLabel(action: GitAction): string {
-  if (action.status === "pending") return action.pendingLabel;
-  if (action.status === "success") return action.successLabel;
-  return action.label;
-}
-
-/** The primary action leads on its own, then the rest split where the sheet draws separators. */
-function groupGitActions(actions: readonly GitAction[]): GitAction[][] {
-  const groups: GitAction[][] = [];
-  actions.forEach((action, index) => {
-    if (index <= 1 || action.startsGroup) groups.push([action]);
-    else groups[groups.length - 1].push(action);
-  });
-  return groups;
-}
-
 /**
- * The checkout's git actions in the bar menu's order, the primary first. `useGitActions` needs a
- * checkout, so this lives in a component rendered only when there is one.
+ * Collects the checkout's git actions from `GitActionMenuItems` into a native menu snapshot,
+ * the primary first. `useGitActions` needs a checkout, so this renders only when there is one.
  */
 export function GitActionsSource({
   serverId,
@@ -113,9 +55,11 @@ export function GitActionsSource({
 }: {
   serverId: string;
   cwd: string;
-  children: (gitActions: GitAction[]) => ReactElement;
+  children: (gitMenu: NativeMenuSnapshot | null) => ReactElement;
 }) {
   const { gitActions } = useGitActions({ serverId, cwd, icons: GIT_ACTION_ICONS });
+  const runGitAction = useGitActionRunner();
+  const [menu, setMenu] = useState<NativeMenuSnapshot | null>(null);
   const actions = useMemo(
     () => [
       ...(gitActions.primary ? [gitActions.primary] : []),
@@ -123,5 +67,12 @@ export function GitActionsSource({
     ],
     [gitActions],
   );
-  return children(actions);
+  return (
+    <>
+      <HeadlessNativeMenu onChange={setMenu}>
+        <GitActionMenuItems actions={actions} onSelect={runGitAction} separatePrimary />
+      </HeadlessNativeMenu>
+      {children(actions.length > 0 ? menu : null)}
+    </>
+  );
 }

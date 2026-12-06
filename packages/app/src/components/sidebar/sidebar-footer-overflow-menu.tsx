@@ -36,6 +36,13 @@ const addHostLeading = <ThemedPlus size={ICON_SIZE.sm} uniProps={mutedIconMappin
 const HOSTS_PAGE_ID = "hosts";
 const HELP_PAGE_ID = "help";
 
+export const ALL_SIDEBAR_FOOTER_ACTIONS: readonly SidebarFooterAction[] = [
+  "add-project",
+  "hosts",
+  "help",
+  "settings",
+];
+
 export interface SidebarFooterOverflowMenuProps {
   /** The footer actions that did not fit in the row, in row order. */
   actions: readonly SidebarFooterAction[];
@@ -44,6 +51,119 @@ export interface SidebarFooterOverflowMenuProps {
   onSettings: () => void;
   onAddHost: () => void;
   onOpenHostSettings: (serverId: string) => void;
+}
+
+/** Submenu pages opened by the footer overflow menu (Hosts and Help). */
+export function useSidebarFooterOverflowMenuPages({
+  actions,
+  hostsLabel,
+  onAddHost,
+  onOpenHostSettings,
+}: {
+  actions: readonly SidebarFooterAction[];
+  hostsLabel: string;
+  onAddHost: () => void;
+  onOpenHostSettings: (serverId: string) => void;
+}): MenuPageDefinition[] {
+  const { t } = useTranslation();
+  const helpLabel = t("sidebar.help.trigger");
+  return useMemo((): MenuPageDefinition[] => {
+    const result: MenuPageDefinition[] = [];
+    if (actions.includes("hosts")) {
+      result.push({
+        id: HOSTS_PAGE_ID,
+        title: hostsLabel,
+        content: (
+          <SidebarHostsMenuItems onAddHost={onAddHost} onOpenHostSettings={onOpenHostSettings} />
+        ),
+      });
+    }
+    if (actions.includes("help")) {
+      result.push({ id: HELP_PAGE_ID, title: helpLabel, content: <SidebarHelpMenuItems /> });
+    }
+    return result;
+  }, [actions, helpLabel, hostsLabel, onAddHost, onOpenHostSettings]);
+}
+
+/** Footer overflow rows, shared by the narrow sidebar footer caret and the iOS bar's `⋯` menu. */
+export function SidebarFooterOverflowMenuItems({
+  actions,
+  labels,
+  onAddProject,
+  onSettings,
+}: Pick<
+  SidebarFooterOverflowMenuProps,
+  "actions" | "labels" | "onAddProject" | "onSettings"
+>): ReactElement {
+  const { t } = useTranslation();
+  const newAgentKeys = useShortcutKeys("new-agent");
+  const settingsKeys = useShortcutKeys("toggle-settings");
+  const helpLabel = t("sidebar.help.trigger");
+  const addProjectTrailing = useMemo(
+    () => (newAgentKeys ? <Shortcut chord={newAgentKeys} /> : null),
+    [newAgentKeys],
+  );
+  const settingsTrailing = useMemo(
+    () => (settingsKeys ? <Shortcut chord={settingsKeys} /> : null),
+    [settingsKeys],
+  );
+
+  function renderAction(action: SidebarFooterAction): ReactElement {
+    switch (action) {
+      case "add-project":
+        return (
+          <DropdownMenuItem
+            key={action}
+            testID="sidebar-add-project"
+            leading={addProjectLeading}
+            systemImage="folder.badge.plus"
+            trailing={addProjectTrailing}
+            onSelect={onAddProject}
+          >
+            {labels.addProject}
+          </DropdownMenuItem>
+        );
+      case "hosts":
+        return (
+          <DropdownMenuSubTrigger
+            key={action}
+            id={HOSTS_PAGE_ID}
+            testID="sidebar-hosts-trigger"
+            leading={hostsLeading}
+            systemImage="server.rack"
+          >
+            {labels.hosts}
+          </DropdownMenuSubTrigger>
+        );
+      case "help":
+        return (
+          <DropdownMenuSubTrigger
+            key={action}
+            id={HELP_PAGE_ID}
+            testID="sidebar-help"
+            leading={helpLeading}
+            systemImage="questionmark.circle"
+          >
+            {helpLabel}
+          </DropdownMenuSubTrigger>
+        );
+      case "settings":
+        return (
+          <DropdownMenuItem
+            key={action}
+            testID="sidebar-settings"
+            leading={settingsLeading}
+            systemImage="gearshape"
+            trailing={settingsTrailing}
+            onSelect={onSettings}
+          >
+            {labels.settings}
+          </DropdownMenuItem>
+        );
+    }
+  }
+
+  return <>{actions.map(renderAction)}</>;
 }
 
 /**
@@ -61,83 +181,12 @@ export function SidebarFooterOverflowMenu({
 }: SidebarFooterOverflowMenuProps): ReactElement {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const newAgentKeys = useShortcutKeys("new-agent");
-  const settingsKeys = useShortcutKeys("toggle-settings");
-  const helpLabel = t("sidebar.help.trigger");
-  const addProjectTrailing = useMemo(
-    () => (newAgentKeys ? <Shortcut chord={newAgentKeys} /> : null),
-    [newAgentKeys],
-  );
-  const settingsTrailing = useMemo(
-    () => (settingsKeys ? <Shortcut chord={settingsKeys} /> : null),
-    [settingsKeys],
-  );
-
-  const pages = useMemo((): MenuPageDefinition[] => {
-    const result: MenuPageDefinition[] = [];
-    if (actions.includes("hosts")) {
-      result.push({
-        id: HOSTS_PAGE_ID,
-        title: labels.hosts,
-        content: <HostsPage onAddHost={onAddHost} onOpenHostSettings={onOpenHostSettings} />,
-      });
-    }
-    if (actions.includes("help")) {
-      result.push({ id: HELP_PAGE_ID, title: helpLabel, content: <SidebarHelpMenuItems /> });
-    }
-    return result;
-  }, [actions, helpLabel, labels.hosts, onAddHost, onOpenHostSettings]);
-
-  function renderAction(action: SidebarFooterAction): ReactElement {
-    switch (action) {
-      case "add-project":
-        return (
-          <DropdownMenuItem
-            key={action}
-            testID="sidebar-add-project"
-            leading={addProjectLeading}
-            trailing={addProjectTrailing}
-            onSelect={onAddProject}
-          >
-            {labels.addProject}
-          </DropdownMenuItem>
-        );
-      case "hosts":
-        return (
-          <DropdownMenuSubTrigger
-            key={action}
-            id={HOSTS_PAGE_ID}
-            testID="sidebar-hosts-trigger"
-            leading={hostsLeading}
-          >
-            {labels.hosts}
-          </DropdownMenuSubTrigger>
-        );
-      case "help":
-        return (
-          <DropdownMenuSubTrigger
-            key={action}
-            id={HELP_PAGE_ID}
-            testID="sidebar-help"
-            leading={helpLeading}
-          >
-            {helpLabel}
-          </DropdownMenuSubTrigger>
-        );
-      case "settings":
-        return (
-          <DropdownMenuItem
-            key={action}
-            testID="sidebar-settings"
-            leading={settingsLeading}
-            trailing={settingsTrailing}
-            onSelect={onSettings}
-          >
-            {labels.settings}
-          </DropdownMenuItem>
-        );
-    }
-  }
+  const pages = useSidebarFooterOverflowMenuPages({
+    actions,
+    hostsLabel: labels.hosts,
+    onAddHost,
+    onOpenHostSettings,
+  });
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -156,14 +205,19 @@ export function SidebarFooterOverflowMenu({
         scrollable
         testID="sidebar-footer-overflow-menu"
       >
-        {actions.map(renderAction)}
+        <SidebarFooterOverflowMenuItems
+          actions={actions}
+          labels={labels}
+          onAddProject={onAddProject}
+          onSettings={onSettings}
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-/** The host picker's choices as a menu page: each host opens its settings, then Add host. */
-function HostsPage({
+/** The host picker's choices as menu items: local-first hosts, then Add host. */
+export function SidebarHostsMenuItems({
   onAddHost,
   onOpenHostSettings,
 }: {
@@ -184,12 +238,17 @@ function HostsPage({
         <HostRow
           key={host.serverId}
           serverId={host.serverId}
-          label={host.label}
+          label={host.label?.trim() || host.serverId}
           onOpenHostSettings={onOpenHostSettings}
         />
       ))}
       {orderedHosts.length > 0 ? <DropdownMenuSeparator /> : null}
-      <DropdownMenuItem testID="sidebar-host-add" leading={addHostLeading} onSelect={onAddHost}>
+      <DropdownMenuItem
+        testID="sidebar-host-add"
+        leading={addHostLeading}
+        systemImage="plus"
+        onSelect={onAddHost}
+      >
         {t("settings.addHost")}
       </DropdownMenuItem>
     </>
@@ -214,6 +273,7 @@ function HostRow({
     <DropdownMenuItem
       testID={`sidebar-host-row-${serverId}`}
       leading={leading}
+      systemImage="desktopcomputer"
       onSelect={handleSelect}
     >
       {label}

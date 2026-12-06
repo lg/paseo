@@ -3,18 +3,8 @@
 /* oxlint-disable react-perf/jsx-no-new-function-as-prop, react-perf/jsx-no-jsx-as-prop */
 import { useMemo, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  getAgentFeatureIcon,
-  getAgentModeOptionIcon,
-  type AgentControlIcon,
-} from "@/agent-controls/icons";
+import { getAgentModeOptionIcon, type AgentControlIcon } from "@/agent-controls/icons";
 import { formatAgentModeLabel } from "@/agent-controls/labels";
-import {
-  readSelectOption,
-  readToggleOption,
-  type ComposerOptionControls,
-} from "@/agent-controls/option-controls";
-import { thinkingLevelIcon, thinkingLevelSymbol } from "@/agent-controls/thinking-level";
 import { providerMenuImage } from "@/components/provider-icons";
 import { useModelMenu, type ModelMenuInput } from "@/components/model-menu";
 import {
@@ -23,20 +13,18 @@ import {
   MenuSubTrigger,
   type MenuPageDefinition,
 } from "@/components/ui/menu";
-import type { ThinkingControl } from "./control-items";
+import type { ComposerControlItem } from "./composer-control";
 import type { AgentModeControlValue } from "./mode-control";
+import type { AgentSheetControls } from "./sheet-home";
 
 export interface ComposerControlsMenuInput extends ModelMenuInput {
-  thinking: ThinkingControl | null;
-  mode: AgentModeControlValue | null;
-  /** The provider's option controls, absent until the daemon has described them. */
-  optionControls: ComposerOptionControls | undefined;
+  /** Shared control items (thinking, feature toggles/selects/actions, mode) used by the sheet. */
+  controls: AgentSheetControls;
 }
 
 const MODEL_PAGE = "model";
-const THINKING_PAGE = "thinking";
 const MODE_PAGE = "mode";
-const optionPage = (key: string) => `option:${key}`;
+const controlPage = (id: string) => `control:${id}`;
 
 export interface ComposerControlsMenu {
   rows: ReactElement;
@@ -46,11 +34,6 @@ export interface ComposerControlsMenu {
   modeIcon: AgentControlIcon | null;
 }
 
-/**
- * The composer's model, thinking, mode, option and profile controls as one menu: a row per
- * control naming its value, each opening a page of its options. Where menus are native (iOS) this
- * is the phone composer's picker; it reads the same props the sheet does.
- */
 /** The selected mode, and its icon where it has one: each row's icon is its current value's. */
 function resolveSelectedMode(mode: AgentModeControlValue | null) {
   const selectedMode = mode
@@ -63,37 +46,36 @@ function resolveSelectedMode(mode: AgentModeControlValue | null) {
   return { selectedMode, SelectedModeIcon };
 }
 
+/**
+ * The composer's model, thinking, mode, feature and profile controls as one menu: a row per
+ * control naming its value, each opening a page of its options. Reads the same `AgentSheetControls`
+ * items the sheet renders so desktop, compact sheet, and native iOS menus stay in sync.
+ */
 export function useComposerControlsMenu(input: ComposerControlsMenuInput): ComposerControlsMenu {
   const { t } = useTranslation();
   const modelMenu = useModelMenu(input);
   return useMemo(() => {
+    const { thinkingItems, featureItems, modeControl } = input.controls;
     const current = input.providers.find((provider) => provider.id === input.selectedProvider);
     const currentRow =
       current?.modelSelection.kind === "models"
         ? current.modelSelection.rows.find((row) => row.modelId === input.selectedModel)
         : undefined;
-    const { selectedMode, SelectedModeIcon } = resolveSelectedMode(input.mode);
-    const thinkingIds = input.thinking?.options.map((option) => option.id) ?? [];
+    const { selectedMode, SelectedModeIcon } = resolveSelectedMode(modeControl);
+    const allControlItems = [...thinkingItems, ...featureItems];
 
     const pages: MenuPageDefinition[] = [
       { id: MODEL_PAGE, title: t("modelSelector.model"), content: modelMenu.rows },
       ...modelMenu.pages,
+      ...controlItemPages(allControlItems),
     ];
-    if (input.thinking) {
-      pages.push({
-        id: THINKING_PAGE,
-        title: t("agentControls.thinking.title"),
-        content: <ThinkingRows thinking={input.thinking} />,
-      });
-    }
-    if (input.mode) {
+    if (modeControl) {
       pages.push({
         id: MODE_PAGE,
         title: t("agentControls.mode.title"),
-        content: <ModeRows mode={input.mode} />,
+        content: <ModeRows mode={modeControl} />,
       });
     }
-    pages.push(...optionPages(input.optionControls));
 
     const rows = (
       <>
@@ -104,16 +86,8 @@ export function useComposerControlsMenu(input: ComposerControlsMenuInput): Compo
         >
           {t("modelSelector.model")}
         </MenuSubTrigger>
-        {input.thinking ? (
-          <MenuSubTrigger
-            id={THINKING_PAGE}
-            value={input.thinking.displayLabel}
-            systemImage={thinkingLevelSymbol(thinkingIds, input.thinking.selectedId)}
-          >
-            {t("agentControls.thinking.title")}
-          </MenuSubTrigger>
-        ) : null}
-        {input.mode && selectedMode ? (
+        <ControlItemRows items={thinkingItems} />
+        {modeControl && selectedMode ? (
           <MenuSubTrigger
             id={MODE_PAGE}
             value={formatAgentModeLabel(selectedMode)}
@@ -123,7 +97,7 @@ export function useComposerControlsMenu(input: ComposerControlsMenuInput): Compo
             {t("agentControls.mode.title")}
           </MenuSubTrigger>
         ) : null}
-        {input.optionControls ? <OptionRows optionControls={input.optionControls} /> : null}
+        <ControlItemRows items={featureItems} />
         {modelMenu.profilesRow ? (
           <>
             <MenuSeparator />
@@ -135,31 +109,10 @@ export function useComposerControlsMenu(input: ComposerControlsMenuInput): Compo
     return {
       rows,
       pages,
-      thinkingIcon: input.thinking
-        ? thinkingLevelIcon(thinkingIds, input.thinking.selectedId)
-        : null,
+      thinkingIcon: thinkingItems[0]?.icon ?? null,
       modeIcon: SelectedModeIcon ?? null,
     };
   }, [input, modelMenu, t]);
-}
-
-/** Each thinking level with its gauge. */
-function ThinkingRows({ thinking }: { thinking: ThinkingControl }): ReactElement {
-  const ids = thinking.options.map((option) => option.id);
-  return (
-    <>
-      {thinking.options.map((option) => (
-        <MenuItem
-          key={option.id}
-          systemImage={thinkingLevelSymbol(ids, option.id)}
-          selected={option.id === thinking.selectedId}
-          onSelect={() => thinking.onSelect(option.id)}
-        >
-          {option.label}
-        </MenuItem>
-      ))}
-    </>
-  );
 }
 
 function ModeRows({ mode }: { mode: AgentModeControlValue }): ReactElement {
@@ -182,25 +135,23 @@ function ModeRows({ mode }: { mode: AgentModeControlValue }): ReactElement {
   );
 }
 
-/** A page of choices for each of the provider's select controls. */
-function optionPages(optionControls: ComposerOptionControls | undefined): MenuPageDefinition[] {
-  if (!optionControls) return [];
-  const { controls, options, onSetOption } = optionControls;
-  return controls.flatMap((control) => {
-    if (control.type !== "select") return [];
-    const selected = readSelectOption(control, options);
+/** A page of choices for each select `ComposerControlItem`. */
+function controlItemPages(items: readonly ComposerControlItem[]): MenuPageDefinition[] {
+  return items.flatMap((item) => {
+    if (item.type !== "select") return [];
     return [
       {
-        id: optionPage(control.key),
-        title: control.label,
+        id: controlPage(item.id),
+        title: item.title,
         content: (
           <>
-            {control.choices.map((choice) => (
+            {item.choices.map((choice) => (
               <MenuItem
                 key={choice.value}
+                systemImage={choice.systemImage}
                 description={choice.description}
-                selected={choice.value === selected}
-                onSelect={() => void onSetOption(control.key, choice.value)}
+                selected={choice.value === item.value}
+                onSelect={() => void item.onChange(choice.value)}
               >
                 {choice.label}
               </MenuItem>
@@ -212,37 +163,46 @@ function optionPages(optionControls: ComposerOptionControls | undefined): MenuPa
   });
 }
 
-/** The provider's option controls: a toggle is a checked row, a select leads to its page. */
-function OptionRows({ optionControls }: { optionControls: ComposerOptionControls }): ReactElement {
-  const { controls, options, onSetOption } = optionControls;
+/** Renders `ComposerControlItem`s as menu rows: toggle -> checked row, select -> submenu, action -> row. */
+function ControlItemRows({ items }: { items: readonly ComposerControlItem[] }): ReactElement {
   return (
     <>
-      {controls.map((control) => {
-        const Icon = getAgentFeatureIcon(control.icon);
-        if (control.type === "toggle") {
-          const on = readToggleOption(control, options);
+      {items.map((item) => {
+        const Icon = item.icon;
+        if (item.type === "toggle") {
           return (
             <MenuItem
-              key={control.key}
+              key={item.id}
               leading={<Icon size={16} color="#000" />}
-              selected={on}
+              selected={item.value}
               closeOnSelect={false}
-              onSelect={() => void onSetOption(control.key, !on)}
+              onSelect={() => void item.onChange(!item.value)}
             >
-              {control.label}
+              {item.title}
             </MenuItem>
           );
         }
-        const selected = readSelectOption(control, options);
-        const choice = control.choices.find((candidate) => candidate.value === selected);
+        if (item.type === "action") {
+          return (
+            <MenuItem
+              key={item.id}
+              leading={<Icon size={16} color="#000" />}
+              onSelect={() => void item.onPress()}
+            >
+              {item.title}
+            </MenuItem>
+          );
+        }
+        const selectedChoice = item.choices.find((choice) => choice.value === item.value);
         return (
           <MenuSubTrigger
-            key={control.key}
-            id={optionPage(control.key)}
-            value={choice?.label}
-            leading={<Icon size={16} color="#000" />}
+            key={item.id}
+            id={controlPage(item.id)}
+            value={selectedChoice?.label ?? item.valueLabel}
+            systemImage={selectedChoice?.systemImage}
+            leading={selectedChoice?.systemImage ? undefined : <Icon size={16} color="#000" />}
           >
-            {control.label}
+            {item.title}
           </MenuSubTrigger>
         );
       })}

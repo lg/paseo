@@ -10,7 +10,6 @@ import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list"
 import type { ToggleSidebarWorkspacePin } from "@/hooks/use-sidebar-workspace-pin";
 import { useWorkspaceClipboardActions } from "@/hooks/use-workspace-clipboard-actions";
 import { useWorkspaceReadState } from "@/hooks/use-workspace-read-state";
-import { useHostFeature } from "@/runtime/host-features";
 import { formatScheduledRunTimes } from "@/schedules/sidebar-scheduled";
 import { useWorkspaceHeartbeats } from "@/schedules/workspace-heartbeats";
 import { useWorkspaceFields } from "@/stores/session-store-hooks";
@@ -19,11 +18,8 @@ import type { ShortcutKey } from "@/utils/format-shortcut";
 import { redirectIfArchivingActiveWorkspace } from "@/utils/sidebar-workspace-archive-redirect";
 import { useWorkspaceArchive } from "@/workspace/use-workspace-archive";
 import { useSidebarWorkspaceRename, WorkspaceRenameModal } from "@/workspace-rename";
-import {
-  canSnoozeWorkspace,
-  type WorkspaceSnoozeChangeRequestOption,
-  type WorkspaceSnoozeChoice,
-} from "@/workspace/snooze";
+import type { WorkspaceSnoozeChoice } from "@/workspace/snooze";
+import { useWorkspaceSnoozeMenu, type WorkspaceSnoozeMenu } from "@/workspace/snooze-menu";
 import { useWorkspaceSnooze } from "@/workspace/use-workspace-snooze";
 
 export interface SidebarWorkspaceMenuActions {
@@ -40,16 +36,12 @@ export interface SidebarWorkspaceMenuActions {
   onDelete?: () => void;
   isPinned: boolean;
   onTogglePin?: () => void;
-  /** Only for a done or ready-to-review unpinned workspace on a host that can snooze. */
-  onSnooze?: (choice: WorkspaceSnoozeChoice) => void;
+  /** Complete snooze menu model for this workspace, or null when it cannot be snoozed. */
+  snoozeMenu: WorkspaceSnoozeMenu | null;
   /** One-click snooze until scheduled update, replacing hover archive when a heartbeat is active. */
   onSnoozeUntilUpdate?: () => void;
-  /** Whether the Snooze menu should include "Until scheduled update". */
-  snoozeUntilUpdate?: boolean;
   /** Quiet meta-line hint shown on an active workspace that owns a scheduled task. */
   scheduledHint?: string | null;
-  /** Open PR/MR that this workspace can snooze on until it updates. */
-  snoozeChangeRequest?: WorkspaceSnoozeChangeRequestOption | null;
 }
 
 interface UseSidebarWorkspaceMenuActionsInput {
@@ -165,29 +157,7 @@ export function useSidebarWorkspaceMenuActions({
     onToggleWorkspacePin?.(workspace);
   }, [onToggleWorkspacePin, workspace]);
 
-  const supportsSnooze = useHostFeature(workspace.serverId, "workspaceSnooze");
-  const supportsSnoozeChangeRequest = useHostFeature(
-    workspace.serverId,
-    "workspaceSnoozeChangeRequest",
-  );
-  const supportsSnoozeSchedule = useHostFeature(workspace.serverId, "workspaceSnoozeSchedule");
   const snooze = useWorkspaceSnooze();
-  const canSnooze = canSnoozeWorkspace({
-    supportsSnooze,
-    pinnedAt: workspace.pinnedAt,
-    statusBucket: workspace.statusBucket,
-  });
-  const snoozeUntilUpdate = Boolean(canSnooze && supportsSnoozeSchedule && hasActiveHeartbeat);
-  const snoozeChangeRequest = useMemo<WorkspaceSnoozeChangeRequestOption | null>(() => {
-    if (!canSnooze || !supportsSnoozeChangeRequest || workspace.prHint?.state !== "open") {
-      return null;
-    }
-    return {
-      url: workspace.prHint.url,
-      number: workspace.prHint.number,
-      forge: workspace.prHint.forge,
-    };
-  }, [canSnooze, supportsSnoozeChangeRequest, workspace.prHint]);
   const handleSnooze = useCallback(
     (choice: WorkspaceSnoozeChoice) => {
       const { serverId, workspaceId, workspaceKey } = workspace;
@@ -197,6 +167,11 @@ export function useSidebarWorkspaceMenuActions({
     },
     [snooze, workspace],
   );
+  const snoozeMenu = useWorkspaceSnoozeMenu({
+    workspace,
+    heartbeats,
+    onSnooze: handleSnooze,
+  });
   const handleSnoozeUntilUpdate = useCallback(() => {
     handleSnooze({ untilWake: true });
   }, [handleSnooze]);
@@ -240,20 +215,17 @@ export function useSidebarWorkspaceMenuActions({
       onDelete: projectId ? handleDelete : undefined,
       isPinned: workspace.pinnedAt != null,
       onTogglePin: onToggleWorkspacePin ? handleTogglePin : undefined,
-      onSnooze: canSnooze ? handleSnooze : undefined,
-      onSnoozeUntilUpdate: snoozeUntilUpdate ? handleSnoozeUntilUpdate : undefined,
-      snoozeUntilUpdate,
+      snoozeMenu,
+      onSnoozeUntilUpdate: snoozeMenu?.canSnoozeUntilScheduledUpdate
+        ? handleSnoozeUntilUpdate
+        : undefined,
       scheduledHint,
-      snoozeChangeRequest,
     }),
     [
       archiveShortcutKeys,
-      canSnooze,
-      handleSnooze,
       handleSnoozeUntilUpdate,
       scheduledHint,
-      snoozeChangeRequest,
-      snoozeUntilUpdate,
+      snoozeMenu,
       canCopyWorkspaceName,
       canMarkUnread,
       handleArchive,

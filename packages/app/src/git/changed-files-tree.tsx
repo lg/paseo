@@ -85,10 +85,7 @@ export function ChangedFilesTree({
             onToggle={handleToggleFolder}
             onCollapse={handleCollapseFolder}
             onSelect={handleSelectPath}
-            onCopyPath={mode.onCopyPath}
-            onCopyRelativePath={mode.onCopyRelativePath}
-            onReveal={mode.onReveal}
-            revealTargetName={mode.revealTargetName}
+            fileActions={mode.fileActions}
             onDuplicate={mode.onDuplicate}
             onRevert={mode.onRevert}
             testID={`diff-folder-${item.dirPath}`}
@@ -109,11 +106,7 @@ export function ChangedFilesTree({
           onOpenFile={mode.onOpenFile}
           onOpenToSide={mode.onOpenToSide}
           onAddToChat={mode.onAddToChat}
-          onCopyPath={mode.onCopyPath}
-          onCopyRelativePath={mode.onCopyRelativePath}
-          onReveal={mode.onReveal}
-          revealTargetName={mode.revealTargetName}
-          onDownload={mode.onDownload}
+          fileActions={mode.fileActions}
           onDuplicate={mode.onDuplicate}
           onRevert={mode.onRevert}
           testID={`diff-tree-file-${item.fileIndex}`}

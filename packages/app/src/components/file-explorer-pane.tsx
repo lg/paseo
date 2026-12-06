@@ -102,7 +102,7 @@ import { confirmDialog } from "@/utils/confirm-dialog";
 import { useToast } from "@/contexts/toast-context";
 import { useWorkspaceFields } from "@/stores/session-store-hooks";
 import { useOpenDirectoryInEditor } from "@/workspace/open-in-editor/directory";
-import { useWorkspaceFileActions } from "@/workspace/file-actions";
+import { useWorkspaceFileActions, type WorkspaceFileCommands } from "@/workspace/file-actions";
 import { useScrollToRevealedEntry } from "@/file-explorer/use-scroll-to-revealed-entry";
 
 const SORT_OPTIONS: { value: SortOption }[] = [
@@ -136,13 +136,9 @@ type ExplorerEntryRef = Pick<ExplorerEntry, "kind" | "name" | "path">;
 interface EntryRowActions {
   onEntryPress: (entry: ExplorerEntryRef) => void;
   onSelectEntry: (entry: ExplorerEntryRef) => void;
-  onCopyPath: (path: string) => void;
-  onCopyRelativePath: (path: string) => void;
+  fileActions: WorkspaceFileCommands;
   onOpenInEditor?: (entry: ExplorerEntryRef) => void;
   editorTargetName?: string;
-  onRevealEntry?: (entry: ExplorerEntryRef) => void;
-  revealTargetName?: string;
-  onDownloadEntry: (entry: ExplorerEntryRef) => void;
   onAddToChat?: (path: string) => void;
   onOpenFileToSide?: (path: string) => void;
   onNewEntry?: (parentPath: string, kind: "file" | "directory") => void;
@@ -161,7 +157,6 @@ interface TreeRowItemProps extends EntryRowActions {
   loading: boolean;
   /** Set on a filter match, which names the folder it is in instead of sitting under it. */
   parentDirectory?: string;
-  onRevealInFiles?: (path: string) => void;
   onCollapseDirectory?: (path: string) => void;
   testID?: string;
 }
@@ -301,16 +296,11 @@ function TreeRowItem({
   isSelected,
   loading,
   parentDirectory,
-  onRevealInFiles,
   onEntryPress,
   onSelectEntry,
-  onCopyPath,
-  onCopyRelativePath,
+  fileActions,
   onOpenInEditor,
   editorTargetName,
-  onRevealEntry,
-  revealTargetName,
-  onDownloadEntry,
   onAddToChat,
   onOpenFileToSide,
   onNewEntry,
@@ -354,33 +344,13 @@ function TreeRowItem({
     [depth, isSelected],
   );
 
-  const handleCopy = useCallback(() => {
-    onCopyPath(entry.path);
-  }, [onCopyPath, entry.path]);
-
-  const handleCopyRelativePath = useCallback(() => {
-    onCopyRelativePath(entry.path);
-  }, [onCopyRelativePath, entry.path]);
-
   const handleOpenInEditor = useCallback(() => {
     onOpenInEditor?.(entry);
   }, [entry, onOpenInEditor]);
 
-  const handleReveal = useCallback(() => {
-    onRevealEntry?.(entry);
-  }, [onRevealEntry, entry]);
-
-  const handleDownload = useCallback(() => {
-    onDownloadEntry(entry);
-  }, [onDownloadEntry, entry]);
-
   const handleAddToChat = useCallback(() => {
     onAddToChat?.(entry.path);
   }, [onAddToChat, entry.path]);
-
-  const handleRevealInFiles = useCallback(() => {
-    onRevealInFiles?.(entry.path);
-  }, [entry.path, onRevealInFiles]);
 
   const handleOpenToSide = useCallback(() => {
     onOpenFileToSide?.(entry.path);
@@ -448,16 +418,13 @@ function TreeRowItem({
       </ContextMenuTrigger>
       <FileActionsContextMenuContent
         fileKind={entry.kind}
+        fileActions={fileActions}
+        filePath={entry.path}
+        includeRevealInFiles={isMatch}
         onOpenInEditor={isDirectory && onOpenInEditor ? handleOpenInEditor : undefined}
         editorTargetName={editorTargetName}
-        onCopyPath={handleCopy}
-        onCopyRelativePath={handleCopyRelativePath}
-        onReveal={onRevealEntry ? handleReveal : undefined}
-        revealTargetName={revealTargetName}
-        onDownload={handleDownload}
         onAddToChat={onAddToChat ? handleAddToChat : undefined}
         onOpenToSide={!isDirectory && onOpenFileToSide ? handleOpenToSide : undefined}
-        onRevealInFiles={onRevealInFiles ? handleRevealInFiles : undefined}
         onNewFile={onNewEntry ? handleNewFile : undefined}
         onNewFolder={onNewEntry ? handleNewFolder : undefined}
         onCollapseFolder={isDirectory && isExpanded ? handleCollapseDirectory : undefined}
@@ -678,24 +645,9 @@ export function FileExplorerPane({
     [handleOpenFile, handleSelectEntry, revealDirectory],
   );
 
-  const handleRevealEntry = useCallback(
-    (entry: ExplorerEntryRef) => void fileActions.revealInFileManager(entry.path),
-    [fileActions],
-  );
-
   const handleOpenDirectoryInEditor = useCallback(
     (entry: ExplorerEntryRef) => openDirectoryInEditor?.open(entry.path),
     [openDirectoryInEditor],
-  );
-
-  const handleDownloadEntry = useCallback(
-    (entry: ExplorerEntryRef) => {
-      if (entry.kind !== "file") {
-        return;
-      }
-      fileActions.download(entry.path);
-    },
-    [fileActions],
   );
 
   const handleNewEntry = useCallback(
@@ -1023,13 +975,9 @@ export function FileExplorerPane({
     () => ({
       onEntryPress: handleEntryPress,
       onSelectEntry: handleSelectEntry,
-      onCopyPath: fileActions.copyPath,
-      onCopyRelativePath: fileActions.copyRelativePath,
+      fileActions,
       onOpenInEditor: openDirectoryInEditor ? handleOpenDirectoryInEditor : undefined,
       editorTargetName: openDirectoryInEditor?.targetName,
-      onRevealEntry: fileActions.revealTargetName ? handleRevealEntry : undefined,
-      revealTargetName: fileActions.revealTargetName ?? undefined,
-      onDownloadEntry: handleDownloadEntry,
       onAddToChat,
       onOpenFileToSide,
       onNewEntry: fsEntryOpsEnabled ? handleNewEntry : undefined,
@@ -1042,13 +990,11 @@ export function FileExplorerPane({
       fsEntryDuplicateEnabled,
       fsEntryOpsEnabled,
       handleDeleteEntry,
-      handleDownloadEntry,
       handleDuplicateEntry,
       handleEntryPress,
       handleNewEntry,
       handleOpenDirectoryInEditor,
       handleRenameEntry,
-      handleRevealEntry,
       handleSelectEntry,
       onAddToChat,
       onOpenFileToSide,
@@ -1133,7 +1079,6 @@ export function FileExplorerPane({
           workspaceId={workspaceId}
           entry={match}
           parentDirectory={match.directory}
-          onRevealInFiles={fileActions.revealInFiles}
           depth={0}
           isExpanded={false}
           isSelected={selectedEntryPath === match.path}
@@ -1143,7 +1088,6 @@ export function FileExplorerPane({
       );
     },
     [
-      fileActions,
       handleEditCancel,
       handleRenameCommit,
       matchActions,

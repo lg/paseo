@@ -1,9 +1,10 @@
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { useCallback, useMemo } from "react";
+import { Fragment, useCallback, useMemo } from "react";
 import { View, Text, Pressable, type PressableStateCallbackType } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { ChevronDown, GitBranch, MoreVertical } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
+import type { SFSymbol } from "sf-symbols-typescript";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -11,13 +12,36 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useIsCollectingNativeMenu } from "@/components/ui/menu";
 import { Shortcut } from "@/components/ui/shortcut";
 import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
 import type { ShortcutKey } from "@/utils/format-shortcut";
-import { actionsWithoutPrimary, type GitAction, type GitActions } from "@/git/policy";
+import {
+  actionsWithoutPrimary,
+  type GitAction,
+  type GitActionId,
+  type GitActions,
+} from "@/git/policy";
 import { useGitActionRunner } from "@/git/use-actions";
 import { HEADER_CONTROL_HEIGHT } from "@/components/ui/control-geometry";
+
+const GIT_ACTION_SYMBOLS: Partial<Record<GitActionId, SFSymbol>> = {
+  pull: "arrow.down.circle",
+  push: "arrow.up.circle",
+  "pull-and-push": "arrow.up.arrow.down.circle",
+  pr: "arrow.triangle.pull",
+  "merge-pr-squash": "arrow.triangle.merge",
+  "merge-pr-merge": "arrow.triangle.merge",
+  "merge-pr-rebase": "arrow.triangle.merge",
+  "enable-pr-auto-merge-squash": "clock.arrow.circlepath",
+  "enable-pr-auto-merge-merge": "clock.arrow.circlepath",
+  "enable-pr-auto-merge-rebase": "clock.arrow.circlepath",
+  "disable-pr-auto-merge": "xmark.circle",
+  "merge-branch": "arrow.triangle.merge",
+  "merge-from-base": "arrow.triangle.branch",
+  "archive-workspace": "archivebox",
+};
 
 interface GitActionsSplitButtonProps {
   gitActions: GitActions;
@@ -42,6 +66,7 @@ function GitActionMenuItem({
   showSeparator,
   closeOnSelect,
 }: GitActionMenuItemProps) {
+  const isNativeCollecting = useIsCollectingNativeMenu();
   const handleSelect = useCallback(() => onSelect(action), [onSelect, action]);
   const trailing = useMemo(
     () =>
@@ -51,7 +76,7 @@ function GitActionMenuItem({
     [action.id, archiveShortcutKeys],
   );
   return (
-    <View>
+    <Fragment>
       {needsSeparator && showSeparator ? <DropdownMenuSeparator /> : null}
       <DropdownMenuItem
         testID={
@@ -60,6 +85,8 @@ function GitActionMenuItem({
             : `changes-menu-${action.id}`
         }
         leading={action.icon}
+        systemImage={GIT_ACTION_SYMBOLS[action.id]}
+        description={isNativeCollecting ? action.unavailableMessage : undefined}
         trailing={trailing}
         disabled={action.disabled}
         muted={Boolean(action.unavailableMessage)}
@@ -71,7 +98,44 @@ function GitActionMenuItem({
       >
         {action.label}
       </DropdownMenuItem>
-    </View>
+    </Fragment>
+  );
+}
+
+/** Shared git action menu rows for both the split button dropdowns and the iOS bar's git menu. */
+export function GitActionMenuItems({
+  actions,
+  onSelect,
+  archiveShortcutKeys,
+  separatePrimary = false,
+  closeOnSelect,
+}: {
+  actions: readonly GitAction[];
+  onSelect: (action: GitAction) => void;
+  archiveShortcutKeys?: ShortcutKey[][] | null;
+  separatePrimary?: boolean;
+  closeOnSelect?: boolean;
+}) {
+  return (
+    <>
+      {actions.map((action, index) => (
+        <GitActionMenuItem
+          key={action.id}
+          action={action}
+          onSelect={onSelect}
+          archiveShortcutKeys={archiveShortcutKeys}
+          needsSeparator={Boolean(action.startsGroup) || (separatePrimary && index === 1)}
+          showSeparator={index > 0}
+          closeOnSelect={
+            closeOnSelect ??
+            (action.status === "idle" &&
+              action.id === "pr" &&
+              action.label === action.pendingLabel &&
+              action.label === action.successLabel)
+          }
+        />
+      ))}
+    </>
   );
 }
 
@@ -151,22 +215,11 @@ export function GitActionsSplitButton({
           <ChevronDown size={12} color={theme.colors.foregroundExtraMuted} />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" testID="changes-primary-cta-menu">
-          {menuOnlyActions.map((action, index) => (
-            <GitActionMenuItem
-              key={action.id}
-              action={action}
-              onSelect={runGitAction}
-              archiveShortcutKeys={archiveShortcutKeys}
-              needsSeparator={action.startsGroup}
-              showSeparator={index > 0}
-              closeOnSelect={
-                action.status === "idle" &&
-                action.id === "pr" &&
-                action.label === action.pendingLabel &&
-                action.label === action.successLabel
-              }
-            />
-          ))}
+          <GitActionMenuItems
+            actions={menuOnlyActions}
+            onSelect={runGitAction}
+            archiveShortcutKeys={archiveShortcutKeys}
+          />
         </DropdownMenuContent>
       </DropdownMenu>
     );
@@ -216,22 +269,11 @@ export function GitActionsSplitButton({
                 <ChevronDown size={16} color={theme.colors.foregroundExtraMuted} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" testID="changes-primary-cta-menu">
-                {gitActions.secondary.map((action, index) => (
-                  <GitActionMenuItem
-                    key={action.id}
-                    action={action}
-                    onSelect={runGitAction}
-                    archiveShortcutKeys={archiveShortcutKeys}
-                    needsSeparator={action.startsGroup}
-                    showSeparator={index > 0}
-                    closeOnSelect={
-                      action.status === "idle" &&
-                      action.id === "pr" &&
-                      action.label === action.pendingLabel &&
-                      action.label === action.successLabel
-                    }
-                  />
-                ))}
+                <GitActionMenuItems
+                  actions={gitActions.secondary}
+                  onSelect={runGitAction}
+                  archiveShortcutKeys={archiveShortcutKeys}
+                />
               </DropdownMenuContent>
             </DropdownMenu>
           ) : null}
@@ -249,14 +291,11 @@ export function GitActionsSplitButton({
             <MoreVertical size={16} color={theme.colors.foregroundMuted} />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" width={220} testID="changes-overflow-content">
-            {gitActions.menu.map((action) => (
-              <GitActionMenuItem
-                key={action.id}
-                action={action}
-                onSelect={runGitAction}
-                closeOnSelect={false}
-              />
-            ))}
+            <GitActionMenuItems
+              actions={gitActions.menu}
+              onSelect={runGitAction}
+              closeOnSelect={false}
+            />
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}

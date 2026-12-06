@@ -99,8 +99,17 @@ export function useWorkspaceTabLaunchCatalog(input: {
   host: PaneHost;
   surface: "menu" | "panel";
   panePanelKinds?: readonly WorkspaceTabTarget["kind"][];
+  /** Launch item IDs owned by another surface (e.g. compact tab switcher footer or Explorer). */
+  excludeIds?: ReadonlySet<string>;
 }): readonly WorkspaceTabLaunchGroup[] {
-  const { serverId, purpose, host, surface, panePanelKinds = EMPTY_PANE_PANEL_KINDS } = input;
+  const {
+    serverId,
+    purpose,
+    host,
+    surface,
+    panePanelKinds = EMPTY_PANE_PANEL_KINDS,
+    excludeIds,
+  } = input;
   const { t } = useTranslation();
   const router = useRouter();
   const launcher = useContext(NewTabLauncherContext);
@@ -243,8 +252,14 @@ export function useWorkspaceTabLaunchCatalog(input: {
         },
       });
     }
-    if (surface !== "menu") return groups;
-    return groups.flatMap((group) => {
+    const filteredGroups = excludeIds
+      ? groups.flatMap((group) => {
+          const items = group.items.filter((item) => !excludeIds.has(item.id));
+          return items.length > 0 ? [{ ...group, items }] : [];
+        })
+      : groups;
+    if (surface !== "menu") return filteredGroups;
+    return filteredGroups.flatMap((group) => {
       const items = group.items.filter((item) =>
         panelCanLaunchInPane(item.panelKind, panePanelKinds),
       );
@@ -253,6 +268,7 @@ export function useWorkspaceTabLaunchCatalog(input: {
   }, [
     config?.terminalProfiles,
     editTerminalProfiles,
+    excludeIds,
     isCompact,
     launchSelection,
     launcher,

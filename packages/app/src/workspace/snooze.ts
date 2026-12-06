@@ -27,6 +27,40 @@ export interface WorkspaceSnoozeChangeRequestOption {
   forge: string;
 }
 
+export type WorkspaceSnoozeOption =
+  | {
+      kind: "schedule";
+      key: "untilScheduledUpdate";
+      choice: { untilWake: true };
+    }
+  | {
+      kind: "changeRequest";
+      key: "untilPrUpdate";
+      choice: { changeRequestUrl: string };
+      changeRequest: WorkspaceSnoozeChangeRequestOption;
+    }
+  | {
+      kind: "preset";
+      key: SnoozePresetKey;
+      choice: Date;
+      until: Date;
+    };
+
+export interface BuildWorkspaceSnoozeOptionsInput {
+  now: Date;
+  supportsSnoozeSchedule: boolean;
+  supportsSnoozeChangeRequest: boolean;
+  hasActiveScheduledTask: boolean;
+  isWaitingOnSchedule?: boolean;
+  isWaitingOnChangeRequest?: boolean;
+  prHint?: {
+    state: string;
+    url: string;
+    number: number;
+    forge: string;
+  } | null;
+}
+
 export interface WorkspaceSnoozeWake {
   kind: "time" | "changeRequest" | "schedule";
   wokeAt: Date | null;
@@ -201,6 +235,49 @@ export function buildSnoozePresets(now: Date): SnoozePreset[] {
     presets.push({ key: "nextWeek", until: nextWeek });
   }
   return presets;
+}
+
+/**
+ * The complete, ordered list of snooze options for a workspace: event-driven options (scheduled
+ * update, open PR/MR) followed by local-time presets. Every menu surface renders from this list
+ * so platforms cannot drift.
+ */
+export function buildWorkspaceSnoozeOptions(
+  input: BuildWorkspaceSnoozeOptionsInput,
+): WorkspaceSnoozeOption[] {
+  const options: WorkspaceSnoozeOption[] = [];
+  if (input.supportsSnoozeSchedule && input.hasActiveScheduledTask && !input.isWaitingOnSchedule) {
+    options.push({
+      kind: "schedule",
+      key: "untilScheduledUpdate",
+      choice: { untilWake: true },
+    });
+  }
+  if (
+    input.supportsSnoozeChangeRequest &&
+    !input.isWaitingOnChangeRequest &&
+    input.prHint?.state === "open"
+  ) {
+    options.push({
+      kind: "changeRequest",
+      key: "untilPrUpdate",
+      choice: { changeRequestUrl: input.prHint.url },
+      changeRequest: {
+        url: input.prHint.url,
+        number: input.prHint.number,
+        forge: input.prHint.forge,
+      },
+    });
+  }
+  for (const preset of buildSnoozePresets(input.now)) {
+    options.push({
+      kind: "preset",
+      key: preset.key,
+      choice: preset.until,
+      until: preset.until,
+    });
+  }
+  return options;
 }
 
 function atHour(now: Date, dayOffset: number, hour: number): Date {

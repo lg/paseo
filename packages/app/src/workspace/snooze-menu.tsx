@@ -10,17 +10,56 @@ import {
   type MenuPageDefinition,
 } from "@/components/ui/menu";
 import { getForgePresentation, normalizeForge } from "@/git/forge";
+import type { AggregatedSchedule } from "@/hooks/use-schedules";
+import { useHostFeature } from "@/runtime/host-features";
 import { formatScheduledRunTime } from "@/schedules/sidebar-scheduled";
+import type { WorkspaceDescriptor } from "@/stores/session-store";
 import type { Theme } from "@/styles/theme";
 import {
-  buildSnoozePresets,
-  type SnoozePreset,
+  buildWorkspaceSnoozeOptions,
+  canSnoozeWorkspace,
+  isPendingChangeRequestWorkspaceSnooze,
+  isPendingScheduleWorkspaceSnooze,
   type SnoozePresetKey,
-  type WorkspaceSnoozeChangeRequestOption,
   type WorkspaceSnoozeChoice,
+  type WorkspaceSnoozeOption,
 } from "@/workspace/snooze";
 
 export const WORKSPACE_SNOOZE_PAGE_ID = "workspace-snooze";
+
+export interface WorkspaceSnoozeMenuWorkspace {
+  serverId: string;
+  pinnedAt?: string | null;
+  statusBucket: WorkspaceDescriptor["status"];
+  prHint?: {
+    state: string;
+    url: string;
+    number: number;
+    forge: string;
+  } | null;
+  changeRequestSnooze?: WorkspaceDescriptor["changeRequestSnooze"];
+  scheduleSnooze?: WorkspaceDescriptor["scheduleSnooze"];
+}
+
+export interface WorkspaceSnoozeMenu {
+  /** Builds the complete, ordered snooze option list at the moment the menu opens. */
+  buildOptions: (now: Date) => WorkspaceSnoozeOption[];
+  /** Dispatches the chosen snooze option. */
+  onSelect: (choice: WorkspaceSnoozeChoice) => void;
+  /** Whether "Until scheduled update" is available (used by one-click hover snooze). */
+  canSnoozeUntilScheduledUpdate: boolean;
+}
+
+export interface UseWorkspaceSnoozeMenuInput {
+  workspace: WorkspaceSnoozeMenuWorkspace;
+  heartbeats: readonly AggregatedSchedule[];
+  /**
+   * "default" enforces standard workspace snooze eligibility (`canSnoozeWorkspace`).
+   * "alreadySnoozed" allows changing the snooze target of a workspace already in Scheduled.
+   */
+  eligibility?: "default" | "alreadySnoozed";
+  onSnooze: (choice: WorkspaceSnoozeChoice) => void;
+}
 
 const NO_PAGES: readonly MenuPageDefinition[] = [];
 const ThemedAlarmClock = withUnistyles(AlarmClock);
@@ -50,29 +89,86 @@ const PRESET_LABEL_KEYS = {
 const snoozeLeadingIcon = <ThemedAlarmClock size={14} uniProps={mutedColorMapping} />;
 const prLeadingIcon = <ThemedGitPullRequest size={14} uniProps={mutedColorMapping} />;
 
-/** The page `SnoozeMenuSubTrigger` opens: scheduled update (when active), PR updates (when open) and snooze times. */
+/**
+ * Resolves the snooze menu model for a workspace from one centralized place. Returns null when
+ * the workspace cannot be snoozed; otherwise every menu surface renders the exact same options.
+ */
+export function useWorkspaceSnoozeMenu({
+  workspace,
+  heartbeats,
+  eligibility = "default",
+  onSnooze,
+}: UseWorkspaceSnoozeMenuInput): WorkspaceSnoozeMenu | null {
+  const supportsSnooze = useHostFeature(workspace.serverId, "workspaceSnooze");
+  const supportsSnoozeChangeRequest = useHostFeature(
+    workspace.serverId,
+    "workspaceSnoozeChangeRequest",
+  );
+  const supportsSnoozeSchedule = useHostFeature(workspace.serverId, "workspaceSnoozeSchedule");
+
+  const canSnooze =
+    eligibility === "alreadySnoozed"
+      ? supportsSnooze
+      : canSnoozeWorkspace({
+          supportsSnooze,
+          pinnedAt: workspace.pinnedAt,
+          statusBucket: workspace.statusBucket,
+        });
+
+  const hasActiveScheduledTask = heartbeats.some((schedule) => schedule.status === "active");
+  const isWaitingOnSchedule = isPendingScheduleWorkspaceSnooze(workspace.scheduleSnooze);
+  const isWaitingOnChangeRequest = isPendingChangeRequestWorkspaceSnooze(
+    workspace.changeRequestSnooze,
+  );
+  const canSnoozeUntilScheduledUpdate = Boolean(
+    canSnooze && supportsSnoozeSchedule && hasActiveScheduledTask && !isWaitingOnSchedule,
+  );
+  const prHint = workspace.prHint ?? null;
+
+  return useMemo<WorkspaceSnoozeMenu | null>(() => {
+    if (!canSnooze) return null;
+    return {
+      buildOptions: (now) =>
+        buildWorkspaceSnoozeOptions({
+          now,
+          supportsSnoozeSchedule,
+          supportsSnoozeChangeRequest,
+          hasActiveScheduledTask,
+          isWaitingOnSchedule,
+          isWaitingOnChangeRequest,
+          prHint,
+        }),
+      onSelect: onSnooze,
+      canSnoozeUntilScheduledUpdate,
+    };
+  }, [
+    canSnooze,
+    canSnoozeUntilScheduledUpdate,
+    hasActiveScheduledTask,
+    isWaitingOnChangeRequest,
+    isWaitingOnSchedule,
+    onSnooze,
+    prHint,
+    supportsSnoozeChangeRequest,
+    supportsSnoozeSchedule,
+  ]);
+}
+
+/** The page `SnoozeMenuSubTrigger` opens, rendered from the centralized `WorkspaceSnoozeMenu`. */
 export function useWorkspaceSnoozeMenuPages(
-  onSnooze: ((choice: WorkspaceSnoozeChoice) => void) | undefined,
-  changeRequest?: WorkspaceSnoozeChangeRequestOption | null,
-  hasScheduledTask?: boolean,
+  snoozeMenu: WorkspaceSnoozeMenu | null | undefined,
 ): readonly MenuPageDefinition[] {
   const { t } = useTranslation();
   return useMemo(() => {
-    if (!onSnooze) return NO_PAGES;
+    if (!snoozeMenu) return NO_PAGES;
     return [
       {
         id: WORKSPACE_SNOOZE_PAGE_ID,
         title: t("workspaceSnooze.title"),
-        content: (
-          <SnoozePresetRows
-            onSnooze={onSnooze}
-            changeRequest={changeRequest ?? null}
-            hasScheduledTask={Boolean(hasScheduledTask)}
-          />
-        ),
+        content: <SnoozeOptionRows snoozeMenu={snoozeMenu} />,
       },
     ];
-  }, [changeRequest, hasScheduledTask, onSnooze, t]);
+  }, [snoozeMenu, t]);
 }
 
 export function SnoozeMenuSubTrigger({ label, testID }: { label: string; testID: string }) {
@@ -83,56 +179,85 @@ export function SnoozeMenuSubTrigger({ label, testID }: { label: string; testID:
   );
 }
 
-/** Times are worked out when the page opens, so "in 1 hour" means an hour from then. */
-function SnoozePresetRows({
-  onSnooze,
-  changeRequest,
-  hasScheduledTask,
-}: {
-  onSnooze: (choice: WorkspaceSnoozeChoice) => void;
-  changeRequest: WorkspaceSnoozeChangeRequestOption | null;
-  hasScheduledTask: boolean;
-}) {
-  const { t } = useTranslation();
+/** Options are worked out when the page opens, so "in 1 hour" means an hour from then. */
+function SnoozeOptionRows({ snoozeMenu }: { snoozeMenu: WorkspaceSnoozeMenu }) {
   const [now] = useState(() => new Date());
-  const presets = useMemo(() => buildSnoozePresets(now), [now]);
-  const handleUntilWake = useCallback(() => onSnooze({ untilWake: true }), [onSnooze]);
-  const hasDynamicOptions = hasScheduledTask || Boolean(changeRequest);
+  const options = useMemo(() => snoozeMenu.buildOptions(now), [now, snoozeMenu]);
+  const dynamicOptions = options.filter((option) => option.kind !== "preset");
+  const presetOptions = options.filter((option) => option.kind === "preset");
   return (
     <>
-      {hasScheduledTask ? (
-        <MenuItem
-          leading={snoozeLeadingIcon}
-          onSelect={handleUntilWake}
-          testID="workspace-snooze-until-scheduled-update"
-        >
-          {t("workspaceSnooze.untilScheduledUpdate")}
-        </MenuItem>
-      ) : null}
-      {changeRequest ? (
-        <SnoozeChangeRequestRow changeRequest={changeRequest} onSnooze={onSnooze} />
-      ) : null}
-      {hasDynamicOptions ? <MenuSeparator /> : null}
-      {presets.map((preset) => (
-        <SnoozePresetRow key={preset.key} preset={preset} now={now} onSnooze={onSnooze} />
+      {dynamicOptions.map((option) => (
+        <SnoozeOptionRow
+          key={option.key}
+          option={option}
+          now={now}
+          onSelect={snoozeMenu.onSelect}
+        />
+      ))}
+      {dynamicOptions.length > 0 && presetOptions.length > 0 ? <MenuSeparator /> : null}
+      {presetOptions.map((option) => (
+        <SnoozeOptionRow
+          key={option.key}
+          option={option}
+          now={now}
+          onSelect={snoozeMenu.onSelect}
+        />
       ))}
     </>
   );
 }
 
-function SnoozeChangeRequestRow({
-  changeRequest,
-  onSnooze,
+function SnoozeOptionRow({
+  option,
+  now,
+  onSelect,
 }: {
-  changeRequest: WorkspaceSnoozeChangeRequestOption;
-  onSnooze: (choice: WorkspaceSnoozeChoice) => void;
+  option: WorkspaceSnoozeOption;
+  now: Date;
+  onSelect: (choice: WorkspaceSnoozeChoice) => void;
+}) {
+  switch (option.kind) {
+    case "schedule":
+      return <SnoozeScheduleRow option={option} onSelect={onSelect} />;
+    case "changeRequest":
+      return <SnoozeChangeRequestRow option={option} onSelect={onSelect} />;
+    case "preset":
+      return <SnoozePresetRow option={option} now={now} onSelect={onSelect} />;
+  }
+}
+
+function SnoozeScheduleRow({
+  option,
+  onSelect,
+}: {
+  option: Extract<WorkspaceSnoozeOption, { kind: "schedule" }>;
+  onSelect: (choice: WorkspaceSnoozeChoice) => void;
 }) {
   const { t } = useTranslation();
-  const presentation = getForgePresentation(normalizeForge(changeRequest.forge));
-  const handleSelect = useCallback(
-    () => onSnooze({ changeRequestUrl: changeRequest.url }),
-    [changeRequest.url, onSnooze],
+  const handleSelect = useCallback(() => onSelect(option.choice), [onSelect, option.choice]);
+  return (
+    <MenuItem
+      leading={snoozeLeadingIcon}
+      onSelect={handleSelect}
+      testID="workspace-snooze-until-scheduled-update"
+    >
+      {t("workspaceSnooze.untilScheduledUpdate")}
+    </MenuItem>
   );
+}
+
+function SnoozeChangeRequestRow({
+  option,
+  onSelect,
+}: {
+  option: Extract<WorkspaceSnoozeOption, { kind: "changeRequest" }>;
+  onSelect: (choice: WorkspaceSnoozeChoice) => void;
+}) {
+  const { t } = useTranslation();
+  const { changeRequest } = option;
+  const presentation = getForgePresentation(normalizeForge(changeRequest.forge));
+  const handleSelect = useCallback(() => onSelect(option.choice), [onSelect, option.choice]);
   const trailing = useMemo(
     () => (
       <Text style={styles.time}>
@@ -155,30 +280,30 @@ function SnoozeChangeRequestRow({
 }
 
 function SnoozePresetRow({
-  preset,
+  option,
   now,
-  onSnooze,
+  onSelect,
 }: {
-  preset: SnoozePreset;
+  option: Extract<WorkspaceSnoozeOption, { kind: "preset" }>;
   now: Date;
-  onSnooze: (choice: WorkspaceSnoozeChoice) => void;
+  onSelect: (choice: WorkspaceSnoozeChoice) => void;
 }) {
   const { t } = useTranslation();
-  const handleSelect = useCallback(() => onSnooze(preset.until), [onSnooze, preset.until]);
+  const handleSelect = useCallback(() => onSelect(option.choice), [onSelect, option.choice]);
   const trailing = useMemo(
     () => (
-      <Text style={styles.time}>{formatScheduledRunTime(preset.until.toISOString(), now)}</Text>
+      <Text style={styles.time}>{formatScheduledRunTime(option.until.toISOString(), now)}</Text>
     ),
-    [now, preset.until],
+    [now, option.until],
   );
   return (
     <MenuItem
-      leading={PRESET_ICONS[preset.key]}
+      leading={PRESET_ICONS[option.key]}
       trailing={trailing}
       onSelect={handleSelect}
-      testID={`workspace-snooze-preset-${preset.key}`}
+      testID={`workspace-snooze-preset-${option.key}`}
     >
-      {t(PRESET_LABEL_KEYS[preset.key])}
+      {t(PRESET_LABEL_KEYS[option.key])}
     </MenuItem>
   );
 }

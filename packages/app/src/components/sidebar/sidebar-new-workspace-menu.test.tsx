@@ -9,6 +9,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { defaultHostAppearance } from "@/hosts/appearance";
+import { AddHostProvider } from "@/hosts/add-host";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import {
   useSessionStore,
@@ -59,6 +60,7 @@ vi.mock("@/components/ui/menu", async (importOriginal) => {
       <div data-testid={testID}>{children}</div>
     ),
     MenuItem: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    MenuSubTrigger: ({ children }: { children: ReactNode }) => <div>{children}</div>,
     MenuSeparator: () => null,
     useIsCollectingNativeMenu: () => false,
   };
@@ -280,15 +282,17 @@ describe("SidebarNewWorkspaceMenu filtering", () => {
     act(() => {
       root?.render(
         <QueryClientProvider client={queryClient}>
-          <SidebarModelProvider>
-            <Probe />
-            <div id="menu-host">
-              <SidebarNewWorkspaceMenu />
-            </div>
-            <div id="rail-host">
-              <SidebarRailMenusSource onBeforeNavigate={vi.fn()} />
-            </div>
-          </SidebarModelProvider>
+          <AddHostProvider>
+            <SidebarModelProvider>
+              <Probe />
+              <div id="menu-host">
+                <SidebarNewWorkspaceMenu />
+              </div>
+              <div id="rail-host">
+                <SidebarRailMenusSource onBeforeNavigate={vi.fn()} />
+              </div>
+            </SidebarModelProvider>
+          </AddHostProvider>
         </QueryClientProvider>,
       );
     });

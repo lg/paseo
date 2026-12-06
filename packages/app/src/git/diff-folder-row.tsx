@@ -15,6 +15,7 @@ import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { FileActionsContextMenuContent } from "@/components/file-actions-menu";
 import { isWeb } from "@/constants/platform";
+import type { WorkspaceFileCommands } from "@/workspace/file-actions";
 
 interface DiffFolderRowProps {
   /** full uncompressed directory path — the collapse identity */
@@ -29,10 +30,7 @@ interface DiffFolderRowProps {
   onCollapse: (dirPath: string) => void;
   onSelect: (dirPath: string) => void;
   onHeightChange?: (height: number) => void;
-  onCopyPath?: (path: string) => void;
-  onCopyRelativePath?: (path: string) => void;
-  onReveal?: (path: string) => void;
-  revealTargetName?: string;
+  fileActions?: WorkspaceFileCommands;
   onDuplicate?: (path: string) => void;
   onRevert?: (path: string) => void;
   testID?: string;
@@ -60,10 +58,7 @@ export function DiffFolderRow({
   onCollapse,
   onSelect,
   onHeightChange,
-  onCopyPath,
-  onCopyRelativePath,
-  onReveal,
-  revealTargetName,
+  fileActions,
   onDuplicate,
   onRevert,
   testID,
@@ -100,18 +95,6 @@ export function DiffFolderRow({
   const handleCollapse = useCallback(() => {
     onCollapse(dirPath);
   }, [dirPath, onCollapse]);
-
-  const handleCopyPath = useCallback(() => {
-    onCopyPath?.(dirPath);
-  }, [dirPath, onCopyPath]);
-
-  const handleCopyRelativePath = useCallback(() => {
-    onCopyRelativePath?.(dirPath);
-  }, [dirPath, onCopyRelativePath]);
-
-  const handleReveal = useCallback(() => {
-    onReveal?.(dirPath);
-  }, [dirPath, onReveal]);
 
   const handleDuplicate = useCallback(() => {
     onDuplicate?.(dirPath);
@@ -178,11 +161,10 @@ export function DiffFolderRow({
         </ContextMenuTrigger>
         <FileActionsContextMenuContent
           fileKind="directory"
+          fileActions={fileActions}
+          filePath={dirPath}
+          includeRevealInFiles
           onCollapseFolder={!collapsed ? handleCollapse : undefined}
-          onCopyPath={onCopyPath ? handleCopyPath : undefined}
-          onCopyRelativePath={onCopyRelativePath ? handleCopyRelativePath : undefined}
-          onReveal={onReveal ? handleReveal : undefined}
-          revealTargetName={revealTargetName}
           onDuplicate={onDuplicate ? handleDuplicate : undefined}
           onRevert={onRevert ? handleRevert : undefined}
           testIDPrefix={testID}

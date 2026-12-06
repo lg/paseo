@@ -71,7 +71,7 @@ import Animated from "react-native-reanimated";
 import { SidebarFlipRow } from "@/components/sidebar/sidebar-row-flipper";
 import { useSidebarRowExitAnimation } from "@/components/sidebar/use-sidebar-row-exit-animation";
 import { useSidebarWorkspaceMenuActions } from "@/components/sidebar/use-sidebar-workspace-menu-actions";
-import type { WorkspaceSnoozeChangeRequestOption, WorkspaceSnoozeChoice } from "@/workspace/snooze";
+import type { WorkspaceSnoozeMenu } from "@/workspace/snooze-menu";
 import { hasVerticalStatusBar } from "@/utils/vertical-status-bar";
 
 // Themed icon wrappers
@@ -774,11 +774,9 @@ function StatusWorkspaceRowWithMenu({
           archiveShortcutKeys={actions.archiveShortcutKeys}
           isPinned={actions.isPinned}
           onTogglePin={actions.onTogglePin}
-          onSnooze={actions.onSnooze}
+          snoozeMenu={actions.snoozeMenu}
           onSnoozeUntilUpdate={actions.onSnoozeUntilUpdate}
-          snoozeUntilUpdate={actions.snoozeUntilUpdate}
           scheduledHint={actions.scheduledHint}
-          snoozeChangeRequest={actions.snoozeChangeRequest}
           reserveIdleStatusIndicatorSpace={reserveIdleStatusIndicatorSpace}
           inStatusGroup={inStatusGroup}
           drag={drag}
@@ -816,11 +814,9 @@ interface StatusWorkspaceRowInnerProps {
   archiveShortcutKeys?: ShortcutKey[][] | null;
   isPinned?: boolean;
   onTogglePin?: () => void;
-  onSnooze?: (choice: WorkspaceSnoozeChoice) => void;
+  snoozeMenu?: WorkspaceSnoozeMenu | null;
   onSnoozeUntilUpdate?: () => void;
-  snoozeUntilUpdate?: boolean;
   scheduledHint?: string | null;
-  snoozeChangeRequest?: WorkspaceSnoozeChangeRequestOption | null;
   reserveIdleStatusIndicatorSpace?: boolean;
   /** Pinned rows are flat under their own header; status-group rows indent from theirs. */
   inStatusGroup?: boolean;
@@ -870,11 +866,9 @@ function StatusWorkspaceRowInnerContent({
   archiveShortcutKeys,
   isPinned,
   onTogglePin,
-  onSnooze,
+  snoozeMenu,
   onSnoozeUntilUpdate,
-  snoozeUntilUpdate,
   scheduledHint,
-  snoozeChangeRequest,
   reserveIdleStatusIndicatorSpace = true,
   inStatusGroup = true,
   isDragging = false,
@@ -974,9 +968,7 @@ function StatusWorkspaceRowInnerContent({
               archiveShortcutKeys={archiveShortcutKeys}
               isPinned={isPinned}
               onTogglePin={onTogglePin}
-              onSnooze={onSnooze}
-              snoozeUntilUpdate={snoozeUntilUpdate}
-              snoozeChangeRequest={snoozeChangeRequest}
+              snoozeMenu={snoozeMenu}
               openInFileManagerPath={workspace.workspaceDirectory}
               disabled={isArchiving}
               enabled={!isEditingTitle}
@@ -1019,10 +1011,8 @@ function StatusWorkspaceRowInnerContent({
                     reserveSlotWidth={reserveSlotWidth}
                     isPinned={isPinned}
                     onTogglePin={onTogglePin}
-                    onSnooze={onSnooze}
+                    snoozeMenu={snoozeMenu}
                     onSnoozeUntilUpdate={onSnoozeUntilUpdate}
-                    snoozeUntilUpdate={snoozeUntilUpdate}
-                    snoozeChangeRequest={snoozeChangeRequest}
                     onCopyWorkspaceId={onCopyWorkspaceId}
                     onCopyWorkspaceName={onCopyWorkspaceName}
                     onRename={onRename}
@@ -1056,10 +1046,8 @@ function StatusWorkspaceActionSlot({
   reserveSlotWidth,
   isPinned,
   onTogglePin,
-  onSnooze,
+  snoozeMenu,
   onSnoozeUntilUpdate,
-  snoozeUntilUpdate,
-  snoozeChangeRequest,
   onCopyWorkspaceId,
   onCopyWorkspaceName,
   onRename,
@@ -1081,10 +1069,8 @@ function StatusWorkspaceActionSlot({
   reserveSlotWidth: boolean;
   isPinned?: boolean;
   onTogglePin?: () => void;
-  onSnooze?: (choice: WorkspaceSnoozeChoice) => void;
+  snoozeMenu?: WorkspaceSnoozeMenu | null;
   onSnoozeUntilUpdate?: () => void;
-  snoozeUntilUpdate?: boolean;
-  snoozeChangeRequest?: WorkspaceSnoozeChangeRequestOption | null;
   onCopyWorkspaceId?: () => void;
   onCopyWorkspaceName?: () => void;
   onRename?: () => void;
@@ -1130,9 +1116,7 @@ function StatusWorkspaceActionSlot({
             archiveShortcutKeys={archiveShortcutKeys}
             isPinned={isPinned}
             onTogglePin={onTogglePin}
-            onSnooze={onSnooze}
-            snoozeUntilUpdate={snoozeUntilUpdate}
-            snoozeChangeRequest={snoozeChangeRequest}
+            snoozeMenu={snoozeMenu}
           />
         ) : null}
       </SidebarWorkspaceTrailingActionOverlay>

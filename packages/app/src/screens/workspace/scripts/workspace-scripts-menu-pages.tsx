@@ -11,14 +11,18 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { WorkspaceDescriptor } from "@/stores/session-store";
 import type { Theme } from "@/styles/theme";
-import { openServiceUrl } from "@/utils/open-service-url";
 import type {
   WorkspaceScriptLinkKind,
   WorkspaceScriptLinkTarget,
 } from "@/utils/workspace-script-links";
 import { ExitCodeBadge, routeLabelKey, ScriptIcon } from "./script-marks";
 import { scriptToneColorMapping, summarizeScripts, type ScriptsSummary } from "./script-status";
-import type { WorkspaceScriptActions } from "./use-workspace-script-actions";
+import {
+  buildWorkspaceScriptControlModel,
+  type WorkspaceScriptActionItem,
+  type WorkspaceScriptActionKind,
+  type WorkspaceScriptActions,
+} from "./use-workspace-script-actions";
 
 type WorkspaceScript = WorkspaceDescriptor["scripts"][number];
 
@@ -110,11 +114,7 @@ export function useWorkspaceScriptsMenuPages({
           <ScriptPage
             script={script}
             actions={actions}
-            liveTerminalId={
-              script.terminalId && liveTerminalIdSet.has(script.terminalId)
-                ? script.terminalId
-                : null
-            }
+            liveTerminalIdSet={liveTerminalIdSet}
             onViewTerminal={onViewTerminal}
             onOpenUrlInBrowserTab={onOpenUrlInBrowserTab}
           />
@@ -230,116 +230,110 @@ function StoppedScriptRow({
   );
 }
 
+const SCRIPT_ACTION_ICONS: Record<WorkspaceScriptActionKind, ReactElement> = {
+  open: OPEN_SERVICE_ICON,
+  view: VIEW_TERMINAL_ICON,
+  copy: COPY_URL_ICON,
+  restart: RESTART_ICON,
+  stop: STOP_ICON,
+  run: RUN_ICON,
+};
+
+const SCRIPT_ACTION_LABEL_KEYS = {
+  open: "workspace.scripts.actions.openService",
+  view: "workspace.scripts.actions.view",
+  copy: "workspace.scripts.actions.copyUrl",
+  restart: "workspace.scripts.actions.restart",
+  stop: "workspace.scripts.actions.stop",
+  run: "workspace.scripts.actions.run",
+} as const satisfies Record<WorkspaceScriptActionKind, string>;
+
 interface ScriptPageProps {
   script: WorkspaceScript;
   actions: WorkspaceScriptActions;
-  liveTerminalId: string | null;
+  liveTerminalIdSet: ReadonlySet<string>;
   onViewTerminal: (terminalId: string) => void;
   onOpenUrlInBrowserTab: (url: string) => void;
 }
 
-function ScriptPage(props: ScriptPageProps): ReactElement {
-  return props.script.lifecycle === "running" ? (
-    <RunningScriptPage {...props} />
-  ) : (
-    <StoppedScriptPage script={props.script} actions={props.actions} />
-  );
-}
-
 /**
- * Rows that open something — the service, the terminal, the clipboard toast — close the sheet.
- * Stop and the URL choice stay: the page is where their result shows.
+ * Rows rendered from the centralized `buildWorkspaceScriptControlModel` so desktop and mobile/iOS
+ * expose the same script actions. Stop and route selection keep the page open so their result shows.
  */
-function RunningScriptPage({
+function ScriptPage({
   script,
   actions,
-  liveTerminalId,
+  liveTerminalIdSet,
   onViewTerminal,
   onOpenUrlInBrowserTab,
 }: ScriptPageProps): ReactElement {
-  const { t } = useTranslation();
-  const { scriptName } = script;
-  const { selected, targets } = actions.resolveLinks(script);
-  const { stop, restart, copyUrl, selectRoute } = actions;
-
-  const handleOpenService = useCallback(() => {
-    if (!selected) return;
-    void openServiceUrl(selected.url, {
-      openInApp: onOpenUrlInBrowserTab,
-      serverId: actions.serverId,
-    });
-  }, [actions.serverId, selected, onOpenUrlInBrowserTab]);
-  const handleViewTerminal = useCallback(() => {
-    if (liveTerminalId) onViewTerminal(liveTerminalId);
-  }, [liveTerminalId, onViewTerminal]);
-  const handleCopyUrl = useCallback(() => {
-    if (selected) copyUrl(selected);
-  }, [selected, copyUrl]);
-  const handleRestart = useCallback(() => restart(scriptName), [restart, scriptName]);
-  const handleStop = useCallback(() => stop(scriptName), [stop, scriptName]);
+  const model = useMemo(
+    () =>
+      buildWorkspaceScriptControlModel({
+        script,
+        actions,
+        liveTerminalIdSet,
+        onViewTerminal,
+        onOpenUrlInBrowserTab,
+      }),
+    [actions, liveTerminalIdSet, onOpenUrlInBrowserTab, onViewTerminal, script],
+  );
+  const stoppedExitTrailing = useMemo(
+    () =>
+      !model.isRunning && model.exitCode !== null ? <ExitCodeBadge code={model.exitCode} /> : null,
+    [model.exitCode, model.isRunning],
+  );
 
   return (
     <>
-      {selected ? (
-        <DropdownMenuItem
-          leading={OPEN_SERVICE_ICON}
-          onSelect={handleOpenService}
-          testID={`workspace-script-${scriptName}-open`}
-        >
-          {t("workspace.scripts.actions.openService")}
-        </DropdownMenuItem>
-      ) : null}
-      {liveTerminalId ? (
-        <DropdownMenuItem
-          leading={VIEW_TERMINAL_ICON}
-          onSelect={handleViewTerminal}
-          testID={`workspace-script-${scriptName}-view`}
-        >
-          {t("workspace.scripts.actions.view")}
-        </DropdownMenuItem>
-      ) : null}
-      {selected ? (
-        <DropdownMenuItem
-          leading={COPY_URL_ICON}
-          description={selected.label}
-          onSelect={handleCopyUrl}
-          testID={`workspace-script-${scriptName}-copy`}
-        >
-          {t("workspace.scripts.actions.copyUrl")}
-        </DropdownMenuItem>
-      ) : null}
-      <DropdownMenuItem
-        leading={RESTART_ICON}
-        disabled={actions.isStopPending}
-        onSelect={handleRestart}
-        testID={`workspace-script-${scriptName}-restart`}
-      >
-        {t("workspace.scripts.actions.restart")}
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        leading={STOP_ICON}
-        disabled={actions.isStopPending}
-        closeOnSelect={false}
-        onSelect={handleStop}
-        testID={`workspace-script-${scriptName}-stop`}
-      >
-        {t("workspace.scripts.actions.stop")}
-      </DropdownMenuItem>
-      {selected && targets.length > 1 ? (
+      {model.actions.map((item) => (
+        <ScriptActionMenuRow
+          key={item.kind}
+          scriptName={model.scriptName}
+          item={item}
+          trailing={item.kind === "run" ? stoppedExitTrailing : undefined}
+        />
+      ))}
+      {model.selectedLink && model.linkTargets.length > 1 ? (
         <>
           <DropdownMenuSeparator />
-          {targets.map((target) => (
+          {model.linkTargets.map((target) => (
             <ServiceRouteOption
               key={target.kind}
-              scriptName={scriptName}
+              scriptName={model.scriptName}
               target={target}
-              selected={target.kind === selected.kind}
-              onSelect={selectRoute}
+              selected={target.kind === model.selectedLink?.kind}
+              onSelect={actions.selectRoute}
             />
           ))}
         </>
       ) : null}
     </>
+  );
+}
+
+function ScriptActionMenuRow({
+  scriptName,
+  item,
+  trailing,
+}: {
+  scriptName: string;
+  item: WorkspaceScriptActionItem;
+  trailing?: ReactElement | null;
+}): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <DropdownMenuItem
+      leading={SCRIPT_ACTION_ICONS[item.kind]}
+      trailing={trailing}
+      description={item.description}
+      disabled={item.disabled}
+      closeOnSelect={item.closesMenu}
+      onSelect={item.run}
+      testID={`workspace-script-${scriptName}-${item.kind}`}
+    >
+      {t(SCRIPT_ACTION_LABEL_KEYS[item.kind])}
+    </DropdownMenuItem>
   );
 }
 
@@ -367,34 +361,6 @@ function ServiceRouteOption({
       testID={`workspace-script-${scriptName}-route-${target.kind}`}
     >
       {t(routeLabelKey(target.kind))}
-    </DropdownMenuItem>
-  );
-}
-
-function StoppedScriptPage({
-  script,
-  actions,
-}: {
-  script: WorkspaceScript;
-  actions: WorkspaceScriptActions;
-}): ReactElement {
-  const { t } = useTranslation();
-  const { start } = actions;
-  const handleRun = useCallback(() => start(script.scriptName), [start, script.scriptName]);
-  const exitCode = script.exitCode ?? null;
-  const trailing = useMemo(
-    () => (exitCode === null ? null : <ExitCodeBadge code={exitCode} />),
-    [exitCode],
-  );
-  return (
-    <DropdownMenuItem
-      leading={RUN_ICON}
-      trailing={trailing}
-      disabled={actions.isStartPending}
-      onSelect={handleRun}
-      testID={`workspace-script-${script.scriptName}-run`}
-    >
-      {t("workspace.scripts.actions.run")}
     </DropdownMenuItem>
   );
 }

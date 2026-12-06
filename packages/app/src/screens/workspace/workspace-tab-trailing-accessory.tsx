@@ -2,6 +2,7 @@ import { Fragment, useMemo, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { Text } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import type { SFSymbol } from "sf-symbols-typescript";
 import {
   ArrowLeftToLine,
   ArrowRightToLine,
@@ -33,6 +34,19 @@ const ThemedPencil = withUnistyles(Pencil);
 const ThemedX = withUnistyles(X);
 
 const mutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
+
+const ENTRY_SYSTEM_IMAGES: Record<
+  NonNullable<Extract<WorkspaceTabMenuEntry, { kind: "item" }>["icon"]>,
+  SFSymbol
+> = {
+  copy: "doc.on.doc",
+  "rotate-cw": "arrow.clockwise",
+  "arrow-left-to-line": "arrow.up.to.line",
+  "arrow-right-to-line": "arrow.down.to.line",
+  "copy-x": "xmark.rectangle",
+  pencil: "pencil",
+  x: "xmark",
+};
 
 function mobileTabMenuTriggerStyle({ open, pressed }: { open?: boolean; pressed?: boolean }) {
   return [
@@ -78,10 +92,37 @@ function MobileTabDropdownMenuItem({
       onSelect={entry.onSelect}
       tooltip={entry.tooltip}
       leading={leading}
+      systemImage={entry.icon ? ENTRY_SYSTEM_IMAGES[entry.icon] : undefined}
       trailing={trailing}
     >
       {entry.label}
     </DropdownMenuItem>
+  );
+}
+
+/** Shared tab menu rows for both the compact tab switcher and the iOS toolbar's active tab menu. */
+export function WorkspaceTabMenuItems({
+  menuEntries,
+  openWith,
+  fileMenu,
+}: {
+  menuEntries: readonly WorkspaceTabMenuEntry[];
+  openWith?: FilePanelOpenWithMenu;
+  fileMenu?: ReactElement | null;
+}): ReactElement {
+  return (
+    <>
+      {menuEntries.map((entry) => {
+        if (entry.kind === "separator") return <DropdownMenuSeparator key={entry.key} />;
+        if (entry.kind === "file-actions") {
+          return <Fragment key={entry.key}>{fileMenu}</Fragment>;
+        }
+        if (entry.kind === "file-panel-open-with") {
+          return <Fragment key={entry.key}>{openWith?.trigger}</Fragment>;
+        }
+        return <MobileTabDropdownMenuItem key={entry.key} entry={entry} />;
+      })}
+    </>
   );
 }
 
@@ -120,16 +161,7 @@ export function MobileTabTrailingAccessory({
         pages={openWith?.pages}
         testID={menuTestIDBase}
       >
-        {menuEntries.map((entry) => {
-          if (entry.kind === "separator") return <DropdownMenuSeparator key={entry.key} />;
-          if (entry.kind === "file-actions") {
-            return <Fragment key={entry.key}>{fileMenu}</Fragment>;
-          }
-          if (entry.kind === "file-panel-open-with") {
-            return <Fragment key={entry.key}>{openWith?.trigger}</Fragment>;
-          }
-          return <MobileTabDropdownMenuItem key={entry.key} entry={entry} />;
-        })}
+        <WorkspaceTabMenuItems menuEntries={menuEntries} openWith={openWith} fileMenu={fileMenu} />
       </DropdownMenuContent>
     </DropdownMenu>
   );

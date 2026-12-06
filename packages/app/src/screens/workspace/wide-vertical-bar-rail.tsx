@@ -4,8 +4,6 @@
 import { Stack } from "expo-router";
 import { type ReactElement, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { GitAction } from "@/git/policy";
-import { useGitActionRunner } from "@/git/use-actions";
 import type { NativeMenuSnapshot } from "@/components/ui/menu/menu-headless";
 import {
   ExplorerNewTabMenuSource,
@@ -72,8 +70,10 @@ function WideWorkspaceRailItems(props: WideWorkspaceRailProps): ReactElement {
   const [actionsMenu, setActionsMenu] = useState<WorkspaceHeaderMenuNodes | null>(null);
   const hasVerticalBar = useHasVerticalBarRail();
   const [explorerNewTabMenu, setExplorerNewTabMenu] = useState<NativeMenuSnapshot | null>(null);
-  const [presentations, tabPresentationsSource] = useTabPresentations(props.tabSwitcher);
-  const railProps = { actionsMenu, explorerNewTabMenu, presentations };
+  const [presentations, tabPresentationsSource, activeTabMenu] = useTabPresentations(
+    props.tabSwitcher,
+  );
+  const railProps = { actionsMenu, explorerNewTabMenu, presentations, activeTabMenu };
   return (
     <>
       {tabPresentationsSource}
@@ -85,17 +85,22 @@ function WideWorkspaceRailItems(props: WideWorkspaceRailProps): ReactElement {
       <ExplorerNewTabMenuSource serverId={props.serverId} onChange={setExplorerNewTabMenu} />
       {props.workspaceDirectory ? (
         <GitActionsSource serverId={props.serverId} cwd={props.workspaceDirectory}>
-          {(gitActions) => (
+          {(gitMenuSnapshot) => (
             <ThemedRailItems
               {...props}
               {...railProps}
-              gitActions={gitActions}
+              gitMenuSnapshot={gitMenuSnapshot}
               uniProps={railColorMapping}
             />
           )}
         </GitActionsSource>
       ) : (
-        <ThemedRailItems {...props} {...railProps} gitActions={null} uniProps={railColorMapping} />
+        <ThemedRailItems
+          {...props}
+          {...railProps}
+          gitMenuSnapshot={null}
+          uniProps={railColorMapping}
+        />
       )}
     </>
   );
@@ -105,21 +110,22 @@ function RailItems({
   actionsMenu,
   explorerNewTabMenu,
   presentations,
-  gitActions,
+  activeTabMenu,
+  gitMenuSnapshot,
   colors,
   ...props
 }: WideWorkspaceRailProps & {
   actionsMenu: WorkspaceHeaderMenuNodes | null;
   explorerNewTabMenu: NativeMenuSnapshot | null;
   presentations: TabPresentations;
-  gitActions: GitAction[] | null;
+  activeTabMenu: NativeMenuSnapshot | null;
+  gitMenuSnapshot: NativeMenuSnapshot | null;
   colors: RailColors;
 }): ReactElement {
   const { t } = useTranslation();
   const sidebarOpen = usePanelStore((state) => state.desktop.agentListOpen);
   const toggleAgentList = usePanelStore((state) => state.toggleAgentListForLayout);
-  const runGitAction = useGitActionRunner();
-  const tabsMenu = useTabsToolbarMenu(props.tabSwitcher, presentations, colors);
+  const tabsMenu = useTabsToolbarMenu(props.tabSwitcher, presentations, colors, activeTabMenu);
   const hasVerticalBar = useHasVerticalBarRail();
   // A short vertical bar (the front screen held sideways) holds six buttons at most.
   const shortBar = useIsShortVerticalBar();
@@ -163,8 +169,7 @@ function RailItems({
   const gitMenu = gitActionsToolbarMenu({
     key: "git",
     title: t("workspace.git.actions.menuTitle"),
-    actions: gitActions ?? [],
-    run: runGitAction,
+    menu: gitMenuSnapshot,
   });
   const actionsTitle = t("workspace.header.actions.workspaceActions");
   const openExplorerItems = useExplorerRailItems({

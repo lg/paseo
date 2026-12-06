@@ -1,4 +1,4 @@
-import { useCallback, useMemo, type ComponentType, type ReactElement } from "react";
+import { Fragment, useCallback, useMemo, type ComponentType, type ReactElement } from "react";
 import { View } from "react-native";
 import { withUnistyles } from "react-native-unistyles";
 import {
@@ -14,6 +14,7 @@ import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 import type { Theme } from "@/styles/theme";
 import {
   useWorkspaceTabLaunchCatalog,
+  type WorkspaceTabLaunchGroup,
   type WorkspaceTabLaunchItem,
   type WorkspaceTabLaunchPurpose,
 } from "@/workspace-tabs/launcher";
@@ -71,6 +72,7 @@ function WorkspaceNewTabMenuItem({
       nativeImage={
         !item.Icon && item.terminalIconKey ? providerMenuImage(item.terminalIconKey) : undefined
       }
+      systemImage={!item.Icon && !item.terminalIconKey ? "apple.terminal" : undefined}
       trailing={trailing}
       disabled={item.disabled}
       onSelect={handleSelect}
@@ -91,6 +93,7 @@ export interface WorkspaceNewTabMenuItemsProps {
   host: PaneHost;
   panePanelKinds: readonly WorkspaceTabTarget["kind"][];
   paneId?: string;
+  excludeIds?: ReadonlySet<string>;
 }
 
 export function WorkspaceNewTabMenuContent(props: WorkspaceNewTabMenuItemsProps) {
@@ -107,26 +110,18 @@ export function WorkspaceNewTabMenuContent(props: WorkspaceNewTabMenuItemsProps)
   );
 }
 
-/** What can open in a pane, grouped: the tab strip's `+` menu and the vertical bar's. */
-export function WorkspaceNewTabMenuItems({
-  serverId,
-  purpose,
-  host,
-  panePanelKinds,
+/** Renders launch groups from `useWorkspaceTabLaunchCatalog` into menu items. */
+export function WorkspaceTabLaunchGroupItems({
+  groups,
   paneId,
-}: WorkspaceNewTabMenuItemsProps) {
-  const groups = useWorkspaceTabLaunchCatalog({
-    serverId,
-    purpose,
-    host,
-    surface: "menu",
-    panePanelKinds,
-  });
-
+}: {
+  groups: readonly WorkspaceTabLaunchGroup[];
+  paneId?: string;
+}) {
   return (
     <>
       {groups.map((group, index) => (
-        <View key={group.id}>
+        <Fragment key={group.id}>
           {index > 0 ? <DropdownMenuSeparator /> : null}
           {group.label ? <DropdownMenuLabel>{group.label}</DropdownMenuLabel> : null}
           {group.items.map((item) => (
@@ -137,14 +132,36 @@ export function WorkspaceNewTabMenuItems({
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 testID={`workspace-new-tab-menu-${group.accessory.id}`}
+                systemImage="slider.horizontal.3"
                 onSelect={group.accessory.run}
               >
                 {group.accessory.label}
               </DropdownMenuItem>
             </>
           ) : null}
-        </View>
+        </Fragment>
       ))}
     </>
   );
+}
+
+/** What can open in a pane, grouped: the tab strip's `+` menu, compact header menu, and vertical bar. */
+export function WorkspaceNewTabMenuItems({
+  serverId,
+  purpose,
+  host,
+  panePanelKinds,
+  paneId,
+  excludeIds,
+}: WorkspaceNewTabMenuItemsProps) {
+  const groups = useWorkspaceTabLaunchCatalog({
+    serverId,
+    purpose,
+    host,
+    surface: "menu",
+    panePanelKinds,
+    excludeIds,
+  });
+
+  return <WorkspaceTabLaunchGroupItems groups={groups} paneId={paneId} />;
 }

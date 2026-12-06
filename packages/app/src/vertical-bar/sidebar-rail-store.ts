@@ -9,13 +9,21 @@ import type { NativeMenuSnapshot } from "@/components/ui/menu/menu-headless";
 interface SidebarRailState {
   newWorkspaceMenu: NativeMenuSnapshot | null;
   helpMenu: NativeMenuSnapshot | null;
+  hostsMenu: NativeMenuSnapshot | null;
+  footerMoreMenu: NativeMenuSnapshot | null;
   setNewWorkspaceMenu: (menu: NativeMenuSnapshot) => void;
   setHelpMenu: (menu: NativeMenuSnapshot) => void;
+  setHostsMenu: (menu: NativeMenuSnapshot) => void;
+  setFooterMoreMenu: (menu: NativeMenuSnapshot) => void;
 }
 
 export const useSidebarRailStore = create<SidebarRailState>((set) => ({
   newWorkspaceMenu: null,
   helpMenu: null,
+  hostsMenu: null,
+  footerMoreMenu: null,
   setNewWorkspaceMenu: (newWorkspaceMenu) => set({ newWorkspaceMenu }),
   setHelpMenu: (helpMenu) => set({ helpMenu }),
+  setHostsMenu: (hostsMenu) => set({ hostsMenu }),
+  setFooterMoreMenu: (footerMoreMenu) => set({ footerMoreMenu }),
 }));

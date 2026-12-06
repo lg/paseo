@@ -918,7 +918,12 @@ function DesktopSidebar({
               {hasWideRail ? null : <SidebarSearchButton />}
               {hasWideRail ? null : <SidebarNewWorkspaceMenu onBeforeNavigate={closeSidebar} />}
             </WindowChromeSafeArea>
-            {hasWideRail ? <SidebarRailMenusSource onBeforeNavigate={closeSidebar} /> : null}
+            {hasWideRail ? (
+              <SidebarRailMenusSource
+                onBeforeNavigate={closeSidebar}
+                closeBeforeFooterNavigate={false}
+              />
+            ) : null}
           </View>
           {/* The drag overlay stays above this viewport: Electron does not clip
               app-region rects to scroll viewports, so a scrolled-out row would

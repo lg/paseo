@@ -247,7 +247,6 @@ import {
 } from "@/navigation/startup-workspace-restore";
 import { clearLastWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
 import { useWorkspaceTerminals } from "@/screens/workspace/terminals/use-workspace-terminals";
-import type { TerminalProfile } from "@getpaseo/protocol/messages";
 import {
   WorkspaceHeaderMenuDesktop,
   WorkspaceHeaderMenuMobile,
@@ -2150,13 +2149,6 @@ function WorkspaceScreenContent({
     });
   });
 
-  const handleCreateTerminalWithProfile = useCallback(
-    (profile: TerminalProfile, paneId?: string) => {
-      createTerminal({ profile, destination: { kind: "open", paneId } });
-    },
-    [createTerminal],
-  );
-
   const handleCreateBrowserTab = useCallback(
     (input?: { paneId?: string }) => {
       if (!persistenceKey || !getIsElectron()) {
@@ -3742,25 +3734,17 @@ function WorkspaceScreenContent({
       workspaceId: normalizedWorkspaceId,
       scripts: compactHeaderScripts,
       showWorkspaceSetup,
-      showCreateBrowserTab,
-      createTerminalDisabled,
       importAgentDisabled: !canOpenImportSheet,
-      onCreateTerminalWithProfile: handleCreateTerminalWithProfile,
-      onCreateBrowser: handleCreateBrowserTab,
       onOpenImportSheet: openImportSheet,
       onOpenSetupTab: handleOpenSetupTab,
     }),
     [
       canOpenImportSheet,
       compactHeaderScripts,
-      createTerminalDisabled,
-      handleCreateBrowserTab,
-      handleCreateTerminalWithProfile,
       handleOpenSetupTab,
       normalizedServerId,
       normalizedWorkspaceId,
       openImportSheet,
-      showCreateBrowserTab,
       showWorkspaceSetup,
     ],
   );
@@ -3850,11 +3834,7 @@ function WorkspaceScreenContent({
             workspaceId={normalizedWorkspaceId}
             scripts={compactHeaderScripts}
             showWorkspaceSetup={showWorkspaceSetup}
-            showCreateBrowserTab={showCreateBrowserTab}
-            createTerminalDisabled={createTerminalDisabled}
             importAgentDisabled={!canOpenImportSheet}
-            onCreateTerminalWithProfile={handleCreateTerminalWithProfile}
-            onCreateBrowser={handleCreateBrowserTab}
             onOpenImportSheet={openImportSheet}
             onOpenSetupTab={handleOpenSetupTab}
           />
@@ -3872,9 +3852,6 @@ function WorkspaceScreenContent({
       toggleFocusMode,
       canOpenImportSheet,
       compactHeaderScripts,
-      createTerminalDisabled,
-      handleCreateBrowserTab,
-      handleCreateTerminalWithProfile,
       handleOpenSetupTab,
       handleToggleExplorerSidebar,
       hasVerticalBarRail,
@@ -3887,7 +3864,6 @@ function WorkspaceScreenContent({
       normalizedServerId,
       normalizedWorkspaceId,
       openImportSheet,
-      showCreateBrowserTab,
       showWorkspaceSetup,
       workspaceHeaderSubtitle,
       workspaceHeaderTitle,

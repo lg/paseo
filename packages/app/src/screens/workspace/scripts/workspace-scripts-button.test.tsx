@@ -9,7 +9,11 @@ import type { WorkspaceScriptPayload } from "@getpaseo/protocol/messages";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot } from "react-dom/client";
 import { ToastApiProvider } from "@/contexts/toast-api-context";
-import { useWorkspaceScriptActions } from "./use-workspace-script-actions";
+import {
+  buildWorkspaceScriptControlModel,
+  useWorkspaceScriptActions,
+  type WorkspaceScriptActions,
+} from "./use-workspace-script-actions";
 import { WorkspaceScriptsButton } from "./workspace-scripts-button";
 
 void testI18n;
@@ -621,5 +625,71 @@ describe("WorkspaceScriptsButton", () => {
     await act(async () => {});
 
     expect(startWorkspaceScriptMock).toHaveBeenCalledWith("workspace-1", "dev");
+  });
+});
+
+describe("buildWorkspaceScriptControlModel", () => {
+  function stubActions(overrides: Partial<WorkspaceScriptActions> = {}): WorkspaceScriptActions {
+    return {
+      serverId: "server-1",
+      start: vi.fn(),
+      stop: vi.fn(),
+      restart: vi.fn(),
+      copyUrl: vi.fn(),
+      resolveLinks: () => ({ selected: null, targets: [] }),
+      selectRoute: vi.fn(),
+      isStartPending: false,
+      isStopPending: false,
+      ...overrides,
+    };
+  }
+
+  it("exposes run for a stopped script", () => {
+    const actions = stubActions();
+    const model = buildWorkspaceScriptControlModel({
+      script: script({ scriptName: "lint", lifecycle: "stopped" }),
+      actions,
+      liveTerminalIdSet: new Set(),
+    });
+    expect(model.isRunning).toBe(false);
+    expect(model.actions.map((item) => item.kind)).toEqual(["run"]);
+    model.actions[0]?.run();
+    expect(actions.start).toHaveBeenCalledWith("lint");
+  });
+
+  it("exposes open, view, copy, restart, and stop for a running service with a link and live terminal", () => {
+    const link = {
+      kind: "public" as const,
+      url: "https://web.example.test",
+      label: "web.example.test",
+    };
+    const actions = stubActions({
+      resolveLinks: () => ({ selected: link, targets: [link] }),
+    });
+    const onViewTerminal = vi.fn();
+    const model = buildWorkspaceScriptControlModel({
+      script: script({
+        scriptName: "web",
+        type: "service",
+        lifecycle: "running",
+        terminalId: "term-1",
+      }),
+      actions,
+      liveTerminalIdSet: new Set(["term-1"]),
+      onViewTerminal,
+    });
+    expect(model.isRunning).toBe(true);
+    expect(model.actions.map((item) => item.kind)).toEqual([
+      "open",
+      "view",
+      "copy",
+      "restart",
+      "stop",
+    ]);
+    expect(model.actions.find((item) => item.kind === "copy")?.description).toBe(
+      "web.example.test",
+    );
+    model.actions.find((item) => item.kind === "view")?.run();
+    expect(onViewTerminal).toHaveBeenCalledWith("term-1");
   });
 });

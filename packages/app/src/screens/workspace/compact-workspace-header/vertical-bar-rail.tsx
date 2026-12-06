@@ -17,14 +17,14 @@ import {
   useWorkspaceTabFallbackLabels,
   useWorkspaceTabMenuLabels,
 } from "./tab-switcher";
-import {
-  buildWorkspaceTabMenuEntries,
-  type WorkspaceTabMenuEntry,
-} from "@/screens/workspace/workspace-tab-menu";
+import { buildWorkspaceTabMenuEntries } from "@/screens/workspace/workspace-tab-menu";
 import {
   type WorkspaceTabPresentation,
   WorkspaceTabPresentationResolver,
 } from "@/screens/workspace/workspace-tab-presentation";
+import { WorkspaceTabMenuItems } from "@/screens/workspace/workspace-tab-trailing-accessory";
+import { useFileTabMenu } from "@/screens/workspace/use-file-tab-menu";
+import { useFilePanelOpenWithMenu } from "@/file-panels";
 import type { WorkspaceTabDescriptor } from "@/screens/workspace/workspace-tabs-types";
 import { usePanelStore } from "@/stores/panel-store";
 import type { Theme } from "@/styles/theme";
@@ -35,18 +35,16 @@ import type { MenuIconSource } from "@/vertical-bar/menu-icon-source";
 import { VerticalBarRail } from "@/vertical-bar/rail";
 import { TAB_KIND_SYMBOLS } from "./tab-kind-symbols";
 import { ExplorerNewTabMenuSource, useExplorerRailItems } from "./explorer-rail-items";
-import type { NativeMenuSnapshot } from "@/components/ui/menu/menu-headless";
+import { HeadlessNativeMenu, type NativeMenuSnapshot } from "@/components/ui/menu/menu-headless";
 import { useIsSidebarOpen, useSidebarRailItems } from "@/vertical-bar/sidebar-rail";
 import {
   WorkspaceHeaderMenuSource,
   type WorkspaceHeaderMenuMobileProps,
   type WorkspaceHeaderMenuNodes,
 } from "@/screens/workspace/workspace-header-menu";
-import { workspaceActionsToolbarMenu } from "@/vertical-bar/toolbar-menu";
+import { toolbarMenuItems, workspaceActionsToolbarMenu } from "@/vertical-bar/toolbar-menu";
 import { iconComponentToSvgMarkup } from "@/vertical-bar/svg-markup";
 import { GitActionsSource, gitActionsToolbarMenu } from "@/vertical-bar/git-menu";
-import type { GitAction } from "@/git/policy";
-import { useGitActionRunner } from "@/git/use-actions";
 import { useWorkspaceHeaderEntry } from "@/screens/workspace/workspace-header-menu";
 
 export interface WorkspaceVerticalBarRailProps extends MobileWorkspaceTabSwitcherProps {
@@ -88,19 +86,6 @@ const STATUS_LABEL_KEYS: Record<SidebarStateBucket, string> = {
   done: "sidebar.statusBucket.done",
 };
 
-const ENTRY_SYMBOLS: Record<
-  NonNullable<Extract<WorkspaceTabMenuEntry, { kind: "item" }>["icon"]>,
-  SFSymbol
-> = {
-  copy: "doc.on.doc",
-  "rotate-cw": "arrow.clockwise",
-  "arrow-left-to-line": "arrow.up.to.line",
-  "arrow-right-to-line": "arrow.down.to.line",
-  "copy-x": "xmark.rectangle",
-  pencil: "pencil",
-  x: "xmark",
-};
-
 /**
  * The workspace's actions in the system's vertical bar, on screens that have one (the iPhone Duo):
  * the sidebar, a native tabs menu, git, the ⋯ and the explorer, as the inner screen's bar has. They replace the compact header's buttons.
@@ -108,7 +93,7 @@ const ENTRY_SYMBOLS: Record<
 export function WorkspaceVerticalBarRail(props: WorkspaceVerticalBarRailProps) {
   const [actionsMenu, setActionsMenu] = useState<WorkspaceHeaderMenuNodes | null>(null);
   const [explorerNewTabMenu, setExplorerNewTabMenu] = useState<NativeMenuSnapshot | null>(null);
-  const [presentations, tabPresentationsSource] = useTabPresentations(props);
+  const [presentations, tabPresentationsSource, activeTabMenu] = useTabPresentations(props);
   const workspaceDirectory = useWorkspaceHeaderEntry(
     props.workspaceMenu.serverId,
     props.workspaceMenu.workspaceId,
@@ -116,6 +101,7 @@ export function WorkspaceVerticalBarRail(props: WorkspaceVerticalBarRailProps) {
   const railProps = {
     ...props,
     presentations,
+    activeTabMenu,
     actionsMenu,
     explorerNewTabMenu,
     uniProps: railColorMapping,
@@ -131,10 +117,10 @@ export function WorkspaceVerticalBarRail(props: WorkspaceVerticalBarRailProps) {
       />
       {workspaceDirectory ? (
         <GitActionsSource serverId={props.normalizedServerId} cwd={workspaceDirectory}>
-          {(gitActions) => <ThemedRailItems {...railProps} gitActions={gitActions} />}
+          {(gitMenu) => <ThemedRailItems {...railProps} gitMenu={gitMenu} />}
         </GitActionsSource>
       ) : (
-        <ThemedRailItems {...railProps} gitActions={null} />
+        <ThemedRailItems {...railProps} gitMenu={null} />
       )}
     </>
   );
@@ -143,15 +129,14 @@ export function WorkspaceVerticalBarRail(props: WorkspaceVerticalBarRailProps) {
 export type TabPresentations = ReadonlyMap<string, WorkspaceTabPresentation>;
 
 /**
- * Each tab's presentation (label, icon, status) for a tabs menu in the system's toolbar, which only
- * takes plain items. Render the returned element; it resolves them and reports them up.
+ * Each tab's presentation (label, icon, status) and the active tab's collected native menu for the
+ * system's toolbar. Render the returned element; it resolves them and reports them up.
  */
-export function useTabPresentations(props: {
-  tabs: readonly WorkspaceTabDescriptor[];
-  normalizedServerId: string;
-  normalizedWorkspaceId: string;
-}): [TabPresentations, ReactElement] {
+export function useTabPresentations(
+  props: MobileWorkspaceTabSwitcherProps,
+): [TabPresentations, ReactElement, NativeMenuSnapshot | null] {
   const [presentations, setPresentations] = useState<TabPresentations>(() => new Map());
+  const [activeTabMenu, setActiveTabMenu] = useState<NativeMenuSnapshot | null>(null);
   const reportPresentation = useCallback((presentation: WorkspaceTabPresentation) => {
     setPresentations((current) => {
       if (current.get(presentation.key) === presentation) return current;
@@ -160,6 +145,8 @@ export function useTabPresentations(props: {
       return next;
     });
   }, []);
+  const activeTabIndex = props.tabs.findIndex((tab) => tab.key === props.activeTabKey);
+  const activeTab = activeTabIndex >= 0 ? props.tabs[activeTabIndex] : null;
   const source = (
     <>
       {props.tabs.map((tab) => (
@@ -174,9 +161,89 @@ export function useTabPresentations(props: {
           )}
         </WorkspaceTabPresentationResolver>
       ))}
+      {activeTab ? (
+        <ActiveTabMenuSource
+          key={activeTab.key}
+          props={props}
+          tab={activeTab}
+          index={activeTabIndex}
+          onChange={setActiveTabMenu}
+        />
+      ) : null}
     </>
   );
-  return [presentations, source];
+  return [presentations, source, activeTab ? activeTabMenu : null];
+}
+
+/** Collects the active tab's menu rows (including file actions and Open with…) for the native toolbar. */
+function ActiveTabMenuSource({
+  props,
+  tab,
+  index,
+  onChange,
+}: {
+  props: MobileWorkspaceTabSwitcherProps;
+  tab: WorkspaceTabDescriptor;
+  index: number;
+  onChange: (snapshot: NativeMenuSnapshot) => void;
+}) {
+  const menuLabels = useWorkspaceTabMenuLabels();
+  const menuTestIDBase = `workspace-rail-tab-menu-${tab.tabId}`;
+  const openWith = useFilePanelOpenWithMenu(
+    {
+      serverId: props.normalizedServerId,
+      workspaceId: props.normalizedWorkspaceId,
+      tabId: tab.tabId,
+    },
+    menuTestIDBase,
+  );
+  const fileMenu = useFileTabMenu({
+    serverId: props.normalizedServerId,
+    workspaceId: props.normalizedWorkspaceId,
+    tab,
+    testIDBase: menuTestIDBase,
+  });
+  const menuEntries = useMemo(
+    () =>
+      buildWorkspaceTabMenuEntries({
+        surface: "mobile",
+        tab,
+        index,
+        tabCount: props.tabs.length,
+        menuTestIDBase,
+        onCopyResumeCommand: props.onCopyResumeCommand,
+        onCopyAgentId: props.onCopyAgentId,
+        onCopyTerminalId: props.onCopyTerminalId,
+        onReloadAgent: props.onReloadAgent,
+        onRenameTab: props.onRenameTab,
+        onCloseTab: props.onCloseTab,
+        onCloseTabsBefore: props.onCloseTabsAbove,
+        onCloseTabsAfter: props.onCloseTabsBelow,
+        onCloseOtherTabs: props.onCloseOtherTabs,
+        labels: menuLabels,
+      }),
+    [
+      index,
+      menuLabels,
+      menuTestIDBase,
+      props.onCloseOtherTabs,
+      props.onCloseTab,
+      props.onCloseTabsAbove,
+      props.onCloseTabsBelow,
+      props.onCopyAgentId,
+      props.onCopyResumeCommand,
+      props.onCopyTerminalId,
+      props.onReloadAgent,
+      props.onRenameTab,
+      props.tabs.length,
+      tab,
+    ],
+  );
+  return (
+    <HeadlessNativeMenu pages={openWith.pages} onChange={onChange}>
+      <WorkspaceTabMenuItems menuEntries={menuEntries} openWith={openWith} fileMenu={fileMenu} />
+    </HeadlessNativeMenu>
+  );
 }
 
 /** Native menu items are props, so each tab's presentation hook reports its result up. */
@@ -193,15 +260,17 @@ function PresentationReporter({
 
 function RailItems({
   presentations,
+  activeTabMenu,
   actionsMenu,
   explorerNewTabMenu,
-  gitActions,
+  gitMenu,
   colors,
   ...props
 }: WorkspaceVerticalBarRailProps & {
   presentations: ReadonlyMap<string, WorkspaceTabPresentation>;
+  activeTabMenu: NativeMenuSnapshot | null;
   actionsMenu: WorkspaceHeaderMenuNodes | null;
-  gitActions: GitAction[] | null;
+  gitMenu: NativeMenuSnapshot | null;
   explorerNewTabMenu: NativeMenuSnapshot | null;
   colors: RailColors;
 }): ReactElement {
@@ -209,9 +278,8 @@ function RailItems({
   const isCompact = useIsCompactFormFactor();
   const toggleAgentList = usePanelStore((state) => state.toggleAgentListForLayout);
   const sidebarOpen = useIsSidebarOpen();
-  const tabsMenu = useTabsToolbarMenu(props, presentations, colors);
+  const tabsMenu = useTabsToolbarMenu(props, presentations, colors, activeTabMenu);
   const sidebarItems = useSidebarRailItems();
-  const runGitAction = useGitActionRunner();
   const explorerItems = useExplorerRailItems({
     closeLabel: props.explorerLabel,
     onClose: props.onToggleExplorer,
@@ -240,8 +308,7 @@ function RailItems({
         gitActionsToolbarMenu({
           key: "git",
           title: t("workspace.git.actions.menuTitle"),
-          actions: gitActions ?? [],
-          run: runGitAction,
+          menu: gitMenu,
         }),
         workspaceActionsToolbarMenu(actionsMenu, t("workspace.header.actions.workspaceActions")),
         <Stack.Toolbar.Button
@@ -267,10 +334,10 @@ export function useTabsToolbarMenu(
   props: MobileWorkspaceTabSwitcherProps,
   presentations: TabPresentations,
   colors: Pick<RailColors, "logo" | "status">,
+  activeTabMenu: NativeMenuSnapshot | null,
 ): ReactElement {
   const { t } = useTranslation();
   const fallbackLabels = useWorkspaceTabFallbackLabels();
-  const menuLabels = useWorkspaceTabMenuLabels();
   // The badge is a notification, as Apple's guidelines use badges: other tabs that want you,
   // because they need input or are ready to review.
   let waitingTabCount = 0;
@@ -285,7 +352,7 @@ export function useTabsToolbarMenu(
     () => new Map(tabs.map((tab) => [tab.key, () => onSelectSwitcherTab(tab.key)])),
     [onSelectSwitcherTab, tabs],
   );
-  const tabItems = props.tabs.map((tab, index) => {
+  const tabItems = props.tabs.map((tab) => {
     const presentation = presentations.get(tab.key);
     const label = presentation?.label || getFallbackTabOptionLabel(tab, fallbackLabels);
     const icon = resolveTabIcon(tab, presentation, colors);
@@ -306,24 +373,7 @@ export function useTabsToolbarMenu(
         </Stack.Toolbar.MenuAction>
       );
     }
-    // The tab on screen opens into its own actions; Apple's menus can't long-press a row.
-    const entries = buildWorkspaceTabMenuEntries({
-      surface: "mobile",
-      tab,
-      index,
-      tabCount: props.tabs.length,
-      menuTestIDBase: `workspace-rail-tab-menu-${tab.tabId}`,
-      onCopyResumeCommand: props.onCopyResumeCommand,
-      onCopyAgentId: props.onCopyAgentId,
-      onCopyTerminalId: props.onCopyTerminalId,
-      onReloadAgent: props.onReloadAgent,
-      onRenameTab: props.onRenameTab,
-      onCloseTab: props.onCloseTab,
-      onCloseTabsBefore: props.onCloseTabsAbove,
-      onCloseTabsAfter: props.onCloseTabsBelow,
-      onCloseOtherTabs: props.onCloseOtherTabs,
-      labels: menuLabels,
-    });
+    // The tab on screen opens into its own actions collected from the shared tab menu.
     return (
       <Stack.Toolbar.Menu
         key={tab.key}
@@ -331,21 +381,7 @@ export function useTabsToolbarMenu(
         icon={icon.source}
         iconRenderingMode={icon.mode}
       >
-        {groupEntries(entries).map((group) => (
-          <Stack.Toolbar.Menu key={group[0].key} inline>
-            {group.map((entry) => (
-              <Stack.Toolbar.MenuAction
-                key={entry.key}
-                icon={entry.icon ? ENTRY_SYMBOLS[entry.icon] : undefined}
-                disabled={entry.disabled}
-                destructive={entry.destructive}
-                onPress={entry.onSelect}
-              >
-                {entry.label}
-              </Stack.Toolbar.MenuAction>
-            ))}
-          </Stack.Toolbar.Menu>
-        ))}
+        {toolbarMenuItems(activeTabMenu)}
       </Stack.Toolbar.Menu>
     );
   });
@@ -393,19 +429,4 @@ function resolveTabIcon(
   const source = dot ? badgedSvgMenuIcon(markup, dot) : svgMenuIcon(markup);
   if (!source) return fallback;
   return { source, mode: dot ? "original" : "template" };
-}
-
-type MenuItemEntry = Extract<WorkspaceTabMenuEntry, { kind: "item" }>;
-
-/** Native menus separate groups with inline sections, so split the entries at each separator. */
-function groupEntries(entries: WorkspaceTabMenuEntry[]): MenuItemEntry[][] {
-  const groups: MenuItemEntry[][] = [[]];
-  for (const entry of entries) {
-    if (entry.kind === "separator") {
-      groups.push([]);
-    } else if (entry.kind === "item") {
-      groups[groups.length - 1].push(entry);
-    }
-  }
-  return groups.filter((group) => group.length > 0);
 }

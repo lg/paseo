@@ -6,6 +6,7 @@ import type { WorkspaceDescriptor } from "@/stores/session-store";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { useHostRuntimeSnapshot } from "@/runtime/host-runtime";
 import { useToast } from "@/contexts/toast-api-context";
+import { openServiceUrl } from "@/utils/open-service-url";
 import {
   resolveWorkspaceScriptLink,
   type WorkspaceScriptLinkKind,
@@ -14,6 +15,127 @@ import {
 import { useWorkspaceServiceRoutePreferencesStore } from "@/workspace-service-routes/store";
 
 type WorkspaceScript = WorkspaceDescriptor["scripts"][number];
+
+export type WorkspaceScriptActionKind = "open" | "view" | "copy" | "restart" | "stop" | "run";
+
+export interface WorkspaceScriptActionItem {
+  kind: WorkspaceScriptActionKind;
+  disabled: boolean;
+  /** Whether invoking this action closes a sheet/popover menu. */
+  closesMenu: boolean;
+  /** Secondary detail shown on menu rows (such as the selected URL for Copy URL). */
+  description?: string;
+  run: () => void;
+}
+
+export interface WorkspaceScriptControlModel {
+  scriptName: string;
+  isRunning: boolean;
+  exitCode: number | null;
+  selectedLink: WorkspaceScriptLinkTarget | null;
+  linkTargets: WorkspaceScriptLinkTarget[];
+  /** Complete ordered list of actions available for this script right now. */
+  actions: WorkspaceScriptActionItem[];
+}
+
+export interface BuildWorkspaceScriptControlModelInput {
+  script: WorkspaceScript;
+  actions: WorkspaceScriptActions;
+  liveTerminalIdSet: ReadonlySet<string>;
+  onViewTerminal?: (terminalId: string) => void;
+  onOpenUrlInBrowserTab?: (url: string) => void;
+  onCloseMenu?: () => void;
+}
+
+/**
+ * Resolves a script's available actions and service links in one place so desktop's inline popover
+ * controls and mobile/iOS script menu pages cannot drift.
+ */
+export function buildWorkspaceScriptControlModel({
+  script,
+  actions,
+  liveTerminalIdSet,
+  onViewTerminal,
+  onOpenUrlInBrowserTab,
+  onCloseMenu,
+}: BuildWorkspaceScriptControlModelInput): WorkspaceScriptControlModel {
+  const { scriptName } = script;
+  const isRunning = script.lifecycle === "running";
+  const exitCode = script.exitCode ?? null;
+  const { selected: selectedLink, targets: linkTargets } = actions.resolveLinks(script);
+  const liveTerminalId =
+    isRunning && script.terminalId && liveTerminalIdSet.has(script.terminalId)
+      ? script.terminalId
+      : null;
+
+  const items: WorkspaceScriptActionItem[] = [];
+  if (selectedLink) {
+    items.push({
+      kind: "open",
+      disabled: false,
+      closesMenu: true,
+      run: () => {
+        onCloseMenu?.();
+        void openServiceUrl(selectedLink.url, {
+          openInApp: onOpenUrlInBrowserTab,
+          serverId: actions.serverId,
+        });
+      },
+    });
+  }
+  if (liveTerminalId) {
+    items.push({
+      kind: "view",
+      disabled: false,
+      closesMenu: true,
+      run: () => {
+        onViewTerminal?.(liveTerminalId);
+      },
+    });
+  }
+  if (selectedLink) {
+    items.push({
+      kind: "copy",
+      disabled: false,
+      closesMenu: true,
+      description: selectedLink.label,
+      run: () => {
+        onCloseMenu?.();
+        actions.copyUrl(selectedLink);
+      },
+    });
+  }
+  if (isRunning) {
+    items.push({
+      kind: "restart",
+      disabled: actions.isStopPending,
+      closesMenu: true,
+      run: () => actions.restart(scriptName),
+    });
+    items.push({
+      kind: "stop",
+      disabled: actions.isStopPending,
+      closesMenu: false,
+      run: () => actions.stop(scriptName),
+    });
+  } else {
+    items.push({
+      kind: "run",
+      disabled: actions.isStartPending,
+      closesMenu: true,
+      run: () => actions.start(scriptName),
+    });
+  }
+
+  return {
+    scriptName,
+    isRunning,
+    exitCode,
+    selectedLink,
+    linkTargets,
+    actions: items,
+  };
+}
 
 export interface WorkspaceScriptLinks {
   /** The URL this host's route preference picks, or null when the script serves none. */

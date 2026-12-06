@@ -1,6 +1,7 @@
 import type { ParsedDiffFile } from "@getpaseo/protocol/messages";
 import type { InlineReviewActions } from "@/review";
 import type { ReviewableDiffTarget } from "@/utils/diff-layout";
+import type { WorkspaceFileCommands } from "@/workspace/file-actions";
 
 interface DiffDocumentBaseProps {
   files: ParsedDiffFile[];
@@ -24,11 +25,7 @@ export interface WorkingDiffMode {
   onOpenFile?: (path: string) => void;
   onOpenToSide?: (path: string) => void;
   onAddToChat?: (path: string) => void;
-  onCopyPath?: (path: string) => void;
-  onCopyRelativePath?: (path: string) => void;
-  onReveal?: (path: string) => void;
-  revealTargetName?: string;
-  onDownload?: (path: string) => void;
+  fileActions?: WorkspaceFileCommands;
   onDuplicate?: (path: string) => void;
   onRevert?: (path: string, oldPath?: string) => void;
 }

@@ -84,7 +84,6 @@ import {
   useAgentControlItems,
   useEffortCycleShortcut,
   useModelPickerShortcut,
-  type ThinkingControl,
 } from "@/composer/agent-controls/control-items";
 import { CompactModelSheet } from "@/composer/agent-controls/model-sheet";
 import type { AgentSheetControls } from "@/composer/agent-controls/sheet-home";
@@ -736,8 +735,6 @@ function ControlledAgentControls({
             canSelectModel={canSelectModel}
             modelSelectorProviders={effectiveModelSelectorProviders}
             openSelector={openSelector}
-            thinking={thinking}
-            optionControls={optionControls}
             hasPluginItems={pluginItemCount > 0}
             displayThinking={thinking ? displayThinking : null}
             highlightThinking={isHighThinkingOption(selectedThinkingOptionId)}
@@ -947,8 +944,6 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
 interface SheetAgentControlsContentProps extends AgentControlsContentProps {
   /** The toolbar is about to narrow, so the model control keeps to its model label until then. */
   holdModelLabel: boolean;
-  thinking: ThinkingControl | null;
-  optionControls: ComposerOptionControls | undefined;
   /** A plugin's composer item is its own component, which a native menu has no row for. */
   hasPluginItems: boolean;
   showLabels: boolean;
@@ -991,11 +986,13 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
     holdModelLabel,
     modelSelectorServerId,
     canSwitchProvider,
-    thinking,
-    optionControls,
     hasPluginItems,
   } = props;
 
+  const sheetControls = useMemo<AgentSheetControls>(
+    () => ({ thinkingItems, featureItems, modeControl: modeControl ?? null }),
+    [featureItems, modeControl, thinkingItems],
+  );
   const controlsMenuInput = useMemo<ComposerControlsMenuInput>(
     () => ({
       providers: modelSelectorProviders,
@@ -1005,9 +1002,7 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
       onSelectModel: handleSheetModelSelect,
       onRetryProvider: onRetryModelProvider,
       recentModels,
-      thinking,
-      mode: modeControl ?? null,
-      optionControls,
+      controls: sheetControls,
       profiles:
         agentProfiles && onApplyAgentProfile
           ? { picker: agentProfiles, onApply: onApplyAgentProfile, onEdit: onEditAgentProfiles }
@@ -1017,24 +1012,17 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
       agentProfiles,
       canSwitchProvider,
       handleSheetModelSelect,
-      modeControl,
       modelSelectorProviders,
       onApplyAgentProfile,
       onEditAgentProfiles,
       onRetryModelProvider,
-      optionControls,
       provider,
       recentModels,
       selectedModelId,
-      thinking,
+      sheetControls,
     ],
   );
   const controlsMenu = useComposerControlsMenu(controlsMenuInput);
-
-  const sheetControls = useMemo<AgentSheetControls>(
-    () => ({ thinkingItems, featureItems, modeControl: modeControl ?? null }),
-    [featureItems, modeControl, thinkingItems],
-  );
   const pluginItems = useMemo(
     () => <PluginComposerItems serverId={modelSelectorServerId} surface="sheet" />,
     [modelSelectorServerId],

@@ -55,17 +55,21 @@ import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { projectIconPlaceholderLabelFromDisplayName } from "@/utils/project-display-name";
 import { getForgePresentation, normalizeForge } from "@/git/forge";
-import { useHostFeature } from "@/runtime/host-features";
 import {
   isPendingChangeRequestWorkspaceSnooze,
   isPendingScheduleWorkspaceSnooze,
-  type WorkspaceSnoozeChangeRequestOption,
   type WorkspaceSnoozeChoice,
 } from "@/workspace/snooze";
-import { SnoozeMenuSubTrigger, useWorkspaceSnoozeMenuPages } from "@/workspace/snooze-menu";
+import {
+  SnoozeMenuSubTrigger,
+  useWorkspaceSnoozeMenu,
+  useWorkspaceSnoozeMenuPages,
+  type WorkspaceSnoozeMenu,
+} from "@/workspace/snooze-menu";
 import { useWorkspaceSnooze } from "@/workspace/use-workspace-snooze";
 
 const HOST_BADGE_SIZE = 10;
+const EMPTY_HEARTBEATS: readonly AggregatedSchedule[] = [];
 
 const ThemedAlarmClockOff = withUnistyles(AlarmClockOff);
 const ThemedGitBranch = withUnistyles(GitBranch);
@@ -98,7 +102,7 @@ const deleteMenuIcon = <ThemedTrash2 size={ICON_SIZE.sm} uniProps={destructiveCo
  */
 export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
   workspace,
-  heartbeats,
+  heartbeats = EMPTY_HEARTBEATS,
   now,
   showHost,
   serverName,
@@ -130,14 +134,13 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
 
   const snooze = useWorkspaceSnooze();
   const scheduleMutations = useScheduleMutations({ serverId });
-  const supportsSnoozeChangeRequest = useHostFeature(serverId, "workspaceSnoozeChangeRequest");
   const isWaitingOnChangeRequest = isPendingChangeRequestWorkspaceSnooze(
     workspace.changeRequestSnooze,
   );
   const isWaitingOnSchedule = isPendingScheduleWorkspaceSnooze(workspace.scheduleSnooze);
-  const primaryHeartbeat = heartbeats?.[0] ?? null;
+  const primaryHeartbeat = heartbeats[0] ?? null;
   const isChecking =
-    workspace.scheduledCheckRunning === true || Boolean(heartbeats?.some((item) => item.running));
+    workspace.scheduledCheckRunning === true || heartbeats.some((item) => item.running);
 
   const runScheduleAction = useCallback(
     (key: "run" | "toggle" | "delete", action: () => Promise<void>) => {
@@ -279,20 +282,12 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
     ],
   );
 
-  const changeRequestOption = useMemo<WorkspaceSnoozeChangeRequestOption | null>(() => {
-    if (
-      isWaitingOnChangeRequest ||
-      !supportsSnoozeChangeRequest ||
-      workspace.prHint?.state !== "open"
-    ) {
-      return null;
-    }
-    return {
-      url: workspace.prHint.url,
-      number: workspace.prHint.number,
-      forge: workspace.prHint.forge,
-    };
-  }, [isWaitingOnChangeRequest, supportsSnoozeChangeRequest, workspace.prHint]);
+  const snoozeMenu = useWorkspaceSnoozeMenu({
+    workspace,
+    heartbeats,
+    eligibility: "alreadySnoozed",
+    onSnooze: handleChangeTime,
+  });
 
   const menu = useMemo(
     () => (
@@ -303,17 +298,14 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
         open={menuOpen}
         onOpenChange={setMenuOpen}
         onWake={handleWake}
-        onChangeTime={handleChangeTime}
         onRunHeartbeatNow={primaryHeartbeat ? handleRunHeartbeatNow : undefined}
         onEditHeartbeat={primaryHeartbeat && onEditSchedule ? handleEditHeartbeat : undefined}
         onToggleHeartbeat={primaryHeartbeat ? handleToggleHeartbeat : undefined}
         onDeleteHeartbeat={primaryHeartbeat ? handleDeleteHeartbeat : undefined}
-        changeRequestOption={changeRequestOption}
+        snoozeMenu={snoozeMenu}
       />
     ),
     [
-      changeRequestOption,
-      handleChangeTime,
       handleDeleteHeartbeat,
       handleEditHeartbeat,
       handleRunHeartbeatNow,
@@ -323,6 +315,7 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
       onEditSchedule,
       primaryHeartbeat,
       schedulePending,
+      snoozeMenu,
       workspace,
     ],
   );
@@ -336,7 +329,7 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
     t,
   });
   const diffStat = resolveSidebarWorkspaceDiffStat(workspace);
-  const hasHeartbeats = Boolean(heartbeats && heartbeats.length > 0);
+  const hasHeartbeats = heartbeats.length > 0;
   const useScheduleMetaTrailing =
     !isWaitingOnChangeRequest && (isWaitingOnSchedule || !hasHeartbeats);
   const renderDesktopTrailing = useCallback(() => {
@@ -517,12 +510,11 @@ function SnoozedRowMenu({
   open,
   onOpenChange,
   onWake,
-  onChangeTime,
   onRunHeartbeatNow,
   onEditHeartbeat,
   onToggleHeartbeat,
   onDeleteHeartbeat,
-  changeRequestOption,
+  snoozeMenu,
 }: {
   workspace: SidebarWorkspaceEntry;
   primaryHeartbeat: AggregatedSchedule | null;
@@ -530,15 +522,14 @@ function SnoozedRowMenu({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onWake: () => void;
-  onChangeTime: (choice: WorkspaceSnoozeChoice) => void;
   onRunHeartbeatNow?: () => void;
   onEditHeartbeat?: () => void;
   onToggleHeartbeat?: () => void;
   onDeleteHeartbeat?: () => void;
-  changeRequestOption: WorkspaceSnoozeChangeRequestOption | null;
+  snoozeMenu: WorkspaceSnoozeMenu | null;
 }) {
   const { t } = useTranslation();
-  const pages = useWorkspaceSnoozeMenuPages(onChangeTime, changeRequestOption);
+  const pages = useWorkspaceSnoozeMenuPages(snoozeMenu);
   const paused = primaryHeartbeat?.status === "paused";
   return (
     <DropdownMenu compactMode="sheet" open={open} onOpenChange={onOpenChange}>
@@ -595,12 +586,13 @@ function SnoozedRowMenu({
               </DropdownMenuItem>
             ) : null}
           </>
-        ) : (
+        ) : null}
+        {!primaryHeartbeat && snoozeMenu ? (
           <SnoozeMenuSubTrigger
             label={t("workspaceSnooze.changeTime")}
             testID={`sidebar-snoozed-menu-change-time-${workspace.workspaceKey}`}
           />
-        )}
+        ) : null}
         {primaryHeartbeat && onDeleteHeartbeat ? (
           <>
             <DropdownMenuSeparator />

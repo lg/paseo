@@ -1,5 +1,6 @@
 import { useMemo, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
+import type { SFSymbol } from "expo-symbols";
 import { withUnistyles } from "react-native-unistyles";
 import { AppWindow, Copy, Download, FolderOpen, FolderTree } from "lucide-react-native";
 import { MenuItem } from "@/components/ui/menu";
@@ -16,6 +17,15 @@ const ICONS = {
   "copy-path": withUnistyles(Copy),
   "copy-relative-path": withUnistyles(Copy),
 } satisfies Record<WorkspaceFileActionId, unknown>;
+
+const SYSTEM_IMAGES: Record<WorkspaceFileActionId, SFSymbol> = {
+  "reveal-in-files": "folder",
+  "reveal-in-file-manager": "folder",
+  "open-in-default-app": "arrow.up.forward.app",
+  download: "arrow.down.circle",
+  "copy-path": "doc.on.doc",
+  "copy-relative-path": "doc.on.doc",
+};
 
 /** Rows for a menu surface that already holds the file's actions. */
 export function WorkspaceFileActionItems({
@@ -64,7 +74,12 @@ function WorkspaceFileActionItem({
     return <Icon size={ICON_SIZE.sm} uniProps={mutedIconMapping} />;
   }, [action.id]);
   return (
-    <MenuItem leading={leading} onSelect={action.run} testID={testID}>
+    <MenuItem
+      leading={leading}
+      systemImage={SYSTEM_IMAGES[action.id]}
+      onSelect={action.run}
+      testID={testID}
+    >
       {label}
     </MenuItem>
   );

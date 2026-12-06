@@ -26,6 +26,7 @@ import {
 } from "@/git/file-header-presentation";
 import type { DiffFileHeader } from "@/git/diff-snapshot";
 import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
+import type { WorkspaceFileCommands } from "@/workspace/file-actions";
 
 export interface FileHeaderProps {
   file: DiffFileHeader;
@@ -41,11 +42,7 @@ export interface FileHeaderProps {
   onOpenFile?: (path: string) => void;
   onOpenToSide?: (path: string) => void;
   onAddToChat?: (path: string) => void;
-  onCopyPath?: (path: string) => void;
-  onCopyRelativePath?: (path: string) => void;
-  onReveal?: (path: string) => void;
-  revealTargetName?: string;
-  onDownload?: (path: string) => void;
+  fileActions?: WorkspaceFileCommands;
   onDuplicate?: (path: string) => void;
   onRevert?: (path: string, oldPath?: string) => void;
   onHeaderHeightChange?: (path: string, height: number) => void;
@@ -134,11 +131,7 @@ function FileHeaderMenu({
   onOpenFile,
   onOpenToSide,
   onAddToChat,
-  onCopyPath,
-  onCopyRelativePath,
-  onReveal,
-  revealTargetName,
-  onDownload,
+  fileActions,
   onDuplicate,
   onRevert,
   testID,
@@ -146,13 +139,6 @@ function FileHeaderMenu({
   const openFile = useCallback(() => onOpenFile?.(file.path), [file.path, onOpenFile]);
   const openToSide = useCallback(() => onOpenToSide?.(file.path), [file.path, onOpenToSide]);
   const addToChat = useCallback(() => onAddToChat?.(file.path), [file.path, onAddToChat]);
-  const copyPath = useCallback(() => onCopyPath?.(file.path), [file.path, onCopyPath]);
-  const copyRelativePath = useCallback(
-    () => onCopyRelativePath?.(file.path),
-    [file.path, onCopyRelativePath],
-  );
-  const reveal = useCallback(() => onReveal?.(file.path), [file.path, onReveal]);
-  const download = useCallback(() => onDownload?.(file.path), [file.path, onDownload]);
   const duplicate = useCallback(() => onDuplicate?.(file.path), [file.path, onDuplicate]);
   const revert = useCallback(
     () => onRevert?.(file.path, file.oldPath),
@@ -162,13 +148,11 @@ function FileHeaderMenu({
     <FileActionsContextMenuContent
       fileKind="file"
       fileExists={!file.isDeleted}
+      fileActions={fileActions}
+      filePath={file.path}
+      includeRevealInFiles
       onOpenFile={onOpenFile ? openFile : undefined}
       onOpenToSide={onOpenToSide ? openToSide : undefined}
-      onCopyPath={onCopyPath ? copyPath : undefined}
-      onCopyRelativePath={onCopyRelativePath ? copyRelativePath : undefined}
-      onReveal={onReveal ? reveal : undefined}
-      revealTargetName={revealTargetName}
-      onDownload={onDownload ? download : undefined}
       onAddToChat={onAddToChat ? addToChat : undefined}
       onDuplicate={!file.isDeleted && onDuplicate ? duplicate : undefined}
       onRevert={onRevert ? revert : undefined}

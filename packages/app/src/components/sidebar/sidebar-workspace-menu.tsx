@@ -49,8 +49,11 @@ import {
   WORKSPACE_LABEL_PAGE_ID,
   type WorkspaceLabelTarget,
 } from "@/workspace-labels/picker";
-import type { WorkspaceSnoozeChangeRequestOption, WorkspaceSnoozeChoice } from "@/workspace/snooze";
-import { SnoozeMenuSubTrigger, useWorkspaceSnoozeMenuPages } from "@/workspace/snooze-menu";
+import {
+  SnoozeMenuSubTrigger,
+  useWorkspaceSnoozeMenuPages,
+  type WorkspaceSnoozeMenu,
+} from "@/workspace/snooze-menu";
 
 const foregroundColorMapping = (theme: Theme) => ({ color: theme.colors.foreground });
 const foregroundMutedColorMapping = (theme: Theme) => ({
@@ -169,9 +172,7 @@ export interface SidebarWorkspaceMenuProps {
   onDelete?: () => void;
   isPinned?: boolean;
   onTogglePin?: () => void;
-  onSnooze?: (choice: WorkspaceSnoozeChoice) => void;
-  snoozeChangeRequest?: WorkspaceSnoozeChangeRequestOption | null;
-  snoozeUntilUpdate?: boolean;
+  snoozeMenu?: WorkspaceSnoozeMenu | null;
   openInFileManagerPath?: string | null;
   /**
    * Lifted so the row that reveals the kebab can keep it mounted while its menu is up. See
@@ -212,13 +213,13 @@ export function SidebarWorkspaceMenuItems({
   /** Rows of the surface's own, after the shared groups and before Delete, which stays last. */
   beforeDelete?: ReactNode;
 }): ReactNode {
-  const { onArchive, onSnooze, onRename, onMarkAsRead, onMarkAsUnread, onTogglePin } = props;
+  const { onArchive, snoozeMenu, onRename, onMarkAsRead, onMarkAsUnread, onTogglePin } = props;
   const { serverId, workspaceId, onCopyWorkspaceId, onCopyWorkspaceName, openInFileManagerPath } =
     props;
   // Four groups, separated where there's a row on both sides: what to do with the workspace, how
   // it sits in the list, copying its details, and deleting it.
   const groups = [
-    Boolean(onArchive || onSnooze || onRename),
+    Boolean(onArchive || snoozeMenu || onRename),
     Boolean(onMarkAsRead || onMarkAsUnread || onTogglePin || (serverId && workspaceId)),
     Boolean(onCopyWorkspaceId || onCopyWorkspaceName || openInFileManagerPath),
   ];
@@ -265,7 +266,7 @@ function WorkspaceActionRows({
   archiveStatus,
   archivePendingLabel,
   archiveShortcutKeys,
-  onSnooze,
+  snoozeMenu,
   onRename,
 }: GroupProps) {
   const { t } = useTranslation();
@@ -288,7 +289,7 @@ function WorkspaceActionRows({
           {archiveLabel ?? t("sidebar.workspace.actions.archive")}
         </WorkspaceMenuItem>
       ) : null}
-      {onSnooze ? (
+      {snoozeMenu ? (
         <SnoozeMenuSubTrigger
           label={t("workspaceSnooze.title")}
           testID={`sidebar-workspace-menu-snooze-${workspaceKey}`}
@@ -427,9 +428,7 @@ export function SidebarWorkspaceMenu({
   onDelete,
   isPinned,
   onTogglePin,
-  onSnooze,
-  snoozeChangeRequest,
-  snoozeUntilUpdate,
+  snoozeMenu,
   openInFileManagerPath,
   open,
   onOpenChange,
@@ -440,12 +439,7 @@ export function SidebarWorkspaceMenu({
       serverId && workspaceId ? { serverId, workspaceId, labels: workspaceLabels ?? [] } : null,
     [serverId, workspaceId, workspaceLabels],
   );
-  const pages = useWorkspaceMenuPages(
-    workspaceTarget,
-    onSnooze,
-    snoozeChangeRequest,
-    snoozeUntilUpdate,
-  );
+  const pages = useWorkspaceMenuPages(workspaceTarget, snoozeMenu);
   return (
     <DropdownMenu compactMode="sheet" open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger
@@ -482,7 +476,7 @@ export function SidebarWorkspaceMenu({
           onDelete={onDelete}
           isPinned={isPinned}
           onTogglePin={onTogglePin}
-          onSnooze={onSnooze}
+          snoozeMenu={snoozeMenu}
           openInFileManagerPath={openInFileManagerPath}
         />
       </DropdownMenuContent>
@@ -517,9 +511,7 @@ export function SidebarWorkspaceContextMenu({
   onDelete,
   isPinned,
   onTogglePin,
-  onSnooze,
-  snoozeChangeRequest,
-  snoozeUntilUpdate,
+  snoozeMenu,
   openInFileManagerPath,
   accessibilityLabel,
   highlightStyle,
@@ -561,12 +553,7 @@ export function SidebarWorkspaceContextMenu({
     }),
     [workspace],
   );
-  const pages = useWorkspaceMenuPages(
-    workspaceTarget,
-    onSnooze,
-    snoozeChangeRequest,
-    snoozeUntilUpdate,
-  );
+  const pages = useWorkspaceMenuPages(workspaceTarget, snoozeMenu);
 
   return (
     <ContextMenu open={contextMenuOpen} onOpenChange={onContextMenuOpenChange}>
@@ -603,7 +590,7 @@ export function SidebarWorkspaceContextMenu({
           onDelete={onDelete}
           isPinned={isPinned}
           onTogglePin={onTogglePin}
-          onSnooze={onSnooze}
+          snoozeMenu={snoozeMenu}
           openInFileManagerPath={openInFileManagerPath}
         />
       </ContextMenuContent>
@@ -614,12 +601,10 @@ export function SidebarWorkspaceContextMenu({
 /** The pages every workspace menu can open: labels, and the snooze options when it can snooze. */
 export function useWorkspaceMenuPages(
   labelTarget: WorkspaceLabelTarget | null,
-  onSnooze: ((choice: WorkspaceSnoozeChoice) => void) | undefined,
-  snoozeChangeRequest?: WorkspaceSnoozeChangeRequestOption | null,
-  snoozeUntilUpdate?: boolean,
+  snoozeMenu: WorkspaceSnoozeMenu | null | undefined,
 ): readonly MenuPageDefinition[] {
   const labelPages = useWorkspaceLabelMenuPages(labelTarget);
-  const snoozePages = useWorkspaceSnoozeMenuPages(onSnooze, snoozeChangeRequest, snoozeUntilUpdate);
+  const snoozePages = useWorkspaceSnoozeMenuPages(snoozeMenu);
   return useMemo(() => [...labelPages, ...snoozePages], [labelPages, snoozePages]);
 }
 

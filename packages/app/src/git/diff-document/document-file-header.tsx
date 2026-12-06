@@ -43,11 +43,7 @@ export const DocumentFileHeader = memo(function DocumentFileHeader({
       onOpenFile={working?.onOpenFile}
       onOpenToSide={working?.onOpenToSide}
       onAddToChat={working?.onAddToChat}
-      onCopyPath={working?.onCopyPath}
-      onCopyRelativePath={working?.onCopyRelativePath}
-      onReveal={working?.onReveal}
-      revealTargetName={working?.revealTargetName}
-      onDownload={working?.onDownload}
+      fileActions={working?.fileActions}
       onDuplicate={working?.onDuplicate}
       onRevert={working?.onRevert}
       testID={`diff-file-${file.fileIndex}`}
@@ -69,11 +65,7 @@ function documentFileHeaderPropsEqual(
     previous.mode.onOpenFile === next.mode.onOpenFile &&
     previous.mode.onOpenToSide === next.mode.onOpenToSide &&
     previous.mode.onAddToChat === next.mode.onAddToChat &&
-    previous.mode.onCopyPath === next.mode.onCopyPath &&
-    previous.mode.onCopyRelativePath === next.mode.onCopyRelativePath &&
-    previous.mode.onReveal === next.mode.onReveal &&
-    previous.mode.revealTargetName === next.mode.revealTargetName &&
-    previous.mode.onDownload === next.mode.onDownload &&
+    previous.mode.fileActions === next.mode.fileActions &&
     previous.mode.onDuplicate === next.mode.onDuplicate &&
     previous.mode.onRevert === next.mode.onRevert
   );

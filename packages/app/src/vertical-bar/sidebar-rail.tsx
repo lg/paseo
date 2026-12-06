@@ -11,9 +11,6 @@ import { useHasVerticalBarRail } from "./has-rail";
 import { useKeyboardShortcutsStore } from "@/stores/keyboard-shortcuts-store";
 import { selectIsAgentListOpen, usePanelStore } from "@/stores/panel-store";
 import { useOpenAddProject } from "@/hooks/use-open-add-project";
-import { openHostOverview } from "@/navigation/settings-navigation";
-import { useAddHost } from "@/hosts/add-host";
-import { useHosts } from "@/runtime/host-runtime";
 import { buildSettingsRoute } from "@/utils/host-routes";
 import { useSidebarRailStore } from "./sidebar-rail-store";
 import { toolbarGroupBreak, toolbarMenuItems } from "./toolbar-menu";
@@ -59,9 +56,9 @@ export function useSidebarRailGroups(options: SidebarRailOptions = {}): {
   const openSearch = useKeyboardShortcutsStore((state) => state.setCommandCenterOpen);
   const newWorkspaceMenu = useSidebarRailStore((state) => state.newWorkspaceMenu);
   const helpMenu = useSidebarRailStore((state) => state.helpMenu);
+  const hostsMenuNodes = useSidebarRailStore((state) => state.hostsMenu);
+  const footerMoreMenu = useSidebarRailStore((state) => state.footerMoreMenu);
   const openProjectPicker = useOpenAddProject();
-  const hosts = useHosts();
-  const addHost = useAddHost();
   // Leaving the sidebar for another screen closes it first, as its own footer buttons do.
   const go = (action: () => void) => () => {
     if (closeBeforeNavigate) closeSidebar();
@@ -87,22 +84,7 @@ export function useSidebarRailGroups(options: SidebarRailOptions = {}): {
   ];
   const hostsMenu = (
     <Stack.Toolbar.Menu key="hosts" icon="server.rack" title={t("sidebar.actions.hosts")}>
-      <Stack.Toolbar.Menu inline>
-        {hosts.map((host) => (
-          <Stack.Toolbar.MenuAction
-            key={host.serverId}
-            icon="desktopcomputer"
-            onPress={go(() => openHostOverview(host.serverId))}
-          >
-            {host.label?.trim() || host.serverId}
-          </Stack.Toolbar.MenuAction>
-        ))}
-      </Stack.Toolbar.Menu>
-      <Stack.Toolbar.Menu inline>
-        <Stack.Toolbar.MenuAction icon="plus" onPress={go(addHost)}>
-          {t("settings.addHost")}
-        </Stack.Toolbar.MenuAction>
-      </Stack.Toolbar.Menu>
+      {toolbarMenuItems(hostsMenuNodes)}
     </Stack.Toolbar.Menu>
   );
   const helpMenuItem = (
@@ -127,14 +109,7 @@ export function useSidebarRailGroups(options: SidebarRailOptions = {}): {
   ];
   const more = (
     <Stack.Toolbar.Menu key="sidebar-more" icon="ellipsis" title={t("sidebar.actions.more")}>
-      <Stack.Toolbar.MenuAction icon="folder.badge.plus" onPress={() => void openProjectPicker()}>
-        {t("sidebar.actions.addProject")}
-      </Stack.Toolbar.MenuAction>
-      {hostsMenu}
-      {helpMenuItem}
-      <Stack.Toolbar.MenuAction icon="gearshape" onPress={openSettings}>
-        {t("sidebar.actions.settings")}
-      </Stack.Toolbar.MenuAction>
+      {toolbarMenuItems(footerMoreMenu)}
     </Stack.Toolbar.Menu>
   );
   return { main, footer, more };

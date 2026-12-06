@@ -22,7 +22,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { MENU_ITEM_HEIGHT } from "@/components/ui/menu/menu-geometry";
-import { openServiceUrl } from "@/utils/open-service-url";
 import type {
   WorkspaceScriptLinkKind,
   WorkspaceScriptLinkTarget,
@@ -34,7 +33,11 @@ import { ExitCodeBadge, routeLabelKey, ScriptIcon } from "./script-marks";
 import { useWorkspaceScriptsMenuPages } from "./workspace-scripts-menu-pages";
 import { NATIVE_MENUS } from "@/components/ui/menu";
 import { scriptToneColorMapping } from "./script-status";
-import type { WorkspaceScriptActions } from "./use-workspace-script-actions";
+import {
+  buildWorkspaceScriptControlModel,
+  type WorkspaceScriptActionKind,
+  type WorkspaceScriptActions,
+} from "./use-workspace-script-actions";
 
 type RowActionIcon = "copy" | "open" | "restart" | "start" | "stop" | "terminal";
 
@@ -144,7 +147,7 @@ interface ServiceLinkRowProps {
   targets: WorkspaceScriptLinkTarget[];
   scriptName: string;
   onSelectKind: (kind: WorkspaceScriptLinkKind) => void;
-  onCopy: (target: WorkspaceScriptLinkTarget) => void;
+  onCopy: () => void;
 }
 
 function ServiceRouteOption({
@@ -262,13 +265,7 @@ function ServiceLinkRow({
   onCopy,
 }: ServiceLinkRowProps): ReactElement {
   const { t } = useTranslation();
-  const closeMenu = useDropdownMenuClose();
   const { label } = selectedTarget;
-
-  const handleCopy = useCallback(() => {
-    closeMenu();
-    onCopy(selectedTarget);
-  }, [selectedTarget, onCopy, closeMenu]);
 
   return (
     <View style={styles.hostRow}>
@@ -291,12 +288,53 @@ function ServiceLinkRow({
         accessibilityLabel={t("workspace.scripts.accessibility.copyUrl", { scriptName })}
         testID={`workspace-scripts-copy-${scriptName}`}
         icon="copy"
-        onPress={handleCopy}
+        onPress={onCopy}
         tooltipLabel={t("workspace.scripts.actions.copyUrl")}
       />
     </View>
   );
 }
+
+const ROW_ACTION_PRESENTATION: Record<
+  Exclude<WorkspaceScriptActionKind, "copy">,
+  {
+    icon: RowActionIcon;
+    testIDSegment: string;
+    accessibilityKey: string;
+    tooltipKey: string;
+  }
+> = {
+  open: {
+    icon: "open",
+    testIDSegment: "open",
+    accessibilityKey: "workspace.scripts.accessibility.openService",
+    tooltipKey: "workspace.scripts.actions.openService",
+  },
+  view: {
+    icon: "terminal",
+    testIDSegment: "view",
+    accessibilityKey: "workspace.scripts.accessibility.viewTerminal",
+    tooltipKey: "workspace.scripts.actions.view",
+  },
+  restart: {
+    icon: "restart",
+    testIDSegment: "restart",
+    accessibilityKey: "workspace.scripts.accessibility.restartScript",
+    tooltipKey: "workspace.scripts.actions.restart",
+  },
+  stop: {
+    icon: "stop",
+    testIDSegment: "stop",
+    accessibilityKey: "workspace.scripts.accessibility.stopScript",
+    tooltipKey: "workspace.scripts.actions.stop",
+  },
+  run: {
+    icon: "start",
+    testIDSegment: "start",
+    accessibilityKey: "workspace.scripts.accessibility.runScript",
+    tooltipKey: "workspace.scripts.actions.run",
+  },
+};
 
 interface ScriptRowProps {
   script: WorkspaceDescriptor["scripts"][number];
@@ -314,132 +352,70 @@ function ScriptRow({
   onOpenUrlInBrowserTab,
 }: ScriptRowProps): ReactElement {
   const { t } = useTranslation();
-  const isRunning = script.lifecycle === "running";
-  const exitCode = script.exitCode ?? null;
-  const { selected: selectedLink, targets: linkTargets } = actions.resolveLinks(script);
-  const liveTerminalId =
-    script.terminalId && liveTerminalIdSet.has(script.terminalId) ? script.terminalId : null;
-  const showExitBadge = !isRunning && exitCode !== null;
-  const { start, stop, restart } = actions;
   const closeMenu = useDropdownMenuClose();
-
-  const handleOpenService = useCallback(() => {
-    if (!selectedLink) return;
-    closeMenu();
-    void openServiceUrl(selectedLink.url, {
-      openInApp: onOpenUrlInBrowserTab,
-      serverId: actions.serverId,
-    });
-  }, [actions.serverId, selectedLink, closeMenu, onOpenUrlInBrowserTab]);
-
-  const handleView = useCallback(() => {
-    if (liveTerminalId) onViewTerminal?.(liveTerminalId);
-  }, [liveTerminalId, onViewTerminal]);
-
-  const handleRun = useCallback(() => {
-    start(script.scriptName);
-  }, [start, script.scriptName]);
-
-  const handleStop = useCallback(() => {
-    stop(script.scriptName);
-  }, [stop, script.scriptName]);
-
-  const handleRestart = useCallback(() => {
-    restart(script.scriptName);
-  }, [restart, script.scriptName]);
-
-  const scriptNameStyle = useMemo(
-    () => (isRunning ? [styles.scriptName, styles.scriptNameActive] : styles.scriptName),
-    [isRunning],
+  const model = useMemo(
+    () =>
+      buildWorkspaceScriptControlModel({
+        script,
+        actions,
+        liveTerminalIdSet,
+        onViewTerminal,
+        onOpenUrlInBrowserTab,
+        onCloseMenu: closeMenu,
+      }),
+    [actions, closeMenu, liveTerminalIdSet, onOpenUrlInBrowserTab, onViewTerminal, script],
+  );
+  const showExitBadge = !model.isRunning && model.exitCode !== null;
+  const copyAction = model.actions.find((item) => item.kind === "copy") ?? null;
+  const headerActions = model.actions.filter(
+    (item): item is typeof item & { kind: Exclude<WorkspaceScriptActionKind, "copy"> } =>
+      item.kind !== "copy",
   );
 
-  const viewAction =
-    isRunning && liveTerminalId ? (
-      <ScriptRowActionButton
-        accessibilityLabel={t("workspace.scripts.accessibility.viewTerminal", {
-          scriptName: script.scriptName,
-        })}
-        testID={`workspace-scripts-view-${script.scriptName}`}
-        icon="terminal"
-        onPress={handleView}
-        tooltipLabel={t("workspace.scripts.actions.view")}
-      />
-    ) : null;
-
-  const openServiceAction = selectedLink ? (
-    <ScriptRowActionButton
-      accessibilityLabel={t("workspace.scripts.accessibility.openService", {
-        scriptName: script.scriptName,
-      })}
-      testID={`workspace-scripts-open-${script.scriptName}`}
-      icon="open"
-      onPress={handleOpenService}
-      tooltipLabel={t("workspace.scripts.actions.openService")}
-    />
-  ) : null;
-
-  const lifecycleAction = isRunning ? (
-    <ScriptRowActionButton
-      accessibilityLabel={t("workspace.scripts.accessibility.stopScript", {
-        scriptName: script.scriptName,
-      })}
-      testID={`workspace-scripts-stop-${script.scriptName}`}
-      disabled={actions.isStopPending}
-      icon="stop"
-      onPress={handleStop}
-      tooltipLabel={t("workspace.scripts.actions.stop")}
-    />
-  ) : (
-    <ScriptRowActionButton
-      accessibilityLabel={t("workspace.scripts.accessibility.runScript", {
-        scriptName: script.scriptName,
-      })}
-      testID={`workspace-scripts-start-${script.scriptName}`}
-      disabled={actions.isStartPending}
-      icon="start"
-      onPress={handleRun}
-      tooltipLabel={t("workspace.scripts.actions.run")}
-    />
+  const scriptNameStyle = useMemo(
+    () => (model.isRunning ? [styles.scriptName, styles.scriptNameActive] : styles.scriptName),
+    [model.isRunning],
   );
 
   return (
     <View
-      testID={`workspace-scripts-item-${script.scriptName}`}
+      testID={`workspace-scripts-item-${model.scriptName}`}
       accessibilityLabel={t("workspace.scripts.accessibility.script", {
-        scriptName: script.scriptName,
+        scriptName: model.scriptName,
       })}
     >
       <View style={styles.scriptHeader}>
         <ScriptIcon script={script} size={14} />
         <Text style={scriptNameStyle} numberOfLines={1}>
-          {script.scriptName}
+          {model.scriptName}
         </Text>
-        {showExitBadge ? <ExitCodeBadge code={exitCode} /> : null}
+        {showExitBadge && model.exitCode !== null ? <ExitCodeBadge code={model.exitCode} /> : null}
         <View style={styles.spacer} />
-        {openServiceAction}
-        {viewAction}
-        {isRunning ? (
-          <ScriptRowActionButton
-            accessibilityLabel={t("workspace.scripts.accessibility.restartScript", {
-              scriptName: script.scriptName,
-            })}
-            testID={`workspace-scripts-restart-${script.scriptName}`}
-            disabled={actions.isStopPending}
-            icon="restart"
-            onPress={handleRestart}
-            tooltipLabel={t("workspace.scripts.actions.restart")}
-          />
-        ) : null}
-        {lifecycleAction}
+        {headerActions.map((item) => {
+          const presentation = ROW_ACTION_PRESENTATION[item.kind];
+          return (
+            <ScriptRowActionButton
+              key={item.kind}
+              accessibilityLabel={t(presentation.accessibilityKey, {
+                scriptName: model.scriptName,
+              })}
+              testID={`workspace-scripts-${presentation.testIDSegment}-${model.scriptName}`}
+              disabled={item.disabled}
+              icon={presentation.icon}
+              onPress={item.run}
+              tooltipLabel={t(presentation.tooltipKey)}
+            />
+          );
+        })}
       </View>
-      {selectedLink ? (
+      {model.selectedLink && copyAction ? (
         <View style={styles.hostList}>
           <ServiceLinkRow
-            selectedTarget={selectedLink}
-            targets={linkTargets}
-            scriptName={script.scriptName}
+            selectedTarget={model.selectedLink}
+            targets={model.linkTargets}
+            scriptName={model.scriptName}
             onSelectKind={actions.selectRoute}
-            onCopy={actions.copyUrl}
+            onCopy={copyAction.run}
           />
         </View>
       ) : null}

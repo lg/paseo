@@ -31,11 +31,9 @@ export function resolveHeartbeatWorkspaceId(
   if (schedule.target.type !== "agent") return null;
   const session = sessions[schedule.serverId];
   if (!session) return null;
-  const agent =
-    session.agents.get(schedule.target.agentId) ??
-    session.agentDetails.get(schedule.target.agentId);
-  if (!agent) return null;
-  const workspaceId = normalizeWorkspaceOpaqueId(agent.workspaceId);
+  const workspaceId =
+    normalizeWorkspaceOpaqueId(session.agents.get(schedule.target.agentId)?.workspaceId) ??
+    normalizeWorkspaceOpaqueId(session.agentDetails.get(schedule.target.agentId)?.workspaceId);
   if (!workspaceId || !session.workspaces.has(workspaceId)) return null;
   return workspaceId;
 }
@@ -78,24 +76,25 @@ export function useWorkspaceHeartbeats(
   const { loadState } = useSchedules();
   const agents = useSessionStore((state) => state.sessions[serverId]?.agents);
   const agentDetails = useSessionStore((state) => state.sessions[serverId]?.agentDetails);
+  const normalizedWorkspaceId = normalizeWorkspaceOpaqueId(workspaceId);
 
   return useMemo(() => {
-    if (loadState.status !== "loaded") return EMPTY_HEARTBEATS;
+    if (loadState.status !== "loaded" || !normalizedWorkspaceId) return EMPTY_HEARTBEATS;
     const nowMs = Date.now();
     const matched: AggregatedSchedule[] = [];
     for (const schedule of loadState.data) {
       if (schedule.serverId !== serverId || schedule.target.type !== "agent") continue;
       if (!isLiveSchedule(schedule, nowMs)) continue;
-      const agent =
-        agents?.get(schedule.target.agentId) ?? agentDetails?.get(schedule.target.agentId);
-      if (!agent) continue;
-      if (normalizeWorkspaceOpaqueId(agent.workspaceId) !== workspaceId) continue;
+      const agentWorkspaceId =
+        normalizeWorkspaceOpaqueId(agents?.get(schedule.target.agentId)?.workspaceId) ??
+        normalizeWorkspaceOpaqueId(agentDetails?.get(schedule.target.agentId)?.workspaceId);
+      if (agentWorkspaceId !== normalizedWorkspaceId) continue;
       matched.push(schedule);
     }
     if (matched.length === 0) return EMPTY_HEARTBEATS;
     matched.sort(compareHeartbeats);
     return matched;
-  }, [agentDetails, agents, loadState, serverId, workspaceId]);
+  }, [agentDetails, agents, loadState, normalizedWorkspaceId, serverId]);
 }
 
 /**

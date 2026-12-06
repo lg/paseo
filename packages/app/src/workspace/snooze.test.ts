@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   buildSnoozePresets,
+  buildWorkspaceSnoozeOptions,
   canSnoozeWorkspace,
   isWorkspaceSnoozed,
   nextSnoozeWakeTime,
@@ -50,6 +51,86 @@ describe("buildSnoozePresets", () => {
     const monday = new Date(2026, 10, 9, 10, 0);
     const nextWeek = buildSnoozePresets(monday).find((preset) => preset.key === "nextWeek");
     expect(nextWeek?.until).toEqual(new Date(2026, 10, 16, 9, 0));
+  });
+});
+
+describe("buildWorkspaceSnoozeOptions", () => {
+  const openPr = {
+    state: "open",
+    url: "https://github.com/acme/repo/pull/42",
+    number: 42,
+    forge: "github",
+  };
+
+  test("orders scheduled update, open PR, then local-time presets", () => {
+    const options = buildWorkspaceSnoozeOptions({
+      now: SATURDAY_MORNING,
+      supportsSnoozeSchedule: true,
+      supportsSnoozeChangeRequest: true,
+      hasActiveScheduledTask: true,
+      prHint: openPr,
+    });
+    expect(options.map((option) => option.key)).toEqual([
+      "untilScheduledUpdate",
+      "untilPrUpdate",
+      "inOneHour",
+      "thisEvening",
+      "tonight",
+      "tomorrow",
+      "nextWeek",
+    ]);
+    expect(options[0]).toEqual({
+      kind: "schedule",
+      key: "untilScheduledUpdate",
+      choice: { untilWake: true },
+    });
+    expect(options[1]).toEqual({
+      kind: "changeRequest",
+      key: "untilPrUpdate",
+      choice: { changeRequestUrl: openPr.url },
+      changeRequest: { url: openPr.url, number: 42, forge: "github" },
+    });
+  });
+
+  test("omits scheduled update when unsupported, inactive, or already waiting on a schedule", () => {
+    const base = {
+      now: SATURDAY_MORNING,
+      supportsSnoozeSchedule: true,
+      supportsSnoozeChangeRequest: false,
+      hasActiveScheduledTask: true,
+    };
+    expect(
+      buildWorkspaceSnoozeOptions({ ...base, supportsSnoozeSchedule: false }).map((o) => o.key),
+    ).not.toContain("untilScheduledUpdate");
+    expect(
+      buildWorkspaceSnoozeOptions({ ...base, hasActiveScheduledTask: false }).map((o) => o.key),
+    ).not.toContain("untilScheduledUpdate");
+    expect(
+      buildWorkspaceSnoozeOptions({ ...base, isWaitingOnSchedule: true }).map((o) => o.key),
+    ).not.toContain("untilScheduledUpdate");
+  });
+
+  test("omits PR update when unsupported, closed, or already waiting on a PR", () => {
+    const base = {
+      now: SATURDAY_MORNING,
+      supportsSnoozeSchedule: false,
+      supportsSnoozeChangeRequest: true,
+      hasActiveScheduledTask: false,
+      prHint: openPr,
+    };
+    expect(
+      buildWorkspaceSnoozeOptions({ ...base, supportsSnoozeChangeRequest: false }).map(
+        (o) => o.key,
+      ),
+    ).not.toContain("untilPrUpdate");
+    expect(
+      buildWorkspaceSnoozeOptions({ ...base, prHint: { ...openPr, state: "merged" } }).map(
+        (o) => o.key,
+      ),
+    ).not.toContain("untilPrUpdate");
+    expect(
+      buildWorkspaceSnoozeOptions({ ...base, isWaitingOnChangeRequest: true }).map((o) => o.key),
+    ).not.toContain("untilPrUpdate");
   });
 });
 
