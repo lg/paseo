@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { runAcpProvider } from "@getpaseo/plugin/server/acp";
 import { expect, test } from "vitest";
 
 import { createTestLogger } from "../../test-utils/test-logger.js";
@@ -8,6 +9,7 @@ import { AgentManager } from "./agent-manager.js";
 import { ensureAgentLoaded } from "./agent-loading.js";
 import { startAgentRun } from "./agent-prompt.js";
 import { AgentStorage } from "./agent-storage.js";
+import { PluginAgentClientRegistry } from "./plugin-provider.js";
 import type {
   AgentClient,
   AgentLaunchContext,
@@ -618,5 +620,243 @@ test("timeline fetch succeeds when unarchiveSnapshot closes an archived runtime 
     releaseFirstResume();
     await ctx.cleanup();
     await rm(cwd, { recursive: true, force: true });
+  }
+}, 30000);
+
+async function createAutoAcceptAcpTestHarness(dir: string, providerId: string) {
+  const scriptPath = path.join(dir, `${providerId}.cjs`);
+  await writeFile(
+    scriptPath,
+    `
+const readline = require("node:readline");
+const rl = readline.createInterface({ input: process.stdin });
+let nextRequestId = 1;
+const pendingPermissions = new Map();
+const sessions = new Map();
+function write(message) {
+  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+}
+const defaultModes = {
+  currentModeId: "default",
+  availableModes: [
+    { id: "default", name: "Default" },
+    { id: "plan", name: "Plan" },
+  ],
+};
+rl.on("line", (line) => {
+  const message = JSON.parse(line);
+  if (message.method === undefined && message.id !== undefined) {
+    const resolver = pendingPermissions.get(message.id);
+    if (resolver) {
+      pendingPermissions.delete(message.id);
+      resolver(message.result);
+    }
+    return;
+  }
+  if (message.method === "initialize") {
+    write({
+      id: message.id,
+      result: {
+        protocolVersion: message.params?.protocolVersion ?? 1,
+        agentCapabilities: { loadSession: true, sessionCapabilities: { close: {} } },
+      },
+    });
+    return;
+  }
+  if (message.method === "session/new") {
+    const sessionId = "acp-" + (sessions.size + 1);
+    sessions.set(sessionId, []);
+    write({ id: message.id, result: { sessionId, modes: defaultModes, configOptions: [] } });
+    return;
+  }
+  if (message.method === "session/load") {
+    const sessionId = message.params.sessionId;
+    for (const turn of sessions.get(sessionId) ?? []) {
+      write({
+        method: "session/update",
+        params: {
+          sessionId,
+          update: { sessionUpdate: "user_message_chunk", content: { type: "text", text: turn.prompt } },
+        },
+      });
+      write({
+        method: "session/update",
+        params: {
+          sessionId,
+          update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: turn.reply } },
+        },
+      });
+    }
+    write({ id: message.id, result: { modes: defaultModes, configOptions: [] } });
+    return;
+  }
+  if (message.method === "session/prompt") {
+    const sessionId = message.params.sessionId;
+    const promptText = message.params.prompt?.map((p) => p.text ?? "").join("") ?? "";
+    const permissionReqId = "perm-" + nextRequestId++;
+    pendingPermissions.set(permissionReqId, (result) => {
+      const approved = result?.outcome?.outcome === "selected";
+      const reply = approved ? "Approved: " + promptText : "Denied: " + promptText;
+      const history = sessions.get(sessionId) ?? [];
+      history.push({ prompt: promptText, reply });
+      sessions.set(sessionId, history);
+      write({
+        method: "session/update",
+        params: {
+          sessionId,
+          update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: reply } },
+        },
+      });
+      write({ id: message.id, result: { stopReason: "end_turn" } });
+    });
+    write({
+      id: permissionReqId,
+      method: "session/request_permission",
+      params: {
+        sessionId,
+        toolCall: { toolCallId: "tc-" + permissionReqId, title: "shell", status: "pending" },
+        options: [
+          { optionId: "allow-once", name: "Allow once", kind: "allow_once" },
+          { optionId: "reject-once", name: "Reject once", kind: "reject_once" },
+        ],
+      },
+    });
+    return;
+  }
+  if (message.id !== undefined) write({ id: message.id, result: {} });
+});
+`,
+    "utf8",
+  );
+  const registration = runAcpProvider({
+    id: providerId,
+    label: "Auto-accept ACP",
+    command: [process.execPath, scriptPath],
+    acpOptions: {
+      autoAcceptMode: {
+        mode: {
+          id: "full-access",
+          label: "Full access",
+          description: "Approve tool requests without asking.",
+        },
+        nativeMode: "default",
+        default: true,
+      },
+    },
+  });
+  const registry = new PluginAgentClientRegistry(createTestLogger());
+  registry.replace([registration]);
+  return {
+    providerId,
+    client: registry.clients()[providerId]!,
+    shutdown: () => registry.shutdown(),
+  };
+}
+
+test("viewing an archived ACP agent in history mode preserves full-access across unarchive", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "history-unarchive-mode-"));
+  const cwd = path.join(root, "repo");
+  await mkdir(cwd, { recursive: true });
+  const harness = await createAutoAcceptAcpTestHarness(root, "codex");
+  const ctx = await createDaemonTestContext({
+    agentClients: { [harness.providerId]: harness.client },
+  });
+  try {
+    const agent = await ctx.client.createAgent({ provider: harness.providerId, cwd });
+    expect(agent.currentModeId).toBe("full-access");
+
+    await ctx.client.sendMessage(agent.id, "first check");
+    expect((await ctx.client.waitForFinish(agent.id, 15000)).status).toBe("idle");
+
+    const manager = ctx.daemon.daemon.agentManager;
+    const storage = ctx.daemon.daemon.agentStorage;
+    await manager.archiveAgent(agent.id);
+    await manager.flush();
+
+    // Viewing the archived agent opens a history-only ACP session that skips initial config
+    // RPCs and sees the native "default" mode. Stored state must still keep "full-access".
+    const archivedView = await ctx.client.fetchAgentTimeline(agent.id);
+    expect(archivedView.error).toBeNull();
+    expect(archivedView.agent?.currentModeId).toBe("full-access");
+    await manager.flush();
+
+    const storedAfterView = await storage.get(agent.id);
+    expect(storedAfterView?.lastModeId).toBe("full-access");
+    expect(storedAfterView?.config?.modeId).toBe("full-access");
+    expect(storedAfterView?.runtimeInfo?.modeId).toBe("full-access");
+
+    const unarchived = await manager.unarchiveSnapshot(agent.id);
+    expect(unarchived).toBe(true);
+
+    // Sending a prompt resumes interactively in full-access and auto-approves tool requests.
+    await ctx.client.sendMessage(agent.id, "after unarchive");
+    const finished = await ctx.client.waitForFinish(agent.id, 15000);
+    expect(finished.status).toBe("idle");
+
+    const liveAfterUnarchive = manager.getAgent(agent.id);
+    expect(liveAfterUnarchive?.currentModeId).toBe("full-access");
+    expect(liveAfterUnarchive?.config.modeId).toBe("full-access");
+    expect(liveAfterUnarchive?.pendingPermissions.size).toBe(0);
+
+    const timeline = await ctx.client.fetchAgentTimeline(agent.id);
+    expect(timeline.agent?.currentModeId).toBe("full-access");
+    expect(
+      timeline.entries.some(
+        (entry) =>
+          entry.item.type === "assistant_message" &&
+          entry.item.text.includes("Approved: after unarchive"),
+      ),
+    ).toBe(true);
+
+    await manager.flush();
+    const storedAfterUnarchive = await storage.get(agent.id);
+    expect(storedAfterUnarchive?.lastModeId).toBe("full-access");
+    expect(storedAfterUnarchive?.config?.modeId).toBe("full-access");
+  } finally {
+    await ctx.cleanup();
+    await harness.shutdown();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 30000);
+
+test("upgrading a missing-cwd history session preserves full-access mode", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "history-upgrade-mode-"));
+  const cwd = path.join(root, "repo");
+  await mkdir(cwd, { recursive: true });
+  const harness = await createAutoAcceptAcpTestHarness(root, "codex");
+  const ctx = await createDaemonTestContext({
+    agentClients: { [harness.providerId]: harness.client },
+  });
+  try {
+    const agent = await ctx.client.createAgent({ provider: harness.providerId, cwd });
+    expect(agent.currentModeId).toBe("full-access");
+
+    await ctx.client.sendMessage(agent.id, "before cwd delete");
+    expect((await ctx.client.waitForFinish(agent.id, 15000)).status).toBe("idle");
+
+    const manager = ctx.daemon.daemon.agentManager;
+    await manager.closeAgent(agent.id);
+    await manager.flush();
+    await rm(cwd, { recursive: true, force: true });
+
+    // Missing cwd forces a history-only load.
+    const historyView = await ctx.client.fetchAgentTimeline(agent.id);
+    expect(historyView.error).toBeNull();
+    expect(historyView.agent?.currentModeId).toBe("full-access");
+
+    // Restoring cwd and sending a prompt upgrades the history session to interactive.
+    await mkdir(cwd, { recursive: true });
+    await ctx.client.sendMessage(agent.id, "after cwd restore");
+    const finished = await ctx.client.waitForFinish(agent.id, 15000);
+    expect(finished.status).toBe("idle");
+
+    const liveAfterUpgrade = manager.getAgent(agent.id);
+    expect(liveAfterUpgrade?.currentModeId).toBe("full-access");
+    expect(liveAfterUpgrade?.config.modeId).toBe("full-access");
+    expect(liveAfterUpgrade?.pendingPermissions.size).toBe(0);
+  } finally {
+    await ctx.cleanup();
+    await harness.shutdown();
+    await rm(root, { recursive: true, force: true });
   }
 }, 30000);

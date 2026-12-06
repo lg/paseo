@@ -2075,6 +2075,13 @@ export class AgentManager {
             attention: extractAttention(record),
             // Shown until the reopened session reports its own.
             sessionMetrics: record.sessionMetrics,
+            ...(purpose === "history"
+              ? {
+                  runtimeInfo: record.runtimeInfo,
+                  controls: record.controls,
+                  currentModeId: record.lastModeId ?? storedConfig.modeId ?? null,
+                }
+              : {}),
           }
         : {}),
       workspaceId,
@@ -4892,6 +4899,9 @@ export class AgentManager {
        * while the provider was opening.
        */
       launchedOptions: ProviderOptions;
+      runtimeInfo?: AgentRuntimeInfo;
+      controls?: AgentOptionControl[];
+      currentModeId?: string | null;
       restoring?: boolean;
       initialTitle?: string | null;
       publishWhenReady?: boolean;
@@ -4904,7 +4914,10 @@ export class AgentManager {
     let registered = false;
     try {
       this.assertAcceptingAgentRegistrations();
-      const config = this.withOpenedOptions({ config: openedConfig, session });
+      const isHistorySession = this.historySessions.has(session);
+      const config = isHistorySession
+        ? openedConfig
+        : this.withOpenedOptions({ config: openedConfig, session });
       const resolvedAgentId = validateAgentId(agentId, "registerSession");
       if (this.agents.has(resolvedAgentId)) {
         throw new Error(`Agent with id ${resolvedAgentId} already exists`);
@@ -4927,10 +4940,12 @@ export class AgentManager {
         resolvedAgentId,
         session,
         config,
-        effectiveOptions: this.openedEffectiveOptions({
-          session,
-          launchedOptions: options.launchedOptions,
-        }),
+        effectiveOptions: isHistorySession
+          ? options.launchedOptions
+          : this.openedEffectiveOptions({
+              session,
+              launchedOptions: options.launchedOptions,
+            }),
         now,
         durableTimelineHasRows,
         background: options.background === true,
@@ -5083,24 +5098,25 @@ export class AgentManager {
     now: Date;
     durableTimelineHasRows: boolean;
     background: boolean;
-    options:
-      | {
-          createdAt?: Date;
-          updatedAt?: Date;
-          lastUserMessageAt?: Date | null;
-          labels?: Record<string, string>;
-          metadata?: AgentMetadata;
-          historyPrimed?: boolean;
-          lastUsage?: AgentUsage;
-          sessionMetrics?: AgentMetric[];
-          lastError?: string;
-          attention?: AttentionState;
-          persistence?: AgentPersistenceHandle;
-          workspaceId?: string;
-          owner?: AgentOwner;
-          launchEnv?: Record<string, string>;
-        }
-      | undefined;
+    options: {
+      createdAt?: Date;
+      updatedAt?: Date;
+      lastUserMessageAt?: Date | null;
+      labels?: Record<string, string>;
+      metadata?: AgentMetadata;
+      historyPrimed?: boolean;
+      lastUsage?: AgentUsage;
+      sessionMetrics?: AgentMetric[];
+      lastError?: string;
+      attention?: AttentionState;
+      persistence?: AgentPersistenceHandle;
+      workspaceId?: string;
+      owner?: AgentOwner;
+      launchEnv?: Record<string, string>;
+      runtimeInfo?: AgentRuntimeInfo;
+      controls?: AgentOptionControl[];
+      currentModeId?: string | null;
+    };
   }): ActiveManagedAgent {
     const {
       resolvedAgentId,
@@ -5111,24 +5127,26 @@ export class AgentManager {
       durableTimelineHasRows,
       options,
     } = params;
+    const isHistorySession = this.historySessions.has(session);
     return {
       id: resolvedAgentId,
       provider: config.provider,
       cwd: config.cwd,
-      workspaceId: options?.workspaceId,
-      owner: options?.owner,
-      launchEnv: options?.launchEnv,
+      workspaceId: options.workspaceId,
+      owner: options.owner,
+      launchEnv: options.launchEnv,
       session,
       capabilities: session.capabilities,
       config,
       // What the session opened with. Provider defaults edited later reach it when it next opens.
       effectiveOptions,
-      runtimeInfo: undefined,
+      runtimeInfo: options.runtimeInfo,
+      controls: options.controls,
       lifecycle: "initializing",
-      createdAt: options?.createdAt ?? now,
-      updatedAt: options?.updatedAt ?? now,
+      createdAt: options.createdAt ?? now,
+      updatedAt: options.updatedAt ?? now,
       availableModes: [],
-      currentModeId: null,
+      currentModeId: options.currentModeId ?? (isHistorySession ? (config.modeId ?? null) : null),
       pendingPermissions: new Map<string, AgentPermissionRequest>(),
       bufferedPermissionResolutions: new Map(),
       inFlightPermissionResponses: new Set(),
@@ -5140,15 +5158,15 @@ export class AgentManager {
       finalizedForegroundTurnIds: new Set<string>(),
       unsubscribeSession: null,
       persistence: normalizePersistenceForConfig(
-        options?.persistence ?? session.describePersistence(),
+        options.persistence ?? session.describePersistence(),
         config,
       ),
-      historyPrimed: options?.historyPrimed ?? durableTimelineHasRows,
-      lastUserMessageAt: options?.lastUserMessageAt ?? null,
-      lastUsage: options?.lastUsage,
-      sessionMetrics: options?.sessionMetrics,
-      lastError: options?.lastError,
-      attention: resolveInitialAttention(options?.attention),
+      historyPrimed: options.historyPrimed ?? durableTimelineHasRows,
+      lastUserMessageAt: options.lastUserMessageAt ?? null,
+      lastUsage: options.lastUsage,
+      sessionMetrics: options.sessionMetrics,
+      lastError: options.lastError,
+      attention: resolveInitialAttention(options.attention),
       internal: config.internal ?? false,
       background: params.background,
       ...agentEntityData(options),
@@ -5439,6 +5457,7 @@ export class AgentManager {
     agent: ActiveManagedAgent,
     options?: { emit?: boolean },
   ): Promise<void> {
+    const isHistorySession = this.historySessions.has(agent.session);
     try {
       const modes = await agent.session.getAvailableModes();
       agent.availableModes = modes;
@@ -5446,10 +5465,23 @@ export class AgentManager {
       agent.availableModes = [];
     }
 
-    try {
-      this.applyObservedMode(agent, await agent.session.getCurrentMode());
-    } catch {
-      agent.currentModeId = null;
+    if (isHistorySession) {
+      // History loads skip applying saved session config (such as synthetic autoAcceptMode
+      // or mode/model overrides), so the provider reports unconfigured defaults that must
+      // not overwrite stored mode or config.
+      if (agent.currentModeId == null) {
+        try {
+          agent.currentModeId = agent.config.modeId ?? (await agent.session.getCurrentMode());
+        } catch {
+          agent.currentModeId = agent.config.modeId ?? null;
+        }
+      }
+    } else {
+      try {
+        this.applyObservedMode(agent, await agent.session.getCurrentMode());
+      } catch {
+        agent.currentModeId = null;
+      }
     }
 
     try {
@@ -5467,8 +5499,16 @@ export class AgentManager {
     agent: ActiveManagedAgent,
     options?: { emit?: boolean },
   ): Promise<void> {
+    const isHistorySession = this.historySessions.has(agent.session);
+    if (isHistorySession && agent.runtimeInfo) {
+      return;
+    }
     try {
-      const newInfo = await agent.session.getRuntimeInfo();
+      const rawInfo = await agent.session.getRuntimeInfo();
+      const newInfo =
+        isHistorySession && agent.config.modeId != null
+          ? { ...rawInfo, modeId: agent.config.modeId }
+          : rawInfo;
       const changed =
         newInfo.model !== agent.runtimeInfo?.model ||
         newInfo.thinkingOptionId !== agent.runtimeInfo?.thinkingOptionId ||
@@ -5858,9 +5898,48 @@ export class AgentManager {
     flags: StreamEventFlags;
   }): void {
     const { agent, patch, flags } = params;
+    flags.shouldDispatchEvent = false;
+    if (this.historySessions.has(agent.session)) return;
     this.storeOptionsPatch({ agent, patch });
     this.updateEffectiveOptions({ agent, sent: {}, reported: patch });
+    this.emitState(agent);
+  }
+
+  private onStreamModeChanged(params: {
+    agent: ActiveManagedAgent;
+    event: Extract<AgentStreamEvent, { type: "mode_changed" }>;
+    flags: StreamEventFlags;
+  }): void {
+    const { agent, event, flags } = params;
+    agent.availableModes = event.availableModes;
     flags.shouldDispatchEvent = false;
+    if (this.historySessions.has(agent.session)) {
+      this.emitState(agent, { persist: false });
+      return;
+    }
+    this.applyObservedMode(agent, event.currentModeId);
+    if (agent.runtimeInfo) {
+      agent.runtimeInfo = { ...agent.runtimeInfo, modeId: event.currentModeId };
+    }
+    this.emitState(agent);
+  }
+
+  private onStreamModelChanged(params: {
+    agent: ActiveManagedAgent;
+    event: Extract<AgentStreamEvent, { type: "model_changed" }>;
+    flags: StreamEventFlags;
+  }): void {
+    const { agent, event, flags } = params;
+    flags.shouldDispatchEvent = false;
+    if (this.historySessions.has(agent.session)) return;
+    agent.runtimeInfo = event.runtimeInfo;
+    if (!agent.persistence && event.runtimeInfo.sessionId) {
+      agent.persistence = normalizePersistenceForConfig(
+        { provider: agent.provider, sessionId: event.runtimeInfo.sessionId },
+        agent.config,
+      );
+    }
+    this.applyObservedMode(agent, event.runtimeInfo.modeId ?? agent.currentModeId);
     this.emitState(agent);
   }
 
@@ -5870,6 +5949,8 @@ export class AgentManager {
     flags: StreamEventFlags;
   }): void {
     const { agent, event, flags } = params;
+    flags.shouldDispatchEvent = false;
+    if (this.historySessions.has(agent.session)) return;
     agent.config.thinkingOptionId = event.thinkingOptionId ?? undefined;
     if (agent.runtimeInfo) {
       agent.runtimeInfo = {
@@ -5877,7 +5958,6 @@ export class AgentManager {
         thinkingOptionId: event.thinkingOptionId,
       };
     }
-    flags.shouldDispatchEvent = false;
     this.emitState(agent);
   }
 
@@ -5928,25 +6008,10 @@ export class AgentManager {
         this.emitState(agent);
         return undefined;
       case "mode_changed":
-        this.applyObservedMode(agent, event.currentModeId);
-        agent.availableModes = event.availableModes;
-        if (agent.runtimeInfo) {
-          agent.runtimeInfo = { ...agent.runtimeInfo, modeId: event.currentModeId };
-        }
-        flags.shouldDispatchEvent = false;
-        this.emitState(agent);
+        this.onStreamModeChanged({ agent, event, flags });
         return undefined;
       case "model_changed":
-        agent.runtimeInfo = event.runtimeInfo;
-        if (!agent.persistence && event.runtimeInfo.sessionId) {
-          agent.persistence = normalizePersistenceForConfig(
-            { provider: agent.provider, sessionId: event.runtimeInfo.sessionId },
-            agent.config,
-          );
-        }
-        this.applyObservedMode(agent, event.runtimeInfo.modeId ?? agent.currentModeId);
-        flags.shouldDispatchEvent = false;
-        this.emitState(agent);
+        this.onStreamModelChanged({ agent, event, flags });
         return undefined;
       case "thinking_option_changed":
         this.onStreamThinkingOptionChanged({ agent, event, flags });
@@ -6543,6 +6608,7 @@ export class AgentManager {
 
   private syncControls(agent: ManagedAgent): void {
     if ("session" in agent && agent.session?.controls) {
+      if (this.historySessions.has(agent.session) && agent.controls) return;
       agent.controls = agent.session.controls;
     }
   }
