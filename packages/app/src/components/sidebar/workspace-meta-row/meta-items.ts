@@ -84,7 +84,7 @@ export function selectMetaRowItems(input: {
   if (hasHostBadge) {
     leading.push({ kind: "host" });
   }
-  if (scheduledHint) {
+  if (scheduledHint && !snoozeWake) {
     leading.push({ kind: "schedule", label: scheduledHint });
   }
   if (currentBranch) {

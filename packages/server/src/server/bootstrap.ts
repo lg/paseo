@@ -1530,9 +1530,7 @@ export async function createPaseoDaemon(
     clearWorkspaceArchiving,
     emitWorkspaceUpdates: emitWorkspaceUpdatesExternal,
     workspaceRegistry,
-    onQuietCheckChange: (workspaceId) => {
-      void wsServer?.publishWorkspaceUpdates([workspaceId]);
-    },
+    onQuietCheckChange: (workspaceId) => wsServer?.publishWorkspaceUpdates([workspaceId]),
     getDefaultModel: () => daemonConfigStore.get().defaultModel,
   });
   await scheduleService.start();

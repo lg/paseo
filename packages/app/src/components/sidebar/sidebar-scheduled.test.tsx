@@ -332,4 +332,72 @@ describe("SidebarScheduled collapsed selected row", () => {
       vi.useRealTimers();
     }
   });
+
+  it("keeps showing next heartbeat times alongside the running ring during a quiet check", () => {
+    vi.useFakeTimers();
+    const prevSessions = useSessionStore.getState().sessions;
+    const prevAnimate = HTMLElement.prototype.animate;
+    const prevGetAnimations = HTMLElement.prototype.getAnimations;
+    HTMLElement.prototype.animate = (() => ({
+      startTime: 0,
+      cancel: () => undefined,
+    })) as unknown as HTMLElement["animate"];
+    HTMLElement.prototype.getAnimations = () => [];
+    try {
+      // Sat Dec 5, 2026 3:52pm PST (UTC-8).
+      vi.setSystemTime(new Date("2026-12-05T23:52:00.000Z"));
+      useSessionStore.setState({
+        sessions: {
+          "server-1": {
+            agents: new Map([
+              [
+                "00000000-0000-4000-8000-000000000001",
+                { workspaceId: "workspace-1", cwd: "/repo/project" },
+              ],
+            ]),
+            agentDetails: new Map(),
+            workspaces: new Map([["workspace-1", { projectId: "project-1" }]]),
+            projects: new Map(),
+          } as unknown as (typeof prevSessions)[string],
+        },
+      });
+      schedules.current = [
+        createSchedule({
+          id: "hb-1",
+          target: { type: "agent", agentId: "00000000-0000-4000-8000-000000000001" },
+          cadence: { type: "cron", expression: "0 16 * * *", timezone: "America/Los_Angeles" },
+          nextRunAt: "2026-12-06T00:00:00.000Z",
+          running: true,
+        }),
+      ];
+
+      render(
+        [
+          {
+            ...SNOOZED_WORKSPACE,
+            snoozedUntil: null,
+            scheduleSnooze: { wokeAt: null },
+            scheduledCheckRunning: true,
+          } as unknown as SidebarWorkspaceEntry,
+        ],
+        true,
+      );
+
+      const row = requireElement(ROW_TEST_ID);
+      expect(
+        query(`sidebar-snoozed-running-indicator-${SNOOZED_WORKSPACE.workspaceKey}`),
+      ).not.toBeNull();
+      expect(row.textContent).not.toContain("Checking");
+      expect(row.textContent).toContain("4pm");
+    } finally {
+      act(() => {
+        root?.unmount();
+        root = null;
+        useSessionStore.setState({ sessions: prevSessions });
+      });
+      HTMLElement.prototype.animate = prevAnimate;
+      HTMLElement.prototype.getAnimations = prevGetAnimations;
+      vi.useRealTimers();
+    }
+  });
 });

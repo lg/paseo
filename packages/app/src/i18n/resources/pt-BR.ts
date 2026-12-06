@@ -1229,7 +1229,6 @@ export const ptBR: TranslationResources = {
     onPrUpdate_mr: "Atualização de MR",
     untilScheduledUpdate: "Até atualização agendada",
     snoozeUntilUpdate: "Adiar até a próxima atualização",
-    checking: "Verificando...",
     scheduledPaused: "Agendada · pausada",
     archiveHeartbeatConfirmTitle: "Arquivar workspace?",
     archiveHeartbeatConfirmMessage:

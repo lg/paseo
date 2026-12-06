@@ -29,7 +29,11 @@ export function deriveEffectiveWorkspaceStatus(input: {
   }
 
   const rootAgentActivity = input.workspaceAgentActivity?.get(input.workspace.id);
-  if (rootAgentActivity && rootAgentActivity.status !== "done") {
+  if (
+    rootAgentActivity &&
+    rootAgentActivity.status !== "done" &&
+    !(input.workspace.scheduledCheckRunning && rootAgentActivity.status === "running")
+  ) {
     return rootAgentActivity;
   }
 

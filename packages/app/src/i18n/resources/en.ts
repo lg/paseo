@@ -1216,7 +1216,6 @@ export const en = {
     onPrUpdate_mr: "MR update",
     untilScheduledUpdate: "Until scheduled update",
     snoozeUntilUpdate: "Snooze until next update",
-    checking: "Checking...",
     scheduledPaused: "Scheduled · paused",
     archiveHeartbeatConfirmTitle: "Archive workspace?",
     archiveHeartbeatConfirmMessage:

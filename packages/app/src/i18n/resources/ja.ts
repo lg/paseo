@@ -1219,7 +1219,6 @@ export const ja: TranslationResources = {
     onPrUpdate_mr: "MR更新時",
     untilScheduledUpdate: "スケジュール更新まで",
     snoozeUntilUpdate: "次の更新までスヌーズ",
-    checking: "確認中...",
     scheduledPaused: "スケジュール · 一時停止中",
     archiveHeartbeatConfirmTitle: "ワークスペースをアーカイブしますか？",
     archiveHeartbeatConfirmMessage:

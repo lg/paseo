@@ -198,7 +198,6 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
     () =>
       buildSnoozedRowDetail({
         heartbeats,
-        isChecking,
         isWaitingOnChangeRequest,
         now,
         showHost,
@@ -208,7 +207,6 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
       }),
     [
       heartbeats,
-      isChecking,
       isWaitingOnChangeRequest,
       now,
       serverName,
@@ -326,7 +324,6 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
     ],
   );
   const wakeTime = formatSnoozedRowWakeLabel({
-    isChecking,
     isWaitingOnSchedule,
     primaryHeartbeat,
     isWaitingOnChangeRequest,
@@ -453,7 +450,6 @@ function resolveSnoozedRowTrailing(params: {
 
 function buildSnoozedRowDetail(params: {
   heartbeats?: readonly AggregatedSchedule[];
-  isChecking: boolean;
   isWaitingOnChangeRequest: boolean;
   now: Date;
   showHost: boolean;
@@ -461,13 +457,10 @@ function buildSnoozedRowDetail(params: {
   branch: string;
   t: ReturnType<typeof useTranslation>["t"];
 }): SidebarDrawerDetailItem[] {
-  const { heartbeats, isChecking, isWaitingOnChangeRequest, now, showHost, serverName, branch, t } =
-    params;
+  const { heartbeats, isWaitingOnChangeRequest, now, showHost, serverName, branch, t } = params;
   if (heartbeats && heartbeats.length > 0) {
     let scheduleText: string;
-    if (isChecking) {
-      scheduleText = t("workspaceSnooze.checking");
-    } else if (!heartbeats.some((item) => item.status === "active")) {
+    if (!heartbeats.some((item) => item.status === "active")) {
       scheduleText = t("workspaceSnooze.scheduledPaused");
     } else {
       scheduleText = formatScheduledRunTimes(heartbeats, now) || t("workspaceSnooze.snoozed");
@@ -605,7 +598,6 @@ function SnoozedRowMenu({
 }
 
 function formatSnoozedRowWakeLabel(input: {
-  isChecking: boolean;
   isWaitingOnSchedule: boolean;
   primaryHeartbeat: AggregatedSchedule | null;
   isWaitingOnChangeRequest: boolean;
@@ -614,9 +606,6 @@ function formatSnoozedRowWakeLabel(input: {
   now: Date;
   t: ReturnType<typeof useTranslation>["t"];
 }): string {
-  if (input.isChecking) {
-    return input.t("workspaceSnooze.checking");
-  }
   if (input.isWaitingOnSchedule && input.primaryHeartbeat) {
     if (input.primaryHeartbeat.status === "paused") {
       return input.t("sidebar.scheduled.paused");

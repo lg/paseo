@@ -312,7 +312,7 @@ export interface ScheduleServiceOptions {
   clearWorkspaceArchiving?: (workspaceIds: Iterable<string>) => void;
   emitWorkspaceUpdates?: (workspaceIds: Iterable<string>) => Promise<void>;
   workspaceRegistry?: Pick<WorkspaceRegistry, "get" | "update">;
-  onQuietCheckChange?: (workspaceId: string) => void;
+  onQuietCheckChange?: (workspaceId: string) => void | Promise<void>;
   getDefaultModel?: () => DefaultModelConfig | undefined;
   now?: () => Date;
   runner?: (schedule: StoredSchedule, runId: string) => Promise<ScheduleExecutionResult>;
@@ -339,7 +339,7 @@ export class ScheduleService {
     | ((workspaceIds: Iterable<string>) => Promise<void>)
     | undefined;
   private readonly workspaceRegistry: Pick<WorkspaceRegistry, "get" | "update"> | undefined;
-  private readonly onQuietCheckChange: ((workspaceId: string) => void) | undefined;
+  private readonly onQuietCheckChange: ((workspaceId: string) => void | Promise<void>) | undefined;
   private readonly getDefaultModel: (() => DefaultModelConfig | undefined) | undefined;
   private readonly now: () => Date;
   private readonly runner: (
@@ -1169,7 +1169,7 @@ export class ScheduleService {
     if (!params.stayedSnoozed && params.workspaceId) {
       await this.wakeScheduleSnoozeAfterRun(params.workspaceId, params.scheduleName);
     }
-    if (params.workspaceId) this.onQuietCheckChange?.(params.workspaceId);
+    if (params.workspaceId) await this.onQuietCheckChange?.(params.workspaceId);
   }
 
   private async executeAgentSchedule(
@@ -1201,7 +1201,9 @@ export class ScheduleService {
     );
     if (isSnoozed) {
       this.agentManager.beginQuietScheduledTurn?.(agent.id);
-      if (workspaceId) this.onQuietCheckChange?.(workspaceId);
+      if (workspaceId) {
+        await this.onQuietCheckChange?.(workspaceId);
+      }
     }
 
     let stayedSnoozed = false;

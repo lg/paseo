@@ -1358,6 +1358,87 @@ test("quiet scheduled checks keep the workspace in done and flag scheduledCheckR
   expect(descriptors.get("w-quiet")?.scheduledCheckRunning).toBe(true);
 });
 
+test("quiet scheduled checks flag scheduledCheckRunning before the agent flips from idle to running", async () => {
+  const quietAgentIds = new Set(["quiet-agent"]);
+  const ws = createPersistedWorkspaceRecord({
+    workspaceId: "w-quiet-idle",
+    projectId: "p1",
+    cwd: "/workspace/quiet",
+    kind: "local_checkout",
+    displayName: "quiet",
+    createdAt: NOW,
+    updatedAt: NOW,
+    scheduleSnooze: {
+      snoozedAt: NOW,
+      wokeAt: null,
+      wakeReason: null,
+      requiresAttention: false,
+      notifiedAt: null,
+    },
+  });
+  const directory = new WorkspaceDirectory({
+    getArchivingAt: () => null,
+    logger: createTestLogger(),
+    projectRegistry: {
+      list: async () => [
+        {
+          projectId: "p1",
+          rootPath: "/workspace/quiet",
+          kind: "git",
+          displayName: "quiet",
+          customName: null,
+          createdAt: NOW,
+          updatedAt: NOW,
+          archivedAt: null,
+        },
+      ],
+    },
+    workspaceRegistry: {
+      listActive: async () => [ws],
+      get: async (id) => (id === "w-quiet-idle" ? ws : null),
+    },
+    listAgentPayloads: async () => [
+      {
+        id: "quiet-agent",
+        provider: "claude",
+        cwd: "/workspace/quiet",
+        workspaceId: "w-quiet-idle",
+        status: "idle",
+        createdAt: NOW,
+        updatedAt: NOW,
+        requiresAttention: false,
+        pendingPermissions: [],
+        labels: {},
+      } as unknown as AgentSnapshotPayload,
+    ],
+    workspaceLastUserMessageTimes: async () => new Map(),
+    listProviderSubagentActivity: async () => [],
+    listTerminalActivityContributions: async () => [],
+    isProviderVisibleToClient: () => true,
+    isQuietScheduledTurn: (agentId) => quietAgentIds.has(agentId),
+    buildWorkspaceDescriptor: async ({ workspace: record }) => ({
+      id: record.workspaceId,
+      projectId: record.projectId,
+      projectDisplayName: "quiet",
+      projectRootPath: record.cwd,
+      projectKind: "git",
+      workspaceDirectory: record.cwd,
+      workspaceKind: record.kind,
+      name: record.displayName,
+      status: "done",
+      activityAt: null,
+      diffStat: null,
+      scripts: [],
+      gitRuntime: null,
+      githubRuntime: null,
+    }),
+  });
+
+  const descriptors = await directory.buildDescriptorMap({ includeGitData: false });
+  expect(descriptors.get("w-quiet-idle")?.status).toBe("done");
+  expect(descriptors.get("w-quiet-idle")?.scheduledCheckRunning).toBe(true);
+});
+
 test("unacknowledged timed snooze wake promotes workspace into attention with snoozeRequiresAttention", async () => {
   const wokeAt = "2026-03-02T15:00:00.000Z";
   const wokenWs = createPersistedWorkspaceRecord({

@@ -1239,7 +1239,6 @@ export const es: TranslationResources = {
     onPrUpdate_mr: "Actualización de MR",
     untilScheduledUpdate: "Hasta la actualización programada",
     snoozeUntilUpdate: "Posponer hasta la próxima actualización",
-    checking: "Comprobando...",
     scheduledPaused: "Programada · en pausa",
     archiveHeartbeatConfirmTitle: "¿Archivar espacio de trabajo?",
     archiveHeartbeatConfirmMessage:

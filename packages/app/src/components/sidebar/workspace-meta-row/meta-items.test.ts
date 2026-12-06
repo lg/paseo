@@ -90,6 +90,20 @@ describe("selectMetaRowItems", () => {
     expect(leadingKinds(groups)).toEqual(["snoozeWake", "host", "branch", "services", "labels"]);
     expect(groups.leading[0]).toEqual({ kind: "snoozeWake", wake });
   });
+
+  it("suppresses the scheduled hint while an unacknowledged snooze wake cue is active", () => {
+    const wake = {
+      kind: "schedule" as const,
+      wokeAt: new Date("2026-11-07T18:00:00.000Z"),
+      reason: null,
+    };
+    const woken = select({ snoozeWake: wake, scheduledHint: "10pm" });
+    expect(leadingKinds(woken)).toEqual(["snoozeWake", "host", "branch", "services", "labels"]);
+
+    const idle = select({ snoozeWake: null, scheduledHint: "10pm" });
+    expect(leadingKinds(idle)).toEqual(["host", "schedule", "branch", "services", "labels"]);
+    expect(idle.leading[1]).toEqual({ kind: "schedule", label: "10pm" });
+  });
 });
 
 describe("isMetaItemCapped", () => {

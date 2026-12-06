@@ -483,7 +483,10 @@ export class WorkspaceDirectory {
       if (!existing) {
         continue;
       }
-      if (bucket === "running" && this.deps.isQuietScheduledTurn?.(workspaceAgent.id)) {
+      if (
+        (bucket === "running" || bucket === "done") &&
+        this.deps.isQuietScheduledTurn?.(workspaceAgent.id)
+      ) {
         existing.scheduledCheckRunning = true;
         continue;
       }

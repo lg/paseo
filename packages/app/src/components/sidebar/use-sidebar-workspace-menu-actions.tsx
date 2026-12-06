@@ -204,14 +204,11 @@ export function useSidebarWorkspaceMenuActions({
   }, [handleSnooze]);
   const scheduledHint = useMemo(() => {
     if (heartbeats.length === 0) return null;
-    if (workspace.scheduledCheckRunning || heartbeats.some((schedule) => schedule.running)) {
-      return t("workspaceSnooze.checking");
-    }
     if (!hasActiveHeartbeat) {
       return t("workspaceSnooze.scheduledPaused");
     }
     return formatScheduledRunTimes(heartbeats, new Date()) || null;
-  }, [hasActiveHeartbeat, heartbeats, t, workspace.scheduledCheckRunning]);
+  }, [hasActiveHeartbeat, heartbeats, t]);
 
   const archiveShortcutKeys = useShortcutKeys("archive-workspace");
   const { hasClearableAttention, canMarkUnread, clearAttention, markUnread } =

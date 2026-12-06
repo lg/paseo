@@ -4,6 +4,7 @@ import { expect, test } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import { connectDaemonClient } from "../support/helpers/daemon-client-loader";
 import { createTempGithubRepo } from "../support/helpers/github-fixtures";
+import { seedMockAgentWorkspace } from "../support/helpers/mock-agent";
 import { getServerId } from "../support/helpers/server-id";
 import {
   connectWorkspaceSetupClient,
@@ -152,6 +153,77 @@ test.describe("Sidebar PR snooze", () => {
       await repoFixture.cleanup().catch(() => undefined);
       await snoozeClient.close().catch(() => undefined);
       await seedClient.close().catch(() => undefined);
+    }
+  });
+
+  test("keeps a snoozed heartbeat workspace in Scheduled with a running ring and next run time while checking", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const workspace = await seedMockAgentWorkspace({
+      repoPrefix: "quiet-heartbeat-",
+      title: "Quiet heartbeat check",
+      model: "ten-second-stream",
+    });
+    const client = await connectDaemonClient<
+      Pick<
+        InternalDaemonClient,
+        | "close"
+        | "connect"
+        | "setWorkspaceSnooze"
+        | "scheduleCreate"
+        | "scheduleRunOnce"
+        | "scheduleDelete"
+      >
+    >({ clientIdPrefix: "snooze-quiet-heartbeat" });
+
+    let scheduleId: string | undefined;
+    try {
+      const created = await client.scheduleCreate({
+        name: "Nightly check",
+        prompt: "Check status quietly",
+        cadence: { type: "cron", expression: "0 22 * * *", timezone: "America/Los_Angeles" },
+        target: { type: "self", agentId: workspace.agentId },
+        runOnCreate: false,
+      });
+      expect(created.error).toBeNull();
+      scheduleId = created.schedule!.id;
+
+      await client.setWorkspaceSnooze(workspace.workspaceId, null, { untilWake: true });
+
+      const key = `${getServerId()}:${workspace.workspaceId}`;
+      await page.setViewportSize({ width: 960, height: 640 });
+      await gotoAppShell(page);
+
+      const scheduledToggle = page.getByTestId("sidebar-status-group-scheduled");
+      await expect(scheduledToggle).toBeVisible({ timeout: 15_000 });
+      await scheduledToggle.click();
+
+      const snoozedRow = page.getByTestId(`sidebar-snoozed-row-${key}`);
+      await expect(snoozedRow).toBeVisible({ timeout: 10_000 });
+      await expect(snoozedRow).toContainText("10pm");
+
+      const runPromise = client.scheduleRunOnce({ id: scheduleId });
+
+      await expect(page.getByTestId(`sidebar-snoozed-running-indicator-${key}`)).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(
+        page
+          .getByTestId("sidebar-status-group-rows-running")
+          .getByTestId(`sidebar-workspace-row-${key}`),
+      ).toHaveCount(0);
+      await expect(snoozedRow).toContainText("10pm");
+      await expect(snoozedRow).not.toContainText("Checking");
+
+      const runResult = await runPromise;
+      expect(runResult.error).toBeNull();
+    } finally {
+      if (scheduleId) {
+        await client.scheduleDelete({ id: scheduleId }).catch(() => undefined);
+      }
+      await client.close().catch(() => undefined);
+      await workspace.cleanup().catch(() => undefined);
     }
   });
 });

@@ -1231,7 +1231,6 @@ export const fr: TranslationResources = {
     onPrUpdate_mr: "Mise à jour MR",
     untilScheduledUpdate: "Jusqu’à la mise à jour planifiée",
     snoozeUntilUpdate: "Mettre en veille jusqu’à la prochaine mise à jour",
-    checking: "Vérification...",
     scheduledPaused: "Planifiée · en pause",
     archiveHeartbeatConfirmTitle: "Archiver l’espace de travail ?",
     archiveHeartbeatConfirmMessage:
