@@ -401,39 +401,105 @@ describe("SidebarScheduled collapsed selected row", () => {
     }
   });
 
-  it("keeps detail icons non-shrinking and clips detail overflow without collapsing items", () => {
-    render([SNOOZED_WORKSPACE], true);
+  it("shows a timed snooze wake time on the detail line with an amber alarm clock and diff stat in trailing", () => {
+    vi.useFakeTimers();
+    try {
+      // Sat Dec 5, 2026 3:52pm PST (UTC-8); wakes Sun Dec 6, 2026 9am PST (UTC-8).
+      vi.setSystemTime(new Date("2026-12-05T23:52:00.000Z"));
+      render(
+        [
+          {
+            ...SNOOZED_WORKSPACE,
+            snoozedUntil: "2026-12-06T17:00:00.000Z",
+            diffStat: { additions: 14, deletions: 3 },
+          } as unknown as SidebarWorkspaceEntry,
+        ],
+        true,
+      );
+
+      const row = requireElement(ROW_TEST_ID);
+      expect(row.textContent).not.toContain("Snoozed");
+      expect(row.textContent).toContain("+14");
+      expect(row.textContent).toContain("-3");
+
+      const wakeNodes = Array.from(row.querySelectorAll<HTMLElement>("*")).filter(
+        (node) => node.textContent === "Sun 9am" && node.children.length === 0,
+      );
+      expect(wakeNodes).toHaveLength(1);
+      const wakeDetailItem = wakeNodes[0]!.parentElement;
+      expect(wakeDetailItem).not.toBeNull();
+      expect(getComputedStyle(wakeDetailItem!).flexShrink).toBe("0");
+      expect(getComputedStyle(wakeDetailItem!).maxWidth).toBe("60%");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps Waiting on PR in trailing without adding a snooze detail item", () => {
+    render(
+      [
+        {
+          ...SNOOZED_WORKSPACE,
+          snoozedUntil: null,
+          changeRequestSnooze: { url: "https://github.com/org/repo/pull/42", wokeAt: null },
+        } as unknown as SidebarWorkspaceEntry,
+      ],
+      true,
+    );
 
     const row = requireElement(ROW_TEST_ID);
-    const findLeafByText = (text: string): HTMLElement => {
-      const match = Array.from(row.querySelectorAll<HTMLElement>("*")).find(
-        (node) => node.textContent === text && node.children.length === 0,
+    expect(row.textContent).toContain("Waiting on PR");
+    expect(row.textContent).not.toContain("Snoozed");
+  });
+
+  it("keeps detail icons non-shrinking and clips detail overflow without collapsing items", () => {
+    vi.useFakeTimers();
+    try {
+      // Sat Dec 5, 2026 3:52pm PST (UTC-8); wakes Sun Dec 6, 2026 9am PST (UTC-8).
+      vi.setSystemTime(new Date("2026-12-05T23:52:00.000Z"));
+      render(
+        [
+          {
+            ...SNOOZED_WORKSPACE,
+            snoozedUntil: "2026-12-06T17:00:00.000Z",
+          } as unknown as SidebarWorkspaceEntry,
+        ],
+        true,
       );
-      if (!match) throw new Error(`Expected leaf text "${text}" inside ${ROW_TEST_ID}`);
-      return match;
-    };
 
-    const snoozedText = findLeafByText("Snoozed");
-    const branchText = findLeafByText("main");
-    for (const textNode of [snoozedText, branchText]) {
-      expect(getComputedStyle(textNode).flexShrink).toBe("1");
-      expect(getComputedStyle(textNode).minWidth).toBe("0px");
+      const row = requireElement(ROW_TEST_ID);
+      const findLeafByText = (text: string): HTMLElement => {
+        const match = Array.from(row.querySelectorAll<HTMLElement>("*")).find(
+          (node) => node.textContent === text && node.children.length === 0,
+        );
+        if (!match) throw new Error(`Expected leaf text "${text}" inside ${ROW_TEST_ID}`);
+        return match;
+      };
 
-      const detailItem = textNode.parentElement;
-      expect(detailItem).not.toBeNull();
-      expect(getComputedStyle(detailItem!).minWidth).toBe("12px");
-      expect(getComputedStyle(detailItem!).overflowX).toBe("hidden");
-      expect(getComputedStyle(detailItem!).overflowY).toBe("hidden");
+      const wakeText = findLeafByText("Sun 9am");
+      const branchText = findLeafByText("main");
+      for (const textNode of [wakeText, branchText]) {
+        expect(getComputedStyle(textNode).flexShrink).toBe("1");
+        expect(getComputedStyle(textNode).minWidth).toBe("0px");
 
-      const iconWrapper = detailItem?.firstElementChild as HTMLElement | null;
-      expect(iconWrapper).not.toBeNull();
-      expect(iconWrapper).not.toBe(textNode);
-      expect(getComputedStyle(iconWrapper!).flexShrink).toBe("0");
+        const detailItem = textNode.parentElement;
+        expect(detailItem).not.toBeNull();
+        expect(getComputedStyle(detailItem!).minWidth).toBe("12px");
+        expect(getComputedStyle(detailItem!).overflowX).toBe("hidden");
+        expect(getComputedStyle(detailItem!).overflowY).toBe("hidden");
+
+        const iconWrapper = detailItem?.firstElementChild as HTMLElement | null;
+        expect(iconWrapper).not.toBeNull();
+        expect(iconWrapper).not.toBe(textNode);
+        expect(getComputedStyle(iconWrapper!).flexShrink).toBe("0");
+      }
+
+      const detailLeading = wakeText.parentElement?.parentElement;
+      expect(detailLeading).not.toBeNull();
+      expect(getComputedStyle(detailLeading!).overflowX).toBe("hidden");
+      expect(getComputedStyle(detailLeading!).overflowY).toBe("hidden");
+    } finally {
+      vi.useRealTimers();
     }
-
-    const detailLeading = snoozedText.parentElement?.parentElement;
-    expect(detailLeading).not.toBeNull();
-    expect(getComputedStyle(detailLeading!).overflowX).toBe("hidden");
-    expect(getComputedStyle(detailLeading!).overflowY).toBe("hidden");
   });
 });

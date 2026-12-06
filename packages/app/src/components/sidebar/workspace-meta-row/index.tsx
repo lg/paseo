@@ -56,6 +56,55 @@ const ThemedExternalLink = withUnistyles(ExternalLink);
 const ThemedGitBranch = withUnistyles(GitBranch);
 const ThemedGlobe = withUnistyles(Globe);
 
+// Optical match: Lucide's AlarmClock draws an r=8 face inside a 24px viewBox (vs Clock's r=10),
+// so matching the clock face diameters at 12px requires rendering AlarmClock at 15px (12 * 10/8).
+// Both sit centered in a shared 14px slot so the bells stay unclipped, both clock faces share one
+// vertical axis, and timestamps line up on the same text rail.
+const ALARM_CLOCK_OPTICAL_SCALE = 10 / 8;
+const LUCIDE_DEFAULT_STROKE_WIDTH = 2;
+const CLOCK_SLOT_EXTRA = 2;
+
+export function SidebarClockIcon({
+  size,
+  uniProps,
+}: {
+  size: number;
+  uniProps: (theme: Theme) => { color: string };
+}) {
+  const slotSize = size + CLOCK_SLOT_EXTRA;
+  return (
+    <View style={[styles.clockSlot, { width: slotSize, height: slotSize }]}>
+      <ThemedClock size={size} uniProps={uniProps} />
+    </View>
+  );
+}
+
+export function SidebarAlarmClockIcon({
+  size,
+  uniProps,
+}: {
+  size: number;
+  uniProps: (theme: Theme) => { color: string };
+}) {
+  const slotSize = size + CLOCK_SLOT_EXTRA;
+  const opticalSize = Math.round(size * ALARM_CLOCK_OPTICAL_SCALE);
+  return (
+    <View
+      style={[
+        styles.clockSlot,
+        styles.opticalAlarmClockSlot,
+        { width: slotSize, height: slotSize },
+      ]}
+    >
+      <ThemedAlarmClock
+        size={opticalSize}
+        strokeWidth={(LUCIDE_DEFAULT_STROKE_WIDTH * size) / opticalSize}
+        uniProps={uniProps}
+      />
+    </View>
+  );
+}
+
 /** Stable identity so a row without labels doesn't re-select its items on every render. */
 const EMPTY_LABELS: readonly WorkspaceLabelDefinition[] = [];
 
@@ -263,7 +312,7 @@ function SnoozeWakeItem({ wake, fit }: { wake: WorkspaceSnoozeWake; fit: ItemFit
   return (
     <View style={[styles.identityItem, fit]} testID="sidebar-workspace-snooze-wake">
       <View style={styles.identityIcon}>
-        <ThemedAlarmClock size={META_ICON_SIZE} uniProps={warningMapping} />
+        <SidebarAlarmClockIcon size={META_ICON_SIZE} uniProps={warningMapping} />
       </View>
       <Text style={styles.identityText} numberOfLines={1}>
         {label}
@@ -276,7 +325,7 @@ function ScheduleItem({ label, fit }: { label: string; fit: ItemFit }) {
   return (
     <View style={[styles.identityItem, fit]} testID="sidebar-workspace-schedule-hint">
       <View style={styles.identityIcon}>
-        <ThemedClock size={META_ICON_SIZE} uniProps={warningMapping} />
+        <SidebarClockIcon size={META_ICON_SIZE} uniProps={warningMapping} />
       </View>
       <Text style={styles.identityText} numberOfLines={1}>
         {label}
@@ -514,6 +563,14 @@ const styles = StyleSheet.create((theme) => ({
   },
   identityIcon: {
     flexShrink: 0,
+  },
+  clockSlot: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  opticalAlarmClockSlot: {
+    // Optical: AlarmClock's face is centered at cy=13 (vs Clock's cy=12), so nudge up slightly.
+    transform: [{ translateY: -0.5 }],
   },
   identityText: {
     color: theme.colors.foregroundMuted,

@@ -3,9 +3,7 @@ import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
-  AlarmClock,
   AlarmClockOff,
-  Clock,
   GitBranch,
   MoreVertical,
   Pause,
@@ -27,7 +25,11 @@ import {
   SidebarDrawerRowAction,
   SidebarDrawerRowTime,
 } from "@/components/sidebar/sidebar-drawer-group";
-import { WorkspaceMetaPrTrailing } from "@/components/sidebar/workspace-meta-row";
+import {
+  SidebarAlarmClockIcon,
+  SidebarClockIcon,
+  WorkspaceMetaPrTrailing,
+} from "@/components/sidebar/workspace-meta-row";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -65,9 +67,7 @@ import { useWorkspaceSnooze } from "@/workspace/use-workspace-snooze";
 
 const HOST_BADGE_SIZE = 10;
 
-const ThemedAlarmClock = withUnistyles(AlarmClock);
 const ThemedAlarmClockOff = withUnistyles(AlarmClockOff);
-const ThemedClock = withUnistyles(Clock);
 const ThemedGitBranch = withUnistyles(GitBranch);
 const ThemedServer = withUnistyles(Server);
 const ThemedMoreVertical = withUnistyles(MoreVertical);
@@ -91,9 +91,10 @@ const resumeMenuIcon = <ThemedPlay size={ICON_SIZE.sm} uniProps={foregroundMuted
 const deleteMenuIcon = <ThemedTrash2 size={ICON_SIZE.sm} uniProps={destructiveColorMapping} />;
 
 /**
- * A snoozed workspace in the Scheduled drawer, among the schedules: when it wakes, and under its
- * name that it is snoozed and where. Pressing it opens the workspace. Hovering swaps the time for
- * wake now and a menu that also changes the time.
+ * A snoozed workspace in the Scheduled drawer, among the schedules: its wake or next run time
+ * under its name, and diff stat (or PR wait label) at the end of the title line. Pressing it opens
+ * the workspace. Hovering swaps the trailing slot for wake now and a menu that also changes the
+ * time.
  */
 export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
   workspace,
@@ -199,6 +200,7 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
       buildSnoozedRowDetail({
         heartbeats,
         isWaitingOnChangeRequest,
+        snoozedUntil: workspace.snoozedUntil,
         now,
         showHost,
         serverName,
@@ -213,6 +215,7 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
       showHost,
       t,
       workspace.currentBranch,
+      workspace.snoozedUntil,
       workspace.workspaceDirectoryLabel,
     ],
   );
@@ -333,7 +336,9 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
     t,
   });
   const diffStat = resolveSidebarWorkspaceDiffStat(workspace);
-  const useScheduleMetaTrailing = Boolean(primaryHeartbeat && isWaitingOnSchedule);
+  const hasHeartbeats = Boolean(heartbeats && heartbeats.length > 0);
+  const useScheduleMetaTrailing =
+    !isWaitingOnChangeRequest && (isWaitingOnSchedule || !hasHeartbeats);
   const renderDesktopTrailing = useCallback(() => {
     if (diffStat) {
       return <DiffStat additions={diffStat.additions} deletions={diffStat.deletions} />;
@@ -451,13 +456,23 @@ function resolveSnoozedRowTrailing(params: {
 function buildSnoozedRowDetail(params: {
   heartbeats?: readonly AggregatedSchedule[];
   isWaitingOnChangeRequest: boolean;
+  snoozedUntil: string | null;
   now: Date;
   showHost: boolean;
   serverName: string;
   branch: string;
   t: ReturnType<typeof useTranslation>["t"];
 }): SidebarDrawerDetailItem[] {
-  const { heartbeats, isWaitingOnChangeRequest, now, showHost, serverName, branch, t } = params;
+  const {
+    heartbeats,
+    isWaitingOnChangeRequest,
+    snoozedUntil,
+    now,
+    showHost,
+    serverName,
+    branch,
+    t,
+  } = params;
   if (heartbeats && heartbeats.length > 0) {
     let scheduleText: string;
     if (!heartbeats.some((item) => item.status === "active")) {
@@ -468,7 +483,7 @@ function buildSnoozedRowDetail(params: {
     return [
       {
         key: "schedule",
-        Icon: ThemedClock,
+        Icon: SidebarClockIcon,
         iconTone: "warning",
         text: scheduleText,
         keepWidth: true,
@@ -477,10 +492,19 @@ function buildSnoozedRowDetail(params: {
       { key: "branch", Icon: ThemedGitBranch, text: branch, fill: true },
     ];
   }
+  const wakeText = formatScheduledRunTime(snoozedUntil, now) || t("workspaceSnooze.snoozed");
   return [
     ...(isWaitingOnChangeRequest
       ? []
-      : [{ key: "snoozed", Icon: ThemedAlarmClock, text: t("workspaceSnooze.snoozed") }]),
+      : [
+          {
+            key: "snoozed",
+            Icon: SidebarAlarmClockIcon,
+            iconTone: "warning" as const,
+            text: wakeText,
+            keepWidth: true,
+          },
+        ]),
     ...(showHost ? [{ key: "host", Icon: ThemedServer, text: serverName }] : []),
     { key: "branch", Icon: ThemedGitBranch, text: branch, fill: true },
   ];

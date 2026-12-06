@@ -5,7 +5,6 @@ import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
   Bot,
   CalendarClock,
-  Clock,
   Server,
   MoreVertical,
   Pause,
@@ -53,6 +52,7 @@ import {
 import type { ProjectIconTarget } from "@/projects/icon-target";
 import { useProjectIcons } from "@/projects/icons";
 import { ScheduledHoverCard } from "@/components/sidebar/sidebar-scheduled-hover-card";
+import { SidebarClockIcon } from "@/components/sidebar/workspace-meta-row";
 import { SnoozedWorkspaceRow } from "@/components/sidebar/sidebar-snoozed-row";
 import { useHosts } from "@/runtime/host-runtime";
 import {
@@ -77,7 +77,6 @@ import { normalizeWorkspaceOpaqueId } from "@/utils/workspace-identity";
 const HOST_BADGE_SIZE = 10;
 
 const ThemedCalendarClock = withUnistyles(CalendarClock);
-const ThemedClock = withUnistyles(Clock);
 const ThemedPlus = withUnistyles(Plus);
 const ThemedBot = withUnistyles(Bot);
 const ThemedServer = withUnistyles(Server);
@@ -343,7 +342,7 @@ const ScheduledRow = memo(function ScheduledRow({
       ...(isHeartbeat
         ? [{ key: "agent", Icon: ThemedBot, text: targetLabel, keepWidth: true }]
         : []),
-      { key: "cadence", Icon: ThemedClock, iconTone: "warning" as const, text: cadence },
+      { key: "cadence", Icon: SidebarClockIcon, iconTone: "warning" as const, text: cadence },
       ...(showHost ? [{ key: "host", Icon: ThemedServer, text: schedule.serverName }] : []),
     ],
     [cadence, isHeartbeat, schedule.serverName, showHost, targetLabel],
