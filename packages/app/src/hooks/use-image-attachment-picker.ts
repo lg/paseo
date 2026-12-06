@@ -4,16 +4,31 @@ import * as ImagePicker from "expo-image-picker";
 import { useTranslation } from "react-i18next";
 import { getDesktopHost, isElectronRuntime } from "@/desktop/host";
 import {
-  capturePhotoWithCamera,
+  captureCameraAssets,
   normalizePickedImageAssets,
   pickImagesWithDesktopDialog,
+  type ExpoImagePickerAssetLike,
   type PickedImageAttachmentInput,
 } from "@/hooks/image-attachment-picker";
 import { isWeb } from "@/constants/platform";
 
+export type PickedImagePreparation = () => Promise<PickedImageAttachmentInput>;
+
+function buildPickedAssetPreparations(
+  assets: readonly ExpoImagePickerAssetLike[],
+): PickedImagePreparation[] {
+  return assets.map((asset) => async () => {
+    const [normalized] = await normalizePickedImageAssets([asset]);
+    if (!normalized) {
+      throw new Error(`Failed to prepare picked image '${asset.fileName ?? asset.uri}'.`);
+    }
+    return normalized;
+  });
+}
+
 interface UseImageAttachmentPickerResult {
-  pickImages: () => Promise<PickedImageAttachmentInput[] | null>;
-  takePhoto: () => Promise<PickedImageAttachmentInput[] | null>;
+  pickImages: () => Promise<PickedImagePreparation[] | null>;
+  takePhoto: () => Promise<PickedImagePreparation[] | null>;
 }
 
 export function useImageAttachmentPicker(): UseImageAttachmentPickerResult {
@@ -57,7 +72,7 @@ export function useImageAttachmentPicker(): UseImageAttachmentPickerResult {
         if (selectedImages.length === 0) {
           return null;
         }
-        return selectedImages;
+        return selectedImages.map((image) => async () => image);
       }
 
       const hasPermission = await ensurePermission();
@@ -67,7 +82,10 @@ export function useImageAttachmentPicker(): UseImageAttachmentPickerResult {
 
       const pendingResult = await ImagePicker.getPendingResultAsync();
       if (pendingResult && "canceled" in pendingResult && !pendingResult.canceled) {
-        return await normalizePickedImageAssets(pendingResult.assets);
+        if (pendingResult.assets.length === 0) {
+          return null;
+        }
+        return buildPickedAssetPreparations(pendingResult.assets);
       }
 
       const result = await ImagePicker.launchImageLibraryAsync({
@@ -76,11 +94,11 @@ export function useImageAttachmentPicker(): UseImageAttachmentPickerResult {
         quality: 1,
       });
 
-      if (result.canceled) {
+      if (result.canceled || result.assets.length === 0) {
         return null;
       }
 
-      return await normalizePickedImageAssets(result.assets);
+      return buildPickedAssetPreparations(result.assets);
     } catch (error) {
       console.error("[ImageAttachmentPicker] Failed to pick image:", error);
       Alert.alert(t("imageAttachmentPicker.errorTitle"), t("imageAttachmentPicker.failedToSelect"));
@@ -98,7 +116,7 @@ export function useImageAttachmentPicker(): UseImageAttachmentPickerResult {
     isPickingRef.current = true;
 
     try {
-      const outcome = await capturePhotoWithCamera(ImagePicker);
+      const outcome = await captureCameraAssets(ImagePicker);
       if (outcome.status === "permission_denied") {
         Alert.alert(
           t("imageAttachmentPicker.permissionTitle"),
@@ -109,7 +127,7 @@ export function useImageAttachmentPicker(): UseImageAttachmentPickerResult {
       if (outcome.status === "canceled") {
         return null;
       }
-      return outcome.assets;
+      return buildPickedAssetPreparations(outcome.assets);
     } catch (error) {
       console.error("[ImageAttachmentPicker] Failed to take photo:", error);
       Alert.alert(

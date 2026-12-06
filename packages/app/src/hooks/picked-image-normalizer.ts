@@ -1,4 +1,64 @@
+import type * as ImagePicker from "expo-image-picker";
+
 export type PickedImageSource = { kind: "file_uri"; uri: string } | { kind: "blob"; blob: Blob };
+
+export interface CameraPermissionResponseLike {
+  granted: boolean;
+}
+
+export type ImagePickerLaunchResultLike =
+  | { canceled: true; assets: null }
+  | { canceled: false; assets: readonly ExpoImagePickerAssetLike[] };
+
+export interface CameraImagePickerApi {
+  getCameraPermissionsAsync: () => Promise<CameraPermissionResponseLike>;
+  requestCameraPermissionsAsync: () => Promise<CameraPermissionResponseLike>;
+  getPendingResultAsync: () => Promise<
+    ImagePickerLaunchResultLike | { code: string; message: string } | null
+  >;
+  launchCameraAsync: (options: {
+    mediaTypes: ImagePicker.MediaType[];
+    quality: number;
+  }) => Promise<ImagePickerLaunchResultLike>;
+}
+
+export type CaptureCameraAssetsResult =
+  | { status: "captured"; assets: readonly ExpoImagePickerAssetLike[] }
+  | { status: "canceled" }
+  | { status: "permission_denied" };
+
+export async function captureCameraAssets(
+  api: CameraImagePickerApi,
+): Promise<CaptureCameraAssetsResult> {
+  let permission = await api.getCameraPermissionsAsync();
+  if (!permission.granted) {
+    permission = await api.requestCameraPermissionsAsync();
+  }
+  if (!permission.granted) {
+    return { status: "permission_denied" };
+  }
+
+  const pendingResult = await api.getPendingResultAsync();
+  if (
+    pendingResult &&
+    "canceled" in pendingResult &&
+    !pendingResult.canceled &&
+    pendingResult.assets.length > 0
+  ) {
+    return { status: "captured", assets: pendingResult.assets };
+  }
+
+  const result = await api.launchCameraAsync({
+    mediaTypes: ["images"],
+    quality: 1,
+  });
+
+  if (result.canceled || result.assets.length === 0) {
+    return { status: "canceled" };
+  }
+
+  return { status: "captured", assets: result.assets };
+}
 
 export interface PickedImageAttachmentInput {
   source: PickedImageSource;

@@ -1,4 +1,3 @@
-import type { ImageAttachment } from "@/composer/types";
 import type { WorkspaceFileDragPayload } from "@/attachments/workspace-file-drag";
 
 export interface DroppedFileItem {
@@ -13,11 +12,10 @@ export type DroppedItem = DroppedFileItem | DroppedPathItem;
 
 /**
  * What a consumer (e.g. a composer) registers to receive files dropped onto the
- * surrounding FileDropZone. Every file arrives raw via `onGenericFiles`; a sink that
- * also provides `onFiles` gets its raster images persisted as attachments.
+ * surrounding FileDropZone. Every file arrives raw via `onGenericFiles`, so the
+ * consumer can show immediate pending UI before compressing or uploading.
  */
 export interface FileDropSink {
-  onFiles?: (images: ImageAttachment[]) => void;
   onGenericFiles?: (items: DroppedItem[]) => void;
   onWorkspaceFile?: (payload: WorkspaceFileDragPayload) => void;
 }

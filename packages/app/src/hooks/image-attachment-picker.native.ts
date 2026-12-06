@@ -7,12 +7,17 @@ import {
   type PickedImageAttachmentInput,
 } from "./picked-image-normalizer";
 
-export type {
-  CompressPickedImage,
-  CompressedPickedImage,
-  ExpoImagePickerAssetLike,
-  PickedImageAttachmentInput,
-  PickedImageSource,
+export {
+  captureCameraAssets,
+  type CameraImagePickerApi,
+  type CameraPermissionResponseLike,
+  type CaptureCameraAssetsResult,
+  type CompressPickedImage,
+  type CompressedPickedImage,
+  type ExpoImagePickerAssetLike,
+  type ImagePickerLaunchResultLike,
+  type PickedImageAttachmentInput,
+  type PickedImageSource,
 } from "./picked-image-normalizer";
 
 const compressPickedImageNative: CompressPickedImage = async (input) => {

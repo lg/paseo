@@ -1,9 +1,25 @@
-import type * as ImagePicker from "expo-image-picker";
 import type { DesktopDialogBridge } from "@/desktop/host";
 import { RASTER_IMAGE_FILE_EXTENSIONS, resolveRasterImageMimeType } from "@/attachments/file-types";
 import { getFileNameFromPath } from "@/attachments/utils";
 import { i18n } from "@/i18n/i18next";
 import { isAbsolutePath } from "@/utils/path";
+import {
+  captureCameraAssets,
+  type CameraImagePickerApi,
+  type CameraPermissionResponseLike,
+  type CaptureCameraAssetsResult,
+  type ExpoImagePickerAssetLike,
+  type ImagePickerLaunchResultLike,
+} from "./picked-image-normalizer";
+
+export {
+  captureCameraAssets,
+  type CameraImagePickerApi,
+  type CameraPermissionResponseLike,
+  type CaptureCameraAssetsResult,
+  type ExpoImagePickerAssetLike,
+  type ImagePickerLaunchResultLike,
+};
 
 export type PickedImageSource =
   | { kind: "file_uri"; uri: string }
@@ -14,36 +30,6 @@ export interface PickedImageAttachmentInput {
   source: PickedImageSource;
   mimeType: string;
   fileName?: string | null;
-}
-
-export interface ExpoImagePickerAssetLike {
-  uri: string;
-  mimeType?: string | null;
-  fileName?: string | null;
-  file?: File | null;
-  width?: number | null;
-  height?: number | null;
-  fileSize?: number | null;
-}
-
-export interface CameraPermissionResponseLike {
-  granted: boolean;
-}
-
-export type ImagePickerLaunchResultLike =
-  | { canceled: true; assets: null }
-  | { canceled: false; assets: readonly ExpoImagePickerAssetLike[] };
-
-export interface CameraImagePickerApi {
-  getCameraPermissionsAsync: () => Promise<CameraPermissionResponseLike>;
-  requestCameraPermissionsAsync: () => Promise<CameraPermissionResponseLike>;
-  getPendingResultAsync: () => Promise<
-    ImagePickerLaunchResultLike | { code: string; message: string } | null
-  >;
-  launchCameraAsync: (options: {
-    mediaTypes: ImagePicker.MediaType[];
-    quality: number;
-  }) => Promise<ImagePickerLaunchResultLike>;
 }
 
 export type CapturePhotoResult =
@@ -158,38 +144,13 @@ export async function pickImagesWithDesktopDialog(
 export async function capturePhotoWithCamera(
   api: CameraImagePickerApi,
 ): Promise<CapturePhotoResult> {
-  let permission = await api.getCameraPermissionsAsync();
-  if (!permission.granted) {
-    permission = await api.requestCameraPermissionsAsync();
-  }
-  if (!permission.granted) {
-    return { status: "permission_denied" };
-  }
-
-  const pendingResult = await api.getPendingResultAsync();
-  if (
-    pendingResult &&
-    "canceled" in pendingResult &&
-    !pendingResult.canceled &&
-    pendingResult.assets.length > 0
-  ) {
-    return {
-      status: "captured",
-      assets: await normalizePickedImageAssets(pendingResult.assets),
-    };
-  }
-
-  const result = await api.launchCameraAsync({
-    mediaTypes: ["images"],
-    quality: 1,
-  });
-
-  if (result.canceled || result.assets.length === 0) {
-    return { status: "canceled" };
+  const outcome = await captureCameraAssets(api);
+  if (outcome.status !== "captured") {
+    return outcome;
   }
 
   return {
     status: "captured",
-    assets: await normalizePickedImageAssets(result.assets),
+    assets: await normalizePickedImageAssets(outcome.assets),
   };
 }

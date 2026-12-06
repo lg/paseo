@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { Image, Pressable, Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { X } from "lucide-react-native";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { isNative } from "@/constants/platform";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import type { AttachmentMetadata } from "@/attachments/types";
@@ -131,17 +132,39 @@ export function AttachmentLabel({ icon, title, subtitle }: AttachmentLabelProps)
   );
 }
 
+/** Square loading placeholder matching AttachmentThumbnail's 48×48 box. */
+export function AttachmentThumbnailLoading({
+  accessibilityLabel,
+}: {
+  accessibilityLabel?: string;
+}) {
+  return (
+    <View style={styles.thumbnailPlaceholder}>
+      <ThemedAttachmentSpinner
+        size="small"
+        uniProps={iconForegroundMutedMapping}
+        accessibilityLabel={accessibilityLabel}
+      />
+    </View>
+  );
+}
+
 /** Square image preview pill body. */
 export function AttachmentThumbnail({ metadata }: { metadata: AttachmentMetadata }) {
   const preview = useAttachmentPreviewUrl(metadata);
   const uri = preview.status === "ready" ? preview.url : null;
   const source = useMemo(() => (uri ? { uri } : null), [uri]);
   if (!source) {
-    return <View style={styles.thumbnailPlaceholder} />;
+    return preview.status === "loading" ? (
+      <AttachmentThumbnailLoading />
+    ) : (
+      <View style={styles.thumbnailPlaceholder} />
+    );
   }
   return <Image source={source} style={styles.thumbnail} />;
 }
 
+const ThemedAttachmentSpinner = withUnistyles(LoadingSpinner);
 const ThemedX = withUnistyles(X);
 const iconForegroundMutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
@@ -189,6 +212,8 @@ const styles = StyleSheet.create((theme) => ({
     width: ATTACHMENT_CONTENT_HEIGHT,
     height: ATTACHMENT_CONTENT_HEIGHT,
     backgroundColor: theme.colors.surface1,
+    alignItems: "center",
+    justifyContent: "center",
   },
   closeButton: {
     position: "absolute",

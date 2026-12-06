@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DesktopDialogBridge, DesktopDialogOpenOptions } from "@/desktop/host";
 import {
+  captureCameraAssets,
   capturePhotoWithCamera,
   normalizePickedImageAssets,
   pickImagesWithDesktopDialog,
@@ -283,6 +284,27 @@ describe("capturePhotoWithCamera", () => {
           fileName: null,
         },
       ],
+    });
+  });
+
+  it("returns raw camera assets from captureCameraAssets before normalization", async () => {
+    const rawAsset = {
+      uri: "file:///tmp/camera-photo.heic",
+      mimeType: "image/heic",
+      fileName: "IMG_0002.HEIC",
+      width: 4032,
+      height: 3024,
+    };
+    const { api } = createFakeCameraPicker({
+      initialGranted: true,
+      launchResult: { canceled: false, assets: [rawAsset] },
+    });
+
+    const result = await captureCameraAssets(api);
+
+    expect(result).toEqual({
+      status: "captured",
+      assets: [rawAsset],
     });
   });
 });

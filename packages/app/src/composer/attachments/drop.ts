@@ -2,9 +2,11 @@ import {
   getMimeTypeFromPath,
   isRasterImageFile,
   isRasterImagePath,
+  resolveRasterImageMimeType,
 } from "@/attachments/file-types";
 import { readDesktopFileBytes, type SelectedFile } from "@/attachments/selected-file";
 import type { DroppedItem } from "@/components/file-drop/types";
+import type { PickedImageAttachmentInput } from "@/hooks/image-attachment-picker";
 
 interface DroppedAttachmentsRuntime {
   readDesktopFileBytes(path: string): Promise<Uint8Array>;
@@ -57,4 +59,44 @@ export function droppedItemsToSelectedFiles(
   }
 
   return files;
+}
+
+export function droppedItemsToPickedImages(items: DroppedItem[]): PickedImageAttachmentInput[] {
+  const images: PickedImageAttachmentInput[] = [];
+
+  for (const item of items) {
+    if (item.kind === "web-file") {
+      if (!isRasterImageFile(item.file)) {
+        continue;
+      }
+      const mimeType = resolveRasterImageMimeType({
+        mimeType: item.file.type,
+        path: item.file.name,
+      });
+      if (!mimeType) {
+        continue;
+      }
+      images.push({
+        source: { kind: "blob", blob: item.file },
+        mimeType,
+        fileName: item.file.name,
+      });
+      continue;
+    }
+
+    if (!isRasterImagePath(item.path)) {
+      continue;
+    }
+    const mimeType = resolveRasterImageMimeType({ path: item.path });
+    if (!mimeType) {
+      continue;
+    }
+    images.push({
+      source: { kind: "file_uri", uri: item.path },
+      mimeType,
+      fileName: fileNameFromPath(item.path),
+    });
+  }
+
+  return images;
 }

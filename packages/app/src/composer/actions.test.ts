@@ -32,6 +32,7 @@ import {
   pickAndPersistImages,
   queueComposerMessage,
   removeComposerAttachmentAtIndex,
+  runPendingImageTasks,
   sendQueuedComposerMessageNow,
   toggleForgeAttachment,
   toggleForgeAttachmentFromPicker,
@@ -455,6 +456,117 @@ describe("pickAndPersistImages", () => {
       { dataUrl, mimeType: "image/png", fileName: "clipboard.png" },
     ]);
     expect(result).toHaveLength(1);
+  });
+});
+
+describe("runPendingImageTasks", () => {
+  it("adds all pending ids immediately and settles each image progressively", async () => {
+    let nextId = 1;
+    let pending: number[] = [];
+    const persisted: AttachmentMetadata[] = [];
+    const errors: unknown[] = [];
+
+    let resolveFirst!: (value: AttachmentMetadata | null) => void;
+    let resolveSecond!: (value: AttachmentMetadata | null) => void;
+    const firstPromise = new Promise<AttachmentMetadata | null>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const secondPromise = new Promise<AttachmentMetadata | null>((resolve) => {
+      resolveSecond = resolve;
+    });
+
+    const run = runPendingImageTasks({
+      tasks: [() => firstPromise, () => secondPromise],
+      createId: () => nextId++,
+      onAddPending: (ids) => {
+        pending = [...pending, ...ids];
+      },
+      onRemovePending: (id) => {
+        pending = pending.filter((entry) => entry !== id);
+      },
+      onPersisted: (attachment) => {
+        persisted.push(attachment);
+      },
+      onError: (error) => {
+        errors.push(error);
+      },
+    });
+
+    expect(pending).toEqual([1, 2]);
+    expect(persisted).toEqual([]);
+
+    const secondImage = imageWithId("img-second");
+    resolveSecond(secondImage);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(pending).toEqual([1]);
+    expect(persisted).toEqual([secondImage]);
+
+    const firstImage = imageWithId("img-first");
+    resolveFirst(firstImage);
+    await run;
+
+    expect(pending).toEqual([]);
+    expect(persisted).toEqual([secondImage, firstImage]);
+    expect(errors).toEqual([]);
+  });
+
+  it("cleans up failed placeholders, reports one batch error, and still keeps successful images", async () => {
+    let nextId = 1;
+    let pending: number[] = [];
+    const persisted: AttachmentMetadata[] = [];
+    const batchErrors: unknown[] = [];
+    const taskErrors: unknown[] = [];
+    const firstError = new Error("first failed");
+    const secondError = new Error("second failed");
+    const okImage = imageWithId("img-ok");
+
+    await runPendingImageTasks({
+      tasks: [
+        async () => {
+          throw firstError;
+        },
+        async () => okImage,
+        async () => {
+          throw secondError;
+        },
+      ],
+      createId: () => nextId++,
+      onAddPending: (ids) => {
+        pending = [...pending, ...ids];
+      },
+      onRemovePending: (id) => {
+        pending = pending.filter((entry) => entry !== id);
+      },
+      onPersisted: (attachment) => {
+        persisted.push(attachment);
+      },
+      onTaskError: (error) => {
+        taskErrors.push(error);
+      },
+      onError: (error) => {
+        batchErrors.push(error);
+      },
+    });
+
+    expect(pending).toEqual([]);
+    expect(persisted).toEqual([okImage]);
+    expect(taskErrors).toEqual([firstError, secondError]);
+    expect(batchErrors).toEqual([firstError]);
+  });
+
+  it("no-ops when given no tasks", async () => {
+    const onAddPending = vi.fn();
+    await runPendingImageTasks({
+      tasks: [],
+      createId: () => 1,
+      onAddPending,
+      onRemovePending: vi.fn(),
+      onPersisted: vi.fn(),
+      onError: vi.fn(),
+    });
+    expect(onAddPending).not.toHaveBeenCalled();
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { droppedItemsToSelectedFiles } from "./drop";
+import { droppedItemsToPickedImages, droppedItemsToSelectedFiles } from "./drop";
 
 describe("composer dropped attachments", () => {
   it("turns non-image browser files into selected files and leaves raster images for image handling", async () => {
@@ -56,5 +56,34 @@ describe("composer dropped attachments", () => {
     expect(await files[0]?.readBytes()).toEqual(new Uint8Array([1, 2, 3]));
     expect(await files[1]?.readBytes()).toEqual(new Uint8Array([4, 5]));
     expect(readPaths).toEqual([windowsPath, posixPath]);
+  });
+
+  it("extracts raster images from web and desktop drops while skipping non-images", () => {
+    const jsonFile = new File([JSON.stringify({ ok: true })], "config.json", {
+      type: "application/json",
+    });
+    const imageFile = new File([new Uint8Array([1, 2, 3])], "photo.png", { type: "image/png" });
+    const desktopImagePath = "C:\\Users\\alice\\capture.jpg";
+    const desktopTextPath = "/Users/alice/notes.txt";
+
+    const images = droppedItemsToPickedImages([
+      { kind: "web-file", file: jsonFile },
+      { kind: "web-file", file: imageFile },
+      { kind: "desktop-path", path: desktopImagePath },
+      { kind: "desktop-path", path: desktopTextPath },
+    ]);
+
+    expect(images).toEqual([
+      {
+        source: { kind: "blob", blob: imageFile },
+        mimeType: "image/png",
+        fileName: "photo.png",
+      },
+      {
+        source: { kind: "file_uri", uri: desktopImagePath },
+        mimeType: "image/jpeg",
+        fileName: "capture.jpg",
+      },
+    ]);
   });
 });

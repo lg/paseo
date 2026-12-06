@@ -85,6 +85,36 @@ export interface QueueWriter {
   ) => void;
 }
 
+export async function persistPickedImage(
+  picked: PickedImageAttachmentInput,
+  persister: Pick<
+    AttachmentPersister,
+    "persistFromBlob" | "persistFromFileUri" | "persistFromDataUrl"
+  >,
+): Promise<AttachmentMetadata> {
+  const fileName = picked.fileName ?? null;
+  const mimeType = picked.mimeType;
+  if (picked.source.kind === "blob") {
+    return await persister.persistFromBlob({
+      blob: picked.source.blob,
+      mimeType,
+      fileName,
+    });
+  }
+  if (picked.source.kind === "data_url") {
+    return await persister.persistFromDataUrl({
+      dataUrl: picked.source.dataUrl,
+      mimeType,
+      fileName,
+    });
+  }
+  return await persister.persistFromFileUri({
+    uri: picked.source.uri,
+    mimeType,
+    fileName,
+  });
+}
+
 export async function pickAndPersistImages(input: {
   pickImages: () => Promise<PickedImageAttachmentInput[] | null>;
   persister: Pick<
@@ -94,29 +124,40 @@ export async function pickAndPersistImages(input: {
 }): Promise<AttachmentMetadata[]> {
   const result = await input.pickImages();
   if (!result?.length) return [];
-  return await Promise.all(
-    result.map(async (picked) => {
-      const fileName = picked.fileName ?? null;
-      const mimeType = picked.mimeType;
-      if (picked.source.kind === "blob") {
-        return await input.persister.persistFromBlob({
-          blob: picked.source.blob,
-          mimeType,
-          fileName,
-        });
+  return await Promise.all(result.map((picked) => persistPickedImage(picked, input.persister)));
+}
+
+export async function runPendingImageTasks<TId>(input: {
+  tasks: ReadonlyArray<() => Promise<AttachmentMetadata | null>>;
+  createId: () => TId;
+  onAddPending: (ids: readonly TId[]) => void;
+  onRemovePending: (id: TId) => void;
+  onPersisted: (attachment: AttachmentMetadata) => void;
+  onError: (error: unknown) => void;
+  onTaskError?: (error: unknown) => void;
+}): Promise<void> {
+  if (input.tasks.length === 0) return;
+  const ids = input.tasks.map(() => input.createId());
+  input.onAddPending(ids);
+
+  let hasReportedError = false;
+  await Promise.all(
+    input.tasks.map(async (task, index) => {
+      const id = ids[index]!;
+      try {
+        const persisted = await task();
+        if (persisted) {
+          input.onPersisted(persisted);
+        }
+      } catch (error) {
+        input.onTaskError?.(error);
+        if (!hasReportedError) {
+          hasReportedError = true;
+          input.onError(error);
+        }
+      } finally {
+        input.onRemovePending(id);
       }
-      if (picked.source.kind === "data_url") {
-        return await input.persister.persistFromDataUrl({
-          dataUrl: picked.source.dataUrl,
-          mimeType,
-          fileName,
-        });
-      }
-      return await input.persister.persistFromFileUri({
-        uri: picked.source.uri,
-        mimeType,
-        fileName,
-      });
     }),
   );
 }

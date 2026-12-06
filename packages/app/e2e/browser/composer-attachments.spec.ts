@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures";
 import { clickNewChat } from "../support/helpers/launcher";
 import { expectComposerVisible } from "../support/helpers/composer";
@@ -50,11 +51,73 @@ const MINIMAL_PNG = Buffer.from(
 );
 
 const TEST_IMAGE = { name: "test.png", mimeType: "image/png", buffer: MINIMAL_PNG };
+const TEST_BMP = (() => {
+  // Minimal 2x2 24-bit BMP: non-passthrough format so compression always runs via createImageBitmap.
+  const buf = Buffer.alloc(70);
+  buf.write("BM", 0);
+  buf.writeUInt32LE(70, 2);
+  buf.writeUInt32LE(54, 10);
+  buf.writeUInt32LE(40, 14);
+  buf.writeInt32LE(2, 18);
+  buf.writeInt32LE(2, 22);
+  buf.writeUInt16LE(1, 26);
+  buf.writeUInt16LE(24, 28);
+  buf.writeUInt32LE(16, 34);
+  return { name: "photo.bmp", mimeType: "image/bmp", buffer: buf };
+})();
 const TEST_JSON = {
   name: "config.json",
   mimeType: "application/json",
   buffer: Buffer.from(JSON.stringify({ composer: "drop" })),
 };
+
+interface ImageCompressionControlWindow {
+  __paseoHoldImageCompression?: boolean;
+  __paseoImageCompressionHeld?: boolean;
+  __paseoReleaseImageCompression?: () => void;
+}
+
+async function controlImageCompression(page: Page) {
+  await page.addInitScript(() => {
+    const win = window as unknown as ImageCompressionControlWindow;
+    const origCreateImageBitmap = window.createImageBitmap;
+    if (!origCreateImageBitmap) return;
+    window.createImageBitmap = ((...args: unknown[]) => {
+      if (win.__paseoHoldImageCompression) {
+        win.__paseoImageCompressionHeld = true;
+        return new Promise<ImageBitmap>((resolve, reject) => {
+          win.__paseoReleaseImageCompression = () => {
+            void (Reflect.apply(origCreateImageBitmap, window, args) as Promise<ImageBitmap>).then(
+              resolve,
+              reject,
+            );
+          };
+        });
+      }
+      return Reflect.apply(origCreateImageBitmap, window, args) as Promise<ImageBitmap>;
+    }) as typeof window.createImageBitmap;
+  });
+
+  return {
+    hold: () =>
+      page.evaluate(() => {
+        const win = window as unknown as ImageCompressionControlWindow;
+        win.__paseoHoldImageCompression = true;
+        win.__paseoImageCompressionHeld = false;
+      }),
+    waitUntilHeld: () =>
+      page.waitForFunction(
+        () =>
+          (window as unknown as ImageCompressionControlWindow).__paseoImageCompressionHeld === true,
+      ),
+    release: () =>
+      page.evaluate(() => {
+        const win = window as unknown as ImageCompressionControlWindow;
+        win.__paseoHoldImageCompression = false;
+        win.__paseoReleaseImageCompression?.();
+      }),
+  };
+}
 
 test.describe("Composer attachments", () => {
   test("selected file shows a loading attachment until upload is acknowledged", async ({
@@ -80,6 +143,47 @@ test.describe("Composer attachments", () => {
     await expect(pending).toHaveCount(0);
     await expect(page.getByTestId("composer-file-attachment-pill")).toContainText(TEST_JSON.name);
     await expectComposerEditable(page);
+  });
+
+  test("attaching an image shows a loading placeholder until compression finishes", async ({
+    page,
+    withWorkspace,
+  }) => {
+    const compression = await controlImageCompression(page);
+    const workspace = await withWorkspace({ prefix: "attach-image-pending-" });
+    await workspace.navigateTo();
+    await clickNewChat(page);
+    await expectComposerVisible(page);
+
+    const pending = page.getByTestId("composer-pending-image-attachment");
+
+    await test.step("picker shows pending image placeholder while compressing", async () => {
+      await compression.hold();
+      await attachImageFromMenu(page, TEST_BMP);
+      await compression.waitUntilHeld();
+
+      await expect(pending).toHaveCount(1);
+      await expect(pending.getByRole("progressbar")).toBeVisible();
+      await expect(page.getByTestId("composer-image-attachment-pill")).toHaveCount(0);
+
+      await compression.release();
+      await expect(pending).toHaveCount(0);
+      await expect(page.getByTestId("composer-image-attachment-pill")).toHaveCount(1);
+    });
+
+    await test.step("drag-and-drop shows pending image placeholder while compressing", async () => {
+      await compression.hold();
+      await dropFileOnComposer(page, TEST_BMP);
+      await compression.waitUntilHeld();
+
+      await expect(pending).toHaveCount(1);
+      await expect(pending.getByRole("progressbar")).toBeVisible();
+      await expect(page.getByTestId("composer-image-attachment-pill")).toHaveCount(1);
+
+      await compression.release();
+      await expect(pending).toHaveCount(0);
+      await expect(page.getByTestId("composer-image-attachment-pill")).toHaveCount(2);
+    });
   });
 
   test("compact Plus menu aligns attachment rows with its sheet title", async ({

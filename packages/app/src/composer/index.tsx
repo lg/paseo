@@ -95,9 +95,10 @@ import {
   findForgeItemByOption,
   isAttachmentSelectedForForgeItem,
   openComposerAttachment,
-  pickAndPersistImages,
+  persistPickedImage,
   queueComposerMessage,
   removeComposerAttachmentAtIndex,
+  runPendingImageTasks as executePendingImageTasks,
   sendQueuedComposerMessageNow,
   toggleForgeAttachmentFromPicker,
   uploadFileAttachments,
@@ -164,14 +165,19 @@ import { useRetainedPanelActive } from "@/components/retained-panel";
 import { insertAtSelection } from "@/composer/insert-text";
 import { composerWorkspaceAttachment } from "@/composer/attachments/workspace";
 import { useWorkspaceAttachmentsForScopes } from "@/attachments/workspace-attachments-store";
-import { droppedItemsToSelectedFiles } from "@/composer/attachments/drop";
+import {
+  droppedItemsToPickedImages,
+  droppedItemsToSelectedFiles,
+} from "@/composer/attachments/drop";
 import { getFileTypeLabel } from "@/attachments/file-types";
+import type { ClipboardImageFile } from "@/utils/image-attachments-from-files";
 import { Combobox, ComboboxItem, type ComboboxOption } from "@/components/ui/combobox";
 import {
   AttachmentFrame,
   AttachmentLabel,
   AttachmentPill,
   AttachmentThumbnail,
+  AttachmentThumbnailLoading,
 } from "@/components/attachment-pill";
 import { AttachmentLightbox, type ImageLightboxSource } from "@/components/attachment-lightbox";
 import { openExternalUrl } from "@/utils/open-external-url";
@@ -364,9 +370,21 @@ interface PendingFileAttachment {
   file: SelectedFile;
 }
 
+interface PendingImageAttachment {
+  id: number;
+}
+
+function removePendingImageById(
+  pending: PendingImageAttachment[],
+  id: number,
+): PendingImageAttachment[] {
+  return pending.filter((entry) => entry.id !== id);
+}
+
 interface RenderAttachmentTrayArgs {
   serverId: string;
   selectedAttachments: ComposerAttachment[];
+  pendingImages: PendingImageAttachment[];
   pendingFiles: PendingFileAttachment[];
   isComposerLocked: boolean;
   handleOpenAttachment: (attachment: ComposerAttachment) => void;
@@ -374,6 +392,7 @@ interface RenderAttachmentTrayArgs {
   labels: {
     openImage: string;
     removeImage: string;
+    preparingImage: string;
     removeFile: string;
     openGithub: (kind: string, numberLabel: string) => string;
     removeGithub: (kind: string, numberLabel: string) => string;
@@ -384,13 +403,16 @@ function renderAttachmentTray(args: RenderAttachmentTrayArgs): ReactElement | nu
   const {
     serverId,
     selectedAttachments,
+    pendingImages,
     pendingFiles,
     isComposerLocked,
     handleOpenAttachment,
     handleRemoveAttachment,
     labels,
   } = args;
-  if (selectedAttachments.length === 0 && pendingFiles.length === 0) return null;
+  if (selectedAttachments.length === 0 && pendingImages.length === 0 && pendingFiles.length === 0) {
+    return null;
+  }
   return (
     <View style={styles.attachmentTray} testID="composer-attachment-tray">
       {selectedAttachments.map((attachment, index) =>
@@ -404,8 +426,13 @@ function renderAttachmentTray(args: RenderAttachmentTrayArgs): ReactElement | nu
           labels,
         }),
       )}
+      {pendingImages.map(({ id }) => (
+        <AttachmentFrame key={`pending-image-${id}`} testID="composer-pending-image-attachment">
+          <AttachmentThumbnailLoading accessibilityLabel={labels.preparingImage} />
+        </AttachmentFrame>
+      ))}
       {pendingFiles.map(({ id, file }) => (
-        <AttachmentFrame key={id} testID="composer-pending-file-attachment">
+        <AttachmentFrame key={`pending-file-${id}`} testID="composer-pending-file-attachment">
           <AttachmentLabel
             icon={pendingFilePillIcon}
             title={file.fileName}
@@ -1444,7 +1471,9 @@ function ComposerContentImpl({
   const [pendingFiles, setPendingFiles] = useState<PendingFileAttachment[]>([]);
   const nextPendingFileId = useRef(0);
   const isUploadingFile = pendingFiles.length > 0;
-  const [pendingNativeImagePastes, setPendingNativeImagePastes] = useState(0);
+  const [pendingImages, setPendingImages] = useState<PendingImageAttachment[]>([]);
+  const nextPendingImageId = useRef(0);
+  const isAttachingImage = pendingImages.length > 0;
   const editingSession = useComposerEditingSession(inputMode, providedEditingSession);
   const isFullscreen = useComposerFullscreen(editingSession);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -1671,13 +1700,31 @@ function ComposerContentImpl({
     });
   }, []);
 
-  const handleImagesDropped = useCallback(
-    (images: ImageAttachment[]) => {
-      if (images.length === 0) return;
-      addImages(images);
-      focusInput();
+  const runPendingImageTasks = useCallback(
+    async (
+      tasks: ReadonlyArray<() => Promise<AttachmentMetadata | null>>,
+      errorLogPrefix: string,
+      onError: (error: unknown) => void,
+    ): Promise<void> => {
+      await executePendingImageTasks({
+        tasks,
+        createId: () => nextPendingImageId.current++,
+        onAddPending: (ids) => {
+          setPendingImages((pending) => [...pending, ...ids.map((id) => ({ id }))]);
+        },
+        onRemovePending: (id) => {
+          setPendingImages((pending) => removePendingImageById(pending, id));
+        },
+        onPersisted: (persisted) => {
+          addImages([persisted]);
+        },
+        onTaskError: (error) => {
+          console.error(errorLogPrefix, error);
+        },
+        onError,
+      });
     },
-    [addImages, focusInput],
+    [addImages],
   );
 
   const handleWorkspaceFileDropped = useCallback(
@@ -1908,87 +1955,111 @@ function ComposerContentImpl({
   );
 
   const handlePickImage = useCallback(async () => {
-    const newImages = await pickAndPersistImages({
-      pickImages,
-      persister: composerImageAttachmentPersister,
-    });
-    if (newImages.length === 0) return;
-    addImages(newImages);
-  }, [addImages, pickImages]);
+    const preparations = await pickImages();
+    if (!preparations?.length) return;
+    await runPendingImageTasks(
+      preparations.map((prepare) => async () => {
+        const picked = await prepare();
+        return await persistPickedImage(picked, composerImageAttachmentPersister);
+      }),
+      "[Composer] Failed to prepare picked image:",
+      () => {
+        toastErrorRef.current(t("imageAttachmentPicker.failedToSelect"));
+      },
+    );
+  }, [pickImages, runPendingImageTasks, t]);
 
   const handleTakePhoto = useCallback(async () => {
-    try {
-      const newImages = await pickAndPersistImages({
-        pickImages: takePhoto,
-        persister: composerImageAttachmentPersister,
-      });
-      if (newImages.length === 0) return;
-      addImages(newImages);
-    } catch (error) {
-      console.error("[Composer] Failed to attach captured photo:", error);
-      toastErrorRef.current(t("imageAttachmentPicker.failedToCapture"));
-    }
-  }, [addImages, t, takePhoto]);
+    const preparations = await takePhoto();
+    if (!preparations?.length) return;
+    await runPendingImageTasks(
+      preparations.map((prepare) => async () => {
+        const picked = await prepare();
+        return await persistPickedImage(picked, composerImageAttachmentPersister);
+      }),
+      "[Composer] Failed to attach captured photo:",
+      () => {
+        toastErrorRef.current(t("imageAttachmentPicker.failedToCapture"));
+      },
+    );
+  }, [runPendingImageTasks, t, takePhoto]);
 
   const handlePasteImage = useCallback(async () => {
     try {
-      const newImages = await pickAndPersistImages({
-        pickImages: async () => {
-          const image = await readClipboardImage(Clipboard);
-          return image ? [image] : null;
-        },
-        persister: composerImageAttachmentPersister,
-      });
-      if (newImages.length === 0) {
+      if (!(await Clipboard.hasImageAsync())) {
         toastErrorRef.current(t("composer.errors.noClipboardImage"));
         return;
       }
-      addImages(newImages);
     } catch (error) {
-      console.error("[Composer] Failed to paste clipboard image:", error);
+      console.error("[Composer] Failed to inspect clipboard image:", error);
       toastErrorRef.current(t("composer.errors.pasteImageFailed"));
+      return;
     }
-  }, [addImages, t]);
+
+    await runPendingImageTasks(
+      [
+        async () => {
+          const image = await readClipboardImage(Clipboard);
+          if (!image) {
+            toastErrorRef.current(t("composer.errors.noClipboardImage"));
+            return null;
+          }
+          return await persistPickedImage(image, composerImageAttachmentPersister);
+        },
+      ],
+      "[Composer] Failed to paste clipboard image:",
+      () => {
+        toastErrorRef.current(t("composer.errors.pasteImageFailed"));
+      },
+    );
+  }, [runPendingImageTasks, t]);
 
   const handleNativePasteImages = useCallback(
     (files: readonly NativePastedFile[]) => {
-      setPendingNativeImagePastes((pending) => pending + 1);
-      void pickAndPersistImages({
-        pickImages: async () => {
-          const pasted = normalizeNativePastedImages(files);
-          const result = [];
-          for (const item of pasted) {
-            if (
-              item.source.kind === "file_uri" &&
-              (item.mimeType === "image/heic" || item.mimeType === "image/heif")
-            ) {
-              const converted = await normalizePickedImageAssets([
-                { uri: item.source.uri, mimeType: item.mimeType, fileName: item.fileName },
-              ]);
-              result.push(...converted);
-            } else {
-              result.push(item);
-            }
+      if (files.length === 0) return;
+      void runPendingImageTasks(
+        files.map((file) => async () => {
+          const [item] = normalizeNativePastedImages([file]);
+          if (!item) return null;
+          if (
+            item.source.kind === "file_uri" &&
+            (item.mimeType === "image/heic" || item.mimeType === "image/heif")
+          ) {
+            const [converted] = await normalizePickedImageAssets([
+              { uri: item.source.uri, mimeType: item.mimeType, fileName: item.fileName },
+            ]);
+            if (!converted) return null;
+            return await persistPickedImage(converted, composerImageAttachmentPersister);
           }
-          return result;
-        },
-        persister: composerImageAttachmentPersister,
-      })
-        .then((newImages) => {
-          if (newImages.length > 0) {
-            addImages(newImages);
-          }
-          return undefined;
-        })
-        .catch((error) => {
-          console.error("[Composer] Failed to persist pasted image:", error);
+          return await persistPickedImage(item, composerImageAttachmentPersister);
+        }),
+        "[Composer] Failed to persist pasted image:",
+        () => {
           toastErrorRef.current(t("composer.errors.pasteImageFailed"));
-        })
-        .finally(() => {
-          setPendingNativeImagePastes((pending) => Math.max(0, pending - 1));
-        });
+        },
+      );
     },
-    [addImages, t],
+    [runPendingImageTasks, t],
+  );
+
+  const handleWebPasteImageFiles = useCallback(
+    (files: readonly ClipboardImageFile[]) => {
+      if (files.length === 0) return;
+      void runPendingImageTasks(
+        files.map(({ file, mimeType }) => async () => {
+          return await composerImageAttachmentPersister.persistFromBlob({
+            blob: file,
+            mimeType,
+            fileName: file.name,
+          });
+        }),
+        "[Composer] Failed to process pasted image:",
+        () => {
+          toastErrorRef.current(t("composer.errors.pasteImageFailed"));
+        },
+      );
+    },
+    [runPendingImageTasks, t],
   );
 
   const uploadSelectedFiles = useCallback(
@@ -2033,25 +2104,40 @@ function ComposerContentImpl({
     }
   }, [client, pickFiles, t, uploadSelectedFiles]);
 
-  const handleGenericFilesDropped = useCallback(
-    async (items: DroppedItem[]) => {
-      try {
-        const files = droppedItemsToSelectedFiles(items);
-        if (files.length === 0) return;
+  const handleFilesDropped = useCallback(
+    (items: DroppedItem[]) => {
+      const droppedImages = droppedItemsToPickedImages(items);
+      const genericFiles = droppedItemsToSelectedFiles(items);
+      if (droppedImages.length === 0 && genericFiles.length === 0) return;
+
+      if (droppedImages.length > 0) {
+        focusInput();
+        void runPendingImageTasks(
+          droppedImages.map((image) => async () => {
+            return await persistPickedImage(image, composerImageAttachmentPersister);
+          }),
+          "[Composer] Failed to process dropped image:",
+          () => {
+            toastErrorRef.current(t("imageAttachmentPicker.failedToSelect"));
+          },
+        );
+      }
+
+      if (genericFiles.length > 0) {
         if (!client || !isConnected) {
           toastErrorRef.current(t("composer.errors.daemonClientDisconnected"));
           return;
         }
         focusInput();
-        await uploadSelectedFiles(files);
-      } catch (error) {
-        console.error("[Composer] Failed to upload dropped files:", error);
-        toastErrorRef.current(
-          error instanceof Error ? error.message : t("composer.errors.uploadFailed"),
-        );
+        void uploadSelectedFiles(genericFiles).catch((error) => {
+          console.error("[Composer] Failed to upload dropped files:", error);
+          toastErrorRef.current(
+            error instanceof Error ? error.message : t("composer.errors.uploadFailed"),
+          );
+        });
       }
     },
-    [client, focusInput, isConnected, t, uploadSelectedFiles],
+    [client, focusInput, isConnected, runPendingImageTasks, t, uploadSelectedFiles],
   );
 
   const handleRemoveAttachment = useCallback(
@@ -2537,6 +2623,7 @@ function ComposerContentImpl({
       renderAttachmentTray({
         serverId,
         selectedAttachments,
+        pendingImages,
         pendingFiles,
         isComposerLocked,
         handleOpenAttachment,
@@ -2544,6 +2631,7 @@ function ComposerContentImpl({
         labels: {
           openImage: t("composer.attachments.openImage"),
           removeImage: t("composer.attachments.removeImage"),
+          preparingImage: t("composer.attachments.preparingImage"),
           removeFile: t("composer.attachments.removeFile"),
           openGithub: (kind: string, numberLabel: string) =>
             t("composer.attachments.openGithub", { kind, number: numberLabel }),
@@ -2557,6 +2645,7 @@ function ComposerContentImpl({
       isComposerLocked,
       serverId,
       selectedAttachments,
+      pendingImages,
       pendingFiles,
       t,
     ],
@@ -2597,7 +2686,7 @@ function ComposerContentImpl({
   );
 
   const isSubmitLoadingVisible =
-    isProcessing || isSubmitLoading || isUploadingFile || pendingNativeImagePastes > 0;
+    isProcessing || isSubmitLoading || isUploadingFile || isAttachingImage;
   const isSubmitDisabled =
     isSubmitLoadingVisible || (waitForForgeAutoAttachOnSubmit && isForgeResolving);
 
@@ -2606,8 +2695,7 @@ function ComposerContentImpl({
   // backdrop and rejects the drop atomically, instead of accepting a drop with no feedback.
   useFileDrop(
     {
-      onFiles: handleImagesDropped,
-      onGenericFiles: handleGenericFilesDropped,
+      onGenericFiles: handleFilesDropped,
       onWorkspaceFile: handleWorkspaceFileDropped,
     },
     { disabled: isSubmitLoadingVisible },
@@ -2693,7 +2781,7 @@ function ComposerContentImpl({
                   cwd={cwd}
                   attachmentMenuItems={attachmentMenuItems}
                   onAttachButtonRef={handleAttachButtonRef}
-                  onAddImages={addImages}
+                  onPasteImageFiles={handleWebPasteImageFiles}
                   onPasteImages={handleNativePasteImages}
                   client={client}
                   isReadyForDictation={isDictationReady}
