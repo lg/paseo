@@ -121,9 +121,13 @@ interface BrowserAutomationWebContents extends ConsoleMessageEmitter {
 
 export function adaptWebContents(
   contents: BrowserAutomationWebContents,
-  options?: { guardPointerFocus?: () => Promise<PointerFocusGuardResult> },
+  options?: {
+    guardPointerFocus?: () => Promise<PointerFocusGuardResult>;
+    platform?: NodeJS.Platform;
+  },
 ): TabContents {
   const contentsId = contents.id;
+  const platform = options?.platform ?? process.platform;
   observeConsoleMessages(contents, contentsId);
   const cdpQueue = getCdpQueue(contentsId);
   const dialogMonitor = getDialogMonitor(contents, contentsId, cdpQueue);
@@ -149,7 +153,12 @@ export function adaptWebContents(
       try {
         return await capture();
       } finally {
-        if (!contents.isDestroyed()) contents.setBackgroundThrottling(previous);
+        if (!contents.isDestroyed()) {
+          contents.setBackgroundThrottling(previous);
+          if (previous) {
+            await syncHiddenThrottlingAfterCapture(contents, cdpQueue, platform);
+          }
+        }
       }
     },
     sendInputEvent: (event) => contents.sendInputEvent(event),
@@ -165,6 +174,41 @@ export function adaptWebContents(
         return contents.debugger.sendCommand(command, params ?? {});
       }),
   };
+}
+
+// Electron on macOS leaves a hidden webview guest running rAF after toggling
+// setBackgroundThrottling(false -> true) because restoring the flag does not
+// re-apply Chromium's hidden visibility on RenderWidgetHostViewMac. A 1x1 CDP
+// screenshot enters and exits Chromium's capturer scope, which calls
+// UpdateWebContentsVisibility(HIDDEN) and restores 0fps throttling.
+async function syncHiddenThrottlingAfterCapture(
+  contents: BrowserAutomationWebContents,
+  cdpQueue: CdpSessionQueue,
+  platform: NodeJS.Platform,
+): Promise<void> {
+  if (platform !== "darwin") {
+    return;
+  }
+  try {
+    const visibility = await contents.executeJavaScript("document.visibilityState");
+    if (visibility !== "hidden" || contents.isDestroyed()) {
+      return;
+    }
+    await cdpQueue.run(async () => {
+      if (contents.isDestroyed()) {
+        return;
+      }
+      if (!contents.debugger.isAttached()) {
+        contents.debugger.attach("1.3");
+      }
+      await contents.debugger.sendCommand("Page.captureScreenshot", {
+        format: "png",
+        clip: { x: 0, y: 0, width: 1, height: 1, scale: 1 },
+      });
+    });
+  } catch {
+    // Closing or navigating a hidden tab during cleanup must not fail the capture.
+  }
 }
 
 function captureViewportFrame(

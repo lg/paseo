@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "../../app/e2e/support/fixtures";
 import { gotoAppShell } from "../../app/e2e/support/helpers/app";
+import { installSidebarPlugins } from "../../app/e2e/support/helpers/plugin-sidebar-items";
 
 // Windows and Linux draw their window controls top-right, so the desktop sidebar has no
 // chrome row of its own. Its window-drag surface is the strip above the navigation rows.
@@ -51,13 +52,18 @@ for (const host of CUSTOM_CHROME_HOSTS) {
     test.use({ viewport: { width: 1280, height: 480 } });
 
     test("keeps a window drag strip above the scrolling navigation", async ({ page }) => {
-      await installDesktopHost(page, host);
-      await gotoAppShell(page);
+      const plugins = await installSidebarPlugins();
+      try {
+        await installDesktopHost(page, host);
+        await gotoAppShell(page);
 
-      const geometry = await sidebarDragGeometry(page);
-      expect(geometry.dragRegions).not.toEqual([]);
-      for (const region of geometry.dragRegions) {
-        expect(region.bottom).toBeLessThanOrEqual(geometry.navTop + 1);
+        const geometry = await sidebarDragGeometry(page);
+        expect(geometry.dragRegions).not.toEqual([]);
+        for (const region of geometry.dragRegions) {
+          expect(region.bottom).toBeLessThanOrEqual(geometry.navTop + 1);
+        }
+      } finally {
+        await plugins.cleanup();
       }
     });
   });

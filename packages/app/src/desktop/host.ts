@@ -267,12 +267,12 @@ export function isElectronRuntimeMac(): boolean {
   if (!isElectronRuntime()) {
     return false;
   }
+  const hostPlatform = getDesktopHost()?.platform?.toLowerCase();
+  if (hostPlatform) {
+    return hostPlatform === "darwin" || hostPlatform === "mac" || hostPlatform === "macos";
+  }
   if (typeof navigator === "undefined") {
     return false;
-  }
-  const hostPlatform = getDesktopHost()?.platform?.toLowerCase();
-  if (hostPlatform === "darwin" || hostPlatform === "mac" || hostPlatform === "macos") {
-    return true;
   }
   const ua = navigator.userAgent;
   return ua.includes("Mac OS") || ua.includes("Macintosh");

@@ -164,7 +164,12 @@ class FakeWebContents {
     return this.destroyed;
   }
 
-  public async executeJavaScript(): Promise<unknown> {
+  public visibilityState: "visible" | "hidden" | null = null;
+
+  public async executeJavaScript(code?: string): Promise<unknown> {
+    if (code === "document.visibilityState") {
+      return this.visibilityState;
+    }
     return null;
   }
 
@@ -817,5 +822,30 @@ describe("pixel capture frame production", () => {
         throw new Error("capture closed");
       }),
     ).rejects.toThrow("capture closed");
+  });
+
+  test("re-syncs hidden visibility on macOS after restoring background throttling", async () => {
+    const hidden = new FakeWebContents(8003);
+    hidden.visibilityState = "hidden";
+    const hiddenTab = adaptWebContents(hidden, { platform: "darwin" });
+    await hiddenTab.withFrameProduction(async () => "pixels");
+    expect(hidden.debugger.commands).toEqual([
+      {
+        command: "Page.captureScreenshot",
+        params: { format: "png", clip: { x: 0, y: 0, width: 1, height: 1, scale: 1 } },
+      },
+    ]);
+
+    const visible = new FakeWebContents(8004);
+    visible.visibilityState = "visible";
+    const visibleTab = adaptWebContents(visible, { platform: "darwin" });
+    await visibleTab.withFrameProduction(async () => "pixels");
+    expect(visible.debugger.commands).toEqual([]);
+
+    const linuxHidden = new FakeWebContents(8005);
+    linuxHidden.visibilityState = "hidden";
+    const linuxTab = adaptWebContents(linuxHidden, { platform: "linux" });
+    await linuxTab.withFrameProduction(async () => "pixels");
+    expect(linuxHidden.debugger.commands).toEqual([]);
   });
 });

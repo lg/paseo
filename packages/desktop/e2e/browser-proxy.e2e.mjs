@@ -784,9 +784,11 @@ async function main() {
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`);
     const page = await waitForAppPage(browser, expoPort);
     await hideDeveloperToasts(page);
-    await waitForDesktopStatus(page);
+    const status = await waitForDesktopStatus(page);
 
-    await expect(page.getByRole("button", { name: "Local Workspace", exact: true })).toBeVisible({
+    await expect(
+      page.getByTestId(`sidebar-workspace-row-${status.serverId}:wks-local-proxy`),
+    ).toBeVisible({
       timeout: timeoutMs,
     });
     const connectionPrompt = page.getByTestId("add-host-method-modal");
@@ -851,9 +853,7 @@ async function main() {
     // 1. Proxied <webview> loads HTTP + WebSocket through real daemon tunnel
     // -------------------------------------------------------------------------
     const remoteWsButton = page
-      .getByRole("button", {
-        name: /^Remote Proxy Workspace(?:,|$)/,
-      })
+      .getByTestId("sidebar-workspace-row-e2e-remote-host:wks-remote-proxy")
       .first();
     await expect(remoteWsButton).toBeVisible({ timeout: timeoutMs });
     await remoteWsButton.click();
@@ -965,9 +965,7 @@ async function main() {
     // 3. Old daemon without features.networkTunnel fails closed + Browse locally
     // -------------------------------------------------------------------------
     const oldWsButton = page
-      .getByRole("button", {
-        name: /^Old Legacy Workspace(?:,|$)/,
-      })
+      .getByTestId("sidebar-workspace-row-e2e-old-host:wks-old-proxy")
       .first();
     await expect(oldWsButton).toBeVisible({ timeout: timeoutMs });
     await oldWsButton.click();

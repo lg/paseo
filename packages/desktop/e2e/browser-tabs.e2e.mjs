@@ -205,9 +205,9 @@ async function waitForDesktopStatus(page) {
   );
 }
 
-async function settleDesktopStartup(page) {
+async function settleDesktopStartup(page, serverId) {
   await expect(
-    page.getByRole("button", { name: "Desktop browser workspace 1", exact: true }),
+    page.getByTestId(`sidebar-workspace-row-${serverId}:${workspaceIds[0]}`),
   ).toBeVisible({ timeout: timeoutMs });
   // The dev launcher supplies its package directory as an open-project request.
   // Before the local host connects, that request opens the connection prompt.
@@ -748,7 +748,8 @@ async function resizeDesktopWindow(inspectorPort, { width, height }) {
 }
 
 async function verifyHiddenBrowserScreenshots({
-  page,
+  getPage,
+  runWithoutCdp,
   client,
   browserId,
   artifactDir,
@@ -781,45 +782,53 @@ async function verifyHiddenBrowserScreenshots({
     writeJson(path.join(artifactDir, "hidden-browser-frames.json"), measurements);
     assert(frames === 0, `${label}: hidden browser produced ${frames} animation frames`);
   };
-  try {
+  const screenshotBase64 = await runWithoutCdp(async () => {
+    let data;
+    try {
+      await expectAnimation();
+      await setWindowHidden(inspectorPort, true);
+      await expectIdle("before-capture");
+      await callBrowserTool(client, "browser_evaluate", {
+        browserId,
+        function: "() => { document.body.style.background = 'rgb(0,255,0)'; }",
+      });
+      const response = await client.callTool({ name: "browser_screenshot", args: { browserId } });
+      mcpPayload(response, "browser_screenshot");
+      const screenshot = response.content.find((item) => item.type === "image");
+      assert(screenshot, "browser_screenshot returned no image");
+      data = screenshot.data;
+      fs.writeFileSync(
+        path.join(artifactDir, "hidden-browser-viewport.png"),
+        Buffer.from(data, "base64"),
+      );
+      await expectIdle("after-capture");
+    } finally {
+      await setWindowHidden(inspectorPort, false);
+    }
     await expectAnimation();
-    await setWindowHidden(inspectorPort, true);
-    await expectIdle("before-capture");
-    await callBrowserTool(client, "browser_evaluate", {
-      browserId,
-      function: "() => { document.body.style.background = 'rgb(0,255,0)'; }",
-    });
-    const response = await client.callTool({ name: "browser_screenshot", args: { browserId } });
-    mcpPayload(response, "browser_screenshot");
-    const screenshot = response.content.find((item) => item.type === "image");
-    assert(screenshot, "browser_screenshot returned no image");
-    fs.writeFileSync(
-      path.join(artifactDir, "hidden-browser-viewport.png"),
-      Buffer.from(screenshot.data, "base64"),
-    );
-    const pixel = await page.evaluate(async (base64) => {
-      const image = new Image();
-      image.src = `data:image/png;base64,${base64}`;
-      await image.decode();
-      const canvas = document.createElement("canvas");
-      canvas.width = image.width;
-      canvas.height = image.height;
-      const context = canvas.getContext("2d");
-      context.drawImage(image, 0, 0);
-      return [
-        ...context.getImageData(Math.floor(image.width / 2), Math.floor(image.height / 2), 1, 1)
-          .data,
-      ];
-    }, screenshot.data);
-    assert(
-      JSON.stringify(pixel) === "[0,255,0,255]",
-      `Hidden screenshot returned stale pixels: ${pixel}`,
-    );
-    await expectIdle("after-capture");
-  } finally {
-    await setWindowHidden(inspectorPort, false);
-  }
-  await expectAnimation();
+    return data;
+  });
+  const pixel = await getPage().evaluate(async (base64) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${base64}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0);
+    return [
+      ...context.getImageData(Math.floor(image.width / 2), Math.floor(image.height / 2), 1, 1).data,
+    ];
+  }, screenshotBase64);
+  const [r, g, b, a] = pixel;
+  // On sRGB (Linux Xvfb) rgb(0,255,0) reads back as [0,255,0,255]; on macOS Display P3
+  // framebuffers, beginFrameSubscription yields P3-mapped green (around [117,251,76,255])
+  // vs stale red (around [234,51,35,255]).
+  assert(
+    g >= 240 && r < 140 && b < 100 && a === 255,
+    `Hidden screenshot returned stale pixels: ${pixel}`,
+  );
 }
 
 async function verifyBackgroundTypingStaysInGuest({ page, client, serverId, browserId, agent }) {
@@ -877,6 +886,8 @@ async function verifyBackgroundTypingStaysInGuest({ page, client, serverId, brow
 
 async function runRegression({
   page,
+  getPage,
+  runWithoutCdp,
   client,
   serverId,
   targetUrl,
@@ -887,7 +898,7 @@ async function runRegression({
 }) {
   const failures = [];
   const originalWorkspaceId = workspaceIds[0];
-  const originalWorkspaceRow = page.getByTestId(
+  let originalWorkspaceRow = page.getByTestId(
     `sidebar-workspace-row-${serverId}:${originalWorkspaceId}`,
   );
   await originalWorkspaceRow.waitFor({ state: "visible", timeout: timeoutMs });
@@ -911,7 +922,7 @@ async function runRegression({
   const browserId = created.browserId;
   assert(typeof browserId === "string", "browser_new_tab returned no browserId");
 
-  const originalDeck = page.getByTestId(`workspace-deck-entry-${serverId}:${originalWorkspaceId}`);
+  let originalDeck = page.getByTestId(`workspace-deck-entry-${serverId}:${originalWorkspaceId}`);
   await originalDeck.getByTestId(`workspace-tab-browser_${browserId}`).click();
   await page.waitForFunction(
     (id) => {
@@ -1153,7 +1164,19 @@ async function runRegression({
   const parkedGuest = await readGuest(page, browserId);
   assert(parkedGuest, "Browser guest was not parked after workspace eviction");
 
-  await verifyHiddenBrowserScreenshots({ page, client, browserId, artifactDir, inspectorPort });
+  await verifyHiddenBrowserScreenshots({
+    getPage,
+    runWithoutCdp,
+    client,
+    browserId,
+    artifactDir,
+    inspectorPort,
+  });
+  page = getPage();
+  originalWorkspaceRow = page.getByTestId(
+    `sidebar-workspace-row-${serverId}:${originalWorkspaceId}`,
+  );
+  originalDeck = page.getByTestId(`workspace-deck-entry-${serverId}:${originalWorkspaceId}`);
 
   const listed = await callBrowserTool(client, "browser_list_tabs");
   assert(
@@ -1470,10 +1493,23 @@ async function main() {
     await waitForPort(cdpPort, "Electron CDP", desktop);
 
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`);
-    const page = await waitForAppPage(browser, expoPort);
+    let page = await waitForAppPage(browser, expoPort);
+    const runWithoutCdp = async (task) => {
+      // Playwright's CDP Target.setAutoAttach holds a capturer on attached webview
+      // guests (`isBeingCaptured() === true`), which keeps Chromium's compositor
+      // pumping rAF frames on macOS even when the host window is hidden.
+      await browser.close();
+      browser = null;
+      try {
+        return await task();
+      } finally {
+        browser = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`);
+        page = await waitForAppPage(browser, expoPort);
+      }
+    };
     await hideDeveloperToasts(page);
     const status = await waitForDesktopStatus(page);
-    await settleDesktopStartup(page);
+    await settleDesktopStartup(page, status.serverId);
 
     const checkPluginLinks = () =>
       runPluginLinksRegression({
@@ -1544,6 +1580,8 @@ async function main() {
     client = await connectBrowserToolClient(daemonPort, callerAgentId);
     const report = await runRegression({
       page,
+      getPage: () => page,
+      runWithoutCdp,
       client,
       serverId: status.serverId,
       targetUrl: target.url,
