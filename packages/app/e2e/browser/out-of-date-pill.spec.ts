@@ -185,6 +185,37 @@ test("shows out-of-date pill in the left sidebar with per-target commits and act
   const card = page.getByTestId("out-of-date-card");
   await expect(card).toBeVisible();
 
+  const pillBox = await pill.boundingBox();
+  const cardBox = await card.boundingBox();
+  expect(pillBox).not.toBeNull();
+  expect(cardBox).not.toBeNull();
+
+  // Both the gap bridge and the card surface opt out of Electron titlebar drag regions.
+  const bridge = page.getByTestId("out-of-date-card-bridge");
+  await expect(bridge).toBeAttached();
+  await expect(bridge).toHaveAttribute("data-window-no-drag", "");
+  await expect(card).toHaveAttribute("data-window-no-drag", "");
+
+  // Resting in the gap between the pill and the card keeps the card open past the grace timer.
+  const gapY = (pillBox!.y + pillBox!.height + cardBox!.y) / 2;
+  await page.mouse.move(pillBox!.x + pillBox!.width / 2, gapY, { steps: 3 });
+  await page.waitForTimeout(250);
+  await expect(card).toBeVisible();
+
+  // Moving diagonally from the pill toward the right-side Reload button keeps the card open.
+  await pill.hover();
+  const reloadBox = await card.getByTestId("out-of-date-action-ui").boundingBox();
+  expect(reloadBox).not.toBeNull();
+  const diagonalX = pillBox!.x + pillBox!.width + 24;
+  const diagonalY = pillBox!.y + pillBox!.height - 2;
+  await page.mouse.move(diagonalX, diagonalY, { steps: 4 });
+  await page.waitForTimeout(250);
+  await expect(card).toBeVisible();
+  await page.mouse.move(reloadBox!.x + reloadBox!.width / 2, reloadBox!.y + reloadBox!.height / 2, {
+    steps: 4,
+  });
+  await expect(card).toBeVisible();
+
   await expect(card.getByTestId("out-of-date-target-ui")).toBeVisible();
   await expect(card.getByTestId("out-of-date-target-srv-mac")).toBeVisible();
   await expect(card.getByTestId("out-of-date-target-srv-claws")).toBeVisible();

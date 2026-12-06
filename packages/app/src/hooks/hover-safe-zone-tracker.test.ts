@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { createHoverSafeZoneTracker, type RectLike } from "@/hooks/hover-safe-zone-tracker";
+import {
+  createHoverSafeZoneTracker,
+  getHoverSafeZoneBridgeRect,
+  SAFE_ZONE_EDGE_TOLERANCE,
+  type RectLike,
+} from "@/hooks/hover-safe-zone-tracker";
 
 const TRIGGER: RectLike = { left: 0, right: 100, top: 20, bottom: 60 };
 const CONTENT: RectLike = { left: 120, right: 240, top: 20, bottom: 120 };
@@ -120,5 +125,68 @@ describe("hover safe-zone tracker", () => {
     handle.pointerMoved(250, 20);
     expect(handle.enters).toBe(0);
     expect(handle.leaves).toBe(1);
+    expect(
+      getHoverSafeZoneBridgeRect(
+        { left: 0, right: 200, top: 0, bottom: 50 },
+        { left: 100, right: 300, top: 40, bottom: 100 },
+      ),
+    ).toBeNull();
+  });
+
+  it("allows diagonal movement and edge tolerance from a narrow trigger to a wide card below", () => {
+    const trigger: RectLike = { left: 20, right: 115, top: 10, bottom: 32 };
+    const content: RectLike = { left: 20, right: 384, top: 36, bottom: 130 };
+    const handle = createHandle({ trigger, content });
+
+    // Slight drift past the left edge of the gap stays inside tolerance.
+    handle.pointerMoved(trigger.left - SAFE_ZONE_EDGE_TOLERANCE + 2, 34);
+    expect(handle.enters).toBe(1);
+    expect(handle.leaves).toBe(0);
+
+    // Diagonal path from the pill toward a button on the right side of the wider card.
+    handle.pointerMoved(150, 29);
+    handle.pointerMoved(200, 33);
+    expect(handle.enters).toBe(3);
+    expect(handle.leaves).toBe(0);
+
+    // Moving straight horizontally to a sibling control beside the pill leaves the safe zone.
+    handle.pointerMoved(220, 18);
+    expect(handle.leaves).toBe(1);
+  });
+
+  it("allows diagonal movement from a short trigger to a tall card beside it", () => {
+    const trigger: RectLike = { left: 8, right: 240, top: 100, bottom: 136 };
+    const content: RectLike = { left: 244, right: 544, top: 100, bottom: 260 };
+    const handle = createHandle({ trigger, content });
+
+    // Diagonal transit from the right half of the row toward the lower part of the card.
+    handle.pointerMoved(200, 165);
+    expect(handle.enters).toBe(1);
+    expect(handle.leaves).toBe(0);
+
+    // Straight down from the left half of the row is outside the corridor.
+    handle.pointerMoved(50, 165);
+    expect(handle.leaves).toBe(1);
+  });
+
+  it("computes the padded gap bridge rect for vertical and horizontal placements", () => {
+    expect(
+      getHoverSafeZoneBridgeRect(
+        { left: 20, right: 115, top: 10, bottom: 32 },
+        { left: 20, right: 384, top: 36, bottom: 130 },
+      ),
+    ).toEqual({
+      left: 20 - SAFE_ZONE_EDGE_TOLERANCE,
+      right: 384 + SAFE_ZONE_EDGE_TOLERANCE,
+      top: 32,
+      bottom: 36,
+    });
+
+    expect(getHoverSafeZoneBridgeRect(TRIGGER, CONTENT)).toEqual({
+      left: 100,
+      right: 120,
+      top: 20 - SAFE_ZONE_EDGE_TOLERANCE,
+      bottom: 120 + SAFE_ZONE_EDGE_TOLERANCE,
+    });
   });
 });

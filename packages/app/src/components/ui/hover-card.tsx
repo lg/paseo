@@ -17,13 +17,15 @@ import { FadeIn, FadeOut } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { Portal } from "@gorhom/portal";
 import { OverlayLayerProvider, useOverlayLayer } from "@/lib/overlay-root";
+import { WINDOW_NO_DRAG_DATASET } from "@/components/desktop/titlebar-drag-region";
 import { FloatingSurface } from "@/components/ui/floating";
 import { useFloatingPanelPortalHostName } from "@/components/ui/floating-panel-portal";
 import { isWeb } from "@/constants/platform";
+import { getHoverSafeZoneBridgeRect } from "@/hooks/hover-safe-zone-tracker";
 import { useHoverSafeZone } from "@/hooks/use-hover-safe-zone";
 import { computePosition, type Alignment, type Placement, type Rect } from "./anchor";
 
-const CLOSE_GRACE_MS = 100;
+const CLOSE_GRACE_MS = 150;
 
 // One card per layer: moving onto a sibling trigger replaces the open card instead of stacking
 // a second one beside it for the grace period. Nested cards open on a higher layer.
@@ -36,6 +38,7 @@ interface HoverCardContextValue {
   triggerRef: RefObject<View | null>;
   contentRef: RefObject<View | null>;
   openNow: () => void;
+  clearGraceTimer: () => void;
   scheduleClose: () => void;
 }
 
@@ -256,8 +259,17 @@ function WebHoverCard({
   useEffect(() => clearGraceTimer, [clearGraceTimer]);
 
   const value = useMemo<HoverCardContextValue>(
-    () => ({ open, layer, setTriggerRef, triggerRef, contentRef, openNow, scheduleClose }),
-    [open, layer, setTriggerRef, openNow, scheduleClose],
+    () => ({
+      open,
+      layer,
+      setTriggerRef,
+      triggerRef,
+      contentRef,
+      openNow,
+      clearGraceTimer,
+      scheduleClose,
+    }),
+    [open, layer, setTriggerRef, openNow, clearGraceTimer, scheduleClose],
   );
 
   return (
@@ -326,6 +338,7 @@ export function HoverCardContent(props: HoverCardContentProps): ReactElement | n
         layer={ctx.layer}
         triggerRef={ctx.triggerRef}
         contentRef={ctx.contentRef}
+        onEnterSafeZone={ctx.clearGraceTimer}
       />
     </Portal>
   );
@@ -335,11 +348,32 @@ export function HoverCardContent(props: HoverCardContentProps): ReactElement | n
 // upward without a correction. Anchored by its top, it would paint over the trigger until placed.
 type CardPosition = { left: number; top: number } | { left: number; bottom: number };
 
+interface CardLayout {
+  position: CardPosition;
+  bridge: Rect | null;
+}
+
 function isSamePosition(current: CardPosition | null, next: CardPosition): boolean {
   if (!current || current.left !== next.left) return false;
   return "top" in current
     ? "top" in next && current.top === next.top
     : "bottom" in next && current.bottom === next.bottom;
+}
+
+function isSameRect(current: Rect | null, next: Rect | null): boolean {
+  if (current === next) return true;
+  if (!current || !next) return false;
+  return (
+    current.x === next.x &&
+    current.y === next.y &&
+    current.width === next.width &&
+    current.height === next.height
+  );
+}
+
+function isSameLayout(current: CardLayout | null, next: CardLayout): boolean {
+  if (!current) return false;
+  return isSamePosition(current.position, next.position) && isSameRect(current.bridge, next.bridge);
 }
 
 function readDomRect(view: View | null): Rect | null {
@@ -355,6 +389,7 @@ function HoverCardSurface({
   layer,
   triggerRef,
   contentRef,
+  onEnterSafeZone,
   placement,
   alignment = "center",
   offset = 4,
@@ -367,9 +402,10 @@ function HoverCardSurface({
   layer: number;
   triggerRef: RefObject<View | null>;
   contentRef: RefObject<View | null>;
+  onEnterSafeZone: () => void;
 }): ReactElement {
   const overlayRef = useRef<View>(null);
-  const [position, setPosition] = useState<CardPosition | null>(null);
+  const [layout, setLayout] = useState<CardLayout | null>(null);
 
   const place = useCallback(() => {
     const triggerRect = readDomRect(triggerRef.current);
@@ -377,9 +413,10 @@ function HoverCardSurface({
     const content = contentRef.current as unknown as HTMLElement | null;
     if (!triggerRect || !overlayRect || !content) return;
     const { width, height } = Dimensions.get("window");
+    const contentSize = { width: content.offsetWidth, height: content.offsetHeight };
     const { x, y, actualPlacement } = computePosition({
       triggerRect,
-      contentSize: { width: content.offsetWidth, height: content.offsetHeight },
+      contentSize,
       displayArea: { x: 0, y: 0, width, height },
       placement,
       flipHorizontal: true,
@@ -387,19 +424,66 @@ function HoverCardSurface({
       offset,
     });
     const left = x - overlayRect.x;
-    const next: CardPosition =
+    const position: CardPosition =
       actualPlacement === "top"
-        ? { left, bottom: overlayRect.height - (y + content.offsetHeight - overlayRect.y) }
+        ? { left, bottom: overlayRect.height - (y + contentSize.height - overlayRect.y) }
         : { left, top: y - overlayRect.y };
-    setPosition((current) => (isSamePosition(current, next) ? current : next));
+
+    const rawBridge = getHoverSafeZoneBridgeRect(
+      {
+        left: triggerRect.x,
+        right: triggerRect.x + triggerRect.width,
+        top: triggerRect.y,
+        bottom: triggerRect.y + triggerRect.height,
+      },
+      {
+        left: x,
+        right: x + contentSize.width,
+        top: y,
+        bottom: y + contentSize.height,
+      },
+    );
+    let bridge: Rect | null = null;
+    if (rawBridge) {
+      const clampedLeft = Math.max(0, rawBridge.left - overlayRect.x);
+      const clampedTop = Math.max(0, rawBridge.top - overlayRect.y);
+      const clampedRight = Math.min(overlayRect.width, rawBridge.right - overlayRect.x);
+      const clampedBottom = Math.min(overlayRect.height, rawBridge.bottom - overlayRect.y);
+      if (clampedRight > clampedLeft && clampedBottom > clampedTop) {
+        bridge = {
+          x: clampedLeft,
+          y: clampedTop,
+          width: clampedRight - clampedLeft,
+          height: clampedBottom - clampedTop,
+        };
+      }
+    }
+
+    const next: CardLayout = { position, bridge };
+    setLayout((current) => (isSameLayout(current, next) ? current : next));
   }, [alignment, contentRef, offset, placement, triggerRef]);
 
   useLayoutEffect(place, [place]);
 
   const frameStyle = useMemo(
-    () => ({ position: "absolute" as const, ...(position ?? { top: -9999, left: -9999 }) }),
-    [position],
+    () => ({
+      position: "absolute" as const,
+      ...(layout?.position ?? { top: -9999, left: -9999 }),
+    }),
+    [layout],
   );
+  const bridgeStyle = useMemo<ViewStyle | null>(() => {
+    const bridge = layout?.bridge;
+    if (!bridge) return null;
+    return {
+      position: "absolute",
+      left: bridge.x,
+      top: bridge.y,
+      width: bridge.width,
+      height: bridge.height,
+      zIndex: 999,
+    };
+  }, [layout]);
   const surfaceStyle = useMemo(() => [styles.surface, style], [style]);
 
   return (
@@ -408,12 +492,24 @@ function HoverCardSurface({
       pointerEvents="box-none"
       style={[styles.portalOverlay, { zIndex: layer }]}
     >
+      {/* Covers the visual gap so pointer events keep firing across Electron titlebar drag regions
+          and embedded frames while the card is open. */}
+      {bridgeStyle ? (
+        <View
+          dataSet={WINDOW_NO_DRAG_DATASET}
+          onPointerEnter={onEnterSafeZone}
+          testID={testID ? `${testID}-bridge` : undefined}
+          style={bridgeStyle}
+        />
+      ) : null}
       <FloatingSurface
         ref={contentRef}
+        dataSet={WINDOW_NO_DRAG_DATASET}
         entering={FadeIn.duration(80)}
         exiting={FadeOut.duration(80)}
         collapsable={false}
         onLayout={place}
+        onPointerEnter={onEnterSafeZone}
         role={role}
         accessibilityLabel={accessibilityLabel}
         testID={testID}
