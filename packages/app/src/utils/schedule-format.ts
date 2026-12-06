@@ -587,14 +587,138 @@ function parseHourRange(field: string): { start: number; end: number; step: numb
   return { start, end, step };
 }
 
-function parseHourList(field: string): number[] | null {
+interface MultiTimeCronSpec {
+  slots: Array<{ hour: number; minute: number }>;
+  allowedDaySet: Set<number>;
+  sourceTimeZone: string;
+}
+
+function parseMultiTimeCronSpec(cadence: CronCadence): MultiTimeCronSpec | null {
+  const trimmed = cadence.expression.trim();
+  if (validateCron(trimmed) !== null) return null;
+  const [minute, hour, dayOfMonth, month, dayOfWeek] = trimmed.split(/\s+/);
+  if (dayOfMonth !== "*" || month !== "*") return null;
+  const minutes = parseLiteralList(minute);
+  const hours = parseLiteralList(hour);
+  if (!minutes || !hours) return null;
+  const totalSlots = minutes.length * hours.length;
+  if (totalSlots <= 1 || totalSlots > 24) return null;
+
+  const allowedDays = parseDayOfWeekField(dayOfWeek);
+  if (!allowedDays || allowedDays.length === 0) return null;
+
+  const slots: Array<{ hour: number; minute: number }> = [];
+  for (const h of hours) {
+    for (const m of minutes) {
+      slots.push({ hour: h, minute: m });
+    }
+  }
+  return {
+    slots,
+    allowedDaySet: new Set(allowedDays),
+    sourceTimeZone: cadence.timezone ?? "UTC",
+  };
+}
+
+/**
+ * For a cron with an explicit list of fixed clock times (e.g. `0 9,16,20 * * *` or
+ * `0,30 9,17 * * 1-5`), returns the remaining run instants in its current cycle starting after
+ * `nextRunAt` (up to `maxTotal` total runs including `nextRunAt`, stopping at `expiresAt`).
+ * Returns an empty array for single-time, wildcard, stepped, or date-scoped crons.
+ */
+export function expandMultiTimeCronCycle(
+  cadence: CronCadence,
+  nextRunAt: Date,
+  options?: { maxTotal?: number | null; expiresAt?: string | null },
+): Date[] {
+  const spec = parseMultiTimeCronSpec(cadence);
+  if (!spec) return [];
+
+  const totalSlots = spec.slots.length;
+  const targetTotal =
+    options?.maxTotal && options.maxTotal > 0 ? Math.min(totalSlots, options.maxTotal) : totalSlots;
+  if (targetTotal <= 1) return [];
+
+  const nextParts = getZonedDateParts(nextRunAt, spec.sourceTimeZone);
+  if (!nextParts) return [];
+
+  const expiresMs = options?.expiresAt ? Date.parse(options.expiresAt) : Number.NaN;
+  const nextRunMs = nextRunAt.getTime();
+  const nextMinutesOfDay = nextParts.hour * 60 + nextParts.minute;
+  const needed = targetTotal - 1;
+  const results: Date[] = [];
+
+  for (let dayOffset = 0; dayOffset <= 7 && results.length < needed; dayOffset += 1) {
+    const dayProbe = new Date(
+      Date.UTC(nextParts.year, nextParts.month - 1, nextParts.day + dayOffset),
+    );
+    if (!spec.allowedDaySet.has(dayProbe.getUTCDay())) continue;
+    const year = dayProbe.getUTCFullYear();
+    const monthNum = dayProbe.getUTCMonth() + 1;
+    const day = dayProbe.getUTCDate();
+    for (const slot of spec.slots) {
+      if (dayOffset === 0 && slot.hour * 60 + slot.minute <= nextMinutesOfDay) continue;
+      const candidate = zonedWallTimeToDate(
+        year,
+        monthNum,
+        day,
+        slot.hour,
+        slot.minute,
+        spec.sourceTimeZone,
+      );
+      if (!candidate || candidate.getTime() <= nextRunMs) continue;
+      if (Number.isFinite(expiresMs) && candidate.getTime() > expiresMs) return results;
+      results.push(candidate);
+      if (results.length >= needed) break;
+    }
+  }
+  return results;
+}
+
+function zonedWallTimeToDate(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  timeZone: string,
+): Date | null {
+  const targetUtc = Date.UTC(year, month - 1, day, hour, minute);
+  let estimate = new Date(targetUtc);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const parts = getZonedDateParts(estimate, timeZone);
+    if (!parts) return null;
+    const actualUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
+    const diffMs = targetUtc - actualUtc;
+    if (diffMs === 0) break;
+    estimate = new Date(estimate.getTime() + diffMs);
+  }
+  const verified = getZonedDateParts(estimate, timeZone);
+  if (
+    !verified ||
+    verified.year !== year ||
+    verified.month !== month ||
+    verified.day !== day ||
+    verified.hour !== hour ||
+    verified.minute !== minute
+  ) {
+    return null;
+  }
+  return estimate;
+}
+
+function parseLiteralList(field: string): number[] | null {
   const parts = field.split(",");
-  const hours = new Set<number>();
+  const values = new Set<number>();
   for (const part of parts) {
     if (!isLiteral(part)) return null;
-    hours.add(Number.parseInt(part, 10));
+    values.add(Number.parseInt(part, 10));
   }
-  return [...hours].sort((a, b) => a - b);
+  return [...values].sort((a, b) => a - b);
+}
+
+function parseHourList(field: string): number[] | null {
+  return parseLiteralList(field);
 }
 
 function parseDayOfWeekField(field: string): number[] | null {

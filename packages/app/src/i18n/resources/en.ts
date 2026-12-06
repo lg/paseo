@@ -1217,7 +1217,6 @@ export const en = {
     untilScheduledUpdate: "Until scheduled update",
     snoozeUntilUpdate: "Snooze until next update",
     checking: "Checking...",
-    checksAt: "Checks {{time}}",
     scheduledPaused: "Scheduled · paused",
     archiveHeartbeatConfirmTitle: "Archive workspace?",
     archiveHeartbeatConfirmMessage:

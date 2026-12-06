@@ -1232,7 +1232,6 @@ export const fr: TranslationResources = {
     untilScheduledUpdate: "Jusqu’à la mise à jour planifiée",
     snoozeUntilUpdate: "Mettre en veille jusqu’à la prochaine mise à jour",
     checking: "Vérification...",
-    checksAt: "Vérifie {{time}}",
     scheduledPaused: "Planifiée · en pause",
     archiveHeartbeatConfirmTitle: "Archiver l’espace de travail ?",
     archiveHeartbeatConfirmMessage:

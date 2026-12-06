@@ -44,7 +44,7 @@ import type { HostBadgeModel } from "@/hosts/appearance";
 import { SidebarFlipRow } from "@/components/sidebar/sidebar-row-flipper";
 import { HostCornerBadge } from "@/hosts/host-corner-badge";
 import { confirmScheduleDelete } from "@/schedules/confirm-schedule-delete";
-import { formatScheduledRunTime } from "@/schedules/sidebar-scheduled";
+import { formatScheduledRunTime, formatScheduledRunTimes } from "@/schedules/sidebar-scheduled";
 import {
   navigateToWorkspace,
   useActiveWorkspaceSelection,
@@ -197,7 +197,7 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
   const detail = useMemo<SidebarDrawerDetailItem[]>(
     () =>
       buildSnoozedRowDetail({
-        primaryHeartbeat,
+        heartbeats,
         isChecking,
         isWaitingOnChangeRequest,
         now,
@@ -207,10 +207,10 @@ export const SnoozedWorkspaceRow = memo(function SnoozedWorkspaceRow({
         t,
       }),
     [
+      heartbeats,
       isChecking,
       isWaitingOnChangeRequest,
       now,
-      primaryHeartbeat,
       serverName,
       showHost,
       t,
@@ -452,7 +452,7 @@ function resolveSnoozedRowTrailing(params: {
 }
 
 function buildSnoozedRowDetail(params: {
-  primaryHeartbeat: AggregatedSchedule | null;
+  heartbeats?: readonly AggregatedSchedule[];
   isChecking: boolean;
   isWaitingOnChangeRequest: boolean;
   now: Date;
@@ -461,27 +461,16 @@ function buildSnoozedRowDetail(params: {
   branch: string;
   t: ReturnType<typeof useTranslation>["t"];
 }): SidebarDrawerDetailItem[] {
-  const {
-    primaryHeartbeat,
-    isChecking,
-    isWaitingOnChangeRequest,
-    now,
-    showHost,
-    serverName,
-    branch,
-    t,
-  } = params;
-  if (primaryHeartbeat) {
+  const { heartbeats, isChecking, isWaitingOnChangeRequest, now, showHost, serverName, branch, t } =
+    params;
+  if (heartbeats && heartbeats.length > 0) {
     let scheduleText: string;
     if (isChecking) {
       scheduleText = t("workspaceSnooze.checking");
-    } else if (primaryHeartbeat.status === "paused") {
+    } else if (!heartbeats.some((item) => item.status === "active")) {
       scheduleText = t("workspaceSnooze.scheduledPaused");
     } else {
-      const nextTime = formatScheduledRunTime(primaryHeartbeat.nextRunAt, now);
-      scheduleText = nextTime
-        ? t("workspaceSnooze.checksAt", { time: nextTime })
-        : t("workspaceSnooze.snoozed");
+      scheduleText = formatScheduledRunTimes(heartbeats, now) || t("workspaceSnooze.snoozed");
     }
     return [
       {

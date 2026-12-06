@@ -1225,7 +1225,6 @@ export const ru: TranslationResources = {
     untilScheduledUpdate: "До запланированного обновления",
     snoozeUntilUpdate: "Отложить до следующего обновления",
     checking: "Проверка...",
-    checksAt: "Проверка {{time}}",
     scheduledPaused: "Запланировано · на паузе",
     archiveHeartbeatConfirmTitle: "Архивировать рабочее пространство?",
     archiveHeartbeatConfirmMessage:

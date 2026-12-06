@@ -1,10 +1,12 @@
 import type { AggregatedSchedule } from "@/schedules/aggregated-schedules";
 import {
+  expandMultiTimeCronCycle,
   formatShortTime,
   getZonedDateParts,
   resolveScheduleTitle,
   SCHEDULE_DISPLAY_TIMEZONE,
   scheduleTimeZoneSuffix,
+  type ZonedDateParts,
 } from "@/utils/schedule-format";
 
 /** Within this many days a run shows its weekday, past it its date. */
@@ -122,6 +124,50 @@ export function listScheduledItemsForSidebar<
   ];
 }
 
+interface FormattedRunSlot {
+  dayGroupKey: string;
+  hasTime: boolean;
+  fullText: string;
+  sameDayText: string;
+}
+
+function buildFormattedRunSlot(
+  runsAt: Date,
+  now: Date,
+  nowParts: ZonedDateParts,
+  nowDayNumber: number,
+): FormattedRunSlot | null {
+  const runParts = getZonedDateParts(runsAt, SCHEDULE_DISPLAY_TIMEZONE);
+  if (!runParts) return null;
+
+  const time = formatShortTime(runParts.hour, runParts.minute);
+  const runDayNumber = Date.UTC(runParts.year, runParts.month - 1, runParts.day) / MS_PER_DAY;
+  const dayDiff = runDayNumber - nowDayNumber;
+
+  if (runsAt <= now || dayDiff === 0) {
+    return { dayGroupKey: "today", hasTime: true, fullText: time, sameDayText: time };
+  }
+  if (dayDiff > 0 && dayDiff <= WEEKDAY_RANGE_DAYS) {
+    return {
+      dayGroupKey: String(runDayNumber),
+      hasTime: true,
+      fullText: `${SHORT_DAY_NAMES[runParts.weekday]} ${time}`,
+      sameDayText: time,
+    };
+  }
+  const month = SHORT_MONTH_NAMES[runParts.month - 1];
+  const dateText =
+    runParts.year === nowParts.year
+      ? `${month} ${runParts.day}`
+      : `${month} ${runParts.day}, ${runParts.year}`;
+  return {
+    dayGroupKey: `date:${runDayNumber}`,
+    hasTime: false,
+    fullText: dateText,
+    sameDayText: dateText,
+  };
+}
+
 /**
  * When a schedule next runs in PT, as short as the row's time slot: "9:30am" today (or overdue),
  * "Mon 9:30am" within the week, "Nov 12" after that. Appends "PT" when the device is not in PT.
@@ -134,23 +180,75 @@ export function formatScheduledRunTime(
   if (!nextRunAt) return "";
   const runsAt = new Date(nextRunAt);
   if (Number.isNaN(runsAt.getTime())) return "";
-  const runParts = getZonedDateParts(runsAt, SCHEDULE_DISPLAY_TIMEZONE);
   const nowParts = getZonedDateParts(now, SCHEDULE_DISPLAY_TIMEZONE);
-  if (!runParts || !nowParts) return "";
-
-  const time = `${formatShortTime(runParts.hour, runParts.minute)}${scheduleTimeZoneSuffix(deviceTimeZone)}`;
-  const runDayNumber = Date.UTC(runParts.year, runParts.month - 1, runParts.day) / MS_PER_DAY;
+  if (!nowParts) return "";
   const nowDayNumber = Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day) / MS_PER_DAY;
-  const dayDiff = runDayNumber - nowDayNumber;
+  const slot = buildFormattedRunSlot(runsAt, now, nowParts, nowDayNumber);
+  if (!slot) return "";
+  return slot.hasTime ? `${slot.fullText}${scheduleTimeZoneSuffix(deviceTimeZone)}` : slot.fullText;
+}
 
-  if (runsAt <= now || dayDiff === 0) return time;
-  if (dayDiff > 0 && dayDiff <= WEEKDAY_RANGE_DAYS) {
-    return `${SHORT_DAY_NAMES[runParts.weekday]} ${time}`;
+export type ScheduledRunTimeSource = Pick<
+  AggregatedSchedule,
+  "status" | "nextRunAt" | "cadence" | "maxRuns" | "expiresAt"
+>;
+
+/**
+ * Formats all upcoming run times for a workspace's active heartbeats in PT, soonest first:
+ * "4pm", "4pm, 8pm", "4pm, Sun 9am, 5pm". Dedupes identical times, omits repeated weekdays on the
+ * same day, and appends "PT" once per time run when the device is not in PT.
+ */
+export function formatScheduledRunTimes(
+  schedules: readonly ScheduledRunTimeSource[],
+  now: Date,
+  deviceTimeZone?: string,
+): string {
+  const runDates: Date[] = [];
+  for (const schedule of schedules) {
+    if (schedule.status !== "active" || !schedule.nextRunAt) continue;
+    const nextDate = new Date(schedule.nextRunAt);
+    if (Number.isNaN(nextDate.getTime())) continue;
+    runDates.push(nextDate);
+    if (schedule.maxRuns !== 1 && schedule.cadence.type === "cron") {
+      runDates.push(
+        ...expandMultiTimeCronCycle(schedule.cadence, nextDate, {
+          maxTotal: schedule.maxRuns,
+          expiresAt: schedule.expiresAt,
+        }),
+      );
+    }
   }
-  const month = SHORT_MONTH_NAMES[runParts.month - 1];
-  return runParts.year === nowParts.year
-    ? `${month} ${runParts.day}`
-    : `${month} ${runParts.day}, ${runParts.year}`;
+  if (runDates.length === 0) return "";
+  runDates.sort((left, right) => left.getTime() - right.getTime());
+
+  const nowParts = getZonedDateParts(now, SCHEDULE_DISPLAY_TIMEZONE);
+  if (!nowParts) return "";
+  const nowDayNumber = Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day) / MS_PER_DAY;
+
+  const uniqueSlots: FormattedRunSlot[] = [];
+  const seen = new Set<string>();
+  for (const runsAt of runDates) {
+    const slot = buildFormattedRunSlot(runsAt, now, nowParts, nowDayNumber);
+    if (!slot) continue;
+    const key = `${slot.dayGroupKey}:${slot.fullText}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    uniqueSlots.push(slot);
+  }
+  if (uniqueSlots.length === 0) return "";
+
+  const tzSuffix = scheduleTimeZoneSuffix(deviceTimeZone);
+  return uniqueSlots
+    .map((slot, index) => {
+      const prev = index > 0 ? uniqueSlots[index - 1] : null;
+      const next = index + 1 < uniqueSlots.length ? uniqueSlots[index + 1] : null;
+      const text =
+        prev && slot.hasTime && prev.dayGroupKey === slot.dayGroupKey
+          ? slot.sameDayText
+          : slot.fullText;
+      return tzSuffix && slot.hasTime && (!next || !next.hasTime) ? `${text}${tzSuffix}` : text;
+    })
+    .join(", ");
 }
 
 function nextRunTime(schedule: AggregatedSchedule): number {

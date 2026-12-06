@@ -1213,7 +1213,6 @@ export const ko: TranslationResources = {
     untilScheduledUpdate: "예약된 업데이트까지",
     snoozeUntilUpdate: "다음 업데이트까지 다시 알림",
     checking: "확인 중...",
-    checksAt: "{{time}}에 확인",
     scheduledPaused: "예약됨 · 일시중지됨",
     archiveHeartbeatConfirmTitle: "작업 공간을 보관할까요?",
     archiveHeartbeatConfirmMessage:

@@ -1240,7 +1240,6 @@ export const es: TranslationResources = {
     untilScheduledUpdate: "Hasta la actualización programada",
     snoozeUntilUpdate: "Posponer hasta la próxima actualización",
     checking: "Comprobando...",
-    checksAt: "Comprueba {{time}}",
     scheduledPaused: "Programada · en pausa",
     archiveHeartbeatConfirmTitle: "¿Archivar espacio de trabajo?",
     archiveHeartbeatConfirmMessage:

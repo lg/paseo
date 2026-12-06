@@ -9,6 +9,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { SidebarScheduled } from "@/components/sidebar/sidebar-scheduled";
 import type { AggregatedSchedule } from "@/hooks/use-schedules";
 import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
+import { useSessionStore } from "@/stores/session-store";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 
 void testI18n;
@@ -272,5 +273,63 @@ describe("SidebarScheduled collapsed selected row", () => {
       "Paused backup check",
     );
     expect(getComputedStyle(pausedTitle).opacity).not.toBe("0.76");
+  });
+
+  it("shows heartbeat times without a Checks prefix and lists all active heartbeat times", () => {
+    vi.useFakeTimers();
+    const prevSessions = useSessionStore.getState().sessions;
+    try {
+      // Sat Dec 5, 2026 3:52pm PST (UTC-8).
+      vi.setSystemTime(new Date("2026-12-05T23:52:00.000Z"));
+      useSessionStore.setState({
+        sessions: {
+          "server-1": {
+            agents: new Map([
+              [
+                "00000000-0000-4000-8000-000000000001",
+                { workspaceId: "workspace-1", cwd: "/repo/project" },
+              ],
+            ]),
+            agentDetails: new Map(),
+            workspaces: new Map([["workspace-1", { projectId: "project-1" }]]),
+            projects: new Map(),
+          } as unknown as (typeof prevSessions)[string],
+        },
+      });
+      schedules.current = [
+        createSchedule({
+          id: "hb-1",
+          target: { type: "agent", agentId: "00000000-0000-4000-8000-000000000001" },
+          cadence: { type: "cron", expression: "0 16 * * *", timezone: "America/Los_Angeles" },
+          nextRunAt: "2026-12-06T00:00:00.000Z",
+        }),
+        createSchedule({
+          id: "hb-2",
+          target: { type: "agent", agentId: "00000000-0000-4000-8000-000000000001" },
+          cadence: { type: "cron", expression: "0 20 * * *", timezone: "America/Los_Angeles" },
+          nextRunAt: "2026-12-06T04:00:00.000Z",
+        }),
+      ];
+
+      render(
+        [
+          {
+            ...SNOOZED_WORKSPACE,
+            snoozedUntil: null,
+            scheduleSnooze: { wokeAt: null },
+          } as unknown as SidebarWorkspaceEntry,
+        ],
+        true,
+      );
+
+      const row = requireElement(ROW_TEST_ID);
+      expect(row.textContent).not.toContain("Checks");
+      expect(row.textContent).toContain("4pm, 8pm");
+    } finally {
+      act(() => {
+        useSessionStore.setState({ sessions: prevSessions });
+      });
+      vi.useRealTimers();
+    }
   });
 });

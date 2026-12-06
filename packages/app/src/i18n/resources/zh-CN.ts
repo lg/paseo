@@ -1198,7 +1198,6 @@ export const zhCN: TranslationResources = {
     untilScheduledUpdate: "直到定时更新",
     snoozeUntilUpdate: "延后至下次更新",
     checking: "检查中...",
-    checksAt: "{{time}} 检查",
     scheduledPaused: "已定时 · 已暂停",
     archiveHeartbeatConfirmTitle: "归档工作区？",
     archiveHeartbeatConfirmMessage: "此工作区包含正在运行的定时任务。归档工作区将停止该定时任务。",

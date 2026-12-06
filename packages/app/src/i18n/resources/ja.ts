@@ -1220,7 +1220,6 @@ export const ja: TranslationResources = {
     untilScheduledUpdate: "スケジュール更新まで",
     snoozeUntilUpdate: "次の更新までスヌーズ",
     checking: "確認中...",
-    checksAt: "{{time}} に確認",
     scheduledPaused: "スケジュール · 一時停止中",
     archiveHeartbeatConfirmTitle: "ワークスペースをアーカイブしますか？",
     archiveHeartbeatConfirmMessage:

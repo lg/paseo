@@ -1206,7 +1206,6 @@ export const ar: TranslationResources = {
     untilScheduledUpdate: "حتى التحديث المجدول",
     snoozeUntilUpdate: "غفوة حتى التحديث التالي",
     checking: "جارٍ الفحص...",
-    checksAt: "الفحص {{time}}",
     scheduledPaused: "مجدولة · متوقفة مؤقتاً",
     archiveHeartbeatConfirmTitle: "أرشفة مساحة العمل؟",
     archiveHeartbeatConfirmMessage:

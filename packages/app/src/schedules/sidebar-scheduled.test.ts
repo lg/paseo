@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AggregatedSchedule } from "@/schedules/aggregated-schedules";
 import {
   formatScheduledRunTime,
+  formatScheduledRunTimes,
   listScheduledForSidebar,
   listScheduledItemsForSidebar,
 } from "@/schedules/sidebar-scheduled";
@@ -14,7 +15,9 @@ function scheduleId(entry: AggregatedSchedule): string {
 
 function schedule(
   id: string,
-  fields: Partial<Pick<AggregatedSchedule, "name" | "status" | "nextRunAt" | "expiresAt">>,
+  fields: Partial<
+    Pick<AggregatedSchedule, "name" | "status" | "nextRunAt" | "expiresAt" | "cadence" | "maxRuns">
+  >,
 ): AggregatedSchedule {
   return {
     id,
@@ -170,5 +173,188 @@ describe("formatScheduledRunTime", () => {
     expect(formatScheduledRunTime(today, PT_NOW, "America/New_York")).toBe("8pm PT");
     expect(formatScheduledRunTime(friday, PT_NOW, "UTC")).toBe("Fri 9:30am PT");
     expect(formatScheduledRunTime(nextYear, PT_NOW, "UTC")).toBe("Feb 25, 2027");
+  });
+});
+
+describe("formatScheduledRunTimes", () => {
+  // Sat Dec 5, 2026 3:52pm PST (UTC-8).
+  const PT_NOW = new Date("2026-12-05T23:52:00.000Z");
+
+  it("joins active heartbeat times without a prefix, deduplicates, and skips paused schedules", () => {
+    const fourPm = "2026-12-06T00:00:00.000Z";
+    const eightPm = "2026-12-06T04:00:00.000Z";
+    const sunNineAm = "2026-12-06T17:00:00.000Z";
+    const sunFivePm = "2026-12-07T01:00:00.000Z";
+    const nextSat = "2026-12-12T17:00:00.000Z";
+
+    expect(
+      formatScheduledRunTimes(
+        [schedule("a", { nextRunAt: fourPm })],
+        PT_NOW,
+        "America/Los_Angeles",
+      ),
+    ).toBe("4pm");
+
+    expect(
+      formatScheduledRunTimes(
+        [
+          schedule("b", { nextRunAt: eightPm }),
+          schedule("a", { nextRunAt: fourPm }),
+          schedule("dup", { nextRunAt: fourPm }),
+          schedule("paused", { status: "paused", nextRunAt: sunNineAm }),
+        ],
+        PT_NOW,
+        "America/Los_Angeles",
+      ),
+    ).toBe("4pm, 8pm");
+
+    expect(
+      formatScheduledRunTimes(
+        [
+          schedule("a", { nextRunAt: fourPm }),
+          schedule("b", { nextRunAt: sunNineAm }),
+          schedule("c", { nextRunAt: sunFivePm }),
+        ],
+        PT_NOW,
+        "America/Los_Angeles",
+      ),
+    ).toBe("4pm, Sun 9am, 5pm");
+
+    // Off-PT devices append "PT" once at the end of a time run, and not after date-only entries.
+    expect(
+      formatScheduledRunTimes(
+        [schedule("a", { nextRunAt: fourPm }), schedule("b", { nextRunAt: eightPm })],
+        PT_NOW,
+        "America/New_York",
+      ),
+    ).toBe("4pm, 8pm PT");
+
+    expect(
+      formatScheduledRunTimes(
+        [schedule("a", { nextRunAt: fourPm }), schedule("b", { nextRunAt: nextSat })],
+        PT_NOW,
+        "America/New_York",
+      ),
+    ).toBe("4pm PT, Dec 12");
+  });
+
+  it("expands multi-time crons into all times in their cycle while respecting limits and expiry", () => {
+    const fourPm = "2026-12-06T00:00:00.000Z";
+    const monNineAm = "2026-12-07T17:00:00.000Z";
+
+    expect(
+      formatScheduledRunTimes(
+        [
+          schedule("multi", {
+            nextRunAt: fourPm,
+            cadence: {
+              type: "cron",
+              expression: "0 9,16,20 * * *",
+              timezone: "America/Los_Angeles",
+            },
+          }),
+        ],
+        PT_NOW,
+        "America/Los_Angeles",
+      ),
+    ).toBe("4pm, 8pm, Sun 9am");
+
+    expect(
+      formatScheduledRunTimes(
+        [
+          schedule("weekdays", {
+            nextRunAt: monNineAm,
+            cadence: {
+              type: "cron",
+              expression: "0 9,16 * * 1-5",
+              timezone: "America/Los_Angeles",
+            },
+          }),
+        ],
+        PT_NOW,
+        "America/Los_Angeles",
+      ),
+    ).toBe("Mon 9am, 4pm");
+
+    expect(
+      formatScheduledRunTimes(
+        [
+          schedule("minutes", {
+            nextRunAt: fourPm,
+            cadence: {
+              type: "cron",
+              expression: "0,30 16 * * *",
+              timezone: "America/Los_Angeles",
+            },
+          }),
+        ],
+        PT_NOW,
+        "America/Los_Angeles",
+      ),
+    ).toBe("4pm, 4:30pm");
+
+    // One-time and expiring schedules stop at their limit.
+    expect(
+      formatScheduledRunTimes(
+        [
+          schedule("one-time", {
+            nextRunAt: fourPm,
+            maxRuns: 1,
+            cadence: {
+              type: "cron",
+              expression: "0 9,16,20 * * *",
+              timezone: "America/Los_Angeles",
+            },
+          }),
+        ],
+        PT_NOW,
+        "America/Los_Angeles",
+      ),
+    ).toBe("4pm");
+
+    expect(
+      formatScheduledRunTimes(
+        [
+          schedule("expiring", {
+            nextRunAt: fourPm,
+            expiresAt: "2026-12-06T02:00:00.000Z",
+            cadence: {
+              type: "cron",
+              expression: "0 9,16,20 * * *",
+              timezone: "America/Los_Angeles",
+            },
+          }),
+        ],
+        PT_NOW,
+        "America/Los_Angeles",
+      ),
+    ).toBe("4pm");
+
+    // Stepped and interval schedules keep only their next run time.
+    expect(
+      formatScheduledRunTimes(
+        [
+          schedule("step", {
+            nextRunAt: fourPm,
+            cadence: { type: "cron", expression: "*/15 * * * *", timezone: "America/Los_Angeles" },
+          }),
+        ],
+        PT_NOW,
+        "America/Los_Angeles",
+      ),
+    ).toBe("4pm");
+
+    expect(
+      formatScheduledRunTimes(
+        [
+          schedule("every", {
+            nextRunAt: fourPm,
+            cadence: { type: "every", everyMs: 1_800_000 },
+          }),
+        ],
+        PT_NOW,
+        "America/Los_Angeles",
+      ),
+    ).toBe("4pm");
   });
 });

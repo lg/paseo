@@ -11,7 +11,7 @@ import type { ToggleSidebarWorkspacePin } from "@/hooks/use-sidebar-workspace-pi
 import { useWorkspaceClipboardActions } from "@/hooks/use-workspace-clipboard-actions";
 import { useWorkspaceReadState } from "@/hooks/use-workspace-read-state";
 import { useHostFeature } from "@/runtime/host-features";
-import { formatScheduledRunTime } from "@/schedules/sidebar-scheduled";
+import { formatScheduledRunTimes } from "@/schedules/sidebar-scheduled";
 import { useWorkspaceHeartbeats } from "@/schedules/workspace-heartbeats";
 import { useWorkspaceFields } from "@/stores/session-store-hooks";
 import { confirmDialog } from "@/utils/confirm-dialog";
@@ -119,7 +119,6 @@ export function useSidebarWorkspaceMenuActions({
   });
 
   const heartbeats = useWorkspaceHeartbeats(workspace.serverId, workspace.workspaceId);
-  const primaryHeartbeat = heartbeats[0] ?? null;
   const hasActiveHeartbeat = heartbeats.some((schedule) => schedule.status === "active");
 
   const handleArchive = useCallback(() => {
@@ -198,16 +197,15 @@ export function useSidebarWorkspaceMenuActions({
     handleSnooze({ untilWake: true });
   }, [handleSnooze]);
   const scheduledHint = useMemo(() => {
-    if (!primaryHeartbeat) return null;
+    if (heartbeats.length === 0) return null;
     if (workspace.scheduledCheckRunning || heartbeats.some((schedule) => schedule.running)) {
       return t("workspaceSnooze.checking");
     }
-    if (primaryHeartbeat.status === "paused") {
+    if (!hasActiveHeartbeat) {
       return t("workspaceSnooze.scheduledPaused");
     }
-    const nextTime = formatScheduledRunTime(primaryHeartbeat.nextRunAt, new Date());
-    return nextTime ? t("workspaceSnooze.checksAt", { time: nextTime }) : null;
-  }, [heartbeats, primaryHeartbeat, t, workspace.scheduledCheckRunning]);
+    return formatScheduledRunTimes(heartbeats, new Date()) || null;
+  }, [hasActiveHeartbeat, heartbeats, t, workspace.scheduledCheckRunning]);
 
   const archiveShortcutKeys = useShortcutKeys("archive-workspace");
   const { hasClearableAttention, canMarkUnread, clearAttention, markUnread } =
