@@ -131,13 +131,15 @@ If no profile fits, or no profiles are configured, use the provider discovery to
 
 Only set feature IDs returned by `inspect_provider`. For Codex fast mode, look for `fast_mode` and pass `settings: { features: { "fast_mode": true } }` to `create_agent` or `update_agent`.
 
-## Schedules and heartbeats
+## Heartbeats and schedules
 
-**`create_schedule`** — starts a new agent on a cron cadence. Required: `prompt`, `cron`, `provider`. Optional: `timezone`, `name`, `cwd`, `archiveOnFinish`, `maxRuns`, `expiresIn`. Use when the recurring work should live in fresh agents. Runs archive their workspace when they end; pass `archiveOnFinish: false` when someone reads or answers the run afterward.
+Default to **`create_heartbeat`** for follow-ups, reminders, PR/build babysitting, and status checks related to the current conversation; only use **`create_schedule`** for independent standing jobs that should start fresh workspaces.
 
-**`create_heartbeat`** — sends you a prompt on a cron cadence. Required: `prompt`, `cron`. Optional: `timezone`, `name`, `maxRuns`, `expiresIn`. Use for reminders, PR/build babysitting, and status checks that should return to this conversation.
+**`create_heartbeat`** — sends a prompt back to this conversation/workspace on a cron cadence. Required: `prompt`, `cron`. Optional: `timezone`, `name`, `maxRuns` (pass `1` for a one-shot reminder or follow-up), `expiresIn`.
 
 **`delete_heartbeat`** stops it. MCP intentionally exposes no heartbeat update tool; delete and recreate when its task or cadence changes.
+
+**`create_schedule`** — starts a new agent and workspace on a cron cadence. Required: `prompt`, `cron`. Optional: `provider`, `timezone`, `name`, `cwd`, `archiveOnFinish`, `maxRuns`, `expiresIn`. Use only for standalone recurring work (such as daily scans) that should live in fresh agents. Runs archive their workspace when they end; pass `archiveOnFinish: false` when someone reads or answers the run afterward.
 
 Schedules have the full list/inspect/update/pause/resume/run-once/log/delete surface. Heartbeats deliberately do not.
 

@@ -3254,7 +3254,8 @@ function createToolCatalog(
     "create_schedule",
     {
       title: "Create schedule",
-      description: "Create a recurring schedule that starts a new agent on a cron cadence.",
+      description:
+        "Create a standalone recurring schedule that spawns a fresh agent and workspace on each run. Use only for independent standing jobs (such as daily scans) that should not share this conversation's context; prefer create_heartbeat by default for follow-ups, reminders, or checks related to the current thread.",
       inputSchema: z
         .object({
           prompt: z.string().trim().min(1, "prompt is required"),
@@ -3384,7 +3385,8 @@ function createToolCatalog(
     "create_heartbeat",
     {
       title: "Create heartbeat",
-      description: "Create a recurring heartbeat that sends you a prompt on a cron cadence.",
+      description:
+        "Schedule a follow-up prompt back into this conversation/workspace on a cron cadence (use maxRuns: 1 for a one-shot check or reminder). Prefer this by default over create_schedule for reminders, follow-up checks, PR/build watches, or any future task tied to the current thread.",
       inputSchema: z
         .object({
           prompt: z.string().trim().min(1, "prompt is required"),
@@ -3396,7 +3398,14 @@ function createToolCatalog(
             .optional()
             .describe("IANA time zone for the cron cadence. For example: America/New_York."),
           name: z.string().optional(),
-          maxRuns: z.number().int().positive().optional(),
+          maxRuns: z
+            .number()
+            .int()
+            .positive()
+            .optional()
+            .describe(
+              "Maximum number of triggers before stopping (pass 1 for a one-shot reminder or follow-up).",
+            ),
           expiresIn: scheduleDurationInputSchema.optional(),
         })
         .superRefine(addScheduleCadenceIssue),
