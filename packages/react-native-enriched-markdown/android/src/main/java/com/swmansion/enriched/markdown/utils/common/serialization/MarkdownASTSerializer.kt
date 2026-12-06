@@ -8,14 +8,16 @@ import com.swmansion.enriched.markdown.utils.common.CodeBlockNode
 object MarkdownASTSerializer {
   fun serializeNode(node: MarkdownASTNode): String {
     val buffer = StringBuilder()
-    appendNode(node, buffer)
+    val inTableCell = node.type == NodeType.TableCell || node.type == NodeType.TableHeaderCell
+    appendNode(node, buffer, inTableCell)
     return buffer.toString()
   }
 
   fun serializeChildren(node: MarkdownASTNode): String {
     val buffer = StringBuilder()
+    val inTableCell = node.type == NodeType.TableCell || node.type == NodeType.TableHeaderCell
     for (child in node.children) {
-      appendNode(child, buffer)
+      appendNode(child, buffer, inTableCell)
     }
     return buffer.toString()
   }
@@ -243,6 +245,7 @@ object MarkdownASTSerializer {
   private fun appendNode(
     node: MarkdownASTNode,
     buffer: StringBuilder,
+    inTableCell: Boolean = false,
   ) {
     when (node.type) {
       NodeType.Text -> {
@@ -250,69 +253,69 @@ object MarkdownASTSerializer {
       }
 
       NodeType.LineBreak -> {
-        buffer.append("\\\n")
+        buffer.append(if (inTableCell) "<br>" else "\\\n")
       }
 
       NodeType.SoftBreak -> {
-        buffer.append("\n")
+        buffer.append(if (inTableCell) " " else "\n")
       }
 
       NodeType.Strong -> {
         buffer.append("**")
-        appendChildren(node, buffer)
+        appendChildren(node, buffer, inTableCell)
         buffer.append("**")
       }
 
       NodeType.Emphasis -> {
         buffer.append("*")
-        appendChildren(node, buffer)
+        appendChildren(node, buffer, inTableCell)
         buffer.append("*")
       }
 
       NodeType.Strikethrough -> {
         buffer.append("~~")
-        appendChildren(node, buffer)
+        appendChildren(node, buffer, inTableCell)
         buffer.append("~~")
       }
 
       NodeType.Underline -> {
         buffer.append("__")
-        appendChildren(node, buffer)
+        appendChildren(node, buffer, inTableCell)
         buffer.append("__")
       }
 
       NodeType.Superscript -> {
         buffer.append("^")
-        appendChildren(node, buffer)
+        appendChildren(node, buffer, inTableCell)
         buffer.append("^")
       }
 
       NodeType.Subscript -> {
         buffer.append("~")
-        appendChildren(node, buffer)
+        appendChildren(node, buffer, inTableCell)
         buffer.append("~")
       }
 
       NodeType.Highlight -> {
         buffer.append("==")
-        appendChildren(node, buffer)
+        appendChildren(node, buffer, inTableCell)
         buffer.append("==")
       }
 
       NodeType.Code -> {
         buffer.append("`")
-        appendChildren(node, buffer)
+        appendChildren(node, buffer, inTableCell)
         buffer.append("`")
       }
 
       NodeType.Link -> {
         if (node.getAttribute("recognizedLink") == "true") {
-          appendChildren(node, buffer)
+          appendChildren(node, buffer, inTableCell)
           return
         }
         val url = node.getAttribute("url") ?: ""
         buffer.append("[")
-        appendChildren(node, buffer)
+        appendChildren(node, buffer, inTableCell)
         buffer.append("](")
         buffer.append(url)
         buffer.append(")")
@@ -342,7 +345,7 @@ object MarkdownASTSerializer {
       }
 
       else -> {
-        appendChildren(node, buffer)
+        appendChildren(node, buffer, inTableCell)
       }
     }
   }
@@ -350,9 +353,10 @@ object MarkdownASTSerializer {
   private fun appendChildren(
     node: MarkdownASTNode,
     buffer: StringBuilder,
+    inTableCell: Boolean = false,
   ) {
     for (child in node.children) {
-      appendNode(child, buffer)
+      appendNode(child, buffer, inTableCell)
     }
   }
 }

@@ -63,3 +63,51 @@ function stampInlineImages(node: ASTNode): void {
   }
   node.children?.forEach(stampInlineImages);
 }
+
+const TABLE_LINE_BREAK_PATTERN = /[ \t]*\u2028[ \t]*/g;
+
+/**
+ * Turns U+2028 line separators inside table cells into `LineBreak` nodes so
+ * `<br>` in GFM table cells renders as `<br />` without splitting the row.
+ * Skips inline code and math so literal source stays untouched.
+ * Mutates the AST in-place (safe: called once on the freshly-parsed result).
+ */
+export function expandTableLineBreaks(
+  node: ASTNode,
+  inTableCell = false
+): void {
+  if (
+    !node.children ||
+    node.type === 'Code' ||
+    node.type === 'LatexMathInline' ||
+    node.type === 'LatexMathDisplay'
+  ) {
+    return;
+  }
+  const insideCell =
+    inTableCell ||
+    node.type === 'TableCell' ||
+    node.type === 'TableHeaderCell';
+  if (!insideCell) {
+    node.children.forEach((child) => expandTableLineBreaks(child, false));
+    return;
+  }
+  let changed = false;
+  const nextChildren: ASTNode[] = [];
+  for (const child of node.children) {
+    if (child.type === 'Text' && child.content?.includes('\u2028')) {
+      changed = true;
+      const parts = child.content.split(TABLE_LINE_BREAK_PATTERN);
+      for (let i = 0; i < parts.length; i++) {
+        if (parts[i]) nextChildren.push({ type: 'Text', content: parts[i] });
+        if (i < parts.length - 1) nextChildren.push({ type: 'LineBreak' });
+      }
+    } else {
+      expandTableLineBreaks(child, true);
+      nextChildren.push(child);
+    }
+  }
+  if (changed) {
+    node.children = nextChildren;
+  }
+}

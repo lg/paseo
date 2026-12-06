@@ -954,6 +954,19 @@ it("keeps table cell pipes escaped in text/plain table syntax and literal in tex
   expect(content?.html).toContain("<td>Value | detail</td>");
 });
 
+it("keeps table cell <br> tags inline in text/plain and as <br> in text/html", () => {
+  const message = mountFixture();
+  message.innerHTML =
+    "<table><thead><tr><th>Metric</th><th>Value</th></tr></thead><tbody><tr><td>Prefill</td><td><strong>7,451 t/s</strong> (<code>tp2a</code>)<br>1,799 t/s (<code>tp2b</code>)</td></tr></tbody></table>";
+  const content = createAssistantSelectionClipboardContent(selectNodeContents(message));
+  expect(content?.plainText).toBe(
+    "| Metric | Value |\n| --- | --- |\n| Prefill | **7,451 t/s** (`tp2a`)<br>1,799 t/s (`tp2b`) |",
+  );
+  expect(content?.html).toContain(
+    "<td><strong>7,451 t/s</strong> (<code>tp2a</code>)<br>1,799 t/s (<code>tp2b</code>)</td>",
+  );
+});
+
 it("copies a workspace image path instead of its temporary display URL", () => {
   const message = mountFixture();
   const sources = JSON.stringify({ "blob:preview": "assets/chart.png" });

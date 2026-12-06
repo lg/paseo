@@ -1,7 +1,7 @@
 import { pluginOverviewUrl } from "@getpaseo/protocol/plugin-overview";
 import { classifyAssistantFileLink } from "@/assistant-file-links";
 import { ASSISTANT_FILE_EXTENSIONS } from "@/assistant-file-links/extensions";
-import { normalizeMarkdownHtml } from "./html";
+import { normalizeMarkdownHtml, TABLE_LINE_BREAK } from "./html";
 import { gfmTable } from "micromark-extension-gfm-table";
 import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import type { AssistantFileLinkSource } from "@/assistant-file-links";
@@ -282,55 +282,58 @@ export function prepareMarkdownSource(
     edits.push({ start, end: labelStart, text: "" });
     edits.push({ start: labelEnd, end, text: "" });
   }
-  function visit(node: Nodes, previous?: Nodes) {
+  function separateParagraphTable(node: Nodes, previous: Nodes | undefined, start: number) {
+    if (
+      previous?.type !== "paragraph" ||
+      previous.position?.end.line !== (node.position?.start.line ?? 0) - 1
+    ) {
+      return;
+    }
+    // MD4C only recognizes a table header on the first line of a paragraph.
+    const lineStart =
+      Math.max(source.lastIndexOf("\n", start - 1), source.lastIndexOf("\r", start - 1)) + 1;
+    const newline = source.slice(lineStart - 2, lineStart).replace(/[^\r\n]/g, "");
+    const blank = source.slice(lineStart, start).replace(/[^>]/g, " ").trimEnd();
+    const boundary = lineStart - newline.length;
+    edits.push({ start: boundary, end: lineStart, text: `${newline}${blank}${newline}` });
+  }
+  function spaceEmptyTableCells(start: number, end: number) {
+    // MD4C's always-enabled spoiler extension otherwise consumes adjacent cell
+    // delimiters. Spaces keep empty GFM cells empty without producing spoilers.
+    const row = source.slice(start, end);
+    for (const match of row.matchAll(/(?<!\\)\|(?=\|)/g)) {
+      edits.push({ start: start + match.index + 1, end: start + match.index + 1, text: " " });
+    }
+  }
+  function visit(node: Nodes, previous?: Nodes, inTableCell = false) {
     const position = node.position;
     if (position?.start.offset !== undefined && position.end.offset !== undefined) {
       const start = position.start.offset;
       const end = position.end.offset;
       if (node.type === "paragraph") splitStandaloneImages(node, start, end);
-      if (
-        node.type === "table" &&
-        previous?.type === "paragraph" &&
-        previous.position?.end.line === position.start.line - 1
-      ) {
-        // MD4C only recognizes a table header on the first line of a paragraph.
-        const lineStart =
-          Math.max(source.lastIndexOf("\n", start - 1), source.lastIndexOf("\r", start - 1)) + 1;
-        const newline = source.slice(lineStart - 2, lineStart).replace(/[^\r\n]/g, "");
-        const blank = source.slice(lineStart, start).replace(/[^>]/g, " ").trimEnd();
-        const boundary = lineStart - newline.length;
-        edits.push({ start: boundary, end: lineStart, text: `${newline}${blank}${newline}` });
-      }
+      if (node.type === "table") separateParagraphTable(node, previous, start);
       if (external) dropUnsafeDestination(node, start, end);
       if (node.type === "link") {
         const title = workspaceHoverTitle(node, source.slice(start, end), workspaceRoot);
         if (title !== null)
           edits.push({ start: end - 1, end: end - 1, text: ` ${JSON.stringify(title)}` });
       }
-      if (node.type === "tableRow") {
-        // MD4C's always-enabled spoiler extension otherwise consumes adjacent cell
-        // delimiters. Spaces keep empty GFM cells empty without producing spoilers.
-        const row = source.slice(start, end);
-        for (const match of row.matchAll(/(?<!\\)\|(?=\|)/g)) {
-          edits.push({ start: start + match.index + 1, end: start + match.index + 1, text: " " });
-        }
-      }
+      if (node.type === "tableRow") spaceEmptyTableCells(start, end);
       if (node.type === "image" || node.type === "imageReference") {
         collectImage(node, start, end);
         return;
       }
       if (node.type === "text") {
-        const text = source
-          .slice(start, end)
-          .replace(/(?<!\\)&(?:#(?:[xX][\da-fA-F]+|\d+)|[a-zA-Z][a-zA-Z\d]+);/g, (entity) =>
-            decodeString(entity).replace(/[!-/:-@[-`{-~]/g, "\\$&"),
-          )
-          .replace(/(?<!\\)\|\|/g, "\\|\\|");
-        if (text !== source.slice(start, end)) edits.push({ start, end, text });
+        const raw = source.slice(start, end);
+        const text = normalizeMarkdownText(raw, inTableCell);
+        if (text !== raw) edits.push({ start, end, text });
       }
     }
+    const childInTableCell = inTableCell || node.type === "tableCell";
     if ("children" in node)
-      node.children.forEach((child, index) => visit(child, node.children[index - 1]));
+      node.children.forEach((child, index) =>
+        visit(child, node.children[index - 1], childInTableCell),
+      );
   }
   visit(getTree());
   return {
@@ -363,6 +366,18 @@ export function prepareMarkdownSource(
       return result;
     },
   };
+}
+
+function normalizeMarkdownText(raw: string, inTableCell: boolean): string {
+  return raw
+    .replace(/(?<!\\)&(?:#(?:[xX][\da-fA-F]+|\d+)|[a-zA-Z][a-zA-Z\d]+);/g, (entity) => {
+      const decoded = decodeString(entity);
+      if (inTableCell && /[\r\n]/.test(decoded)) {
+        return decoded.replace(/\r\n|\r|\n/g, TABLE_LINE_BREAK);
+      }
+      return decoded.replace(/[!-/:-@[-`{-~]/g, "\\$&");
+    })
+    .replace(/(?<!\\)\|\|/g, "\\|\\|");
 }
 
 function escapeMarkdownText(text: string): string {

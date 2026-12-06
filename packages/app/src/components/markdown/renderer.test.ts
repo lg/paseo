@@ -6,7 +6,10 @@ import { matchCommandLink } from "@/agent-commands";
 import { createForgeShorthand } from "@/git/forge-shorthand";
 
 import { classifyAssistantFileLink } from "@/assistant-file-links";
-import { markInlineImages } from "react-native-enriched-markdown/src/web/utils";
+import {
+  expandTableLineBreaks,
+  markInlineImages,
+} from "react-native-enriched-markdown/src/web/utils";
 import type { ASTNode } from "react-native-enriched-markdown/src/web/types";
 import { QueryClient } from "@tanstack/react-query";
 import { decodeMarkdownImage, getMarkdownImageStatus } from "./image-decoding";
@@ -880,6 +883,122 @@ it("keeps paragraph, heading and table-row boundaries when stripping HTML", () =
     "<div>First</div><p>Second<br>line</p><h3>Heading</h3><table><tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr></table>";
   const rendered = prepareMarkdownSource(source).render();
   expect(rendered).toBe("First\n\nSecond  \nline\n\nHeading\n\nA B\n\nC D");
+});
+
+describe("HTML inside GFM table cells", () => {
+  const flags = { hardSoftBreaks: true, latexMath: false };
+
+  async function parseTable(source: string) {
+    const prepared = prepareMarkdownSource(source, "/repo");
+    const tree = await parseMarkdown(prepared.render(), flags);
+    expandTableLineBreaks(tree);
+    return {
+      prepared,
+      ast: recognizeTextLinks(
+        tree,
+        prepared.linkRecognition.text,
+        prepared.linkRecognition.inlineCode,
+      ),
+    };
+  }
+
+  it("keeps rows intact and expands <br> tags into LineBreak nodes inside table cells", async () => {
+    const source = [
+      "| Model | Prefill | TTFT | Gen c=1 |",
+      "| --- | ---: | ---: | ---: |",
+      "| `OpenUncensored` | 3,769 t/s | 0.19 s | 137.8 t/s |",
+      "| `dealignai` | **7,451 t/s** (`tp2a`)<br>1,799 t/s (`tp2b`) | **0.23–0.25 s** | **320.5 t/s** (`tp2a`)<br/>184.7 t/s (`tp2b`) |",
+    ].join("\n");
+    const { ast } = await parseTable(source);
+    expect(ast.children?.map((node) => node.type)).toEqual(["Table"]);
+    const table = ast.children![0]!;
+    const body = table.children!.find((node) => node.type === "TableBody")!;
+    expect(body.children).toHaveLength(2);
+    expect(body.children![0]!.children).toHaveLength(4);
+    expect(body.children![1]!.children).toHaveLength(4);
+    const prefillCell = body.children![1]!.children![1]!;
+    expect(prefillCell.children?.map((node) => node.type)).toEqual([
+      "Strong",
+      "Text",
+      "Code",
+      "Text",
+      "LineBreak",
+      "Text",
+      "Code",
+      "Text",
+    ]);
+    const genCell = body.children![1]!.children![3]!;
+    expect(genCell.children?.filter((node) => node.type === "LineBreak")).toHaveLength(1);
+  });
+
+  it("preserves emphasis, inline code, autolinks and file paths adjacent to <br> in cells", async () => {
+    const source = [
+      "| Emphasis | Code | Link | Path |",
+      "| --- | --- | --- | --- |",
+      "| _a_<br>_b_ | `x`<br>`y` | https://example.com<br>next | src/a.ts<br>src/b.ts |",
+    ].join("\n");
+    const { ast } = await parseTable(source);
+    const body = ast.children![0]!.children!.find((node) => node.type === "TableBody")!;
+    expect(body.children).toHaveLength(1);
+    const [emphasisCell, codeCell, linkCell, pathCell] = body.children![0]!.children!;
+    expect(emphasisCell!.children?.map((node) => node.type)).toEqual([
+      "Emphasis",
+      "LineBreak",
+      "Emphasis",
+    ]);
+    expect(codeCell!.children?.map((node) => node.type)).toEqual(["Code", "LineBreak", "Code"]);
+    expect(linkCell!.children?.map((node) => node.type)).toEqual(["Link", "LineBreak", "Text"]);
+    expect(linkCell!.children![0]!.attributes?.url).toBe("https://example.com");
+    expect(pathCell!.children?.map((node) => node.type)).toEqual(["Link", "LineBreak", "Link"]);
+    expect(pathCell!.children![0]!.attributes?.url).toBe("src/a.ts");
+    expect(pathCell!.children![2]!.attributes?.url).toBe("src/b.ts");
+  });
+
+  it("keeps escaped, entity-encoded and code-span <br> literal inside table cells", async () => {
+    const source = [
+      "| Code | Escaped | Entity |",
+      "| --- | --- | --- |",
+      "| `<br>` | \\<br> | &lt;br&gt; |",
+    ].join("\n");
+    const { ast } = await parseTable(source);
+    const body = ast.children![0]!.children!.find((node) => node.type === "TableBody")!;
+    expect(body.children).toHaveLength(1);
+    const [codeCell, escapedCell, entityCell] = body.children![0]!.children!;
+    expect(codeCell!.children).toEqual([
+      { type: "Code", children: [{ type: "Text", content: "<br>" }] },
+    ]);
+    expect(escapedCell!.children).toEqual([{ type: "Text", content: "<br>" }]);
+    expect(entityCell!.children).toEqual([{ type: "Text", content: "<br>" }]);
+  });
+
+  it("keeps block HTML, newline entities and pipes inside HTML code from splitting GFM tables", async () => {
+    const source = [
+      "| Paragraphs | List | Details | Code | Entity |",
+      "| --- | --- | --- | --- | --- |",
+      "| <p>One</p><p>Two</p> | <ul><li>A</li><li>B</li></ul> | <details><summary>Title</summary>Body</details> | <code>a&#124;b</code> | X&#10;Y |",
+    ].join("\n");
+    const { ast } = await parseTable(source);
+    expect(ast.children?.map((node) => node.type)).toEqual(["Table"]);
+    const body = ast.children![0]!.children!.find((node) => node.type === "TableBody")!;
+    expect(body.children).toHaveLength(1);
+    const cells = body.children![0]!.children!;
+    expect(cells).toHaveLength(5);
+    expect(cells[0]!.children?.map((node) => node.type)).toEqual(["Text", "LineBreak", "Text"]);
+    expect(cells[1]!.children?.map((node) => node.type)).toEqual(["Text", "LineBreak", "Text"]);
+    expect(cells[2]!.children?.map((node) => node.type)).toEqual(["Strong", "LineBreak", "Text"]);
+    expect(cells[3]!.children).toEqual([
+      { type: "Code", children: [{ type: "Text", content: "a|b" }] },
+    ]);
+    expect(cells[4]!.children?.map((node) => node.type)).toEqual(["Text", "LineBreak", "Text"]);
+  });
+
+  it("does not let an unclosed HTML <code> tag consume the next table cell", async () => {
+    const source = "| A | B |\n| --- | --- |\n| <code>open | close</code> |";
+    const { ast } = await parseTable(source);
+    const body = ast.children![0]!.children!.find((node) => node.type === "TableBody")!;
+    expect(body.children).toHaveLength(1);
+    expect(body.children![0]!.children).toHaveLength(2);
+  });
 });
 
 it("normalizes images following HTML code in the same HTML block", () => {

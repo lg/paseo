@@ -60,6 +60,8 @@ function copySemanticAttributes(original: Element, copy: Element): void {
   }
 }
 
+const TABLE_COPY_LINE_BREAK = "\u2028";
+
 function createTurndown(flavor: "markdown" | "plain"): TurndownService {
   const turndown = new TurndownService({
     bulletListMarker: "-",
@@ -68,6 +70,12 @@ function createTurndown(flavor: "markdown" | "plain"): TurndownService {
     strongDelimiter: "**",
   });
   turndown.use(gfm);
+  // A line break inside a table cell cannot be a literal newline in GFM.
+  // text/plain carries `<br>`; text/html restores `<br>` after markdown-it renders the table.
+  turndown.addRule("gfmTableCellLineBreak", {
+    filter: (node) => node.nodeName === "BR" && Boolean((node as Element).closest?.("td, th")),
+    replacement: () => (flavor === "plain" ? "<br>" : TABLE_COPY_LINE_BREAK),
+  });
   // text/plain still carries tables as GFM syntax, so a cell's pipe stays escaped there.
   turndown.addRule("escapedGfmTableCell", {
     filter: ["th", "td"],
@@ -199,7 +207,10 @@ function clipboardContentFromMarkup(container: HTMLElement): MarkdownClipboardCo
   // literal in a rich target.
   const plainText = plainTurndown.turndown(container).trim();
   const content = createSelectionClipboardContent(markdown, plainText);
-  return { ...content, html: flattenClipboardListMarkup(content.html) };
+  return {
+    ...content,
+    html: flattenClipboardListMarkup(content.html).replaceAll(TABLE_COPY_LINE_BREAK, "<br>"),
+  };
 }
 
 export function createAssistantSelectionClipboardContent(

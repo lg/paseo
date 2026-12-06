@@ -796,6 +796,68 @@ void promoteVideosFromListItems(MarkdownASTNode &node) {
   }
 }
 
+void expandTableLineBreaks(MarkdownASTNode &node, bool inTableCell = false) {
+  if (node.children.empty() || node.type == NodeType::Code || node.type == NodeType::LatexMathInline ||
+      node.type == NodeType::LatexMathDisplay) {
+    return;
+  }
+
+  bool insideCell = inTableCell || node.type == NodeType::TableCell || node.type == NodeType::TableHeaderCell;
+  if (!insideCell) {
+    for (auto &child : node.children) {
+      expandTableLineBreaks(*child, false);
+    }
+    return;
+  }
+
+  static constexpr const char *kLineSeparator = "\xE2\x80\xA8";
+  static constexpr size_t kLineSeparatorLen = 3;
+
+  bool changed = false;
+  std::vector<std::shared_ptr<MarkdownASTNode>> nextChildren;
+  nextChildren.reserve(node.children.size());
+
+  for (auto &child : node.children) {
+    if (child->type == NodeType::Text && child->content.find(kLineSeparator, 0, kLineSeparatorLen) != std::string::npos) {
+      changed = true;
+      const std::string &text = child->content;
+      size_t pos = 0;
+      while (true) {
+        size_t sep = text.find(kLineSeparator, pos, kLineSeparatorLen);
+        if (sep == std::string::npos) {
+          if (pos < text.size()) {
+            auto textNode = std::make_shared<MarkdownASTNode>(NodeType::Text);
+            textNode->content = text.substr(pos);
+            nextChildren.push_back(std::move(textNode));
+          }
+          break;
+        }
+        size_t segmentEnd = sep;
+        while (segmentEnd > pos && (text[segmentEnd - 1] == ' ' || text[segmentEnd - 1] == '\t')) {
+          --segmentEnd;
+        }
+        if (segmentEnd > pos) {
+          auto textNode = std::make_shared<MarkdownASTNode>(NodeType::Text);
+          textNode->content = text.substr(pos, segmentEnd - pos);
+          nextChildren.push_back(std::move(textNode));
+        }
+        nextChildren.push_back(std::make_shared<MarkdownASTNode>(NodeType::LineBreak));
+        pos = sep + kLineSeparatorLen;
+        while (pos < text.size() && (text[pos] == ' ' || text[pos] == '\t')) {
+          ++pos;
+        }
+      }
+    } else {
+      expandTableLineBreaks(*child, true);
+      nextChildren.push_back(std::move(child));
+    }
+  }
+
+  if (changed) {
+    node.children = std::move(nextChildren);
+  }
+}
+
 } // anonymous namespace
 
 MD4CParser::MD4CParser() : impl_(std::make_unique<Impl>()) {}
@@ -875,6 +937,7 @@ std::shared_ptr<MarkdownASTNode> MD4CParser::parse(const std::string &markdown, 
     promoteDisplayMathFromParagraphs(*impl_->root);
     wrapListItemInlineRuns(*impl_->root);
     promoteVideosFromListItems(*impl_->root);
+    expandTableLineBreaks(*impl_->root);
   }
 
   return impl_->root ? impl_->root : std::make_shared<MarkdownASTNode>(NodeType::Document);
