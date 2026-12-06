@@ -39,13 +39,11 @@ export const AgentSkillSelectionSchema = z.discriminatedUnion("mode", [
 ]);
 export type AgentSkillSelection = z.infer<typeof AgentSkillSelectionSchema>;
 
-export const DefaultModelConfigSchema = z
-  .object({
-    provider: z.string().trim().min(1),
-    model: z.string().trim().min(1).optional(),
-    thinkingOptionId: z.string().trim().min(1).optional(),
-    modeId: z.string().trim().min(1).optional(),
-  })
-  .strict();
+export const DefaultModelConfigSchema = z.object({
+  provider: z.string().trim().min(1),
+  model: z.string().trim().min(1).optional(),
+  thinkingOptionId: z.string().trim().min(1).optional(),
+  modeId: z.string().trim().min(1).optional(),
+});
 
 export type DefaultModelConfig = z.infer<typeof DefaultModelConfigSchema>;

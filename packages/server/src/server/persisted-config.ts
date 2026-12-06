@@ -386,7 +386,7 @@ export const PersistedConfigSchema = z
     agents: z
       .object({
         providers: z.preprocess(normalizeAgentProviders, ProviderOverridesSchema).optional(),
-        defaultModel: DefaultModelConfigSchema.optional(),
+        defaultModel: DefaultModelConfigSchema.strict().optional(),
         idleRuntimeCleanup: z.boolean().optional(),
         resumeOnStartup: z.boolean().optional(),
         resumePrompt: z.string().optional(),
