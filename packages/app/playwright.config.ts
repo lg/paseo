@@ -37,6 +37,44 @@ function videoMode(): "off" | "on" | "on-first-retry" | "retain-on-failure" {
   return "retain-on-failure";
 }
 
+const browserProjectUse = {
+  ...devices["Desktop Chrome"],
+  // Headless Chromium has no WebGL on macOS without this, so the terminal would fall back
+  // to another renderer there. Linux already renders with SwiftShader.
+  launchOptions: { args: ["--enable-unsafe-swiftshader"] },
+};
+
+// When E2E_PRIORITIZE_SLOW=1, schedule the longest and custom-workerHash specs ahead of the
+// alphabetical browser project so 1-2 minute stragglers and 60s real-time waits start at t=0.
+// Large hookless default-workerHash specs run fullyParallel so no single file pins one worker.
+const prioritizeSlow = process.env.E2E_PRIORITIZE_SLOW === "1";
+const prioritySerialSpecs = [
+  "**/plugin-management.spec.ts",
+  "**/turn-collapse.spec.ts",
+  "**/agent-timeline-scroll-smoothness.spec.ts",
+  "**/chat-outline.spec.ts",
+  "**/import-session-flow.spec.ts",
+  "**/subagent-origin-pane.spec.ts",
+  "**/provider-settings-refresh.spec.ts",
+  "**/agent-stream-closing-fence.spec.ts",
+];
+const priorityParallelSpecs = [
+  "**/changes-pane.spec.ts",
+  "**/agent-message-submission.spec.ts",
+  "**/daemon-lifecycle.spec.ts",
+  "**/viewed-agent-timelines.spec.ts",
+  "**/onboarding.spec.ts",
+  "**/composer-diff-stat.spec.ts",
+  "**/agent-stream-ui.spec.ts",
+  "**/chat-find.spec.ts",
+  "**/creation-idempotency.spec.ts",
+  "**/file-editing.spec.ts",
+  "**/plugin-timeline.spec.ts",
+  "**/plugin-composers-by-reference.spec.ts",
+  "**/sidebar-workspace-mark-unread.spec.ts",
+  "**/agent-skills-settings.spec.ts",
+];
+
 export default defineConfig({
   testDir: "./e2e/browser",
   globalSetup: "./e2e/support/global-setup.ts",
@@ -66,15 +104,29 @@ export default defineConfig({
     video: videoMode(),
   },
   projects: [
+    ...(prioritizeSlow
+      ? [
+          {
+            name: "browser-priority-serial",
+            testMatch: prioritySerialSpecs,
+            fullyParallel: false,
+            use: browserProjectUse,
+          },
+          {
+            name: "browser-priority-parallel",
+            testMatch: priorityParallelSpecs,
+            fullyParallel: true,
+            use: browserProjectUse,
+          },
+        ]
+      : []),
     {
       name: "browser",
-      testIgnore: ["**/*.real.spec.ts"],
-      use: {
-        ...devices["Desktop Chrome"],
-        // Headless Chromium has no WebGL on macOS without this, so the terminal would fall back
-        // to another renderer there. Linux already renders with SwiftShader.
-        launchOptions: { args: ["--enable-unsafe-swiftshader"] },
-      },
+      testIgnore: [
+        "**/*.real.spec.ts",
+        ...(prioritizeSlow ? [...prioritySerialSpecs, ...priorityParallelSpecs] : []),
+      ],
+      use: browserProjectUse,
     },
     {
       name: "real-provider",

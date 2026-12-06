@@ -169,27 +169,51 @@ const STATIC_CONTENT_TYPES: Record<string, string> = {
 
 // Serves an exported web build (`expo export --platform web`) in place of Metro. The export is a
 // single-page app, so any path that is not a file answers with index.html.
-async function startStaticApp(directory: string, port: number): Promise<http.Server> {
+export async function startStaticApp(directory: string, port: number): Promise<http.Server> {
   const root = path.resolve(directory);
   const index = await readFile(path.join(root, "index.html"));
+  const fileCache = new Map<string, Promise<{ body: Buffer; type: string } | null>>();
+  const loadFile = (file: string): Promise<{ body: Buffer; type: string } | null> => {
+    let cached = fileCache.get(file);
+    if (!cached) {
+      const type = STATIC_CONTENT_TYPES[path.extname(file)] ?? "application/octet-stream";
+      cached = readFile(file).then(
+        (body) => ({ body, type }),
+        () => null,
+      );
+      fileCache.set(file, cached);
+    }
+    return cached;
+  };
   const server = http.createServer((request, response) => {
     const pathname = decodeURIComponent(new URL(request.url ?? "/", "http://localhost").pathname);
     const file = path.join(root, pathname);
-    const send = (body: Buffer, type: string) => {
-      response.writeHead(200, { "content-type": type, "cache-control": "no-store" });
+    const send = (body: Buffer, type: string, cacheControl: string) => {
+      response.writeHead(200, {
+        "content-type": type,
+        "content-length": body.byteLength,
+        "cache-control": cacheControl,
+      });
       response.end(body);
     };
     if (!file.startsWith(root + path.sep) || path.extname(file) === "") {
-      send(index, STATIC_CONTENT_TYPES[".html"]);
+      send(index, STATIC_CONTENT_TYPES[".html"], "no-store");
       return;
     }
-    readFile(file).then(
-      (body) => send(body, STATIC_CONTENT_TYPES[path.extname(file)] ?? "application/octet-stream"),
-      () => {
+    // Content-hashed static assets never change for a given export, so reloads inside a test can
+    // reuse Chromium's cache instead of re-reading and transferring the 25 MB bundle every time.
+    const cacheControl = pathname.startsWith("/_expo/static/")
+      ? "public, max-age=3600, immutable"
+      : "no-store";
+    void loadFile(file).then((entry) => {
+      if (entry) {
+        send(entry.body, entry.type, cacheControl);
+      } else {
         response.writeHead(404);
         response.end();
-      },
-    );
+      }
+      return undefined;
+    });
   });
   await new Promise<void>((resolve) => server.listen(port, resolve));
   return server;

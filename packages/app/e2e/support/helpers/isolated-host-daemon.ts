@@ -277,7 +277,8 @@ export async function startIsolatedHostDaemon(
     };
     const builtSupervisor = path.join(serverDir, "dist/scripts/supervisor-entrypoint.js");
     const useBuiltSupervisor = Boolean(
-      publishedPackageRoot || (process.env.CI && existsSync(builtSupervisor)),
+      publishedPackageRoot ||
+      ((process.env.CI || process.env.E2E_USE_BUILT_DAEMON === "1") && existsSync(builtSupervisor)),
     );
     const spawned = useBuiltSupervisor
       ? spawn(process.execPath, ["dist/scripts/supervisor-entrypoint.js"], spawnOptions)
