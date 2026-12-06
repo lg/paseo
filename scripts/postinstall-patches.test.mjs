@@ -460,3 +460,99 @@ test("patched react-native-gesture-handler Android root view passes mouse button
   const extensions = readFileSync(path.resolve(gestureHandlerDir, "react/Extensions.kt"), "utf8");
   assert.match(extensions, /fun MotionEvent\.isButtonAction\(\)[\s\S]*?ACTION_BUTTON_PRESS/);
 });
+
+test("patched NestableScrollContainer single-cell wrapper grows to fill contentContainerStyle", async () => {
+  const { default: ts } = await import("typescript");
+  const nodeRequire = createRequire(import.meta.url);
+  const React = nodeRequire("react");
+  const sourcePath = path.resolve(
+    "node_modules/react-native-draggable-flatlist/src/components/NestableScrollContainer.tsx",
+  );
+  const { outputText } = ts.transpileModule(readFileSync(sourcePath, "utf8"), {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      jsx: ts.JsxEmit.React,
+      target: ts.ScriptTarget.ES2020,
+      esModuleInterop: true,
+    },
+  });
+
+  const View = Symbol("View");
+  const FlatList = Symbol("FlatList");
+  let capturedFlatListProps = null;
+  const AnimatedFlatList = (props) => {
+    capturedFlatListProps = props;
+    return null;
+  };
+  const contextValue = {
+    outerScrollOffset: { value: 0 },
+    containerSize: { value: 0 },
+    scrollViewSize: { value: 0 },
+    scrollableRef: { current: null },
+    outerScrollEnabled: true,
+  };
+  const customRequire = (id) => {
+    if (id === "react") return React;
+    if (id === "react-native") return { View };
+    if (id === "react-native-gesture-handler")
+      return { FlatList, ScrollView: Symbol("ScrollView") };
+    if (id === "react-native-reanimated") {
+      return {
+        __esModule: true,
+        default: { createAnimatedComponent: () => AnimatedFlatList },
+        useAnimatedScrollHandler: (handler) => handler,
+      };
+    }
+    if (id === "../context/nestableScrollContainerContext") {
+      return {
+        NestableScrollContainerProvider: ({ children }) => children,
+        useSafeNestableScrollContainerContext: () => contextValue,
+      };
+    }
+    if (id === "../hooks/useStableCallback") {
+      return { useStableCallback: (fn) => fn };
+    }
+    return nodeRequire(id);
+  };
+
+  const moduleObj = { exports: {} };
+  vm.runInNewContext(
+    outputText,
+    { exports: moduleObj.exports, module: moduleObj, require: customRequire },
+    { filename: sourcePath },
+  );
+
+  const { NestableScrollContainer } = moduleObj.exports;
+  const { renderToStaticMarkup } = nodeRequire("react-dom/server");
+  renderToStaticMarkup(
+    React.createElement(
+      NestableScrollContainer,
+      { contentContainerStyle: { flexGrow: 1 } },
+      React.createElement("div", null, "empty"),
+    ),
+  );
+
+  assert.equal(typeof capturedFlatListProps?.CellRendererComponent, "function");
+  const onLayout = () => {};
+  const incomingStyle = { backgroundColor: "transparent" };
+  const cellElement = capturedFlatListProps.CellRendererComponent({
+    cellKey: "content",
+    index: 0,
+    item: 0,
+    style: incomingStyle,
+    onLayout,
+    children: "content-child",
+  });
+  assert.equal(cellElement.type, View);
+  assert.equal(cellElement.props.onLayout, onLayout);
+  assert.equal(cellElement.props.children, "content-child");
+  assert.equal("cellKey" in cellElement.props, false);
+  assert.equal("index" in cellElement.props, false);
+  assert.equal("item" in cellElement.props, false);
+  const flatStyle = [cellElement.props.style].flat(Infinity).filter(Boolean);
+  assert.ok(flatStyle.includes(incomingStyle), "preserves incoming cell style");
+  assert.ok(
+    flatStyle.some((entry) => entry.flexGrow === 1),
+    "applies flexGrow: 1 so flexGrow children fill contentContainerStyle",
+  );
+});

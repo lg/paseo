@@ -639,14 +639,15 @@ diff --git a/node_modules/react-native-draggable-flatlist/src/components/Nestabl
 +++ b/node_modules/react-native-draggable-flatlist/src/components/NestableScrollContainer.tsx
 @@ -1,6 +1,6 @@
 -import React from "react";
-+import React, { useCallback } from "react";
- import { LayoutChangeEvent, ScrollViewProps } from "react-native";
+-import { LayoutChangeEvent, ScrollViewProps } from "react-native";
 -import { ScrollView } from "react-native-gesture-handler";
++import React, { useCallback } from "react";
++import { LayoutChangeEvent, ScrollViewProps, View, ViewProps } from "react-native";
 +import { FlatList, ScrollView } from "react-native-gesture-handler";
  import Animated, { useAnimatedScrollHandler } from "react-native-reanimated";
  import {
    NestableScrollContainerProvider,
-@@ -8,7 +8,12 @@
+@@ -8,7 +8,32 @@
  } from "../context/nestableScrollContainerContext";
  import { useStableCallback } from "../hooks/useStableCallback";
  
@@ -657,10 +658,30 @@ diff --git a/node_modules/react-native-draggable-flatlist/src/components/Nestabl
 +const AnimatedFlatList = Animated.createAnimatedComponent(FlatList);
 +const CONTENT_CELL = [0];
 +const contentCellKey = () => "content";
++const CONTENT_CELL_STYLE = { flexGrow: 1 } as const;
++
++type ContentCellProps = ViewProps & {
++  cellKey?: string;
++  index?: number;
++  item?: number;
++};
++
++// A ScrollView sizes children directly inside contentContainerStyle, so flexGrow: 1 on a child
++// fills the viewport when contentContainerStyle grows. FlatList wraps the single item in a cell
++// View, which must grow too or flexGrow children collapse to their intrinsic height.
++function ContentCellRenderer({
++  cellKey: _cellKey,
++  index: _index,
++  item: _item,
++  style,
++  ...rest
++}: ContentCellProps) {
++  return <View {...rest} style={[style, CONTENT_CELL_STYLE]} />;
++}
  
  function NestableScrollContainerInner(props: ScrollViewProps) {
    const {
-@@ -18,6 +23,7 @@
+@@ -18,6 +43,7 @@
      scrollableRef,
      outerScrollEnabled,
    } = useSafeNestableScrollContainerContext();
@@ -668,7 +689,7 @@ diff --git a/node_modules/react-native-draggable-flatlist/src/components/Nestabl
  
    const onScroll = useAnimatedScrollHandler({
      onScroll: ({ contentOffset }) => {
-@@ -37,13 +43,28 @@
+@@ -37,13 +63,29 @@
      props.onContentSizeChange?.(w, h);
    });
  
@@ -690,6 +711,7 @@ diff --git a/node_modules/react-native-draggable-flatlist/src/components/Nestabl
 +      {...(scrollProps as object)}
 +      data={CONTENT_CELL}
 +      keyExtractor={contentCellKey}
++      CellRendererComponent={ContentCellRenderer}
 +      renderItem={renderContent}
 +      extraData={children}
        onLayout={onLayout}
