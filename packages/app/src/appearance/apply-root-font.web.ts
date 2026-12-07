@@ -6,10 +6,11 @@
 // that variable live. The selector is high-specificity (1,2,0) so it deterministically
 // beats both RN-web's base font and Unistyles' generated classes (0,1,0) — no reliance
 // on stylesheet order. Code/diff/terminal surfaces carry `data-pmono` (and have their
-// subtree excluded via `:not([data-pmono] *)`) so they keep their monospace font.
+// subtree excluded via `:not([data-pmono] *)`) so they keep their monospace font;
+// KaTeX math subtrees (`.katex`) are excluded so math and stretchy delimiter fonts apply.
 const STYLE_ID = "paseo-ui-font";
 const RULE =
-  ":is(#root, #overlay-root) *:not([data-pmono]):not([data-pmono] *){font-family:var(--paseo-ui-font);}";
+  ":is(#root, #overlay-root) *:not([data-pmono]):not([data-pmono] *):not(.katex):not(.katex *){font-family:var(--paseo-ui-font);}";
 
 export function applyRootUiFont(uiFontStack: string): void {
   if (typeof document === "undefined") return;
