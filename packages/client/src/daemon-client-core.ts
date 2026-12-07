@@ -3702,6 +3702,56 @@ export class DaemonClientCore {
     }
   }
 
+  async recordReplySuggestionAction(input: {
+    agentId: string;
+    turnId: string;
+    action: "selected" | "dismissed";
+    suggestionIndex?: number;
+    suggestionText?: string;
+  }): Promise<void> {
+    const payload =
+      await this.sendNamespacedCorrelatedSessionRequest<"agent.reply_suggestions.record_action.response">(
+        {
+          message: {
+            type: "agent.reply_suggestions.record_action.request",
+            agentId: input.agentId,
+            turnId: input.turnId,
+            action: input.action,
+            ...(input.suggestionIndex !== undefined
+              ? { suggestionIndex: input.suggestionIndex }
+              : {}),
+            ...(input.suggestionText !== undefined ? { suggestionText: input.suggestionText } : {}),
+          },
+        },
+      );
+    if (!payload.ok) {
+      throw new Error(payload.error ?? "recordReplySuggestionAction failed");
+    }
+  }
+
+  async submitReplySuggestionFeedback(input: {
+    agentId: string;
+    turnId: string;
+    comment: string;
+    rating?: "good" | "bad" | "missing";
+  }): Promise<void> {
+    const payload =
+      await this.sendNamespacedCorrelatedSessionRequest<"agent.reply_suggestions.submit_feedback.response">(
+        {
+          message: {
+            type: "agent.reply_suggestions.submit_feedback.request",
+            agentId: input.agentId,
+            turnId: input.turnId,
+            comment: input.comment,
+            ...(input.rating !== undefined ? { rating: input.rating } : {}),
+          },
+        },
+      );
+    if (!payload.ok) {
+      throw new Error(payload.error ?? "submitReplySuggestionFeedback failed");
+    }
+  }
+
   async updateAgent(
     agentId: string,
     updates: { name?: string; labels?: Record<string, string> },

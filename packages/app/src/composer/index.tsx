@@ -1066,6 +1066,43 @@ interface ComposerProps {
   error?: string | null;
 }
 
+function selectPrimaryReplySuggestion(serverId: string, agentId: string) {
+  const session = useSessionStore.getState().sessions[serverId];
+  if (session?.serverInfo?.features?.agentReplySuggestions !== true) return null;
+  const detail = session.agentDetails.get(agentId);
+  const summary = session.agents.get(agentId);
+  const status = detail?.status ?? summary?.status;
+  if (status !== "idle" && status !== "closed") return null;
+  const replySuggestions = detail?.replySuggestions ?? summary?.replySuggestions ?? null;
+  const primary = replySuggestions?.suggestions[0];
+  if (!replySuggestions || !primary) return null;
+  return { client: session.client, turnId: replySuggestions.turnId, primary };
+}
+
+function tryAcceptPrimaryReplySuggestion(
+  event: ComposerKeyPressEvent,
+  serverId: string,
+  agentId: string,
+  replaceUserInput: (text: string) => void,
+): boolean {
+  if (event.key !== "Tab" || event.hasModifier || event.input.text.trim().length > 0) {
+    return false;
+  }
+  const match = selectPrimaryReplySuggestion(serverId, agentId);
+  if (!match) return false;
+
+  event.preventDefault();
+  replaceUserInput(match.primary);
+  void match.client?.recordReplySuggestionAction({
+    agentId,
+    turnId: match.turnId,
+    action: "selected",
+    suggestionIndex: 0,
+    suggestionText: match.primary,
+  });
+  return true;
+}
+
 const EMPTY_ARRAY: readonly QueuedMessage[] = [];
 const StableMessageInput = memo(MessageInput);
 
@@ -2277,6 +2314,7 @@ function ComposerContentImpl({
   const handleCommandKeyPress = useCallback(
     (event: ComposerKeyPressEvent) => {
       if (autocompleteRef.current?.onKeyPress(event)) return true;
+      if (tryAcceptPrimaryReplySuggestion(event, serverId, agentId, replaceUserInput)) return true;
       const recalledText = recall.handleKeyPress(event, () =>
         selectAgentSentMessages(useSessionStore.getState().sessions[serverId], agentId),
       );

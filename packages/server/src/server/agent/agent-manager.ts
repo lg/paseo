@@ -24,6 +24,19 @@ import {
   AGENT_LIFECYCLE_STATUSES,
   type AgentLifecycleStatus,
 } from "@getpaseo/protocol/agent-lifecycle";
+import type {
+  AgentReplySuggestions,
+  AgentReplySuggestionsAction,
+  AgentReplySuggestionsFeedbackRating,
+} from "@getpaseo/protocol/messages";
+import {
+  classifyReplySuggestionOutcome,
+  REPLY_SUGGESTIONS_SYSTEM_PROMPT,
+  ReplySuggestionsLogger,
+  ReplySuggestionStreamFilter,
+  stripReplySuggestionsFromText,
+  type ReplySuggestionStreamFlush,
+} from "./reply-suggestions.js";
 import {
   getParentAgentIdFromLabels,
   hasOpenAgentTab,
@@ -161,6 +174,9 @@ type TimeoutResult = "completed" | "timed_out";
 function submittedPromptText(prompt: AgentPromptInput): string {
   if (typeof prompt === "string") {
     return prompt;
+  }
+  if (!Array.isArray(prompt)) {
+    return "";
   }
   return prompt
     .flatMap((block) => (block.type === "text" && !("mimeType" in block) ? [block.text] : []))
@@ -434,6 +450,10 @@ export interface AgentManagerOptions {
   paseoToolCatalogFactory?: PaseoToolCatalogFactory;
   resolvePaseoToolPolicy?: (provider: AgentProvider) => ProviderPaseoToolsPolicy | undefined;
   appendSystemPrompt?: string;
+  replySuggestions?: {
+    enabled?: boolean;
+    logPath?: string;
+  };
   agentStreamCoalesceWindowMs?: number;
   rescueTimeouts?: AgentManagerRescueTimeouts;
   beforeSteerUnavailableFallback?: (input: {
@@ -592,6 +612,29 @@ interface ManagedAgentBase {
   labels: Record<string, string>;
   /** Plugin-owned data. Paseo persists and forwards it and never reads a key. */
   metadata: AgentMetadata;
+  /** Predicted follow-up replies emitted at the end of the latest completed turn. */
+  replySuggestions?: AgentReplySuggestions | null;
+}
+
+interface CompletedReplySuggestionContext {
+  turnId: string;
+  userPrompt: string | null;
+  assistantText: string;
+  rawBlock: string | null;
+  suggestions: string[];
+  parseError: string | null;
+  leakedMeta: boolean;
+  selectedIndex: number | null;
+  selectedText: string | null;
+  outcomeLogged: boolean;
+}
+
+interface AgentReplySuggestionTracker {
+  filter: ReplySuggestionStreamFilter;
+  pendingUserPrompt: string | null;
+  turnStartedAtMs: number | null;
+  pendingTurnFlush: ReplySuggestionStreamFlush | null;
+  lastCompleted: CompletedReplySuggestionContext | null;
 }
 
 type ManagedAgentWithSession = ManagedAgentBase & {
@@ -1030,6 +1073,9 @@ export class AgentManager {
     provider: AgentProvider,
   ) => ProviderPaseoToolsPolicy | undefined;
   private appendSystemPrompt: string;
+  private replySuggestionsEnabled = false;
+  private replySuggestionsLogger: ReplySuggestionsLogger | null = null;
+  private readonly replySuggestionTrackers = new Map<string, AgentReplySuggestionTracker>();
   private onAgentAttention?: AgentAttentionCallback;
   private onAgentArchived?: AgentArchivedCallback;
   private onWorkspaceStateMayHaveChanged?: (params: { cwd: string }) => void;
@@ -1053,6 +1099,7 @@ export class AgentManager {
     this.resolvePaseoToolPolicy = options.resolvePaseoToolPolicy ?? (() => undefined);
     this.appendSystemPrompt = options.appendSystemPrompt ?? "";
     this.logger = options.logger.child({ module: "agent", component: "agent-manager" });
+    this.configureReplySuggestions(options);
     this.rescueTimeouts = {
       reloadSessionCloseMs:
         options.rescueTimeouts?.reloadSessionCloseMs ?? RELOAD_SESSION_CLOSE_TIMEOUT_MS,
@@ -1077,6 +1124,15 @@ export class AgentManager {
   private configurePaseoTools(options: AgentManagerOptions): void {
     this.paseoToolsEnabled = options.paseoToolsEnabled ?? true;
     this.paseoToolCatalogFactory = options.paseoToolCatalogFactory ?? null;
+  }
+
+  private configureReplySuggestions(options: AgentManagerOptions): void {
+    this.replySuggestionsEnabled = options.replySuggestions?.enabled === true;
+    this.replySuggestionsLogger = options.replySuggestions?.logPath
+      ? new ReplySuggestionsLogger(options.replySuggestions.logPath, (error) => {
+          this.logger.warn({ err: error }, "Failed to append reply suggestions log entry");
+        })
+      : null;
   }
 
   registerClient(provider: AgentProvider, client: AgentClient): void {
@@ -1910,6 +1966,7 @@ export class AgentManager {
         workspaceId: options.workspaceId ?? null,
         title: options.initialTitle ?? storedConfig.title ?? null,
         background: options.background,
+        internal: storedConfig.internal === true,
         labels: options.labels ?? {},
         metadata: options.metadata ?? {},
       },
@@ -2057,6 +2114,7 @@ export class AgentManager {
         workspaceId,
         title: record?.title ?? mergedConfig.title ?? null,
         background: options?.background,
+        internal: storedConfig.internal === true,
         ...agentEntityData(record ?? options),
       },
     );
@@ -2289,6 +2347,7 @@ export class AgentManager {
         workspaceId: existing.workspaceId,
         title: await this.resolveInitialPersistedTitle(agentId, existing.config, null),
         background: existing.background,
+        internal: storedConfig.internal === true || existing.internal === true,
         labels: existing.labels,
         metadata: existing.metadata,
       },
@@ -3633,6 +3692,9 @@ export class AgentManager {
       if (pendingRun.settled) {
         throw new Error(`Agent ${agentId} run was canceled before its turn started`);
       }
+      if (this.shouldTrackReplySuggestions(agent)) {
+        this.noteReplySuggestionPromptSubmitted(agent, submittedPromptText(prompt));
+      }
       return result.turnId;
     } catch (error) {
       if (error instanceof AgentTurnStartCanceledError) {
@@ -3978,6 +4040,15 @@ export class AgentManager {
   private openActiveTurn(agent: ActiveManagedAgent, turnId: string, startedAt: Date): void {
     agent.activeTurnId = turnId;
     agent.activeTurnStartedAt = startedAt;
+    if (this.shouldTrackReplySuggestions(agent)) {
+      const tracker = this.getOrCreateReplySuggestionTracker(agent.id);
+      tracker.filter = new ReplySuggestionStreamFilter();
+      tracker.turnStartedAtMs = startedAt.getTime();
+      tracker.pendingTurnFlush = null;
+      if (agent.replySuggestions !== null && agent.replySuggestions !== undefined) {
+        agent.replySuggestions = null;
+      }
+    }
   }
 
   private applyActiveTurnTerminal(
@@ -5626,12 +5697,17 @@ export class AgentManager {
       return null;
     }
     const { event } = entry;
+    const item =
+      event.item.type === "assistant_message" && event.item.text.includes("<paseo-replies>")
+        ? { ...event.item, text: stripReplySuggestionsFromText(event.item.text).visibleText }
+        : event.item;
+    const normalizedEvent = item === event.item ? event : { ...event, item };
     const row = this.recordTimeline(
       agent.id,
-      event.item,
+      item,
       event.timestamp ? { timestamp: event.timestamp } : undefined,
     );
-    return { event, row };
+    return { event: normalizedEvent, row };
   }
 
   private async primeTimelineFromLegacyProviderHistory(
@@ -5757,6 +5833,13 @@ export class AgentManager {
     // Only update timestamp for live events, not history replay
     if (!options?.fromHistory) {
       this.touchUpdatedAt(agent);
+      if (this.shouldTrackReplySuggestions(agent)) {
+        const filtered = this.prepareLiveStreamEventForReplySuggestions(agent, event, eventTurnId);
+        if (!filtered) {
+          return false;
+        }
+        event = filtered;
+      }
       if (this.agentStreamCoalescer.handle(agent.id, event)) {
         this.traceCoalescerBuffered(agent, event, eventTurnId);
         return false;
@@ -6106,9 +6189,13 @@ export class AgentManager {
         continue;
 
       if (options?.fromHistory) {
+        const normalizedItem =
+          item.type === "assistant_message" && item.text.includes("<paseo-replies>")
+            ? { ...item, text: stripReplySuggestionsFromText(item.text).visibleText }
+            : item;
         this.recordTimeline(
           agent.id,
-          item,
+          normalizedItem,
           event.timestamp ? { timestamp: event.timestamp } : undefined,
         );
         continue;
@@ -6116,6 +6203,7 @@ export class AgentManager {
 
       this.recordAndDispatchTimelineItem(agent.id, item, event.provider, event.turnId);
       if (item.type === "user_message") {
+        this.noteReplySuggestionPromptSubmitted(agent, item.text);
         agent.lastUserMessageAt = new Date();
         this.emitState(agent);
       }
@@ -6188,6 +6276,7 @@ export class AgentManager {
     ) {
       (agent as ActiveManagedAgent).lifecycle = "idle";
     }
+    this.finalizeTurnReplySuggestions(agent, eventTurnId);
     void this.refreshRuntimeInfo(agent);
   }
 
@@ -6220,6 +6309,7 @@ export class AgentManager {
       agent.lifecycle = "error";
     }
     agent.lastError = event.error;
+    this.clearTurnReplySuggestions(agent);
     await this.appendSystemErrorTimelineMessage(
       agent,
       event.provider,
@@ -6259,6 +6349,7 @@ export class AgentManager {
       agent.lifecycle = "idle";
     }
     agent.lastError = undefined;
+    this.clearTurnReplySuggestions(agent);
     this.resolvePendingPermissionsForAgent(agent, event.provider, options, "Interrupted");
   }
 
@@ -6455,10 +6546,14 @@ export class AgentManager {
       uploadedImages?: readonly UploadedImage[];
     },
   ): void {
+    const promptText = submittedPromptText(prompt);
+    if (outcome === "accepted") {
+      this.noteReplySuggestionPromptSubmitted(agent, promptText);
+    }
     const images = options?.uploadedImages ? [...options.uploadedImages] : [];
     const items = projectAgentMessages({
       type: "user_message",
-      text: submittedPromptText(prompt),
+      text: promptText,
       clientMessageId,
       ...(images.length > 0 ? { images } : {}),
       ...(options?.messageId ? { messageId: options.messageId } : {}),
@@ -7060,6 +7155,7 @@ export class AgentManager {
       workspaceId?: string | null;
       title?: string | null;
       background?: boolean;
+      internal?: boolean;
       labels?: Record<string, string>;
       metadata?: AgentMetadata;
     },
@@ -7095,6 +7191,11 @@ export class AgentManager {
       if (wrap) await requireLaunchWrap(client);
     }
     const isHistoryOnly = opening?.purpose === "history";
+    appendSystemPrompt = this.appendReplySuggestionsSystemPrompt(appendSystemPrompt, {
+      isHistoryOnly,
+      background: opening?.background === true,
+      internal: opening?.internal === true,
+    });
     const context: AgentLaunchContext = {
       agentId,
       wrap,
@@ -7256,6 +7357,327 @@ export class AgentManager {
       throw new Error(`Agent '${agent.id}' has no managed session`);
     }
     return agent;
+  }
+
+  private shouldTrackReplySuggestions(agent: ManagedAgent): boolean {
+    return this.replySuggestionsEnabled && agent.internal !== true && agent.background !== true;
+  }
+
+  private getOrCreateReplySuggestionTracker(agentId: string): AgentReplySuggestionTracker {
+    let tracker = this.replySuggestionTrackers.get(agentId);
+    if (!tracker) {
+      tracker = {
+        filter: new ReplySuggestionStreamFilter(),
+        pendingUserPrompt: null,
+        turnStartedAtMs: null,
+        pendingTurnFlush: null,
+        lastCompleted: null,
+      };
+      this.replySuggestionTrackers.set(agentId, tracker);
+    }
+    return tracker;
+  }
+
+  private flushFilterTrailingIntoCoalescer(
+    agent: ActiveManagedAgent,
+    provider: AgentProvider,
+    turnId: string | undefined,
+    flushed: ReplySuggestionStreamFlush,
+  ): void {
+    if (!flushed.trailingVisible) return;
+    this.agentStreamCoalescer.handle(agent.id, {
+      type: "timeline",
+      item: { type: "assistant_message", text: flushed.trailingVisible },
+      provider,
+      ...(turnId !== undefined ? { turnId } : {}),
+    });
+  }
+
+  private prepareLiveStreamEventForReplySuggestions(
+    agent: ActiveManagedAgent,
+    event: AgentStreamEvent,
+    eventTurnId: string | undefined,
+  ): AgentStreamEvent | null {
+    const tracker = this.getOrCreateReplySuggestionTracker(agent.id);
+
+    if (event.type === "timeline") {
+      if (event.item.type === "assistant_message") {
+        const filteredText = tracker.filter.push(event.item.text);
+        if (!filteredText) {
+          return null;
+        }
+        return {
+          ...event,
+          item: { ...event.item, text: filteredText },
+        };
+      }
+      if (event.item.type === "tool_call" || event.item.type === "user_message") {
+        const flushed = tracker.filter.flush({ discardSuggestions: true });
+        this.flushFilterTrailingIntoCoalescer(agent, event.provider, eventTurnId, flushed);
+      }
+      return event;
+    }
+
+    if (event.type === "turn_completed") {
+      const flushed = tracker.filter.flush({ discardSuggestions: false });
+      this.flushFilterTrailingIntoCoalescer(agent, event.provider, eventTurnId, flushed);
+      tracker.pendingTurnFlush = flushed;
+      return event;
+    }
+
+    if (event.type === "turn_failed" || event.type === "turn_canceled") {
+      const flushed = tracker.filter.flush({ discardSuggestions: true });
+      this.flushFilterTrailingIntoCoalescer(agent, event.provider, eventTurnId, flushed);
+      tracker.pendingTurnFlush = null;
+      return event;
+    }
+
+    return event;
+  }
+
+  private noteReplySuggestionPromptSubmitted(agent: ActiveManagedAgent, promptText: string): void {
+    if (!this.shouldTrackReplySuggestions(agent)) return;
+    const tracker = this.getOrCreateReplySuggestionTracker(agent.id);
+    const trimmed = promptText.trim();
+    if (tracker.lastCompleted && !tracker.lastCompleted.outcomeLogged && trimmed.length > 0) {
+      const prev = tracker.lastCompleted;
+      prev.outcomeLogged = true;
+      const outcome = classifyReplySuggestionOutcome({
+        suggestions: prev.suggestions,
+        selectedIndex: prev.selectedIndex,
+        selectedText: prev.selectedText,
+        actualUserPrompt: trimmed,
+      });
+      void this.replySuggestionsLogger?.log({
+        kind: "outcome",
+        timestamp: new Date().toISOString(),
+        agentId: agent.id,
+        workspaceId: agent.workspaceId ?? null,
+        provider: agent.provider,
+        model: agent.runtimeInfo?.model ?? agent.config.model ?? null,
+        turnId: prev.turnId,
+        outcome,
+        suggestions: prev.suggestions,
+        selectedIndex: prev.selectedIndex,
+        selectedText: prev.selectedText,
+        actualUserPrompt: trimmed,
+      });
+    }
+    tracker.pendingUserPrompt = trimmed || null;
+    if (agent.replySuggestions !== null && agent.replySuggestions !== undefined) {
+      agent.replySuggestions = null;
+      this.emitState(agent);
+    }
+  }
+
+  private finalizeTurnReplySuggestions(
+    agent: ActiveManagedAgent,
+    eventTurnId: string | undefined,
+  ): void {
+    if (!this.shouldTrackReplySuggestions(agent)) return;
+    const tracker = this.getOrCreateReplySuggestionTracker(agent.id);
+    const flushed = tracker.pendingTurnFlush ?? tracker.filter.flush({ discardSuggestions: false });
+    tracker.pendingTurnFlush = null;
+    const assistantText = tracker.filter.getVisibleText().trim();
+    const now = new Date();
+    const turnId = eventTurnId ?? randomUUID();
+    const durationMs =
+      tracker.turnStartedAtMs !== null
+        ? Math.max(0, now.getTime() - tracker.turnStartedAtMs)
+        : null;
+
+    agent.replySuggestions = {
+      turnId,
+      suggestions: flushed.suggestions,
+      generatedAt: now.toISOString(),
+    };
+    tracker.lastCompleted = {
+      turnId,
+      userPrompt: tracker.pendingUserPrompt,
+      assistantText,
+      rawBlock: flushed.rawBlock,
+      suggestions: flushed.suggestions,
+      parseError: flushed.parseError,
+      leakedMeta: flushed.leakedMeta,
+      selectedIndex: null,
+      selectedText: null,
+      outcomeLogged: false,
+    };
+    tracker.filter = new ReplySuggestionStreamFilter();
+    tracker.turnStartedAtMs = null;
+
+    void this.replySuggestionsLogger?.log({
+      kind: "turn_completed",
+      timestamp: now.toISOString(),
+      agentId: agent.id,
+      workspaceId: agent.workspaceId ?? null,
+      provider: agent.provider,
+      model: agent.runtimeInfo?.model ?? agent.config.model ?? null,
+      turnId,
+      userPrompt: tracker.lastCompleted.userPrompt,
+      assistantText,
+      rawBlock: flushed.rawBlock,
+      suggestions: flushed.suggestions,
+      parseError: flushed.parseError,
+      leakedMeta: flushed.leakedMeta,
+      durationMs,
+    });
+    this.emitState(agent);
+  }
+
+  private clearTurnReplySuggestions(agent: ActiveManagedAgent): void {
+    const tracker = this.replySuggestionTrackers.get(agent.id);
+    if (tracker) {
+      tracker.filter = new ReplySuggestionStreamFilter();
+      tracker.pendingTurnFlush = null;
+      tracker.turnStartedAtMs = null;
+    }
+    if (agent.replySuggestions !== null && agent.replySuggestions !== undefined) {
+      agent.replySuggestions = null;
+      this.emitState(agent);
+    }
+  }
+
+  private appendReplySuggestionsSystemPrompt(
+    prompts: string[] | undefined,
+    flags: { isHistoryOnly: boolean; background: boolean; internal: boolean },
+  ): string[] | undefined {
+    if (
+      !this.replySuggestionsEnabled ||
+      flags.isHistoryOnly ||
+      flags.background ||
+      flags.internal
+    ) {
+      return prompts;
+    }
+    return [...(prompts ?? []), REPLY_SUGGESTIONS_SYSTEM_PROMPT];
+  }
+
+  private resolveReplySuggestionTurnContext(agent: LiveManagedAgent, turnId: string) {
+    const tracker = this.replySuggestionTrackers.get(agent.id);
+    const completed =
+      tracker?.lastCompleted && tracker.lastCompleted.turnId === turnId
+        ? tracker.lastCompleted
+        : null;
+    const suggestions =
+      completed?.suggestions ??
+      (agent.replySuggestions?.turnId === turnId ? agent.replySuggestions.suggestions : []);
+    return {
+      tracker,
+      completed,
+      suggestions,
+      workspaceId: agent.workspaceId ?? null,
+      model: agent.runtimeInfo?.model ?? agent.config.model ?? null,
+    };
+  }
+
+  private async resolveReplySuggestionTarget(agentId: string, turnId: string) {
+    const live = this.agents.get(agentId);
+    if (live && !live.internal) {
+      const context = this.resolveReplySuggestionTurnContext(live, turnId);
+      const assistantText =
+        context.completed?.assistantText ??
+        (this.timelineStore.has(live.id)
+          ? this.timelineStore.getLastAssistantMessage(live.id)
+          : null);
+      return {
+        live,
+        stored: null,
+        completed: context.completed,
+        id: live.id,
+        workspaceId: context.workspaceId,
+        provider: live.provider,
+        model: context.model,
+        suggestions: context.suggestions,
+        userPrompt: context.completed?.userPrompt ?? context.tracker?.pendingUserPrompt ?? null,
+        assistantText,
+      };
+    }
+
+    const stored = await this.registry?.get(agentId);
+    if (!stored || stored.internal) {
+      throw new Error(`Unknown agent '${agentId}'`);
+    }
+    const suggestions =
+      stored.replySuggestions?.turnId === turnId ? stored.replySuggestions.suggestions : [];
+    return {
+      live: null,
+      stored,
+      completed: null,
+      id: stored.id,
+      workspaceId: stored.workspaceId ?? null,
+      provider: stored.provider,
+      model: stored.runtimeInfo?.model ?? stored.config?.model ?? null,
+      suggestions,
+      userPrompt: null,
+      assistantText: null,
+    };
+  }
+
+  async recordReplySuggestionAction(input: {
+    agentId: string;
+    turnId: string;
+    action: AgentReplySuggestionsAction;
+    suggestionIndex?: number;
+    suggestionText?: string;
+  }): Promise<void> {
+    const target = await this.resolveReplySuggestionTarget(input.agentId, input.turnId);
+    if (input.action === "selected" && target.completed) {
+      target.completed.selectedIndex = input.suggestionIndex ?? null;
+      target.completed.selectedText = input.suggestionText ?? null;
+    }
+
+    void this.replySuggestionsLogger?.log({
+      kind: "action",
+      timestamp: new Date().toISOString(),
+      agentId: target.id,
+      workspaceId: target.workspaceId,
+      provider: target.provider,
+      model: target.model,
+      turnId: input.turnId,
+      action: input.action,
+      suggestionIndex: input.suggestionIndex ?? null,
+      suggestionText: input.suggestionText ?? null,
+      suggestions: target.suggestions,
+    });
+
+    if (input.action !== "dismissed") return;
+    if (target.live?.replySuggestions?.turnId === input.turnId) {
+      target.live.replySuggestions = { ...target.live.replySuggestions, suggestions: [] };
+      this.emitState(target.live);
+    } else if (target.stored?.replySuggestions?.turnId === input.turnId) {
+      await this.registry?.upsert({
+        ...target.stored,
+        replySuggestions: { ...target.stored.replySuggestions, suggestions: [] },
+      });
+    }
+  }
+
+  async submitReplySuggestionFeedback(input: {
+    agentId: string;
+    turnId: string;
+    comment: string;
+    rating?: AgentReplySuggestionsFeedbackRating;
+  }): Promise<void> {
+    const target = await this.resolveReplySuggestionTarget(input.agentId, input.turnId);
+    await this.replySuggestionsLogger?.log({
+      kind: "feedback",
+      timestamp: new Date().toISOString(),
+      agentId: target.id,
+      workspaceId: target.workspaceId,
+      provider: target.provider,
+      model: target.model,
+      turnId: input.turnId,
+      rating: input.rating ?? null,
+      comment: input.comment.trim(),
+      suggestions: target.suggestions,
+      userPrompt: target.userPrompt,
+      assistantText: target.assistantText,
+    });
+  }
+
+  flushReplySuggestionsLog(): Promise<void> {
+    return this.replySuggestionsLogger?.flush() ?? Promise.resolve();
   }
 
   private requirePublicAgent(id: string): LiveManagedAgent {

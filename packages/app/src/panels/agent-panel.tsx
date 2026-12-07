@@ -1405,6 +1405,7 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
           workspaceId={workspaceId}
           agentId={agentId}
           parentAgentId={parentPillAgentId}
+          onSelectReplySuggestion={agentInputDraft.replaceText}
         />
       ) : null}
     </View>

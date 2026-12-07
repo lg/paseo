@@ -9,6 +9,7 @@ import { DaemonClient } from "../test-utils/daemon-client.js";
 import { createTestPaseoDaemon } from "../test-utils/paseo-daemon.js";
 import { resolveDaemonVersion } from "../daemon-version.js";
 import { BuiltinPluginLoader } from "./builtin/index.js";
+import { REPLY_SUGGESTIONS_SYSTEM_PROMPT } from "../agent/reply-suggestions.js";
 import { createPaseoApi } from "@getpaseo/client";
 
 test("a plugin transforms workspace creation once across receipt replays and observes its committed lifecycle", async () => {
@@ -593,7 +594,7 @@ test("agent creation hooks change the provider and environment before the sessio
           hook: "provider.open",
           config: {
             env: { HOOK_CREATE: "created", HOOK_OPEN: "opened" },
-            systemPrompt: "Saved instructions\n\nFirst plugin\n\nPlugin instructions",
+            systemPrompt: `Saved instructions\n\nFirst plugin\n\nPlugin instructions\n\n${REPLY_SUGGESTIONS_SYSTEM_PROMPT}`,
           },
         },
         {
@@ -610,9 +611,9 @@ test("agent creation hooks change the provider and environment before the sessio
       .filter((entry) => entry.message.startsWith('{"hook":"provider.open"'))
       .map((entry) => JSON.parse(entry.message).config.systemPrompt);
     expect(opens).toEqual([
-      "Saved instructions\n\nFirst plugin\n\nPlugin instructions",
-      "Saved instructions\n\nChanged plugin\n\nPlugin instructions",
-      "Saved instructions\n\nPlugin instructions",
+      `Saved instructions\n\nFirst plugin\n\nPlugin instructions\n\n${REPLY_SUGGESTIONS_SYSTEM_PROMPT}`,
+      `Saved instructions\n\nChanged plugin\n\nPlugin instructions\n\n${REPLY_SUGGESTIONS_SYSTEM_PROMPT}`,
+      `Saved instructions\n\nPlugin instructions\n\n${REPLY_SUGGESTIONS_SYSTEM_PROMPT}`,
     ]);
     expect((await daemon.daemon.agentStorage.get(agent.id))?.config?.systemPrompt).toBe(
       "Saved instructions",

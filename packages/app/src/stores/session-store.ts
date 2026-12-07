@@ -39,6 +39,7 @@ import type {
 } from "@getpaseo/protocol/agent-types";
 import type {
   AgentBackgroundWorkSummary,
+  AgentReplySuggestions,
   ServerInfoStatusPayload,
   StageBuild,
   ProjectPlacementPayload,
@@ -84,6 +85,7 @@ export interface Agent {
   status: AgentLifecycleStatus;
   backgroundWork?: AgentBackgroundWorkSummary;
   awaitingDelegations?: boolean;
+  replySuggestions?: AgentReplySuggestions | null;
   turn: TurnLiveness;
   createdAt: Date;
   updatedAt: Date;

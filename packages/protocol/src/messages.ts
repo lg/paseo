@@ -975,6 +975,14 @@ export const AgentBackgroundWorkSummarySchema = z.object({
 
 export type AgentBackgroundWorkSummary = z.infer<typeof AgentBackgroundWorkSummarySchema>;
 
+export const AgentReplySuggestionsSchema = z.object({
+  turnId: z.string(),
+  suggestions: z.array(z.string()),
+  generatedAt: z.string(),
+});
+
+export type AgentReplySuggestions = z.infer<typeof AgentReplySuggestionsSchema>;
+
 export const AgentSnapshotPayloadSchema = z.object({
   id: z.string(),
   provider: AgentProviderSchema,
@@ -995,6 +1003,7 @@ export const AgentSnapshotPayloadSchema = z.object({
   backgroundWork: AgentBackgroundWorkSummarySchema.optional(),
   awaitingDelegations: z.boolean().optional(),
   activeTurn: AgentActiveTurnPayloadSchema.nullable().optional(),
+  replySuggestions: AgentReplySuggestionsSchema.nullable().optional(),
   capabilities: AgentCapabilityFlagsSchema,
   currentModeId: z.string().nullable(),
   availableModes: z.array(AgentModeSchema),
@@ -2442,6 +2451,51 @@ export const AgentRewindResponseMessageSchema = z.object({
   payload: z.object({
     requestId: z.string(),
     agentId: z.string(),
+    ok: z.boolean(),
+    error: z.string().nullable(),
+  }),
+});
+
+export const AgentReplySuggestionsActionSchema = z.enum(["selected", "dismissed"]);
+
+export const AgentReplySuggestionsRecordActionRequestMessageSchema = z.object({
+  type: z.literal("agent.reply_suggestions.record_action.request"),
+  agentId: z.string(),
+  turnId: z.string(),
+  action: AgentReplySuggestionsActionSchema,
+  suggestionIndex: z.number().int().min(0).optional(),
+  suggestionText: z.string().optional(),
+  requestId: z.string(),
+});
+
+export const AgentReplySuggestionsRecordActionResponseMessageSchema = z.object({
+  type: z.literal("agent.reply_suggestions.record_action.response"),
+  payload: z.object({
+    requestId: z.string(),
+    agentId: z.string(),
+    turnId: z.string(),
+    ok: z.boolean(),
+    error: z.string().nullable(),
+  }),
+});
+
+export const AgentReplySuggestionsFeedbackRatingSchema = z.enum(["good", "bad", "missing"]);
+
+export const AgentReplySuggestionsSubmitFeedbackRequestMessageSchema = z.object({
+  type: z.literal("agent.reply_suggestions.submit_feedback.request"),
+  agentId: z.string(),
+  turnId: z.string(),
+  comment: z.string(),
+  rating: AgentReplySuggestionsFeedbackRatingSchema.optional(),
+  requestId: z.string(),
+});
+
+export const AgentReplySuggestionsSubmitFeedbackResponseMessageSchema = z.object({
+  type: z.literal("agent.reply_suggestions.submit_feedback.response"),
+  payload: z.object({
+    requestId: z.string(),
+    agentId: z.string(),
+    turnId: z.string(),
     ok: z.boolean(),
     error: z.string().nullable(),
   }),
@@ -3914,6 +3968,8 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   AgentConfigApplyRequestMessageSchema,
   AgentDetachRequestMessageSchema,
   AgentRewindRequestMessageSchema,
+  AgentReplySuggestionsRecordActionRequestMessageSchema,
+  AgentReplySuggestionsSubmitFeedbackRequestMessageSchema,
   AgentPermissionResponseMessageSchema,
   DiffSubscribeRequestSchema,
   DiffUnsubscribeRequestSchema,
@@ -4364,6 +4420,8 @@ export const ServerInfoStatusPayloadSchema = z
         fileByteWrites: z.boolean().optional(),
         // COMPAT(agentDetach): added in v0.1.98, remove gate after 2026-12-19 once daemon floor >= v0.1.98.
         agentDetach: z.boolean().optional(),
+        // COMPAT(agentReplySuggestions): added in v0.18.2, remove gate after 2027-06-06.
+        agentReplySuggestions: z.boolean().optional(),
         // COMPAT(agentThinkingUpdate): added in v0.2.4, remove gate after 2027-01-28.
         agentThinkingUpdate: z.boolean().optional(),
         // COMPAT(daemonDiagnostics): added in v0.1.100, remove gate after 2026-12-25 once daemon floor >= v0.1.100.
@@ -8115,6 +8173,8 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   AgentConfigApplyResponseMessageSchema,
   AgentDetachResponseMessageSchema,
   AgentRewindResponseMessageSchema,
+  AgentReplySuggestionsRecordActionResponseMessageSchema,
+  AgentReplySuggestionsSubmitFeedbackResponseMessageSchema,
   UpdateAgentResponseMessageSchema,
   ProjectRenameResponseSchema,
   ProjectIconSetResponseSchema,
@@ -8335,6 +8395,16 @@ export type SetAgentFeatureResponseMessage = z.infer<typeof SetAgentFeatureRespo
 export type AgentConfigApplyResponseMessage = z.infer<typeof AgentConfigApplyResponseMessageSchema>;
 export type AgentDetachResponseMessage = z.infer<typeof AgentDetachResponseMessageSchema>;
 export type AgentRewindResponseMessage = z.infer<typeof AgentRewindResponseMessageSchema>;
+export type AgentReplySuggestionsAction = z.infer<typeof AgentReplySuggestionsActionSchema>;
+export type AgentReplySuggestionsFeedbackRating = z.infer<
+  typeof AgentReplySuggestionsFeedbackRatingSchema
+>;
+export type AgentReplySuggestionsRecordActionResponseMessage = z.infer<
+  typeof AgentReplySuggestionsRecordActionResponseMessageSchema
+>;
+export type AgentReplySuggestionsSubmitFeedbackResponseMessage = z.infer<
+  typeof AgentReplySuggestionsSubmitFeedbackResponseMessageSchema
+>;
 export type UpdateAgentResponseMessage = z.infer<typeof UpdateAgentResponseMessageSchema>;
 export type ProjectRenameResponse = z.infer<typeof ProjectRenameResponseSchema>;
 export type ProjectIconSetResponse = z.infer<typeof ProjectIconSetResponseSchema>;
@@ -8542,6 +8612,12 @@ export type SetAgentThinkingRequestMessage = z.infer<typeof SetAgentThinkingRequ
 export type SetAgentFeatureRequestMessage = z.infer<typeof SetAgentFeatureRequestMessageSchema>;
 export type AgentConfigApplyRequestMessage = z.infer<typeof AgentConfigApplyRequestMessageSchema>;
 export type AgentDetachRequestMessage = z.infer<typeof AgentDetachRequestMessageSchema>;
+export type AgentReplySuggestionsRecordActionRequestMessage = z.infer<
+  typeof AgentReplySuggestionsRecordActionRequestMessageSchema
+>;
+export type AgentReplySuggestionsSubmitFeedbackRequestMessage = z.infer<
+  typeof AgentReplySuggestionsSubmitFeedbackRequestMessageSchema
+>;
 export type AgentPermissionResponseMessage = z.infer<typeof AgentPermissionResponseMessageSchema>;
 export type CheckoutStatusRequest = z.infer<typeof CheckoutStatusRequestSchema>;
 export type CheckoutStatusResponse = z.infer<typeof CheckoutStatusResponseSchema>;

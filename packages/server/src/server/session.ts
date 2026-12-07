@@ -2885,7 +2885,7 @@ export class Session {
   ): Promise<void> | undefined {
     return (
       this.dispatchAgentRewindMessage(msg, source) ??
-      this.dispatchAgentRelationshipMessage(msg) ??
+      this.dispatchAgentRelationshipMessage(msg, source) ??
       this.dispatchAgentTimelineMessage(msg, source)
     );
   }
@@ -3323,10 +3323,17 @@ export class Session {
     }
   }
 
-  private dispatchAgentRelationshipMessage(msg: SessionInboundMessage): Promise<void> | undefined {
+  private dispatchAgentRelationshipMessage(
+    msg: SessionInboundMessage,
+    source?: object,
+  ): Promise<void> | undefined {
     switch (msg.type) {
       case "agent.detach.request":
         return this.handleDetachAgentRequest(msg.agentId, msg.requestId);
+      case "agent.reply_suggestions.record_action.request":
+        return this.handleReplySuggestionsRecordActionRequest(msg, source);
+      case "agent.reply_suggestions.submit_feedback.request":
+        return this.handleReplySuggestionsSubmitFeedbackRequest(msg, source);
       default:
         return undefined;
     }
@@ -4043,6 +4050,92 @@ export class Session {
     }
 
     return { agentId, archivedAt };
+  }
+
+  private async handleReplySuggestionsRecordActionRequest(
+    msg: Extract<SessionInboundMessage, { type: "agent.reply_suggestions.record_action.request" }>,
+    source?: object,
+  ): Promise<void> {
+    try {
+      await this.agentManager.recordReplySuggestionAction({
+        agentId: msg.agentId,
+        turnId: msg.turnId,
+        action: msg.action,
+        ...(msg.suggestionIndex !== undefined ? { suggestionIndex: msg.suggestionIndex } : {}),
+        ...(msg.suggestionText !== undefined ? { suggestionText: msg.suggestionText } : {}),
+      });
+      this.emitForSource(
+        {
+          type: "agent.reply_suggestions.record_action.response",
+          payload: {
+            requestId: msg.requestId,
+            agentId: msg.agentId,
+            turnId: msg.turnId,
+            ok: true,
+            error: null,
+          },
+        },
+        source,
+      );
+    } catch (error) {
+      this.emitForSource(
+        {
+          type: "agent.reply_suggestions.record_action.response",
+          payload: {
+            requestId: msg.requestId,
+            agentId: msg.agentId,
+            turnId: msg.turnId,
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          },
+        },
+        source,
+      );
+    }
+  }
+
+  private async handleReplySuggestionsSubmitFeedbackRequest(
+    msg: Extract<
+      SessionInboundMessage,
+      { type: "agent.reply_suggestions.submit_feedback.request" }
+    >,
+    source?: object,
+  ): Promise<void> {
+    try {
+      await this.agentManager.submitReplySuggestionFeedback({
+        agentId: msg.agentId,
+        turnId: msg.turnId,
+        comment: msg.comment,
+        ...(msg.rating !== undefined ? { rating: msg.rating } : {}),
+      });
+      this.emitForSource(
+        {
+          type: "agent.reply_suggestions.submit_feedback.response",
+          payload: {
+            requestId: msg.requestId,
+            agentId: msg.agentId,
+            turnId: msg.turnId,
+            ok: true,
+            error: null,
+          },
+        },
+        source,
+      );
+    } catch (error) {
+      this.emitForSource(
+        {
+          type: "agent.reply_suggestions.submit_feedback.response",
+          payload: {
+            requestId: msg.requestId,
+            agentId: msg.agentId,
+            turnId: msg.turnId,
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          },
+        },
+        source,
+      );
+    }
   }
 
   private async handleDetachAgentRequest(agentId: string, requestId: string): Promise<void> {

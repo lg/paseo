@@ -126,6 +126,7 @@ export function toStoredAgentRecord(
     controls: normalizeControls(agent.controls),
     persistence,
     ...projectSessionMetrics(agent.sessionMetrics),
+    ...(agent.replySuggestions !== undefined ? { replySuggestions: agent.replySuggestions } : {}),
     lastError: agent.lastError ?? undefined,
     cost: toStoredCost(agent.lastUsage),
     requiresAttention: agent.attention.requiresAttention,
@@ -169,6 +170,7 @@ export function toAgentPayload(
           startedAt: agent.activeTurnStartedAt?.toISOString() ?? null,
         }
       : null,
+    ...(agent.replySuggestions !== undefined ? { replySuggestions: agent.replySuggestions } : {}),
     capabilities: cloneCapabilities(agent.capabilities),
     currentModeId: agent.currentModeId,
     availableModes: cloneAvailableModes(agent.availableModes),
@@ -355,6 +357,7 @@ export function buildStoredAgentPayload(
     metadata: record.metadata,
     ...(typeof record.lastError === "string" ? { lastError: record.lastError } : {}),
     ...projectSessionMetrics(record.sessionMetrics),
+    ...(record.replySuggestions !== undefined ? { replySuggestions: record.replySuggestions } : {}),
     ...storedUsageField(record),
     ...(providerAvailable ? {} : { providerUnavailable: true }),
   };

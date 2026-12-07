@@ -9,6 +9,7 @@ import {
   AgentFeatureSchema,
   AgentMetricSchema,
   AgentOptionControlSchema,
+  AgentReplySuggestionsSchema,
   AgentStatusSchema,
 } from "../messages.js";
 import { toStoredAgentRecord } from "./agent-projections.js";
@@ -92,6 +93,7 @@ const RAW_STORED_AGENT_SCHEMA = z.object({
   features: z.array(AgentFeatureSchema).optional(),
   persistence: PERSISTENCE_HANDLE_SCHEMA,
   sessionMetrics: z.array(AgentMetricSchema).optional(),
+  replySuggestions: AgentReplySuggestionsSchema.nullable().optional(),
   lastError: z.string().nullable().optional(),
   /** API-price cost of the last turn and the whole session, kept across daemon restarts. */
   cost: z.object({ turnUsd: z.number(), sessionUsd: z.number() }).optional(),

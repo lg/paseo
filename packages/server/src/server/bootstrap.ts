@@ -2,6 +2,7 @@ import { unarchiveWorkspaceAgents } from "./workspace-archive-service.js";
 import { createRestartRecovery } from "./agent/restart-recovery/index.js";
 import { DEFAULT_RESUME_PROMPT } from "@getpaseo/protocol/restart-recovery";
 import { sendPromptToAgent, unarchiveAgentState } from "./agent/agent-prompt.js";
+import { REPLY_SUGGESTIONS_LOG_FILENAME } from "./agent/reply-suggestions.js";
 import { createChangeRequestWatches } from "./agent/change-request-watches/index.js";
 import { createIdleRuntimeCleanup } from "./agent/idle-runtime-cleanup/index.js";
 import {
@@ -1026,6 +1027,10 @@ export async function createPaseoDaemon(
     mcpAuthToken: agentMcpAuthToken,
     resolvePaseoToolPolicy: (provider) =>
       resolvePaseoToolPolicy(provider, daemonConfigStore.get().providers),
+    replySuggestions: {
+      enabled: true,
+      logPath: path.join(config.paseoHome, REPLY_SUGGESTIONS_LOG_FILENAME),
+    },
     logger,
   });
   const syncPluginProviders = () => {

@@ -2,6 +2,7 @@ import type { AgentAddress } from "@getpaseo/protocol/addresses";
 import { memo, useCallback, useMemo, type ReactElement } from "react";
 import { BackgroundWorkTrack, createHostBackgroundWorkModel } from "@/background-work";
 import { WorkspaceDiffStatPill } from "@/composer/diff-stat-pill";
+import { ReplySuggestionsTrack } from "@/composer/reply-suggestions-track";
 import { AgentTaskList } from "@/composer/task-list";
 import { ComposerTrackBar } from "@/composer/tracks";
 import { useIsCompactFormFactor } from "@/constants/layout";
@@ -38,11 +39,13 @@ export const AgentTracks = memo(function AgentTracks({
   workspaceId,
   agentId,
   parentAgentId,
+  onSelectReplySuggestion,
 }: {
   serverId: string;
   workspaceId: string;
   agentId: string;
   parentAgentId: string | null;
+  onSelectReplySuggestion?: (text: string) => void;
 }): ReactElement {
   const subagentRows = useSubagentsForParent({ serverId, parentAgentId: agentId });
   const tasks = useSessionStore((state): TodoEntry[] | undefined =>
@@ -128,6 +131,11 @@ export const AgentTracks = memo(function AgentTracks({
 
   return (
     <ComposerTrackBar>
+      <ReplySuggestionsTrack
+        serverId={serverId}
+        agentId={agentId}
+        onSelectSuggestion={onSelectReplySuggestion}
+      />
       <ScheduledWorkTrack serverId={serverId} heartbeats={agentHeartbeats} />
       <BackgroundWorkTrack model={backgroundModel} count={nonHeartbeatBackgroundCount} />
       {parentAgentId ? <ParentAgentPill serverId={serverId} parentAgentId={parentAgentId} /> : null}
