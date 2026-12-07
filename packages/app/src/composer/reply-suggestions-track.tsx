@@ -3,7 +3,7 @@ import type {
   AgentReplySuggestionsFeedbackRating,
 } from "@getpaseo/protocol/messages";
 import { Check, CornerDownLeft, MessageSquare, X } from "lucide-react-native";
-import { memo, useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { AppearanceText as Text } from "@/appearance/text";
@@ -11,6 +11,7 @@ import { AdaptiveTextInput } from "@/components/adaptive-text-input";
 import { Button } from "@/components/ui/button";
 import { MenuRoot, MenuSurface, MenuTrigger, type MenuTriggerState } from "@/components/ui/menu";
 import { PressHighlight } from "@/components/ui/press-highlight";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { composerPillStyles } from "@/composer/pill-styles";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { isWeb } from "@/constants/platform";
@@ -57,6 +58,7 @@ interface ReplySuggestionPillProps {
   index: number;
   isPrimary: boolean;
   showTabHint: boolean;
+  disabled: boolean;
   onPress: (index: number, suggestion: string) => void;
 }
 
@@ -65,6 +67,7 @@ const ReplySuggestionPill = memo(function ReplySuggestionPill({
   index,
   isPrimary,
   showTabHint,
+  disabled,
   onPress,
 }: ReplySuggestionPillProps): ReactElement {
   const [hovered, setHovered] = useState(false);
@@ -76,8 +79,9 @@ const ReplySuggestionPill = memo(function ReplySuggestionPill({
       composerPillStyles.body,
       isPrimary && styles.primaryPill,
       hovered && composerPillStyles.bodyActive,
+      disabled && styles.pillDisabled,
     ],
-    [hovered, isPrimary],
+    [disabled, hovered, isPrimary],
   );
   const labelStyle = useMemo(
     () => [
@@ -93,6 +97,7 @@ const ReplySuggestionPill = memo(function ReplySuggestionPill({
       testID={`reply-suggestion-pill-${index}`}
       accessibilityRole="button"
       accessibilityLabel={suggestion}
+      disabled={disabled}
       onPress={handlePress}
       onHoverIn={handleHoverIn}
       onHoverOut={handleHoverOut}
@@ -199,16 +204,23 @@ const ReplySuggestionFeedbackPill = memo(function ReplySuggestionFeedbackPill({
 
   return (
     <MenuRoot compactMode="sheet" native={false} open={open} onOpenChange={setOpen}>
-      <MenuTrigger
-        testID="reply-suggestions-feedback-trigger"
-        accessibilityRole="button"
-        accessibilityLabel="Reply suggestion feedback"
-        style={triggerStyle}
-      >
-        {({ hovered, open: isOpen }) => (
-          <FeedbackTriggerIcon active={hovered || isOpen} saved={savedForCurrentTurn} />
-        )}
-      </MenuTrigger>
+      <Tooltip delayDuration={0} enabledOnDesktop={!open} enabledOnMobile={false}>
+        <TooltipTrigger asChild>
+          <MenuTrigger
+            testID="reply-suggestions-feedback-trigger"
+            accessibilityRole="button"
+            accessibilityLabel="Reply suggestion feedback"
+            style={triggerStyle}
+          >
+            {({ hovered, open: isOpen }) => (
+              <FeedbackTriggerIcon active={hovered || isOpen} saved={savedForCurrentTurn} />
+            )}
+          </MenuTrigger>
+        </TooltipTrigger>
+        <TooltipContent side="top" align="center" offset={8}>
+          <Text style={styles.tooltipText}>Reply suggestion feedback</Text>
+        </TooltipContent>
+      </Tooltip>
       <MenuSurface
         side="top"
         align="start"
@@ -312,7 +324,7 @@ const ReplySuggestionFeedbackPill = memo(function ReplySuggestionFeedbackPill({
 export interface ReplySuggestionsTrackProps {
   serverId: string;
   agentId: string;
-  onSelectSuggestion?: (text: string) => void;
+  onSelectSuggestion?: (text: string) => void | Promise<void>;
 }
 
 export const ReplySuggestionsTrack = memo(function ReplySuggestionsTrack({
@@ -320,8 +332,11 @@ export const ReplySuggestionsTrack = memo(function ReplySuggestionsTrack({
   agentId,
   onSelectSuggestion,
 }: ReplySuggestionsTrackProps): ReactElement | null {
+  const toast = useToast();
   const isCompact = useIsCompactFormFactor();
   const [dismissHovered, setDismissHovered] = useState(false);
+  const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
   const handleDismissHoverIn = useCallback(() => setDismissHovered(true), []);
   const handleDismissHoverOut = useCallback(() => setDismissHovered(false), []);
 
@@ -342,20 +357,44 @@ export const ReplySuggestionsTrack = memo(function ReplySuggestionsTrack({
     );
   });
 
+  const submitSelectedSuggestion = useCallback(
+    async (index: number, suggestion: string) => {
+      if (sendingRef.current || !replySuggestions) return;
+      const client = useSessionStore.getState().sessions[serverId]?.client;
+      if (!client) {
+        toast.error("Host is disconnected");
+        return;
+      }
+      sendingRef.current = true;
+      setSending(true);
+      try {
+        try {
+          await client.recordReplySuggestionAction({
+            agentId,
+            turnId: replySuggestions.turnId,
+            action: "selected",
+            suggestionIndex: index,
+            suggestionText: suggestion,
+          });
+        } catch {
+          // Do not block sending if action logging fails.
+        }
+        await onSelectSuggestion?.(suggestion);
+      } catch (error) {
+        toast.error(toErrorMessage(error));
+      } finally {
+        sendingRef.current = false;
+        setSending(false);
+      }
+    },
+    [agentId, onSelectSuggestion, replySuggestions, serverId, toast],
+  );
+
   const handleSelect = useCallback(
     (index: number, suggestion: string) => {
-      onSelectSuggestion?.(suggestion);
-      if (!replySuggestions) return;
-      const client = useSessionStore.getState().sessions[serverId]?.client;
-      void client?.recordReplySuggestionAction({
-        agentId,
-        turnId: replySuggestions.turnId,
-        action: "selected",
-        suggestionIndex: index,
-        suggestionText: suggestion,
-      });
+      void submitSelectedSuggestion(index, suggestion);
     },
-    [agentId, onSelectSuggestion, replySuggestions, serverId],
+    [submitSelectedSuggestion],
   );
 
   const handleDismiss = useCallback(() => {
@@ -393,22 +432,30 @@ export const ReplySuggestionsTrack = memo(function ReplySuggestionsTrack({
           index={index}
           isPrimary={index === 0}
           showTabHint={showTabHint && index === 0}
+          disabled={sending}
           onPress={handleSelect}
         />
       ))}
       {suggestions.length > 0 ? (
-        <PressHighlight
-          testID="reply-suggestions-dismiss"
-          accessibilityRole="button"
-          accessibilityLabel="Dismiss reply suggestions"
-          onPress={handleDismiss}
-          onHoverIn={handleDismissHoverIn}
-          onHoverOut={handleDismissHoverOut}
-          style={dismissStyle}
-          highlightStyle={composerPillStyles.bodyActive}
-        >
-          <MutedCloseIcon size={13} />
-        </PressHighlight>
+        <Tooltip delayDuration={0} enabledOnDesktop enabledOnMobile={false}>
+          <TooltipTrigger asChild>
+            <PressHighlight
+              testID="reply-suggestions-dismiss"
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss reply suggestions"
+              onPress={handleDismiss}
+              onHoverIn={handleDismissHoverIn}
+              onHoverOut={handleDismissHoverOut}
+              style={dismissStyle}
+              highlightStyle={composerPillStyles.bodyActive}
+            >
+              <MutedCloseIcon size={13} />
+            </PressHighlight>
+          </TooltipTrigger>
+          <TooltipContent side="top" align="center" offset={8}>
+            <Text style={styles.tooltipText}>Dismiss reply suggestions</Text>
+          </TooltipContent>
+        </Tooltip>
       ) : null}
       <ReplySuggestionFeedbackPill
         serverId={serverId}
@@ -423,12 +470,19 @@ const styles = StyleSheet.create((theme) => ({
   primaryPill: {
     borderColor: theme.colors.border,
   },
+  pillDisabled: {
+    opacity: 0.6,
+  },
   suggestionLabel: {
     maxWidth: 260,
   },
   iconOnlyPill: {
     paddingHorizontal: theme.spacing[2],
     justifyContent: "center",
+  },
+  tooltipText: {
+    fontSize: theme.fontSize.base,
+    color: theme.colors.popoverForeground,
   },
   tabBadge: {
     paddingHorizontal: theme.spacing[1.5],

@@ -45,7 +45,7 @@ export const AgentTracks = memo(function AgentTracks({
   workspaceId: string;
   agentId: string;
   parentAgentId: string | null;
-  onSelectReplySuggestion?: (text: string) => void;
+  onSelectReplySuggestion?: (text: string) => void | Promise<void>;
 }): ReactElement {
   const subagentRows = useSubagentsForParent({ serverId, parentAgentId: agentId });
   const tasks = useSessionStore((state): TodoEntry[] | undefined =>

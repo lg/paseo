@@ -42,6 +42,7 @@ import { ComposerDock } from "@/composer/dock";
 import { FileDropZone } from "@/components/file-drop/file-drop-zone";
 import { useRetainedPanelActive } from "@/components/retained-panel";
 import { Composer } from "@/composer";
+import { dispatchComposerAgentMessage } from "@/composer/actions";
 import { AgentCommandsProvider } from "@/agent-commands";
 import {
   useComposerEditingSession,
@@ -53,6 +54,7 @@ import {
   resolveComposerTrackTailClearance,
 } from "@/composer/pill-styles";
 import { getActiveMessageSubmissions } from "@/composer/submission/model";
+import { createMessageSubmissionWriter } from "@/composer/submission/writer";
 import {
   RewindCommandCenterRegistration,
   RewindComposerRestoreProvider,
@@ -1333,6 +1335,24 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   const prepareStreamForFooterSwap = useCallback(() => {
     streamViewRef.current?.prepareForViewportChange();
   }, [streamViewRef]);
+  const handleSelectReplySuggestion = useCallback(
+    async (text: string) => {
+      const client = useSessionStore.getState().sessions[serverId]?.client;
+      if (!client) {
+        throw new Error(t("workspace.terminal.hostDisconnected"));
+      }
+      handleMessageSent();
+      await dispatchComposerAgentMessage({
+        client,
+        agentId,
+        text,
+        attachments: [],
+        submission: createMessageSubmissionWriter(serverId),
+      });
+      onAttentionPromptSend();
+    },
+    [agentId, handleMessageSent, onAttentionPromptSend, serverId, t],
+  );
   const agentComposerSection = showsComposer ? (
     <RenderProfile id={`AgentComposerSection:${agentId}`}>
       <AgentComposerSection
@@ -1405,7 +1425,7 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
           workspaceId={workspaceId}
           agentId={agentId}
           parentAgentId={parentPillAgentId}
-          onSelectReplySuggestion={agentInputDraft.replaceText}
+          onSelectReplySuggestion={handleSelectReplySuggestion}
         />
       ) : null}
     </View>
