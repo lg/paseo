@@ -1,6 +1,7 @@
 import type { MarkdownStyle } from "react-native-enriched-markdown";
 import type { Theme } from "@/styles/theme";
 import { isWeb } from "@/constants/platform";
+import { WEBSITE_FAVICON_URL_TEMPLATE } from "@/utils/website-favicon";
 
 // iOS Safari needs the prefix to override the gesture host's selection suppression.
 const WEB_CONTAINER = { userSelect: "text", WebkitUserSelect: "text" } as const;
@@ -64,7 +65,15 @@ export function createMarkdownStyles(
           caution: { color: theme.colors.statusDanger, backgroundColor: theme.colors.surface2 },
         },
       },
-      link: { color: theme.colors.accentBright, underline: false },
+      link: {
+        color: theme.colors.accentBright,
+        underline: false,
+        favicon: {
+          enabled: true,
+          urlTemplate: WEBSITE_FAVICON_URL_TEMPLATE,
+          fallbackColor: theme.colors.foregroundMuted,
+        },
+      },
       linkVariants: {
         "^(?!https?://).+": {
           color: theme.colors.accentBright,

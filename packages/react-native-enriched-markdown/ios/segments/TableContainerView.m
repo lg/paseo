@@ -3,6 +3,7 @@
 #import "ENRMAccessibilityLabels.h"
 #import "ENRMHorizontalScrollView.h"
 #import "ENRMImageAttachment.h"
+#import "ENRMLinkFaviconAttachment.h"
 #import "ENRMLinkPillAttachment.h"
 #import "HTMLGenerator.h"
 #import "LinkTapUtils.h"
@@ -133,6 +134,9 @@ static void ENRMTableWireImageRedraw(NSArray<NSArray<TableCellData *> *> *rows, 
 #if !TARGET_OS_OSX
                       if ([value isKindOfClass:[ENRMLinkPillAttachment class]]) {
                         ((ENRMLinkPillAttachment *)value).onIconLoaded = redraw;
+                      }
+                      if ([value isKindOfClass:[ENRMLinkFaviconAttachment class]]) {
+                        ((ENRMLinkFaviconAttachment *)value).onIconLoaded = redraw;
                       }
 #endif
                     }];

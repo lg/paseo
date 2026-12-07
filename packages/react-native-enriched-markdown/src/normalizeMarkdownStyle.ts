@@ -188,6 +188,11 @@ const DEFAULT_NORMALIZED_STYLE = Object.freeze({
     color: normalizeColor('#2563EB')!,
     underline: true,
     backgroundColor: normalizeColor('transparent')!,
+    favicon: {
+      enabled: false,
+      urlTemplate: '',
+      fallbackColor: normalizeColor('#71717A')!,
+    },
   },
   linkVariants: [],
   strong: { fontFamily: '', fontWeight: 'bold', color: undefined },
@@ -339,6 +344,19 @@ export const normalizeMarkdownStyle = (
   // Normalize variants longest-pattern-first so specific patterns win.
   const transparent = normalizeColor('transparent')!;
   const linkBase = result.link as MarkdownStyleInternal['link'];
+  const rawFavicon = style.link?.favicon;
+  const defaultFavicon = DEFAULT_NORMALIZED_STYLE.link.favicon;
+  linkBase.favicon =
+    typeof rawFavicon === 'boolean'
+      ? { ...defaultFavicon, enabled: rawFavicon }
+      : rawFavicon && typeof rawFavicon === 'object'
+        ? {
+            enabled: rawFavicon.enabled ?? true,
+            urlTemplate: rawFavicon.urlTemplate ?? defaultFavicon.urlTemplate,
+            fallbackColor: (normalizeColor(rawFavicon.fallbackColor) ??
+              defaultFavicon.fallbackColor) as string,
+          }
+        : defaultFavicon;
   result.linkVariants = normalizeLinkVariantEntries(style.linkVariants).map(
     ([pattern, override]): LinkVariantEntryInternal => {
       const pill = normalizeLinkPillStyle(override);

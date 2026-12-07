@@ -7,6 +7,7 @@ import { PENDING_MARKDOWN_LINK } from "@/agent-stream/text-reveal";
 import { applyRootUiFont } from "@/appearance/apply-root-font";
 import { i18n } from "@/i18n/i18next";
 import { lightTheme } from "@/styles/theme";
+import { resetWebsiteFaviconCacheForTests } from "./link-favicon.web";
 import { WEB_RENDERERS } from "./renderers.web";
 import { prepareMarkdownSource } from "./source";
 import { createMarkdownStyles } from "./styles";
@@ -24,6 +25,7 @@ let root: Root;
 let container: HTMLDivElement;
 
 beforeEach(async () => {
+  resetWebsiteFaviconCacheForTests();
   await i18n.changeLanguage("en");
   container = document.createElement("div");
   document.body.append(container);
@@ -183,4 +185,111 @@ it("renders piecewise cases with a tall left brace and left-aligned columns", as
   } finally {
     document.getElementById("paseo-ui-font")?.remove();
   }
+});
+
+it("renders an inline favicon for public website links and omits it for workspace paths", () => {
+  const webAnchor = renderAnchor({
+    url: "https://github.com/getpaseo/paseo",
+    sourceType: "markdown",
+  });
+  const wrapper = webAnchor.querySelector('[data-paseo-link-favicon="true"]');
+  expect(wrapper).not.toBeNull();
+  expect(wrapper?.getAttribute("data-paseo-markdown-ignore")).toBe("true");
+  expect(wrapper?.getAttribute("aria-hidden")).toBe("true");
+  const img = wrapper?.querySelector("img");
+  expect(img?.getAttribute("src")).toBe(
+    "https://www.google.com/s2/favicons?domain=github.com&sz=64",
+  );
+  expect(webAnchor.textContent).toBe(LINK_TEXT);
+
+  const pathAnchor = renderAnchor({ url: "src/index.ts", sourceType: "text" });
+  expect(pathAnchor.querySelector('[data-paseo-link-favicon="true"]')).toBeNull();
+});
+
+it("renders the fallback globe for local hosts and on favicon load error", () => {
+  const localAnchor = renderAnchor({
+    url: "http://localhost:3000/dashboard",
+    sourceType: "markdown",
+  });
+  const localWrapper = localAnchor.querySelector('[data-paseo-link-favicon="true"]');
+  expect(localWrapper).not.toBeNull();
+  expect(localWrapper?.querySelector("img")).toBeNull();
+  expect(localWrapper?.querySelector('[data-paseo-link-favicon-fallback="true"]')).not.toBeNull();
+
+  const publicAnchor = renderAnchor({ url: "https://example.com/guide", sourceType: "markdown" });
+  const publicImg = publicAnchor.querySelector('[data-paseo-link-favicon="true"] img');
+  expect(publicImg).not.toBeNull();
+  act(() => {
+    publicImg!.dispatchEvent(new Event("error"));
+  });
+  expect(publicAnchor.querySelector('[data-paseo-link-favicon="true"] img')).toBeNull();
+  expect(publicAnchor.querySelector('[data-paseo-link-favicon-fallback="true"]')).not.toBeNull();
+});
+
+it("skips favicons on linked images such as review badges", async () => {
+  const badge =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0ioAAAAASUVORK5CYII=";
+  const source = `[![CI](${badge})](https://github.com/getpaseo/paseo) [Repo](https://github.com/getpaseo/paseo)`;
+  const prepared = prepareMarkdownSource(source);
+  const { markdownStyle } = createMarkdownStyles(lightTheme, { blockGap: 16 });
+  const client = new QueryClient();
+  act(() => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <EnrichedMarkdownText
+          markdown={prepared.render()}
+          markdownStyle={markdownStyle}
+          flavor="github"
+          md4cFlags={TEST_MD4C_FLAGS}
+          linkRecognition={prepared.linkRecognition}
+          renderers={WEB_RENDERERS}
+        />
+      </QueryClientProvider>,
+    );
+  });
+  await vi.waitFor(() => {
+    expect(container.querySelectorAll("a")).toHaveLength(2);
+  });
+  const anchors = Array.from(container.querySelectorAll("a"));
+  expect(anchors[0]!.querySelector('[data-paseo-link-favicon="true"]')).toBeNull();
+  expect(anchors[1]!.querySelector('[data-paseo-link-favicon="true"]')).not.toBeNull();
+});
+
+it("keeps a website favicon on the same line as the start of its link text when wrapping", async () => {
+  container.style.width = "340px";
+  const source =
+    "Check this long intro sentence before browsing https://news.ycombinator.com directly.";
+  const prepared = prepareMarkdownSource(source);
+  const { markdownStyle } = createMarkdownStyles(lightTheme, { blockGap: 16 });
+  const client = new QueryClient();
+  act(() => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <EnrichedMarkdownText
+          markdown={prepared.render()}
+          markdownStyle={markdownStyle}
+          flavor="github"
+          md4cFlags={TEST_MD4C_FLAGS}
+          linkRecognition={prepared.linkRecognition}
+          renderers={WEB_RENDERERS}
+        />
+      </QueryClientProvider>,
+    );
+  });
+  await vi.waitFor(() => {
+    expect(container.querySelectorAll("a")).toHaveLength(1);
+  });
+  const anchor = container.querySelector("a")!;
+  const favicon = anchor.querySelector<HTMLElement>('[data-paseo-link-favicon="true"]')!;
+  const textNode = Array.from(anchor.querySelectorAll("span"))
+    .flatMap((el) => Array.from(el.childNodes))
+    .find(
+      (node) => node.nodeType === Node.TEXT_NODE && (node.textContent?.trim().length ?? 0) > 0,
+    )!;
+  const range = document.createRange();
+  range.setStart(textNode, 0);
+  range.setEnd(textNode, 1);
+  const firstCharRect = range.getBoundingClientRect();
+  const faviconRect = favicon.getBoundingClientRect();
+  expect(Math.abs(faviconRect.top - firstCharRect.top)).toBeLessThan(8);
 });

@@ -13,6 +13,7 @@ import com.swmansion.enriched.markdown.spans.EmphasisSpan
 import com.swmansion.enriched.markdown.spans.HeadingSpan
 import com.swmansion.enriched.markdown.spans.HighlightSpan
 import com.swmansion.enriched.markdown.spans.ImageSpan
+import com.swmansion.enriched.markdown.spans.LinkFaviconSpan
 import com.swmansion.enriched.markdown.spans.LinkSpan
 import com.swmansion.enriched.markdown.spans.OrderedListSpan
 import com.swmansion.enriched.markdown.spans.StrikethroughSpan
@@ -99,6 +100,10 @@ object MarkdownExtractor {
     }
 
     if (segmentText == "\uFFFC" || segmentText == "\u200B") {
+      if (spannable.getSpans(segmentStart, segmentEnd, LinkFaviconSpan::class.java).isNotEmpty()) {
+        return true
+      }
+
       val imageSpans = spannable.getSpans(segmentStart, segmentEnd, ImageSpan::class.java)
       if (imageSpans.isNotEmpty()) {
         appendImage(imageSpans[0], result, state)

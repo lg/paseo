@@ -195,6 +195,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setLinkUnderline:(BOOL)newValue;
 - (nullable RCTUIColor *)linkBackgroundColor;
 - (void)setLinkBackgroundColor:(nullable RCTUIColor *)newValue;
+- (BOOL)linkFaviconEnabled;
+- (void)setLinkFaviconEnabled:(BOOL)newValue;
+- (nullable NSString *)linkFaviconUrlTemplate;
+- (void)setLinkFaviconUrlTemplate:(nullable NSString *)newValue;
+- (nullable RCTUIColor *)linkFaviconFallbackColor;
+- (void)setLinkFaviconFallbackColor:(nullable RCTUIColor *)newValue;
 - (NSArray<LinkVariantConfig *> *)linkVariants;
 - (void)setLinkVariants:(NSArray<LinkVariantConfig *> *)newValue;
 - (nullable LinkVariantConfig *)effectiveLinkVariantForURL:(NSString *)url;

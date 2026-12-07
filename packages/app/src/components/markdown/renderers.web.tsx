@@ -21,6 +21,8 @@ import { HighlightedCodeBlock } from "@/components/highlighted-code-block";
 import type { Theme } from "@/styles/theme";
 import { PENDING_MARKDOWN_LINK } from "@/agent-stream/text-reveal";
 import { useStableEvent } from "@/hooks/use-stable-event";
+import { resolveWebsiteFavicon } from "@/utils/website-favicon";
+import { linkChildrenContainImage, renderLinkChildrenWithFavicon } from "./link-favicon.web";
 import { useOpenLinkMenu } from "./link-menu";
 import { MermaidFence } from "./fence/mermaid";
 import { isRecognizedLink, markdownLinkSource } from "./source";
@@ -101,6 +103,10 @@ function ResolvedWebLink({ link, anchorProps, children }: LinkRendererProps) {
     event.preventDefault();
     event.stopPropagation();
   });
+  const favicon = useMemo(
+    () => (linkChildrenContainImage(children) ? null : resolveWebsiteFavicon(link.url)),
+    [children, link.url],
+  );
   const anchor = (
     <a
       {...copyAnchorProps}
@@ -110,7 +116,7 @@ function ResolvedWebLink({ link, anchorProps, children }: LinkRendererProps) {
       onMouseLeave={handleMouseLeave}
       onContextMenu={handleContextMenu}
     >
-      {children}
+      {favicon ? renderLinkChildrenWithFavicon(favicon.faviconUrl, children) : children}
     </a>
   );
   return (

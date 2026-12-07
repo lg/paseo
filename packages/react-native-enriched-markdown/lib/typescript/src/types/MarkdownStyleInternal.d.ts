@@ -71,11 +71,17 @@ interface CodeBlockStyleInternal extends BaseBlockStyleInternal {
     padding: number;
     syntaxColors: CodeBlockSyntaxColorsInternal;
 }
+export interface LinkFaviconInternal {
+    enabled: boolean;
+    urlTemplate: string;
+    fallbackColor: string;
+}
 interface LinkStyleInternal {
     fontFamily: string;
     color: string;
     underline: boolean;
     backgroundColor: string;
+    favicon: LinkFaviconInternal;
 }
 export interface LinkVariantEntryInternal {
     pattern: string;

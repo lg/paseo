@@ -4,6 +4,7 @@ import android.content.res.AssetManager
 import android.graphics.Typeface
 import com.facebook.react.common.ReactConstants
 import com.facebook.react.views.text.ReactTypefaceUtils.applyStyles
+import com.swmansion.enriched.markdown.styles.LinkFaviconStyle
 import com.swmansion.enriched.markdown.styles.LinkVariantEntry
 import com.swmansion.enriched.markdown.styles.StyleConfig
 
@@ -27,6 +28,7 @@ class SpanStyleCache(
   val linkColor: Int = style.linkStyle.color
   val linkUnderline: Boolean = style.linkStyle.underline
   val linkBackgroundColor: Int = style.linkStyle.backgroundColor
+  val linkFavicon: LinkFaviconStyle = style.linkStyle.favicon
   val linkVariants: List<LinkVariantEntry> = style.linkVariants
 
   private val compiledVariantPatterns: List<Pair<Regex, LinkVariantEntry>> =

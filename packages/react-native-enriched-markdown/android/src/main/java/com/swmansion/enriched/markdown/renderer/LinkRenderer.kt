@@ -4,6 +4,7 @@ import android.text.SpannableStringBuilder
 import android.text.TextPaint
 import android.text.style.ReplacementSpan
 import com.swmansion.enriched.markdown.parser.MarkdownASTNode
+import com.swmansion.enriched.markdown.spans.LinkFaviconSpan
 import com.swmansion.enriched.markdown.spans.LinkPillSpan
 import com.swmansion.enriched.markdown.spans.LinkSpan
 import com.swmansion.enriched.markdown.spans.SpoilerSpan
@@ -28,6 +29,7 @@ class LinkRenderer(
 
     factory.renderWithSpan(builder, { factory.renderChildren(node, builder, onLinkPress, onLinkLongPress) }) { start, end, blockStyle ->
       val variant = factory.styleCache.resolvedVariantForUrl(url)
+      var linkEnd = end
       if (variant?.pill != null && canPresentAsPill(builder, start, end)) {
         val fontFamily = variant.fontFamily.ifEmpty { factory.styleCache.linkFontFamily }.ifEmpty { blockStyle.fontFamily }
         val font = fontProbe.apply { applyBlockStyleFont(blockStyle.copy(fontFamily = fontFamily), factory.context) }
@@ -46,6 +48,20 @@ class LinkRenderer(
         // need to come after the block spans, and a late insertion makes the builder re-sort.
         builder.setSpan(pill, start, end, SPAN_FLAGS_EXCLUSIVE_EXCLUSIVE)
         factory.runAfterRender { text -> pill.resolveLeadingMargin(text, text.getSpanStart(pill), text.getSpanEnd(pill)) }
+      } else if (factory.styleCache.linkFavicon.enabled && canPrependFavicon(builder, start, end)) {
+        val resolution = LinkFaviconSpan.resolveFaviconUrl(url, factory.styleCache.linkFavicon.urlTemplate)
+        if (resolution != null) {
+          builder.insert(start, "\uFFFC")
+          linkEnd = end + 1
+          val faviconSpan =
+            LinkFaviconSpan(
+              faviconUri = resolution.faviconUrl,
+              fallbackColor = factory.styleCache.linkFavicon.fallbackColor,
+              context = factory.context,
+              requestHeaders = config.style.imageRequestHeaders,
+            )
+          builder.setSpan(faviconSpan, start, start + 1, SPAN_FLAGS_EXCLUSIVE_EXCLUSIVE)
+        }
       }
       builder.setSpan(
         LinkSpan(
@@ -59,10 +75,20 @@ class LinkRenderer(
           recognizedInlineCodeLink = recognizedLink && node.children.any { it.type == MarkdownASTNode.NodeType.Code },
         ),
         start,
-        end,
+        linkEnd,
         SPAN_FLAGS_EXCLUSIVE_EXCLUSIVE,
       )
     }
+  }
+
+  private fun canPrependFavicon(
+    builder: SpannableStringBuilder,
+    start: Int,
+    end: Int,
+  ): Boolean {
+    if (builder.getSpans(start, end, ReplacementSpan::class.java).isNotEmpty()) return false
+    if (builder.getSpans(start, end, SpoilerSpan::class.java).isNotEmpty()) return false
+    return true
   }
 
   /**

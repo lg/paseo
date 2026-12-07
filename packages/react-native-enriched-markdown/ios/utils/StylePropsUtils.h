@@ -554,6 +554,31 @@ BOOL applyMarkdownStyleToConfig(StyleConfig *config, const MarkdownStyle &newSty
   }
 
   {
+    BOOL newFaviconEnabled = newStyle.link.favicon.enabled ? YES : NO;
+    if (newStyle.link.favicon.enabled != oldStyle.link.favicon.enabled ||
+        [config linkFaviconEnabled] != newFaviconEnabled) {
+      [config setLinkFaviconEnabled:newFaviconEnabled];
+      changed = YES;
+    }
+  }
+
+  if (newStyle.link.favicon.urlTemplate != oldStyle.link.favicon.urlTemplate) {
+    if (!newStyle.link.favicon.urlTemplate.empty()) {
+      NSString *urlTemplate = [[NSString alloc] initWithUTF8String:newStyle.link.favicon.urlTemplate.c_str()];
+      [config setLinkFaviconUrlTemplate:urlTemplate];
+    } else {
+      [config setLinkFaviconUrlTemplate:nullptr];
+    }
+    changed = YES;
+  }
+
+  if (newStyle.link.favicon.fallbackColor != oldStyle.link.favicon.fallbackColor) {
+    RCTUIColor *color = RCTUIColorFromSharedColor(newStyle.link.favicon.fallbackColor);
+    [config setLinkFaviconFallbackColor:CGColorGetAlpha(color.CGColor) > 0 ? color : nil];
+    changed = YES;
+  }
+
+  {
     BOOL linkVariantsChanged = newStyle.linkVariants.size() != oldStyle.linkVariants.size();
     if (!linkVariantsChanged) {
       for (size_t i = 0; i < newStyle.linkVariants.size(); i++) {

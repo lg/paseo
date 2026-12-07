@@ -84,11 +84,18 @@ interface CodeBlockStyleInternal extends BaseBlockStyleInternal {
   syntaxColors: CodeBlockSyntaxColorsInternal;
 }
 
+interface LinkFaviconInternal {
+  enabled: boolean;
+  urlTemplate: string;
+  fallbackColor: ColorValue;
+}
+
 interface LinkStyleInternal {
   fontFamily: string;
   color: ColorValue;
   underline: boolean;
   backgroundColor: ColorValue;
+  favicon: LinkFaviconInternal;
 }
 
 interface LinkPillInternal {

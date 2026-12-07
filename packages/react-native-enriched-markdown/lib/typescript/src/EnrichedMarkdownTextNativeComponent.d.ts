@@ -68,11 +68,17 @@ interface CodeBlockStyleInternal extends BaseBlockStyleInternal {
     padding: CodegenTypes.Float;
     syntaxColors: CodeBlockSyntaxColorsInternal;
 }
+interface LinkFaviconInternal {
+    enabled: boolean;
+    urlTemplate: string;
+    fallbackColor: ColorValue;
+}
 interface LinkStyleInternal {
     fontFamily: string;
     color: ColorValue;
     underline: boolean;
     backgroundColor: ColorValue;
+    favicon: LinkFaviconInternal;
 }
 interface LinkPillInternal {
     enabled: boolean;

@@ -1,4 +1,5 @@
 #import "ENRMLinkPillText.h"
+#import "ENRMLinkFaviconAttachment.h"
 #import "ENRMLinkPillAttachment.h"
 
 #if !TARGET_OS_OSX
@@ -57,6 +58,10 @@ void ENRMLinkPillsAdoptPlaceholderFonts(NSAttributedString *text)
                     [(ENRMLinkPillAttachment *)value adoptFont:[text attribute:NSFontAttributeName
                                                                           atIndex:range.location
                                                                    effectiveRange:NULL]];
+                  else if ([value isKindOfClass:ENRMLinkFaviconAttachment.class])
+                    [(ENRMLinkFaviconAttachment *)value adoptFont:[text attribute:NSFontAttributeName
+                                                                          atIndex:range.location
+                                                                   effectiveRange:NULL]];
                 }];
 #endif
 }
@@ -69,7 +74,7 @@ NSAttributedString *ENRMAttributedStringByExpandingLinkPills(NSAttributedString 
   if (text.length == 0)
     return text;
   NSMutableArray<NSValue *> *ranges = nil;
-  NSMutableArray<ENRMLinkPillAttachment *> *pills = nil;
+  NSMutableArray<NSTextAttachment *> *attachments = nil;
   NSRange all = NSMakeRange(0, text.length);
   NSRange cursor = NSMakeRange(0, 0);
   while (NSMaxRange(cursor) < text.length) {
@@ -77,27 +82,30 @@ NSAttributedString *ENRMAttributedStringByExpandingLinkPills(NSAttributedString 
                        atIndex:NSMaxRange(cursor)
          longestEffectiveRange:&cursor
                        inRange:all];
-    if (![value isKindOfClass:ENRMLinkPillAttachment.class])
+    if (![value isKindOfClass:ENRMLinkPillAttachment.class] && ![value isKindOfClass:ENRMLinkFaviconAttachment.class])
       continue;
-    if (!pills) {
+    if (!attachments) {
       ranges = [NSMutableArray new];
-      pills = [NSMutableArray new];
+      attachments = [NSMutableArray new];
     }
     [ranges addObject:[NSValue valueWithRange:cursor]];
-    [pills addObject:value];
+    [attachments addObject:value];
   }
-  if (!pills)
+  if (!attachments)
     return text;
 
   NSMutableAttributedString *result = [text mutableCopy];
   NSRange range = ioRange ? *ioRange : NSMakeRange(0, 0);
   NSInteger locationDelta = 0;
   NSInteger lengthDelta = 0;
-  // Back to front, so earlier ranges stay valid while the string grows.
-  for (NSInteger i = (NSInteger)pills.count - 1; i >= 0; i--) {
+  // Back to front, so earlier ranges stay valid while the string grows or shrinks.
+  for (NSInteger i = (NSInteger)attachments.count - 1; i >= 0; i--) {
     NSRange placeholder = ranges[i].rangeValue;
-    NSAttributedString *expanded = ENRMExpandedLinkPill(pills[i], [text attributesAtIndex:placeholder.location
-                                                                           effectiveRange:NULL]);
+    NSTextAttachment *attachment = attachments[i];
+    NSAttributedString *expanded = [attachment isKindOfClass:ENRMLinkPillAttachment.class]
+        ? ENRMExpandedLinkPill((ENRMLinkPillAttachment *)attachment,
+                               [text attributesAtIndex:placeholder.location effectiveRange:NULL])
+        : [[NSAttributedString alloc] init];
     [result replaceCharactersInRange:placeholder withAttributedString:expanded];
     NSInteger growth = (NSInteger)expanded.length - (NSInteger)placeholder.length;
     if (NSMaxRange(placeholder) <= range.location) {

@@ -104,11 +104,21 @@ interface CodeBlockStyle extends BaseBlockStyle {
     padding?: number;
     syntaxColors?: CodeBlockSyntaxColors;
 }
+export interface LinkFaviconStyle {
+    /** Enable inline favicons before website links (http/https/www). */
+    enabled?: boolean;
+    /** URL template with `{host}` placeholder for public domains. */
+    urlTemplate?: string;
+    /** Tint color for the fallback globe icon when no favicon loads or the host is non-public. */
+    fallbackColor?: string;
+}
 export interface LinkStyle {
     fontFamily?: string;
     color?: string;
     underline?: boolean;
     backgroundColor?: string;
+    /** Native inline leading favicon for website links. */
+    favicon?: boolean | LinkFaviconStyle;
 }
 export type LinkVariantStyle = LinkStyle & {
     /** Native atomic presentation. True uses defaults; an object enables overrides. */

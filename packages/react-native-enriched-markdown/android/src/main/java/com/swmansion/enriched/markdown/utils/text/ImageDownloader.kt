@@ -105,6 +105,7 @@ object ImageDownloader {
         ) {
           val bitmap =
             response.use {
+              if (!it.isSuccessful) return@use null
               try {
                 val bytes = it.body?.bytes() ?: return@use null
                 decodeDownsampled(bytes, maxTargetWidth)

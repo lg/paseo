@@ -119,6 +119,9 @@ static inline NSString *normalizedFontWeight(NSString *fontWeight)
   RCTUIColor *_linkColor;
   BOOL _linkUnderline;
   RCTUIColor *_linkBackgroundColor;
+  BOOL _linkFaviconEnabled;
+  NSString *_linkFaviconUrlTemplate;
+  RCTUIColor *_linkFaviconFallbackColor;
   NSArray<LinkVariantConfig *> *_linkVariants;
   NSArray<LinkVariantRegexEntry *> *_compiledVariantRegexes;
   // Strong properties
@@ -430,6 +433,9 @@ static inline NSString *normalizedFontWeight(NSString *fontWeight)
   copy->_linkColor = [_linkColor copy];
   copy->_linkUnderline = _linkUnderline;
   copy->_linkBackgroundColor = [_linkBackgroundColor copy];
+  copy->_linkFaviconEnabled = _linkFaviconEnabled;
+  copy->_linkFaviconUrlTemplate = [_linkFaviconUrlTemplate copy];
+  copy->_linkFaviconFallbackColor = [_linkFaviconFallbackColor copy];
   copy->_linkVariants = [_linkVariants copy];
   copy->_compiledVariantRegexes = [_compiledVariantRegexes copy];
   copy->_strongFontFamily = [_strongFontFamily copy];
@@ -1363,6 +1369,36 @@ static inline NSString *normalizedFontWeight(NSString *fontWeight)
 - (void)setLinkBackgroundColor:(RCTUIColor *)newValue
 {
   _linkBackgroundColor = newValue;
+}
+
+- (BOOL)linkFaviconEnabled
+{
+  return _linkFaviconEnabled;
+}
+
+- (void)setLinkFaviconEnabled:(BOOL)newValue
+{
+  _linkFaviconEnabled = newValue;
+}
+
+- (NSString *)linkFaviconUrlTemplate
+{
+  return _linkFaviconUrlTemplate;
+}
+
+- (void)setLinkFaviconUrlTemplate:(NSString *)newValue
+{
+  _linkFaviconUrlTemplate = [newValue copy];
+}
+
+- (RCTUIColor *)linkFaviconFallbackColor
+{
+  return _linkFaviconFallbackColor;
+}
+
+- (void)setLinkFaviconFallbackColor:(RCTUIColor *)newValue
+{
+  _linkFaviconFallbackColor = newValue;
 }
 
 - (NSArray<LinkVariantConfig *> *)linkVariants

@@ -131,10 +131,15 @@ NSString *ENRMImageCacheKey(NSString *url, NSDictionary<NSString *, NSString *> 
   NSURLSession *session = headers.count > 0 ? _headerSession : _session;
   [[session dataTaskWithRequest:request
               completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+                BOOL okStatus = YES;
+                if ([response isKindOfClass:NSHTTPURLResponse.class]) {
+                  NSInteger status = ((NSHTTPURLResponse *)response).statusCode;
+                  okStatus = status >= 200 && status < 300;
+                }
 #if !TARGET_OS_OSX
-                RCTUIImage *image = (data && !error) ? [RCTUIImage imageWithData:data] : nil;
+                RCTUIImage *image = (okStatus && data && !error) ? [RCTUIImage imageWithData:data] : nil;
 #else
-        RCTUIImage *image = (data && !error) ? [[RCTUIImage alloc] initWithData:data] : nil;
+        RCTUIImage *image = (okStatus && data && !error) ? [[RCTUIImage alloc] initWithData:data] : nil;
 #endif
 
                 if (image) {

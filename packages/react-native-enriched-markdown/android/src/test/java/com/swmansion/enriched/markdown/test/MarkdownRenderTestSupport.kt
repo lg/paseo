@@ -32,12 +32,19 @@ object MarkdownRenderTestSupport {
   fun styleConfig(
     list: Map<String, Any> = emptyMap(),
     taskList: Map<String, Any> = emptyMap(),
+    link: Map<String, Any> = emptyMap(),
   ): StyleConfig {
     DisplayMetricsHolder.initDisplayMetricsIfNotInitialized(context)
     val style = JavaOnlyMap()
     listOf("paragraph", "strong", "em", "strikethrough", "code", "superscript", "subscript", "highlight")
       .forEach { style.putMap(it, textElement()) }
-    style.putMap("link", textElement().apply { putString("fontFamily", "serif") })
+    style.putMap(
+      "link",
+      textElement().apply {
+        putString("fontFamily", "serif")
+        putAll(link)
+      },
+    )
     style.putArray(
       "linkVariants",
       JavaOnlyArray.of(

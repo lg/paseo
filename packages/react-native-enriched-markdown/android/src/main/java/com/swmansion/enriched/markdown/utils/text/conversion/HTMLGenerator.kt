@@ -13,6 +13,7 @@ import com.swmansion.enriched.markdown.spans.EmphasisSpan
 import com.swmansion.enriched.markdown.spans.HeadingSpan
 import com.swmansion.enriched.markdown.spans.HighlightSpan
 import com.swmansion.enriched.markdown.spans.ImageSpan
+import com.swmansion.enriched.markdown.spans.LinkFaviconSpan
 import com.swmansion.enriched.markdown.spans.LinkSpan
 import com.swmansion.enriched.markdown.spans.OrderedListSpan
 import com.swmansion.enriched.markdown.spans.StrikethroughSpan
@@ -698,6 +699,10 @@ object HTMLGenerator {
     pos: Int,
     styles: CachedStyles,
   ) {
+    if (text.getSpans(pos, pos + 1, LinkFaviconSpan::class.java).isNotEmpty()) {
+      return
+    }
+
     val imageSpans = text.getSpans(pos, pos + 1, ImageSpan::class.java)
     if (imageSpans.isNotEmpty()) {
       val imgSpan = imageSpans[0]

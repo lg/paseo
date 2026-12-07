@@ -1,5 +1,6 @@
 #import "LinkRenderer.h"
 #import "CodeBackground.h"
+#import "ENRMLinkFaviconAttachment.h"
 #import "ENRMLinkPillAttachment.h"
 #import "ENRMSpoilerTapUtils.h"
 #import "ENRMTextLinkAttributes.h"
@@ -151,8 +152,32 @@ static NSRange ENRMCollapseLinkIntoPill(NSMutableAttributedString *output, NSRan
     [output addAttribute:NSBackgroundColorAttributeName value:backgroundColor range:range];
 
 #if !TARGET_OS_OSX
-  if (willBePill)
+  if (willBePill) {
     range = ENRMCollapseLinkIntoPill(output, range, url, variant, _config, context);
+  } else if ([_config linkFaviconEnabled] && !ENRMRangeHasAttribute(output, range, NSAttachmentAttributeName) &&
+             !ENRMRangeHasAttribute(output, range, SpoilerAttributeName)) {
+    BOOL isWebsite = NO;
+    NSString *faviconUri = ENRMResolveLinkFaviconURL(url, [_config linkFaviconUrlTemplate], &isWebsite);
+    if (isWebsite) {
+      NSDictionary<NSAttributedStringKey, id> *firstAttrs =
+          [output attributesAtIndex:range.location effectiveRange:NULL];
+      UIFont *iconFont = firstAttrs[NSFontAttributeName] ?: [context getBlockStyle].cachedFont;
+      ENRMLinkFaviconAttachment *favicon =
+          [[ENRMLinkFaviconAttachment alloc] initWithFaviconUri:faviconUri
+                                                  fallbackColor:[_config linkFaviconFallbackColor] ?: linkColor
+                                                           font:iconFont
+                                                 requestHeaders:[_config imageRequestHeaders]];
+      NSMutableDictionary<NSAttributedStringKey, id> *placeholder = [firstAttrs mutableCopy];
+      [placeholder removeObjectsForKeys:@[
+        NSBackgroundColorAttributeName, NSStrikethroughStyleAttributeName, CodeAttributeName,
+      ]];
+      placeholder[NSUnderlineStyleAttributeName] = @(NSUnderlineStyleNone);
+      placeholder[NSAttachmentAttributeName] = favicon;
+      [output insertAttributedString:[[NSAttributedString alloc] initWithString:@"\uFFFC" attributes:placeholder]
+                             atIndex:range.location];
+      range = NSMakeRange(range.location, range.length + 1);
+    }
+  }
 #endif
   [context registerLinkRange:range url:url];
 }

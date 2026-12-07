@@ -1256,11 +1256,58 @@ static inline folly::dynamic toDynamic(const EnrichedMarkdownMarkdownStyleCodeBl
 }
 #endif
 
+struct EnrichedMarkdownMarkdownStyleLinkFaviconStruct {
+  bool enabled{false};
+  std::string urlTemplate{};
+  SharedColor fallbackColor{};
+
+
+#ifdef RN_SERIALIZABLE_STATE
+  bool operator==(const EnrichedMarkdownMarkdownStyleLinkFaviconStruct&) const = default;
+
+  folly::dynamic toDynamic() const {
+    folly::dynamic result = folly::dynamic::object();
+    result["enabled"] = enabled;
+    result["urlTemplate"] = urlTemplate;
+    result["fallbackColor"] = ::facebook::react::toDynamic(fallbackColor);
+    return result;
+  }
+#endif
+};
+
+static inline void fromRawValue(const PropsParserContext& context, const RawValue &value, EnrichedMarkdownMarkdownStyleLinkFaviconStruct &result) {
+  auto map = (std::unordered_map<std::string, RawValue>)value;
+
+  auto tmp_enabled = map.find("enabled");
+  if (tmp_enabled != map.end()) {
+    fromRawValue(context, tmp_enabled->second, result.enabled);
+  }
+  auto tmp_urlTemplate = map.find("urlTemplate");
+  if (tmp_urlTemplate != map.end()) {
+    fromRawValue(context, tmp_urlTemplate->second, result.urlTemplate);
+  }
+  auto tmp_fallbackColor = map.find("fallbackColor");
+  if (tmp_fallbackColor != map.end()) {
+    fromRawValue(context, tmp_fallbackColor->second, result.fallbackColor);
+  }
+}
+
+static inline std::string toString(const EnrichedMarkdownMarkdownStyleLinkFaviconStruct &value) {
+  return "[Object EnrichedMarkdownMarkdownStyleLinkFaviconStruct]";
+}
+
+#ifdef RN_SERIALIZABLE_STATE
+static inline folly::dynamic toDynamic(const EnrichedMarkdownMarkdownStyleLinkFaviconStruct &value) {
+  return value.toDynamic();
+}
+#endif
+
 struct EnrichedMarkdownMarkdownStyleLinkStruct {
   std::string fontFamily{};
   SharedColor color{};
   bool underline{false};
   SharedColor backgroundColor{};
+  EnrichedMarkdownMarkdownStyleLinkFaviconStruct favicon{};
 
 
 #ifdef RN_SERIALIZABLE_STATE
@@ -1272,6 +1319,7 @@ struct EnrichedMarkdownMarkdownStyleLinkStruct {
     result["color"] = ::facebook::react::toDynamic(color);
     result["underline"] = underline;
     result["backgroundColor"] = ::facebook::react::toDynamic(backgroundColor);
+    result["favicon"] = ::facebook::react::toDynamic(favicon);
     return result;
   }
 #endif
@@ -1295,6 +1343,10 @@ static inline void fromRawValue(const PropsParserContext& context, const RawValu
   auto tmp_backgroundColor = map.find("backgroundColor");
   if (tmp_backgroundColor != map.end()) {
     fromRawValue(context, tmp_backgroundColor->second, result.backgroundColor);
+  }
+  auto tmp_favicon = map.find("favicon");
+  if (tmp_favicon != map.end()) {
+    fromRawValue(context, tmp_favicon->second, result.favicon);
   }
 }
 
@@ -5808,11 +5860,58 @@ static inline folly::dynamic toDynamic(const EnrichedMarkdownTextMarkdownStyleCo
 }
 #endif
 
+struct EnrichedMarkdownTextMarkdownStyleLinkFaviconStruct {
+  bool enabled{false};
+  std::string urlTemplate{};
+  SharedColor fallbackColor{};
+
+
+#ifdef RN_SERIALIZABLE_STATE
+  bool operator==(const EnrichedMarkdownTextMarkdownStyleLinkFaviconStruct&) const = default;
+
+  folly::dynamic toDynamic() const {
+    folly::dynamic result = folly::dynamic::object();
+    result["enabled"] = enabled;
+    result["urlTemplate"] = urlTemplate;
+    result["fallbackColor"] = ::facebook::react::toDynamic(fallbackColor);
+    return result;
+  }
+#endif
+};
+
+static inline void fromRawValue(const PropsParserContext& context, const RawValue &value, EnrichedMarkdownTextMarkdownStyleLinkFaviconStruct &result) {
+  auto map = (std::unordered_map<std::string, RawValue>)value;
+
+  auto tmp_enabled = map.find("enabled");
+  if (tmp_enabled != map.end()) {
+    fromRawValue(context, tmp_enabled->second, result.enabled);
+  }
+  auto tmp_urlTemplate = map.find("urlTemplate");
+  if (tmp_urlTemplate != map.end()) {
+    fromRawValue(context, tmp_urlTemplate->second, result.urlTemplate);
+  }
+  auto tmp_fallbackColor = map.find("fallbackColor");
+  if (tmp_fallbackColor != map.end()) {
+    fromRawValue(context, tmp_fallbackColor->second, result.fallbackColor);
+  }
+}
+
+static inline std::string toString(const EnrichedMarkdownTextMarkdownStyleLinkFaviconStruct &value) {
+  return "[Object EnrichedMarkdownTextMarkdownStyleLinkFaviconStruct]";
+}
+
+#ifdef RN_SERIALIZABLE_STATE
+static inline folly::dynamic toDynamic(const EnrichedMarkdownTextMarkdownStyleLinkFaviconStruct &value) {
+  return value.toDynamic();
+}
+#endif
+
 struct EnrichedMarkdownTextMarkdownStyleLinkStruct {
   std::string fontFamily{};
   SharedColor color{};
   bool underline{false};
   SharedColor backgroundColor{};
+  EnrichedMarkdownTextMarkdownStyleLinkFaviconStruct favicon{};
 
 
 #ifdef RN_SERIALIZABLE_STATE
@@ -5824,6 +5923,7 @@ struct EnrichedMarkdownTextMarkdownStyleLinkStruct {
     result["color"] = ::facebook::react::toDynamic(color);
     result["underline"] = underline;
     result["backgroundColor"] = ::facebook::react::toDynamic(backgroundColor);
+    result["favicon"] = ::facebook::react::toDynamic(favicon);
     return result;
   }
 #endif
@@ -5847,6 +5947,10 @@ static inline void fromRawValue(const PropsParserContext& context, const RawValu
   auto tmp_backgroundColor = map.find("backgroundColor");
   if (tmp_backgroundColor != map.end()) {
     fromRawValue(context, tmp_backgroundColor->second, result.backgroundColor);
+  }
+  auto tmp_favicon = map.find("favicon");
+  if (tmp_favicon != map.end()) {
+    fromRawValue(context, tmp_favicon->second, result.favicon);
   }
 }
 
