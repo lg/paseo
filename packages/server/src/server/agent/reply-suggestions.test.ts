@@ -84,6 +84,27 @@ describe("stripReplySuggestionsFromText", () => {
     expect(result.suggestions).toEqual([]);
     expect(result.parseError).toContain("Unclosed");
   });
+
+  it("extracts Qwen-style <paseo-replies=[...]</paseo-replies> and self-closed variants", () => {
+    const qwenClosed =
+      'Let me know if you want it reverted.\n\n<paseo-replies=["Draft a reply to Daniel with the DTC form", "Find the DTC form attachment"]</paseo-replies>';
+    const closedResult = stripReplySuggestionsFromText(qwenClosed);
+    expect(closedResult).toEqual({
+      visibleText: "Let me know if you want it reverted.",
+      rawBlock:
+        '<paseo-replies=["Draft a reply to Daniel with the DTC form", "Find the DTC form attachment"]</paseo-replies>',
+      suggestions: ["Draft a reply to Daniel with the DTC form", "Find the DTC form attachment"],
+      parseError: null,
+      leakedMeta: false,
+    });
+
+    const selfClosed = 'Pick one:\n\n<paseo-replies=["Option A", "Option B"]>';
+    const selfClosedResult = stripReplySuggestionsFromText(selfClosed);
+    expect(selfClosedResult.visibleText).toBe("Pick one:");
+    expect(selfClosedResult.suggestions).toEqual(["Option A", "Option B"]);
+    expect(selfClosedResult.parseError).toBeNull();
+    expect(selfClosedResult.leakedMeta).toBe(false);
+  });
 });
 
 describe("ReplySuggestionStreamFilter", () => {
@@ -155,6 +176,41 @@ describe("ReplySuggestionStreamFilter", () => {
     visible += end.trailingVisible;
     expect(visible).toBe("Checking file...\nDone. Want me to commit?");
     expect(end.suggestions).toEqual(["Commit changes"]);
+  });
+
+  it("strips Qwen-style <paseo-replies=[...]</paseo-replies> when streamed character by character", () => {
+    const raw =
+      'Let me know if you want it reverted.\n\n<paseo-replies=["Draft a reply", "Find the attachment"]</paseo-replies>';
+    const filter = new ReplySuggestionStreamFilter();
+    let visible = "";
+    for (const ch of raw) {
+      const piece = filter.push(ch);
+      expect(piece).not.toContain("<paseo-replies");
+      expect(piece).not.toContain("</paseo-replies");
+      visible += piece;
+    }
+    const flushed = filter.flush();
+    visible += flushed.trailingVisible;
+    expect(visible).toBe("Let me know if you want it reverted.");
+    expect(flushed.rawBlock).toBe(
+      '<paseo-replies=["Draft a reply", "Find the attachment"]</paseo-replies>',
+    );
+    expect(flushed.suggestions).toEqual(["Draft a reply", "Find the attachment"]);
+    expect(flushed.parseError).toBeNull();
+    expect(flushed.leakedMeta).toBe(false);
+  });
+
+  it("emits non-matching <paseo-replies-... text without hanging", () => {
+    const raw = "Mentioning <paseo-replies-example> in prose.";
+    const filter = new ReplySuggestionStreamFilter();
+    let visible = "";
+    for (const ch of raw) {
+      visible += filter.push(ch);
+    }
+    const flushed = filter.flush();
+    visible += flushed.trailingVisible;
+    expect(visible).toBe(raw);
+    expect(flushed.suggestions).toEqual([]);
   });
 });
 

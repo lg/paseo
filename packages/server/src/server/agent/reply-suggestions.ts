@@ -1,6 +1,7 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 
+export const REPLY_SUGGESTIONS_OPEN_PREFIX = "<paseo-replies";
 export const REPLY_SUGGESTIONS_OPEN_TAG = "<paseo-replies>";
 export const REPLY_SUGGESTIONS_CLOSE_TAG = "</paseo-replies>";
 export const MAX_REPLY_SUGGESTIONS = 3;
@@ -94,13 +95,81 @@ function isInsideOpenCodeFence(text: string): boolean {
   return inFence;
 }
 
+interface OpenTagMatch {
+  index: number;
+  length: number;
+  openTag: string;
+}
+
 /**
- * Strips a trailing `<paseo-replies>...</paseo-replies>` block (outside fenced code blocks)
- * from a completed assistant message, used both for history replay and final verification.
+ * Matches `<paseo-replies>` as well as Qwen-style `<paseo-replies=` (with optional horizontal
+ * whitespace before `>` or `=`).
+ */
+function matchOpenTagAt(text: string, index: number): OpenTagMatch | null {
+  if (!text.startsWith(REPLY_SUGGESTIONS_OPEN_PREFIX, index)) {
+    return null;
+  }
+  let pos = index + REPLY_SUGGESTIONS_OPEN_PREFIX.length;
+  while (pos < text.length && (text[pos] === " " || text[pos] === "\t")) {
+    pos += 1;
+  }
+  if (pos >= text.length) {
+    return null;
+  }
+  const delim = text[pos];
+  if (delim !== ">" && delim !== "=") {
+    return null;
+  }
+  const length = pos + 1 - index;
+  return { index, length, openTag: text.slice(index, index + length) };
+}
+
+function findNextOpenTag(text: string, fromIndex: number): OpenTagMatch | null {
+  let cursor = fromIndex;
+  while (cursor < text.length) {
+    const idx = text.indexOf(REPLY_SUGGESTIONS_OPEN_PREFIX, cursor);
+    if (idx === -1) return null;
+    const match = matchOpenTagAt(text, idx);
+    if (match) return match;
+    cursor = idx + REPLY_SUGGESTIONS_OPEN_PREFIX.length;
+  }
+  return null;
+}
+
+function findLastOpenTag(text: string): OpenTagMatch | null {
+  let cursor = text.length;
+  while (cursor > 0) {
+    const idx = text.lastIndexOf(REPLY_SUGGESTIONS_OPEN_PREFIX, cursor - 1);
+    if (idx === -1) return null;
+    const match = matchOpenTagAt(text, idx);
+    if (match) return match;
+    cursor = idx;
+  }
+  return null;
+}
+
+function parseUnclosedReplySuggestions(
+  openTag: string,
+  blockContent: string,
+): { suggestions: string[]; parseError: string | null } {
+  const trimmed = blockContent.trim();
+  const candidate =
+    openTag.endsWith("=") && trimmed.endsWith(">") ? trimmed.slice(0, -1).trim() : trimmed;
+  const recovered = parseReplySuggestionsPayload(candidate);
+  if (!recovered.parseError && recovered.suggestions.length > 0) {
+    return recovered;
+  }
+  return { suggestions: [], parseError: "Unclosed <paseo-replies> tag" };
+}
+
+/**
+ * Strips a trailing `<paseo-replies>...</paseo-replies>` (or `<paseo-replies=...`) block
+ * outside fenced code blocks from a completed assistant message, used both for history replay
+ * and final verification.
  */
 export function stripReplySuggestionsFromText(text: string): ParsedReplySuggestionsResult {
-  const openIdx = text.lastIndexOf(REPLY_SUGGESTIONS_OPEN_TAG);
-  if (openIdx === -1) {
+  const openMatch = findLastOpenTag(text);
+  if (!openMatch) {
     return {
       visibleText: text,
       rawBlock: null,
@@ -110,7 +179,7 @@ export function stripReplySuggestionsFromText(text: string): ParsedReplySuggesti
     };
   }
 
-  const before = text.slice(0, openIdx);
+  const before = text.slice(0, openMatch.index);
   if (isInsideOpenCodeFence(before)) {
     return {
       visibleText: text,
@@ -121,16 +190,16 @@ export function stripReplySuggestionsFromText(text: string): ParsedReplySuggesti
     };
   }
 
-  const afterOpen = text.slice(openIdx + REPLY_SUGGESTIONS_OPEN_TAG.length);
+  const afterOpen = text.slice(openMatch.index + openMatch.length);
   const closeRelIdx = afterOpen.indexOf(REPLY_SUGGESTIONS_CLOSE_TAG);
   if (closeRelIdx === -1) {
-    // Unclosed tag at the tail of the message: hide it from the user and log the parse error.
     const visibleText = before.trimEnd();
+    const { suggestions, parseError } = parseUnclosedReplySuggestions(openMatch.openTag, afterOpen);
     return {
       visibleText,
-      rawBlock: text.slice(openIdx).trim(),
-      suggestions: [],
-      parseError: "Unclosed <paseo-replies> tag",
+      rawBlock: text.slice(openMatch.index).trim(),
+      suggestions,
+      parseError,
       leakedMeta: detectReplySuggestionsMetaLeak(visibleText),
     };
   }
@@ -155,11 +224,8 @@ export function stripReplySuggestionsFromText(text: string): ParsedReplySuggesti
     visibleText,
     rawBlock: text
       .slice(
-        openIdx,
-        openIdx +
-          REPLY_SUGGESTIONS_OPEN_TAG.length +
-          closeRelIdx +
-          REPLY_SUGGESTIONS_CLOSE_TAG.length,
+        openMatch.index,
+        openMatch.index + openMatch.length + closeRelIdx + REPLY_SUGGESTIONS_CLOSE_TAG.length,
       )
       .trim(),
     suggestions,
@@ -170,19 +236,32 @@ export function stripReplySuggestionsFromText(text: string): ParsedReplySuggesti
 
 /**
  * Computes the longest suffix of `text` that could still become
- * `[whitespace]*<paseo-replies>` once more chunks arrive.
+ * `[whitespace]*<paseo-replies[ \t]*(>|=)` once more chunks arrive.
  */
 function findHoldbackSplitIndex(text: string): number {
-  // Find where trailing whitespace or a partial `<paseo-replies>` prefix starts.
-  // First check if text ends with a non-empty strict prefix of REPLY_SUGGESTIONS_OPEN_TAG.
-  const maxPrefix = Math.min(text.length, REPLY_SUGGESTIONS_OPEN_TAG.length - 1);
   let tagStart = text.length;
-  for (let len = maxPrefix; len >= 1; len -= 1) {
-    if (text.endsWith(REPLY_SUGGESTIONS_OPEN_TAG.slice(0, len))) {
-      tagStart = text.length - len;
-      break;
+
+  // Check if `text` ends with `<paseo-replies` followed by optional spaces/tabs awaiting `>` or `=`.
+  let endWithoutSpaces = text.length;
+  while (
+    endWithoutSpaces > 0 &&
+    (text[endWithoutSpaces - 1] === " " || text[endWithoutSpaces - 1] === "\t")
+  ) {
+    endWithoutSpaces -= 1;
+  }
+  if (text.slice(0, endWithoutSpaces).endsWith(REPLY_SUGGESTIONS_OPEN_PREFIX)) {
+    tagStart = endWithoutSpaces - REPLY_SUGGESTIONS_OPEN_PREFIX.length;
+  } else {
+    // Otherwise check if `text` ends with a non-empty strict prefix of `<paseo-replies`.
+    const maxPrefix = Math.min(text.length, REPLY_SUGGESTIONS_OPEN_PREFIX.length - 1);
+    for (let len = maxPrefix; len >= 1; len -= 1) {
+      if (text.endsWith(REPLY_SUGGESTIONS_OPEN_PREFIX.slice(0, len))) {
+        tagStart = text.length - len;
+        break;
+      }
     }
   }
+
   // Walk backwards across any whitespace immediately before that potential tag (or at the end).
   let split = tagStart;
   while (split > 0) {
@@ -211,6 +290,7 @@ export interface ReplySuggestionStreamFlush {
 export class ReplySuggestionStreamFilter {
   private pending = "";
   private insideBlock = false;
+  private currentOpenTag = REPLY_SUGGESTIONS_OPEN_TAG;
   private blockContent = "";
   private inCodeFence = false;
   private atLineStart = true;
@@ -268,19 +348,19 @@ export class ReplySuggestionStreamFilter {
         continue;
       }
 
-      const openIdx = combined.indexOf(REPLY_SUGGESTIONS_OPEN_TAG, cursor);
-      if (openIdx !== -1) {
-        const beforeTag = combined.slice(cursor, openIdx);
+      const openMatch = findNextOpenTag(combined, cursor);
+      if (openMatch) {
+        const beforeTag = combined.slice(cursor, openMatch.index);
         // Check whether a code fence opened inside `beforeTag`.
         const fenceProbe = this.cloneFenceState();
         this.advanceFenceTrackerOn(fenceProbe, beforeTag);
         if (fenceProbe.inCodeFence) {
           // The tag falls inside a code fence: emit up through the tag verbatim.
-          const throughTag = combined.slice(cursor, openIdx + REPLY_SUGGESTIONS_OPEN_TAG.length);
+          const throughTag = combined.slice(cursor, openMatch.index + openMatch.length);
           this.advanceFenceTracker(throughTag);
           emit += throughTag;
           this.visibleText += throughTag;
-          cursor = openIdx + REPLY_SUGGESTIONS_OPEN_TAG.length;
+          cursor = openMatch.index + openMatch.length;
           continue;
         }
 
@@ -292,8 +372,9 @@ export class ReplySuggestionStreamFilter {
           this.visibleText += visibleBefore;
         }
         this.insideBlock = true;
+        this.currentOpenTag = openMatch.openTag;
         this.blockContent = "";
-        cursor = openIdx + REPLY_SUGGESTIONS_OPEN_TAG.length;
+        cursor = openMatch.index + openMatch.length;
         continue;
       }
 
@@ -332,10 +413,15 @@ export class ReplySuggestionStreamFilter {
     let trailingVisible = "";
 
     if (this.insideBlock) {
-      // Unclosed tag at end of stream: strip it and record the parse error.
-      this.capturedRawBlock = `${REPLY_SUGGESTIONS_OPEN_TAG}${this.blockContent}`.trim();
-      this.capturedSuggestions = [];
-      this.capturedParseError = "Unclosed <paseo-replies> tag";
+      // Unclosed tag at end of stream: recover valid JSON arrays (e.g. `<paseo-replies=[...]>`)
+      // or strip and record the parse error.
+      const { suggestions, parseError } = parseUnclosedReplySuggestions(
+        this.currentOpenTag,
+        this.blockContent,
+      );
+      this.capturedRawBlock = `${this.currentOpenTag}${this.blockContent}`.trim();
+      this.capturedSuggestions = suggestions;
+      this.capturedParseError = parseError;
       this.insideBlock = false;
       this.blockContent = "";
     } else if (this.pending) {
@@ -382,7 +468,7 @@ export class ReplySuggestionStreamFilter {
       closeIdx + REPLY_SUGGESTIONS_CLOSE_TAG.length,
     );
     const { suggestions, parseError } = parseReplySuggestionsPayload(payload);
-    this.capturedRawBlock = `${REPLY_SUGGESTIONS_OPEN_TAG}${payload}${REPLY_SUGGESTIONS_CLOSE_TAG}`;
+    this.capturedRawBlock = `${this.currentOpenTag}${payload}${REPLY_SUGGESTIONS_CLOSE_TAG}`;
     this.capturedSuggestions = suggestions;
     this.capturedParseError = parseError;
     this.insideBlock = false;
