@@ -221,7 +221,7 @@ describe("stage-freshness", () => {
   });
 
   it("validates targets and runs stage commands in runStageUpdate", async () => {
-    const { repo, state } = createFixtureRepo();
+    const { repo, state, commits } = createFixtureRepo();
     const capturedSteps: string[][] = [];
 
     const bad = await runStageUpdate(
@@ -239,6 +239,11 @@ describe("stage-freshness", () => {
         skipFetch: true,
         runSteps: async (steps) => {
           capturedSteps.push(...steps);
+          writeFileSync(join(state, "installed.json"), JSON.stringify({ commit: commits.c5 }));
+          writeFileSync(
+            join(state, "remotes.json"),
+            JSON.stringify({ claws: { commit: commits.c5 } }),
+          );
           return { ok: true, error: null };
         },
       },
@@ -247,5 +252,128 @@ describe("stage-freshness", () => {
     expect(capturedSteps).toEqual([
       ["bun", ".lg/cli.ts", "stage", "local", "claws", "origin/lg", "--wait"],
     ]);
+  });
+
+  it("fails runStageUpdate when stage mobile exits 0 without advancing phone.json (e.g. native code out of date)", async () => {
+    const { repo, state, commits } = createFixtureRepo();
+    writeFileSync(
+      join(state, "phone.json"),
+      JSON.stringify({ commit: commits.c0, published: { commit: commits.c0 } }),
+    );
+
+    const result = await runStageUpdate(
+      { targets: ["mobile"] },
+      {
+        checkoutDir: repo,
+        stateDir: state,
+        skipFetch: true,
+        runSteps: async (_steps, { logPath }) => {
+          writeFileSync(
+            logPath,
+            [
+              "Timings:",
+              "   5.2s  wall clock",
+              "The iPhone build's native code is out of date, so it can't take this update. Connect the iPhone and run `bun .lg/cli.ts ios`.",
+              "Changed fingerprint sources:",
+              "  ~ dir:../react-native-enriched-markdown",
+              "",
+            ].join("\n"),
+          );
+          return { ok: true, error: null };
+        },
+      },
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.stagedTargets).toEqual([]);
+    expect(result.error).toBe(
+      [
+        "The iPhone build's native code is out of date, so it can't take this update. Connect the iPhone and run `bun .lg/cli.ts ios`.",
+        "Changed fingerprint sources:",
+        "  ~ dir:../react-native-enriched-markdown",
+      ].join("\n"),
+    );
+  });
+
+  it("reports partial stagedTargets when local succeeds and mobile is skipped", async () => {
+    const { repo, state, commits } = createFixtureRepo();
+    writeFileSync(
+      join(state, "phone.json"),
+      JSON.stringify({ commit: commits.c0, published: { commit: commits.c0 } }),
+    );
+
+    const result = await runStageUpdate(
+      { targets: ["local", "mobile"] },
+      {
+        checkoutDir: repo,
+        stateDir: state,
+        skipFetch: true,
+        runSteps: async (_steps, { logPath }) => {
+          writeFileSync(join(state, "installed.json"), JSON.stringify({ commit: commits.c5 }));
+          writeFileSync(
+            logPath,
+            [
+              "Timings:",
+              "   5.2s  wall clock",
+              "Installed origin/lg as Paseo 0.18.2. Reload the Paseo window (Cmd+R) to load it.",
+              "The iPhone build's native code is out of date, so it can't take this update. Connect the iPhone and run `bun .lg/cli.ts ios`.",
+              "",
+            ].join("\n"),
+          );
+          return { ok: true, error: null };
+        },
+      },
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.stagedTargets).toEqual(["local"]);
+    expect(result.error).toBe(
+      "The iPhone build's native code is out of date, so it can't take this update. Connect the iPhone and run `bun .lg/cli.ts ios`.",
+    );
+  });
+
+  it("waits for an in-flight detached phone publish before verifying phone.json", async () => {
+    const { repo, state, commits } = createFixtureRepo();
+    const buildDir = join(state, "build");
+    mkdirSync(buildDir, { recursive: true });
+    writeFileSync(
+      join(state, "phone.json"),
+      JSON.stringify({ commit: commits.c0, published: { commit: commits.c0 } }),
+    );
+    writeFileSync(
+      join(buildDir, "phone-publish.json"),
+      JSON.stringify({ pid: 424242, commit: commits.c5, status: "running" }),
+    );
+
+    let polls = 0;
+    const result = await runStageUpdate(
+      { targets: ["mobile"] },
+      {
+        checkoutDir: repo,
+        stateDir: state,
+        skipFetch: true,
+        phonePublishPollMs: 5,
+        phonePublishTimeoutMs: 500,
+        isPidAlive: () => {
+          polls += 1;
+          if (polls >= 2) {
+            writeFileSync(
+              join(state, "phone.json"),
+              JSON.stringify({ commit: commits.c0, published: { commit: commits.c5 } }),
+            );
+            rmSync(join(buildDir, "phone-publish.json"), { force: true });
+            return false;
+          }
+          return true;
+        },
+        runSteps: async (_steps, { logPath }) => {
+          writeFileSync(logPath, "Already publishing origin/lg to the iPhone in the background.\n");
+          return { ok: true, error: null };
+        },
+      },
+    );
+
+    expect(polls).toBeGreaterThanOrEqual(2);
+    expect(result).toEqual({ ok: true, error: null, stagedTargets: ["mobile"] });
   });
 });

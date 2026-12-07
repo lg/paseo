@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   executeStageAllAction,
   executeStageTargetAction,
+  reloadNativeUpdates,
   useStageFreshnessStore,
 } from "./stage-freshness-store";
 
@@ -129,5 +130,81 @@ describe("stage-freshness-store actions", () => {
     );
 
     expect(calls).toEqual(["stage:local", "restart:srv-claws", "restart:srv-mac", "reloadUi"]);
+  });
+
+  it("refuses to reload native UI when no compatible OTA update is available", async () => {
+    const reloadAsync = vi.fn(async () => {});
+    const fetchUpdateAsync = vi.fn(async () => ({ isNew: false, isRollBackToEmbedded: false }));
+
+    await expect(
+      reloadNativeUpdates({
+        isEnabled: true,
+        checkForUpdateAsync: async () => ({
+          isAvailable: false,
+          isRollBackToEmbedded: false,
+          reason: "noUpdateAvailableOnServer",
+        }),
+        fetchUpdateAsync,
+        reloadAsync,
+      }),
+    ).rejects.toThrow("No compatible iOS update is available");
+
+    expect(fetchUpdateAsync).not.toHaveBeenCalled();
+    expect(reloadAsync).not.toHaveBeenCalled();
+  });
+
+  it("fetches and reloads native UI when a newer OTA update is available", async () => {
+    const calls: string[] = [];
+
+    await reloadNativeUpdates({
+      isEnabled: true,
+      checkForUpdateAsync: async () => {
+        calls.push("check");
+        return { isAvailable: true, isRollBackToEmbedded: false };
+      },
+      fetchUpdateAsync: async () => {
+        calls.push("fetch");
+        return { isNew: true, isRollBackToEmbedded: false };
+      },
+      reloadAsync: async () => {
+        calls.push("reload");
+      },
+    });
+
+    expect(calls).toEqual(["check", "fetch", "reload"]);
+  });
+
+  it("surfaces stage update error and skips UI reload when update_and_reload fails on mobile_ui", async () => {
+    const reloadUi = vi.fn(async () => {});
+    await executeStageTargetAction(
+      {
+        id: "ui",
+        kind: "mobile_ui",
+        label: "Paseo LG",
+        stageTarget: "mobile",
+        action: "update_and_reload",
+        behindCount: 4,
+        commits: [],
+      },
+      {
+        controllerClient: {
+          runStageUpdate: vi.fn(async () => ({
+            requestId: "r4",
+            ok: false,
+            error: "The iPhone build's native code is out of date.",
+            stagedTargets: [],
+          })),
+        },
+        getClient: () => null,
+        reloadUi,
+        refresh: async () => {},
+      },
+    );
+
+    expect(reloadUi).not.toHaveBeenCalled();
+    expect(useStageFreshnessStore.getState().error).toBe(
+      "The iPhone build's native code is out of date.",
+    );
+    expect(useStageFreshnessStore.getState().busyTargetId).toBeNull();
   });
 });

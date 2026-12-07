@@ -58,6 +58,10 @@ const SHARED_UI_PATHS = [
 ];
 
 const DESKTOP_UI_PATHS = [...SHARED_UI_PATHS, "packages/desktop/src"];
+const LOCAL_STAGE_PATHS = [...new Set([...DESKTOP_UI_PATHS, ...DAEMON_PATHS])];
+
+const DEFAULT_PHONE_PUBLISH_POLL_MS = 500;
+const DEFAULT_PHONE_PUBLISH_TIMEOUT_MS = 300_000;
 
 export interface StageFreshnessOptions {
   checkoutDir?: string;
@@ -72,6 +76,10 @@ export interface StageFreshnessOptions {
     steps: string[][],
     options: { cwd: string; logPath: string },
   ) => Promise<{ ok: boolean; error: string | null }>;
+  /** Overrides for waiting on an in-flight detached phone publish (for unit tests). */
+  phonePublishPollMs?: number;
+  phonePublishTimeoutMs?: number;
+  isPidAlive?: (pid: number) => boolean;
 }
 
 interface InstalledRecord {
@@ -83,6 +91,13 @@ interface InstalledRecord {
 interface PhoneRecord {
   commit?: string;
   published?: { commit?: string };
+}
+
+interface PhonePublishRecord {
+  pid?: number;
+  commit?: string;
+  status?: "running" | "failed";
+  error?: string;
 }
 
 function resolveCheckoutDir(options?: StageFreshnessOptions): string {
@@ -536,6 +551,126 @@ async function defaultRunStageSteps(
   }
 }
 
+function isPidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException)?.code === "EPERM";
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitForInFlightPhonePublish(
+  stateDir: string,
+  headCommit: string,
+  options?: { pollMs?: number; timeoutMs?: number; isPidAliveFn?: (pid: number) => boolean },
+): Promise<PhonePublishRecord | null> {
+  const statePath = join(stateDir, "build", "phone-publish.json");
+  const pollMs = options?.pollMs ?? DEFAULT_PHONE_PUBLISH_POLL_MS;
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_PHONE_PUBLISH_TIMEOUT_MS;
+  const checkPid = options?.isPidAliveFn ?? isPidAlive;
+  const deadline = Date.now() + timeoutMs;
+
+  let record = await readJsonFile<PhonePublishRecord>(statePath);
+  while (
+    record?.status === "running" &&
+    record.commit === headCommit &&
+    typeof record.pid === "number" &&
+    checkPid(record.pid) &&
+    Date.now() < deadline
+  ) {
+    await sleep(pollMs);
+    record = await readJsonFile<PhonePublishRecord>(statePath);
+  }
+  return record;
+}
+
+async function isStageTargetFreshOnDisk(
+  targetName: string,
+  ctx: {
+    checkoutDir: string;
+    headCommit: string;
+    installed: InstalledRecord | null;
+    phone: PhoneRecord | null;
+    remotes: Record<string, InstalledRecord> | null;
+  },
+): Promise<boolean> {
+  let installedCommit: string | null;
+  let pathspecs: string[];
+  if (targetName === "local") {
+    installedCommit = ctx.installed?.commit ?? null;
+    pathspecs = LOCAL_STAGE_PATHS;
+  } else if (targetName === "mobile") {
+    installedCommit = ctx.phone?.published?.commit ?? ctx.phone?.commit ?? null;
+    pathspecs = SHARED_UI_PATHS;
+  } else {
+    installedCommit = ctx.remotes?.[targetName]?.commit ?? null;
+    pathspecs = REMOTE_DAEMON_PATHS;
+  }
+
+  if (!installedCommit) return false;
+  if (!(await gitCommitExists(ctx.checkoutDir, installedCommit))) return false;
+  return (
+    (await countCommitsBetween(ctx.checkoutDir, installedCommit, ctx.headCommit, pathspecs)) === 0
+  );
+}
+
+const STAGE_SUCCESS_LINE_PATTERNS = [
+  /^Installed /,
+  /^Paseo already runs /,
+  /^The iPhone already has /,
+  /^Published to the iPhone\./,
+];
+
+async function extractStageUpdateError(
+  logPath: string,
+  failedTargets: readonly string[],
+  headCommit: string,
+  phonePublish: PhonePublishRecord | null,
+): Promise<string> {
+  if (
+    failedTargets.includes("mobile") &&
+    phonePublish?.status === "failed" &&
+    phonePublish.error?.trim()
+  ) {
+    return phonePublish.error.trim();
+  }
+
+  const logText = await readFile(logPath, "utf8").catch(() => "");
+  if (logText.trim()) {
+    const rawLines = logText.replace(/\r/g, "").split("\n");
+    let startIndex = 0;
+    for (let i = rawLines.length - 1; i >= 0; i--) {
+      if (/wall clock\s*$/.test(rawLines[i] ?? "")) {
+        startIndex = i + 1;
+        break;
+      }
+    }
+    let summaryLines = rawLines.slice(startIndex).filter((line) => line.trim().length > 0);
+    if (failedTargets.length === 1 && failedTargets[0] === "mobile") {
+      const mobileIdx = summaryLines.findIndex((line) => /\b(iPhone|mobile)\b/i.test(line));
+      if (mobileIdx >= 0) {
+        summaryLines = summaryLines.slice(mobileIdx);
+      }
+    } else {
+      summaryLines = summaryLines.filter(
+        (line) => !STAGE_SUCCESS_LINE_PATTERNS.some((pattern) => pattern.test(line.trim())),
+      );
+    }
+
+    if (summaryLines.length > 0) {
+      return summaryLines.slice(0, 12).join("\n");
+    }
+  }
+
+  return `Failed to update ${failedTargets.join(", ")} to ${headCommit.slice(0, 9)}.`;
+}
+
 const activeStageRuns = new Map<
   string,
   Promise<Omit<DaemonStageUpdateResponse["payload"], "requestId">>
@@ -592,15 +727,63 @@ export async function runStageUpdate(
   }
   steps.push(["bun", ".lg/cli.ts", "stage", ...requestedTargets, ref, "--wait"]);
 
+  const logPath = join(stateDir, "stage-update.log");
   const runPromise = runner(steps, {
     cwd: checkoutDir,
-    logPath: join(stateDir, "stage-update.log"),
+    logPath,
   })
-    .then((result) => ({
-      ok: result.ok,
-      error: result.error,
-      stagedTargets: result.ok ? requestedTargets : [],
-    }))
+    .then(async (result) => {
+      if (!result.ok) {
+        return { ok: false, error: result.error, stagedTargets: [] };
+      }
+
+      let headCommit: string;
+      try {
+        headCommit = await runGit(checkoutDir, ["rev-parse", "--verify", `${ref}^{commit}`]);
+      } catch {
+        return { ok: true, error: null, stagedTargets: requestedTargets };
+      }
+
+      let phonePublish: PhonePublishRecord | null = null;
+      if (requestedTargets.includes("mobile")) {
+        phonePublish = await waitForInFlightPhonePublish(stateDir, headCommit, {
+          pollMs: options?.phonePublishPollMs,
+          timeoutMs: options?.phonePublishTimeoutMs,
+          isPidAliveFn: options?.isPidAlive,
+        });
+      }
+
+      const [latestInstalled, latestPhone, latestRemotes] = await Promise.all([
+        readJsonFile<InstalledRecord>(join(stateDir, "installed.json")),
+        readJsonFile<PhoneRecord>(join(stateDir, "phone.json")),
+        readJsonFile<Record<string, InstalledRecord>>(join(stateDir, "remotes.json")),
+      ]);
+
+      const verifyCtx = {
+        checkoutDir,
+        headCommit,
+        installed: latestInstalled,
+        phone: latestPhone,
+        remotes: latestRemotes,
+      };
+
+      const stagedTargets: string[] = [];
+      const failedTargets: string[] = [];
+      for (const target of requestedTargets) {
+        if (await isStageTargetFreshOnDisk(target, verifyCtx)) {
+          stagedTargets.push(target);
+        } else {
+          failedTargets.push(target);
+        }
+      }
+
+      if (failedTargets.length === 0) {
+        return { ok: true, error: null, stagedTargets };
+      }
+
+      const error = await extractStageUpdateError(logPath, failedTargets, headCommit, phonePublish);
+      return { ok: false, error, stagedTargets };
+    })
     .finally(() => {
       activeStageRuns.delete(dedupeKey);
     });

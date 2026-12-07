@@ -44,6 +44,45 @@ export async function refreshStageFreshness(input: {
   }
 }
 
+export interface NativeUpdatesModule {
+  isEnabled: boolean;
+  checkForUpdateAsync: () => Promise<{
+    isAvailable: boolean;
+    isRollBackToEmbedded: boolean;
+    reason?: string;
+  }>;
+  fetchUpdateAsync: () => Promise<{
+    isNew: boolean;
+    isRollBackToEmbedded: boolean;
+  }>;
+  reloadAsync: () => Promise<void>;
+}
+
+function formatNoNativeUpdateMessage(reason: string | undefined): string {
+  if (reason === "updatePreviouslyFailed") {
+    return "The latest iOS update previously failed to launch on this device.";
+  }
+  if (reason === "updateRejectedBySelectionPolicy") {
+    return "This device is already running the latest compatible update. If native code changed, connect it and run `bun .lg/cli.ts ios`.";
+  }
+  return "No compatible iOS update is available. If native code changed, connect the device and run `bun .lg/cli.ts ios`.";
+}
+
+export async function reloadNativeUpdates(updates: NativeUpdatesModule): Promise<void> {
+  if (!updates.isEnabled) {
+    throw new Error("Over-the-air updates are not enabled in this build.");
+  }
+  const check = await updates.checkForUpdateAsync();
+  if (!check.isAvailable && !check.isRollBackToEmbedded) {
+    throw new Error(formatNoNativeUpdateMessage(check.reason));
+  }
+  const fetched = await updates.fetchUpdateAsync();
+  if (!fetched.isNew && !fetched.isRollBackToEmbedded) {
+    throw new Error("No newer iOS update was downloaded.");
+  }
+  await updates.reloadAsync();
+}
+
 export async function defaultReloadUi(): Promise<void> {
   if (isWeb) {
     window.location.reload();
@@ -51,11 +90,7 @@ export async function defaultReloadUi(): Promise<void> {
   }
   if (isNative) {
     const Updates = await import("expo-updates");
-    const check = await Updates.checkForUpdateAsync();
-    if (check.isAvailable) {
-      await Updates.fetchUpdateAsync();
-    }
-    await Updates.reloadAsync();
+    await reloadNativeUpdates(Updates);
   }
 }
 
@@ -156,6 +191,9 @@ export async function executeStageAllAction(
         targets: plan.stageTargets,
       });
       if (!result.ok) {
+        if (result.stagedTargets.length > 0) {
+          await deps.refresh();
+        }
         throw new Error(result.error ?? "Failed to stage updates.");
       }
     }
