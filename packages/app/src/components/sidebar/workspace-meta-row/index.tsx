@@ -24,12 +24,14 @@ import {
   usePluginWorkspaceRowBadgeItems,
 } from "@/plugins/workspace-row-badge-items";
 import { CheckIndicator } from "./check-indicator";
-import type { CheckSummary, CheckSummaryState } from "./check-summary";
+import type { CheckSummary } from "./check-summary";
 import {
   isMetaItemCapped,
+  resolvePrTone,
   selectMetaRowItems,
   selectMetaRowTrailingItems,
   type MetaRowItem,
+  type PrTone,
   type TrailingMetaRowItem,
 } from "./meta-items";
 import { workspaceServiceLabelKey, type WorkspaceServiceSummary } from "./service-summary";
@@ -111,7 +113,10 @@ const EMPTY_LABELS: readonly WorkspaceLabelDefinition[] = [];
 const foregroundMapping = (theme: Theme) => ({ color: theme.colors.foreground });
 const mutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 const warningMapping = (theme: Theme) => ({ color: theme.colors.statusDotWarning });
+const statusWarningMapping = (theme: Theme) => ({ color: theme.colors.statusWarning });
 const dangerMapping = (theme: Theme) => ({ color: theme.colors.statusDanger });
+const successMapping = (theme: Theme) => ({ color: theme.colors.statusSuccess });
+const mergedMapping = (theme: Theme) => ({ color: theme.colors.statusMerged });
 
 /**
  * The subtitle under a workspace title: which host it lives on, its change request, that
@@ -278,10 +283,7 @@ function MetaItemNode({
     ) : null;
   }
   if (item.kind === "changeRequest") {
-    return <PullRequestItem hint={item.hint} />;
-  }
-  if (item.kind === "checks") {
-    return <ChecksItem summary={item.summary} />;
+    return <PullRequestItem hint={item.hint} checks={item.checks} />;
   }
   if (item.kind === "labels") {
     return <LabelsItem labels={item.labels} leading={leading} fit={fit} />;
@@ -378,20 +380,32 @@ function LabelsItem({
   );
 }
 
+const PR_TONE_ICON_MAPPINGS: Record<PrTone, (theme: Theme) => { color: string }> = {
+  success: successMapping,
+  danger: dangerMapping,
+  warning: statusWarningMapping,
+  merged: mergedMapping,
+  muted: mutedMapping,
+};
+
 /**
+ * Combined change request number and status: the PR state glyph on the left, the number in the
+ * status color, and a compact CI glyph on the right when checks are reported on an open PR.
+ *
  * The only thing on the line that navigates, so it is the only thing that answers the
- * pointer: it brightens to full foreground and its icon becomes an external-link arrow,
+ * pointer: it brightens to full foreground and its leading icon becomes an external-link arrow,
  * saying where the click goes before you spend it.
  *
  * `onHoverIn`/`onHoverOut` with local state is safe here despite the usual rule in
  * docs/hover.md — the state never leaves this Pressable, and nothing pressable is nested
- * inside it, so there is no second hover state machine to fight. Both icons are the same
- * size, so the swap can't move the target out from under the cursor.
+ * inside it, so there is no second hover state machine to fight. All glyphs keep the same
+ * sizes on hover, so the swap cannot shift the target under the cursor.
  */
-function PullRequestItem({ hint }: { hint: PrHint }) {
+function PullRequestItem({ hint, checks }: { hint: PrHint; checks: CheckSummary | null }) {
   const { t } = useTranslation();
   const [isHovered, setIsHovered] = useState(false);
   const presentation = getForgePresentation(normalizeForge(hint.forge));
+  const tone = resolvePrTone(hint, checks);
 
   const handlePress = useCallback(
     (event: GestureResponderEvent) => {
@@ -404,13 +418,24 @@ function PullRequestItem({ hint }: { hint: PrHint }) {
   const handleHoverIn = useCallback(() => setIsHovered(true), []);
   const handleHoverOut = useCallback(() => setIsHovered(false), []);
 
+  const baseAccessibilityLabel = t("workspace.git.pr.accessibility.pullRequest", {
+    number: hint.number,
+    context: presentation.changeRequestContext,
+  });
+  let statusAccessibilityLabel: string | null = null;
+  if (checks) {
+    statusAccessibilityLabel = t(CHECK_STATE_ACCESSIBLE_KEYS[checks.state]);
+  } else if (hint.state !== "open") {
+    statusAccessibilityLabel = t(PR_STATE_LABEL_KEYS[hint.state]);
+  }
+  const accessibilityLabel = statusAccessibilityLabel
+    ? `${baseAccessibilityLabel}, ${statusAccessibilityLabel}`
+    : baseAccessibilityLabel;
+
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={t("workspace.git.pr.accessibility.pullRequest", {
-        number: hint.number,
-        context: presentation.changeRequestContext,
-      })}
+      accessibilityLabel={accessibilityLabel}
       hitSlop={4}
       onPressIn={handlePressIn}
       onPress={handlePress}
@@ -421,48 +446,27 @@ function PullRequestItem({ hint }: { hint: PrHint }) {
       {isHovered ? (
         <ThemedExternalLink size={META_ICON_SIZE} uniProps={foregroundMapping} />
       ) : (
-        <PullRequestStateIcon state={hint.state} size={META_ICON_SIZE} />
+        <PullRequestStateIcon
+          state={hint.state}
+          size={META_ICON_SIZE}
+          colorMapping={PR_TONE_ICON_MAPPINGS[tone]}
+        />
       )}
-      <Text style={isHovered ? styles.prTextHovered : styles.prText} numberOfLines={1}>
-        {hint.number}
-        {/* An open change request is the unremarkable case and says nothing extra; a merged
-            or closed one is why the row still looks like it has work in it. */}
-        {hint.state === "open" ? "" : ` ${t(PR_STATE_LABEL_KEYS[hint.state])}`}
+      <Text style={isHovered ? styles.prTextHovered : prTextStyle(tone)} numberOfLines={1}>
+        {`${presentation.numberPrefix}${hint.number}`}
       </Text>
+      {checks ? (
+        <View style={styles.checkIconSlot} testID={`sidebar-workspace-checks-${checks.state}`}>
+          <CheckIndicator
+            summary={checks}
+            size={META_ICON_SIZE}
+            colorMapping={isHovered ? foregroundMapping : undefined}
+          />
+        </View>
+      ) : null}
     </Pressable>
   );
 }
-
-/**
- * Every state says its own name. A tick on its own has no subject — the reader has to already
- * know the glyph is about CI to read it at all, and sitting after a host and a change request it
- * reads as something left over. One short word costs less than that ambiguity.
- *
- * The words are the outcome, not the noun: "passed" against "failed", both naming how a finished
- * run ended, "running" for one still deciding. Repeating the subject on every healthy row —
- * "checks passed" — is the noise worth avoiding; naming the outcome is not.
- */
-function ChecksItem({ summary }: { summary: CheckSummary }) {
-  const { t } = useTranslation();
-  return (
-    <View
-      style={styles.item}
-      accessibilityLabel={t(CHECK_STATE_ACCESSIBLE_KEYS[summary.state])}
-      testID={`sidebar-workspace-checks-${summary.state}`}
-    >
-      <CheckIndicator summary={summary} size={META_ICON_SIZE} />
-      <Text style={checksTextStyle(summary.state)} numberOfLines={1}>
-        {t(CHECK_STATE_LABEL_KEYS[summary.state])}
-      </Text>
-    </View>
-  );
-}
-
-const CHECK_STATE_LABEL_KEYS = {
-  passed: "workspace.git.pr.checksSummary.passedLabel",
-  failed: "workspace.git.pr.checksSummary.failedLabel",
-  running: "workspace.git.pr.checksSummary.runningLabel",
-} as const;
 
 const CHECK_STATE_ACCESSIBLE_KEYS = {
   passed: "workspace.git.pr.checksSummary.passedAccessible",
@@ -496,8 +500,6 @@ function ServiceItem({ summary, fit }: { summary: WorkspaceServiceSummary; fit: 
     </View>
   );
 }
-
-const successMapping = (theme: Theme) => ({ color: theme.colors.statusSuccess });
 
 const PR_STATE_LABEL_KEYS = {
   merged: "workspace.git.pr.states.merged",
@@ -626,11 +628,10 @@ const styles = StyleSheet.create((theme) => ({
     flexShrink: 1,
     minWidth: 0,
   },
-  prText: {
-    color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.sm,
-    lineHeight: 14,
+  checkIconSlot: {
     flexShrink: 0,
+    alignItems: "center",
+    justifyContent: "center",
   },
   prTextHovered: {
     color: theme.colors.foreground,
@@ -638,21 +639,32 @@ const styles = StyleSheet.create((theme) => ({
     lineHeight: 14,
     flexShrink: 0,
   },
-  // Matches the indicator — see COLOR_MAPPINGS in check-indicator.tsx.
-  checksTextPassed: {
+  prTextSuccess: {
     color: theme.colors.statusSuccess,
     fontSize: theme.fontSize.sm,
     lineHeight: 14,
     flexShrink: 0,
   },
-  checksTextFailed: {
+  prTextDanger: {
     color: theme.colors.statusDanger,
     fontSize: theme.fontSize.sm,
     lineHeight: 14,
     flexShrink: 0,
   },
-  checksTextRunning: {
+  prTextWarning: {
     color: theme.colors.statusWarning,
+    fontSize: theme.fontSize.sm,
+    lineHeight: 14,
+    flexShrink: 0,
+  },
+  prTextMerged: {
+    color: theme.colors.statusMerged,
+    fontSize: theme.fontSize.sm,
+    lineHeight: 14,
+    flexShrink: 0,
+  },
+  prTextMuted: {
+    color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
     lineHeight: 14,
     flexShrink: 0,
@@ -662,8 +674,17 @@ const styles = StyleSheet.create((theme) => ({
 // Read inside render, never into a module-scope table: touching `styles.x` at module load
 // materializes the Unistyles proxy before the persisted theme has resolved, and the style
 // freezes on whatever theme happened to be active first. See docs/unistyles.md.
-function checksTextStyle(state: CheckSummaryState) {
-  if (state === "failed") return styles.checksTextFailed;
-  if (state === "running") return styles.checksTextRunning;
-  return styles.checksTextPassed;
+function prTextStyle(tone: PrTone) {
+  switch (tone) {
+    case "success":
+      return styles.prTextSuccess;
+    case "danger":
+      return styles.prTextDanger;
+    case "warning":
+      return styles.prTextWarning;
+    case "merged":
+      return styles.prTextMerged;
+    case "muted":
+      return styles.prTextMuted;
+  }
 }

@@ -91,12 +91,20 @@ const COLOR_MAPPINGS: Record<CheckSummary["state"], (theme: Theme) => { color: s
   running: (theme) => ({ color: theme.colors.statusWarning }),
 };
 
-export function CheckIndicator({ summary, size }: { summary: CheckSummary; size: number }) {
+export function CheckIndicator({
+  summary,
+  size,
+  colorMapping,
+}: {
+  summary: CheckSummary;
+  size: number;
+  colorMapping?: (theme: Theme) => { color: string };
+}) {
   return (
     <ThemedCheckIndicatorSvg
       summary={summary}
       size={size}
-      uniProps={COLOR_MAPPINGS[summary.state]}
+      uniProps={colorMapping ?? COLOR_MAPPINGS[summary.state]}
     />
   );
 }

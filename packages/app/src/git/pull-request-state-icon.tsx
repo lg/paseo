@@ -22,11 +22,13 @@ export function PullRequestStateIcon({
   state,
   size,
   strokeWidth,
+  colorMapping,
 }: {
   state: PrHint["state"];
   size: number;
   strokeWidth?: number;
+  colorMapping?: (theme: Theme) => { color: string };
 }) {
   const { Icon, color } = PRESENTATION[state];
-  return <Icon size={size} strokeWidth={strokeWidth} uniProps={color} />;
+  return <Icon size={size} strokeWidth={strokeWidth} uniProps={colorMapping ?? color} />;
 }

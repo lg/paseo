@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WorkspaceLabelDefinition } from "@getpaseo/protocol/workspace-labels";
 import type { PrHint } from "@/git/pr-hint";
-import { isMetaItemCapped, selectMetaRowItems } from "./meta-items";
+import { isMetaItemCapped, resolvePrTone, selectMetaRowItems } from "./meta-items";
 import type { WorkspaceServiceSummary } from "./service-summary";
 
 const PR_HINT: PrHint = {
@@ -33,10 +33,10 @@ const trailingKinds = (groups: ReturnType<typeof selectMetaRowItems>) =>
   groups.trailing.map((item) => item.kind);
 
 describe("selectMetaRowItems", () => {
-  it("groups leading items (host, branch, services, labels) separately from trailing change request and checks", () => {
+  it("groups leading items (host, branch, services, labels) separately from the combined trailing change request", () => {
     const groups = select();
     expect(leadingKinds(groups)).toEqual(["host", "branch", "services", "labels"]);
-    expect(trailingKinds(groups)).toEqual(["changeRequest", "checks"]);
+    expect(trailingKinds(groups)).toEqual(["changeRequest"]);
   });
 
   it("carries only the branch name on the branch item", () => {
@@ -66,18 +66,38 @@ describe("selectMetaRowItems", () => {
     expect(select({ labels }).leading.at(-1)).toEqual({ kind: "labels", labels });
   });
 
-  it("carries the resolved check summary rather than the raw hint", () => {
-    const checks = select().trailing.find((item) => item.kind === "checks");
-    expect(checks).toEqual({
-      kind: "checks",
-      summary: { state: "passed", completed: 1, total: 1 },
-    });
+  it("attaches the resolved check summary to an open change request", () => {
+    expect(select().trailing).toEqual([
+      {
+        kind: "changeRequest",
+        hint: PR_HINT,
+        checks: { state: "passed", completed: 1, total: 1 },
+      },
+    ]);
+  });
+
+  it("omits checks on merged and closed change requests", () => {
+    expect(select({ prHint: { ...PR_HINT, state: "merged" } }).trailing).toEqual([
+      {
+        kind: "changeRequest",
+        hint: { ...PR_HINT, state: "merged" },
+        checks: null,
+      },
+    ]);
+    expect(select({ prHint: { ...PR_HINT, state: "closed" } }).trailing).toEqual([
+      {
+        kind: "changeRequest",
+        hint: { ...PR_HINT, state: "closed" },
+        checks: null,
+      },
+    ]);
   });
 
   it("keeps a change request whose forge reports no checks", () => {
-    const groups = select({ prHint: { ...PR_HINT, checksStatus: undefined } });
+    const prHint = { ...PR_HINT, checksStatus: undefined };
+    const groups = select({ prHint });
     expect(leadingKinds(groups)).toEqual(["host", "branch", "services", "labels"]);
-    expect(trailingKinds(groups)).toEqual(["changeRequest"]);
+    expect(groups.trailing).toEqual([{ kind: "changeRequest", hint: prHint, checks: null }]);
   });
 
   it("places an active snooze wake first in the leading group", () => {
@@ -131,5 +151,23 @@ describe("isMetaItemCapped", () => {
 
   it("never caps labels", () => {
     expect(capped(select().leading)).toEqual([true, true, true, false]);
+  });
+});
+
+describe("resolvePrTone", () => {
+  it("maps open check states to semantic status tones and open without checks to muted", () => {
+    expect(resolvePrTone(PR_HINT, { state: "passed", completed: 1, total: 1 })).toBe("success");
+    expect(resolvePrTone(PR_HINT, { state: "failed", completed: 1, total: 1 })).toBe("danger");
+    expect(resolvePrTone(PR_HINT, { state: "running", completed: 1, total: 2 })).toBe("warning");
+    expect(resolvePrTone(PR_HINT, null)).toBe("muted");
+  });
+
+  it("maps merged PRs to merged and closed PRs to muted regardless of checks", () => {
+    expect(
+      resolvePrTone({ ...PR_HINT, state: "merged" }, { state: "passed", completed: 1, total: 1 }),
+    ).toBe("merged");
+    expect(
+      resolvePrTone({ ...PR_HINT, state: "closed" }, { state: "failed", completed: 1, total: 1 }),
+    ).toBe("muted");
   });
 });

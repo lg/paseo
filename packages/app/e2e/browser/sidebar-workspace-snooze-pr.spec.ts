@@ -40,7 +40,9 @@ test.describe("Sidebar PR snooze", () => {
       const attentionGroup = page.getByTestId("sidebar-status-group-rows-attention");
       const row = doneGroup.getByTestId(`sidebar-workspace-row-${key}`);
       await expect(row).toBeVisible({ timeout: 30_000 });
-      await expect(row).toContainText("passed", { timeout: 20_000 });
+      await expect(row.getByTestId("sidebar-workspace-checks-passed")).toBeVisible({
+        timeout: 20_000,
+      });
 
       await row.click({ button: "right" });
       const snoozeTrigger = page.getByTestId(`sidebar-workspace-menu-snooze-${key}`);
@@ -68,10 +70,8 @@ test.describe("Sidebar PR snooze", () => {
       await expect(snoozedRow).toContainText("Waiting on PR");
       await expect(
         snoozedRow.getByRole("link", { name: new RegExp(`#${pr.number}`) }),
-      ).toContainText(String(pr.number));
-      await expect(snoozedRow.getByTestId("sidebar-workspace-checks-passed")).toContainText(
-        "passed",
-      );
+      ).toContainText(`#${pr.number}`);
+      await expect(snoozedRow.getByTestId("sidebar-workspace-checks-passed")).toBeVisible();
 
       // Merge the PR in the local GitHub emulator.
       execFileSync("gh", ["pr", "merge", String(pr.number), "--merge"], {

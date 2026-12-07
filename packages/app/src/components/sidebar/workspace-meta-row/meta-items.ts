@@ -23,9 +23,11 @@ export type LeadingMetaRowItem =
   | { kind: "services"; summary: WorkspaceServiceSummary }
   | { kind: "labels"; labels: readonly WorkspaceLabelDefinition[] };
 
-export type TrailingMetaRowItem =
-  | { kind: "changeRequest"; hint: PrHint }
-  | { kind: "checks"; summary: CheckSummary };
+export interface TrailingMetaRowItem {
+  kind: "changeRequest";
+  hint: PrHint;
+  checks: CheckSummary | null;
+}
 
 export type MetaRowItem = LeadingMetaRowItem | TrailingMetaRowItem;
 
@@ -46,17 +48,26 @@ export function isMetaItemCapped(items: readonly MetaRowItem[], index: number): 
   return index < items.length - 1 && OPEN_ENDED_KINDS.has(items[index].kind);
 }
 
-/** The right-aligned PR badge and CI status for a workspace row, shared with snoozed rows. */
+export type PrTone = "success" | "danger" | "warning" | "merged" | "muted";
+
+/** Resolves the shared icon and number tone for the combined PR badge. */
+export function resolvePrTone(hint: PrHint, checks: CheckSummary | null): PrTone {
+  if (hint.state === "merged") return "merged";
+  if (hint.state === "closed") return "muted";
+  if (checks?.state === "passed") return "success";
+  if (checks?.state === "failed") return "danger";
+  if (checks?.state === "running") return "warning";
+  return "muted";
+}
+
+/**
+ * The right-aligned combined PR and CI status for a workspace row, shared with snoozed rows.
+ * Only open change requests surface CI state; merged and closed rows report their PR state alone.
+ */
 export function selectMetaRowTrailingItems(prHint: PrHint | null): TrailingMetaRowItem[] {
-  const trailing: TrailingMetaRowItem[] = [];
-  if (prHint) {
-    trailing.push({ kind: "changeRequest", hint: prHint });
-  }
-  const summary = selectCheckSummary(prHint);
-  if (summary) {
-    trailing.push({ kind: "checks", summary });
-  }
-  return trailing;
+  if (!prHint) return [];
+  const checks = prHint.state === "open" ? selectCheckSummary(prHint) : null;
+  return [{ kind: "changeRequest", hint: prHint, checks }];
 }
 
 /**
