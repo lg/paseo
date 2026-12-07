@@ -94,20 +94,14 @@ export function selectCollapsedSidebarGroupRows<
 }
 
 /**
- * Whether the top of the sidebar shows "Nothing left to do". Working is a drawer at the bottom, so
- * only the groups above it count. A filter that empties the list has its own empty state, and an
- * open drawer grows into the room the message would take.
+ * Whether the top of the sidebar shows "Nothing left to do". Working, Scheduled and Archived are
+ * drawers pinned to the bottom, so only the groups above them count. A filter that empties the
+ * list has its own empty state.
  */
 export function shouldShowSidebarNoTasks(input: {
   topGroupCount: number;
   pinnedCount: number;
   filterEmpty: boolean;
-  drawerExpanded: boolean;
 }): boolean {
-  return (
-    input.topGroupCount === 0 &&
-    input.pinnedCount === 0 &&
-    !input.filterEmpty &&
-    !input.drawerExpanded
-  );
+  return input.topGroupCount === 0 && input.pinnedCount === 0 && !input.filterEmpty;
 }

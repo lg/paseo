@@ -56,7 +56,11 @@ import {
 } from "@/components/sidebar/sidebar-workspace-menu";
 import { SidebarSectionHeader } from "@/components/sidebar/sidebar-section-header";
 import { SidebarStatusGroupHeader } from "@/components/sidebar/sidebar-status-group-header";
-import { SidebarDrawerGroup, SidebarDrawers } from "@/components/sidebar/sidebar-drawer-group";
+import {
+  SidebarDrawerGroup,
+  SidebarDrawers,
+  SidebarDrawersHeightContext,
+} from "@/components/sidebar/sidebar-drawer-group";
 import { SidebarGroupToggleRow } from "@/components/sidebar/sidebar-group-toggle-row";
 import {
   selectCollapsedSidebarGroupRows,
@@ -144,10 +148,6 @@ export function SidebarStatusWorkspaceList({
     (state) => state.collapsedWorkspaceGroupKeys,
   );
   const pinnedCollapsed = useSidebarCollapsedSectionsStore((state) => state.collapsedPinned);
-  // An open drawer grows into the empty room, so the empty state gives it back.
-  const drawerExpanded = useSidebarCollapsedSectionsStore(
-    (state) => state.scheduledExpanded || state.archivedExpanded,
-  );
   const togglePinnedCollapsed = useSidebarCollapsedSectionsStore(
     (state) => state.togglePinnedCollapsed,
   );
@@ -238,7 +238,6 @@ export function SidebarStatusWorkspaceList({
     topGroupCount: topGroups.length,
     pinnedCount: pinnedWorkspaces.length,
     filterEmpty: sidebarFilterEmpty,
-    drawerExpanded,
   });
   const rows = (
     <>
@@ -355,25 +354,27 @@ function PinnedDrawersLayout({ drawers, children }: { drawers: ReactNode; childr
   );
   return (
     <View style={styles.container}>
-      {platformIsNative ? (
-        <NestableScrollContainer
-          style={styles.list}
-          contentContainerStyle={listContentStyle}
-          showsVerticalScrollIndicator={false}
-          testID="sidebar-status-list-scroll"
-        >
-          {children}
-        </NestableScrollContainer>
-      ) : (
-        <ScrollView
-          style={styles.list}
-          contentContainerStyle={listContentStyle}
-          showsVerticalScrollIndicator={false}
-          testID="sidebar-status-list-scroll"
-        >
-          {children}
-        </ScrollView>
-      )}
+      <SidebarDrawersHeightContext.Provider value={drawersHeight}>
+        {platformIsNative ? (
+          <NestableScrollContainer
+            style={styles.list}
+            contentContainerStyle={listContentStyle}
+            showsVerticalScrollIndicator={false}
+            testID="sidebar-status-list-scroll"
+          >
+            {children}
+          </NestableScrollContainer>
+        ) : (
+          <ScrollView
+            style={styles.list}
+            contentContainerStyle={listContentStyle}
+            showsVerticalScrollIndicator={false}
+            testID="sidebar-status-list-scroll"
+          >
+            {children}
+          </ScrollView>
+        )}
+      </SidebarDrawersHeightContext.Provider>
       <SidebarDrawers onHeightChange={setDrawersHeight}>{drawers}</SidebarDrawers>
     </View>
   );

@@ -502,4 +502,16 @@ describe("SidebarScheduled collapsed selected row", () => {
       vi.useRealTimers();
     }
   });
+
+  it("suppresses the focus outline ring on the drawer header and rows", () => {
+    render([SNOOZED_WORKSPACE], true);
+
+    const header = requireElement("sidebar-status-group-scheduled");
+    expect(getComputedStyle(header).outlineWidth).toBe("0px");
+    expect(getComputedStyle(header).outlineColor).toBe("transparent");
+
+    const row = requireElement(ROW_TEST_ID);
+    expect(getComputedStyle(row).outlineWidth).toBe("0px");
+    expect(getComputedStyle(row).outlineColor).toBe("transparent");
+  });
 });

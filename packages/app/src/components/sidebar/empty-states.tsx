@@ -1,13 +1,20 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useContext, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Text, View } from "react-native";
+import { StyleSheet as RNStyleSheet, Text, View } from "react-native";
+import Animated, { LinearTransition } from "react-native-reanimated";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import Svg, { Circle, Path } from "react-native-svg";
+import { isWeb } from "@/constants/platform";
+import { SidebarDrawersHeightContext } from "@/components/sidebar/sidebar-drawer-group";
+import { useSidebarNoTasksSlide } from "@/components/sidebar/use-sidebar-drawer-slide";
 import { LoopingView } from "@/components/ui/looping-view";
 import type { LoopMotion } from "@/components/ui/loop-motion";
 import { Button } from "@/components/ui/button";
 import { useSidebarViewStore } from "@/stores/sidebar-view-store";
 import type { Theme } from "@/styles/theme";
+
+/** Matches the bottom drawers' 200ms layout transition on native. */
+const NO_TASKS_LAYOUT_TRANSITION = LinearTransition.duration(200);
 
 const mutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
@@ -66,15 +73,40 @@ export function SidebarFilterEmptyState() {
 
 /**
  * What the top of the sidebar says when no workspace has a task in a status group. The drawers
- * still sit at the bottom, and an open one takes this message's room.
+ * still sit at the bottom, and this message slides to stay centered in the room above them.
  */
 export function SidebarNoTasksEmptyState() {
   const { t } = useTranslation();
+  const drawersHeight = useContext(SidebarDrawersHeightContext);
+  const contentRef = useRef<View>(null);
+  const animateNativeLayout = useSidebarNoTasksSlide(contentRef, drawersHeight);
+
+  const content = (
+    <>
+      <ThemedSunshine uniProps={mutedColorMapping} />
+      <Text style={styles.noTasksText}>{t("sidebar.noTasks.title")}</Text>
+    </>
+  );
 
   return (
     <View style={styles.noTasks} testID="sidebar-no-tasks-empty-state">
-      <ThemedSunshine uniProps={mutedColorMapping} />
-      <Text style={styles.noTasksText}>{t("sidebar.noTasks.title")}</Text>
+      {isWeb ? (
+        <View
+          ref={contentRef}
+          style={staticStyles.noTasksContent}
+          testID="sidebar-no-tasks-content"
+        >
+          {content}
+        </View>
+      ) : (
+        <Animated.View
+          layout={animateNativeLayout ? NO_TASKS_LAYOUT_TRANSITION : undefined}
+          style={staticStyles.noTasksContent}
+          testID="sidebar-no-tasks-content"
+        >
+          {content}
+        </Animated.View>
+      )}
     </View>
   );
 }
@@ -169,6 +201,12 @@ function Sunshine({ color }: { color: string }) {
 }
 
 const ThemedSunshine = withUnistyles(Sunshine);
+
+const staticStyles = RNStyleSheet.create({
+  noTasksContent: {
+    alignItems: "center",
+  },
+});
 
 const styles = StyleSheet.create((theme) => ({
   // Fills the list down to the drawers, which pad its end by their height, so centered is the

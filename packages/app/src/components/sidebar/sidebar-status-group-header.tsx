@@ -29,6 +29,7 @@ export function SidebarStatusGroupHeader({
   hoverAction,
   collapsed,
   onToggle,
+  hideFocusRing = false,
   testID,
 }: {
   label: string;
@@ -38,13 +39,18 @@ export function SidebarStatusGroupHeader({
   hoverAction?: ReactNode;
   collapsed: boolean;
   onToggle: () => void;
+  /** Suppresses the web `:focus-visible` outline ring (used by bottom drawers). */
+  hideFocusRing?: boolean;
   testID: string;
 }) {
   const { t } = useTranslation();
   const [isHovered, setIsHovered] = useState(false);
   const handleHoverIn = useCallback(() => setIsHovered(true), []);
   const handleHoverOut = useCallback(() => setIsHovered(false), []);
-  const rowStyle = useMemo(() => [styles.row, isHovered && styles.rowHovered], [isHovered]);
+  const rowStyle = useMemo(
+    () => [styles.row, isHovered && styles.rowHovered, hideFocusRing && styles.rowNoFocusRing],
+    [hideFocusRing, isHovered],
+  );
   const accessibilityState = useMemo(() => ({ expanded: !collapsed }), [collapsed]);
 
   return (
@@ -105,6 +111,10 @@ const styles = StyleSheet.create((theme) => ({
   },
   rowHovered: {
     backgroundColor: theme.colors.surfaceSidebarHover,
+  },
+  rowNoFocusRing: {
+    outlineWidth: 0,
+    outlineColor: "transparent",
   },
   rowPressed: {
     backgroundColor: theme.colors.surface2,

@@ -1,5 +1,6 @@
 import {
   type ComponentType,
+  createContext,
   Fragment,
   type ReactNode,
   type RefObject,
@@ -97,6 +98,9 @@ function useIsKeyboardUp(): boolean {
   );
   return keyboardUp;
 }
+
+/** Height of the pinned drawers stack, so the empty state slides without re-rendering list rows. */
+export const SidebarDrawersHeightContext = createContext(0);
 
 /**
  * Pins Working, Scheduled and Archived to the bottom of the sidebar, over the list, which scrolls
@@ -217,6 +221,7 @@ export function SidebarDrawerGroup({
           hoverAction={headerAction}
           collapsed={!expanded}
           onToggle={slide.toggle}
+          hideFocusRing
           testID={`sidebar-status-group-${name}`}
         />
       </View>
@@ -573,6 +578,8 @@ const styles = StyleSheet.create((theme) => ({
     paddingLeft: theme.spacing[2] + theme.spacing[2],
     paddingRight: theme.spacing[3],
     borderRadius: theme.borderRadius.lg,
+    outlineWidth: 0,
+    outlineColor: "transparent",
     userSelect: "none",
   },
   rowHovered: {
