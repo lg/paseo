@@ -18,6 +18,13 @@ const RULES: ReadonlyArray<readonly [id: string, css: string]> = [
     `.${ENRM_TEXT_CLASS} blockquote > *:last-child, ` +
       `.${ENRM_TEXT_CLASS} .${ENRM_ADMONITION_CLASS} > *:last-child { margin-bottom: 0 !important; }`,
   ],
+  // Let styles.mathDisplay own outer margins and alignment instead of KaTeX's
+  // default 1em vertical margin and hardcoded center alignment.
+  [
+    'enrm-katex-display-reset',
+    `.${ENRM_TEXT_CLASS} .katex-display { margin: 0; text-align: inherit; } ` +
+      `.${ENRM_TEXT_CLASS} .katex-display > .katex { text-align: inherit; }`,
+  ],
 ];
 
 for (const [id, css] of RULES) {

@@ -102,8 +102,8 @@ function createTurndown(flavor: "markdown" | "plain"): TurndownService {
   } else {
     turndown.escape = (text) => text;
   }
-  // Rendered MathML carries both glyphs and a hidden <annotation> with the LaTeX source;
-  // copy the source wrapped in $...$ or $$...$$ rather than duplicating both.
+  // Rendered math carries hidden internals (KaTeX HTML .vlist-s zero-width struts or MathML
+  // <annotation>); copy the source wrapped in $...$ or $$...$$ rather than raw layout glyphs.
   turndown.addRule("latexMath", {
     filter: (node) => isMathElement(node),
     replacement: (_content, node) => {
@@ -628,9 +628,10 @@ function hasMarkdownContent(fragment: DocumentFragment, includeIgnored: boolean)
       ignored.remove();
     }
   }
-  // KaTeX MathML hides the raw TeX source in <annotation>; ignore it when measuring visible selection.
-  for (const annotation of fragment.querySelectorAll("annotation")) {
-    annotation.remove();
+  // Ignore hidden KaTeX strut spans (.vlist-s zero-width spaces) and MathML <annotation>
+  // nodes when measuring visible selection.
+  for (const hidden of fragment.querySelectorAll("annotation, .vlist-s")) {
+    hidden.remove();
   }
   if (fragment.textContent) {
     return true;
@@ -719,11 +720,12 @@ function selectedMessageParts(range: Range): SelectedMessagePart[] | null {
   });
 }
 
-function stripHiddenMathAnnotations(container: Element): void {
-  // Drop hidden KaTeX MathML <annotation> nodes from partial selections outside a [role="math"] wrapper.
-  for (const annotation of container.querySelectorAll("annotation")) {
-    if (!annotation.closest('span[role="math"][aria-label]')) {
-      annotation.remove();
+function stripHiddenMathInternals(container: Element): void {
+  // Drop hidden KaTeX strut spans (.vlist-s zero-width spaces) and MathML <annotation> nodes
+  // from partial selections outside a [role="math"] wrapper.
+  for (const hidden of container.querySelectorAll("annotation, .vlist-s")) {
+    if (!hidden.closest('span[role="math"][aria-label]')) {
+      hidden.remove();
     }
   }
 }
@@ -741,7 +743,7 @@ function restoreMarkdownElements(container: HTMLElement): void {
   for (const ignored of container.querySelectorAll(`[${MARKDOWN_COPY_IGNORE_ATTRIBUTE}]`)) {
     ignored.remove();
   }
-  stripHiddenMathAnnotations(container);
+  stripHiddenMathInternals(container);
 
   const marked = Array.from(container.querySelectorAll(`[${MARKDOWN_COPY_TAG_ATTRIBUTE}]`));
   for (const element of marked.toReversed()) {

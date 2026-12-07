@@ -1,4 +1,5 @@
 import katex from 'katex';
+import { ensureKaTeXStyles } from './katexStyles';
 
 export interface KaTeXInstance {
   renderToString(
@@ -14,6 +15,10 @@ export interface KaTeXInstance {
 
 const katexInstance: KaTeXInstance | null =
   typeof katex?.renderToString === 'function' ? katex : null;
+
+if (katexInstance) {
+  ensureKaTeXStyles();
+}
 
 export function getKaTeXSync(): KaTeXInstance | null {
   return katexInstance;

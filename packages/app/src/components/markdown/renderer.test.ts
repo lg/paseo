@@ -1312,6 +1312,39 @@ it("parses inline and display LaTeX math while leaving currency and shell variab
   ]);
 });
 
+it("keeps vendored KaTeX web layout CSS and font declarations in sync with katex", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { createRequire } = await import("node:module");
+  const require = createRequire(import.meta.url);
+  const katexCss = readFileSync(require.resolve("katex/dist/katex.min.css"), "utf8");
+  const expectedLayoutCss = katexCss.replace(/@font-face\{[^}]*\}/g, "");
+  const expectedFonts = Array.from(katexCss.matchAll(/@font-face\{([^}]*)\}/g), (match) => {
+    const body = match[1]!;
+    return {
+      family: body.match(/font-family:([^;]+)/)![1]!.replace(/^"|"$/g, ""),
+      weight: body.match(/font-weight:([^;]+)/)?.[1] ?? "400",
+      style: body.match(/font-style:([^;]+)/)?.[1] ?? "normal",
+      file: body.match(/url\(fonts\/([^)]+\.woff2)\)/)![1]!,
+    };
+  });
+
+  const katexStylesSource = readFileSync(
+    require.resolve("react-native-enriched-markdown/src/web/katexStyles.ts"),
+    "utf8",
+  );
+  const katexStylesCompiled = readFileSync(
+    require.resolve("react-native-enriched-markdown/lib/module/web/katexStyles.js"),
+    "utf8",
+  );
+  expect(katexStylesSource).toContain(JSON.stringify(expectedLayoutCss));
+  expect(katexStylesCompiled).toContain(JSON.stringify(expectedLayoutCss));
+  for (const font of expectedFonts) {
+    expect(katexStylesSource).toContain(`katex/dist/fonts/${font.file}`);
+    expect(katexStylesCompiled).toContain(`katex/dist/fonts/${font.file}`);
+    expect(katexStylesSource).toContain(`'${font.family}', '${font.weight}', '${font.style}'`);
+  }
+});
+
 describe("external Markdown", () => {
   const external = (source: string) => prepareMarkdownSource(source, undefined, { external: true });
 

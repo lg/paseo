@@ -12,7 +12,7 @@ export function KaTeXRenderer({
   const html = useMemo(() => {
     if (!katex) return null;
     return katex.renderToString(content, {
-      output: 'mathml',
+      output: 'html',
       displayMode,
       throwOnError: false,
       trust: false

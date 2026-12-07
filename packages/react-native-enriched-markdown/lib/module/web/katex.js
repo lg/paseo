@@ -1,8 +1,12 @@
 "use strict";
 
 import katex from 'katex';
+import { ensureKaTeXStyles } from './katexStyles.js';
 
 const katexInstance = typeof katex?.renderToString === 'function' ? katex : null;
+if (katexInstance) {
+  ensureKaTeXStyles();
+}
 
 export function getKaTeXSync() {
   return katexInstance;

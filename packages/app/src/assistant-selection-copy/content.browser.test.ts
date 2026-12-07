@@ -1145,7 +1145,8 @@ describe("quote copy", () => {
 
     const mathNodes = rendered.querySelectorAll('span[role="math"]');
     expect(mathNodes).toHaveLength(2);
-    expect(rendered.querySelectorAll("math")).toHaveLength(2);
+    expect(rendered.querySelectorAll(".katex-html")).toHaveLength(2);
+    expect(rendered.querySelectorAll(".katex-display")).toHaveLength(1);
 
     const whole = createAssistantSelectionClipboardContent(selectNodeContents(rendered));
     expect(whole?.plainText).toBe(
@@ -1154,14 +1155,30 @@ describe("quote copy", () => {
     expect(whole?.html).toContain("$\\phi_w$");
     expect(whole?.html).not.toContain("<em>");
 
+    // Selecting every visible character of $\phi_w$ (stopping before KaTeX's trailing .vlist-s
+    // zero-width strut) still copies the full TeX expression.
+    const inlineMath = mathNodes.item(0);
+    const inlineTokens = inlineMath.querySelectorAll(".mathnormal");
+    const firstInline = inlineTokens.item(0);
+    const lastInline = inlineTokens.item(inlineTokens.length - 1);
+    if (!firstInline || !lastInline) throw new Error("Expected KaTeX inline math tokens");
+    const inlineRange = document.createRange();
+    inlineRange.setStart(firstInline, 0);
+    inlineRange.setEnd(lastInline, lastInline.childNodes.length);
+    const selection = window.getSelection();
+    if (!selection) throw new Error("Expected browser selection");
+    selection.removeAllRanges();
+    selection.addRange(inlineRange);
+    expect(createAssistantSelectionClipboardContent(selection)?.plainText).toBe("$\\phi_w$");
+
     const displayMath = mathNodes.item(1);
-    const displayRow = displayMath.querySelector("mrow");
-    if (!displayRow) throw new Error("Expected rendered MathML row");
-    const wholeDisplay = createAssistantSelectionClipboardContent(selectNodeContents(displayRow));
+    const displayHtml = displayMath.querySelector(".katex-html");
+    if (!displayHtml) throw new Error("Expected rendered KaTeX HTML");
+    const wholeDisplay = createAssistantSelectionClipboardContent(selectNodeContents(displayHtml));
     expect(wholeDisplay?.plainText).toBe("$$p(\\alpha) = p_0 + k$$");
 
-    const firstToken = displayRow.querySelector("mi");
-    if (!firstToken) throw new Error("Expected MathML identifier token");
+    const firstToken = displayHtml.querySelector(".mathnormal");
+    if (!firstToken) throw new Error("Expected KaTeX identifier token");
     const partial = createAssistantSelectionClipboardContent(selectNodeContents(firstToken));
     expect(partial?.plainText).toBe("p");
   });

@@ -120,3 +120,52 @@ it("renders <br> inside GFM table cells as a line break without splitting the ro
   expect(cells[1]!.textContent).toBe("7,451 t/s (tp2a)1,799 t/s (tp2b)");
   expect(cells[2]!.textContent).toBe("0.23–0.25 s");
 });
+
+it("renders piecewise cases with a tall left brace and left-aligned columns", async () => {
+  const source =
+    "$$p_{\\text{headrest}} = \\begin{cases} \\text{clamp}_{6..100}(\\text{round}(-3.17 + 146.27x + T)) & 210^\\circ \\le \\phi \\le 310^\\circ \\\\ 100 & \\text{otherwise} \\end{cases}$$";
+  const prepared = prepareMarkdownSource(source);
+  const { markdownStyle } = createMarkdownStyles(lightTheme, { blockGap: 16 });
+  act(() => {
+    root.render(
+      <EnrichedMarkdownText
+        markdown={prepared.render()}
+        markdownStyle={markdownStyle}
+        flavor="github"
+        md4cFlags={TEST_MD4C_FLAGS}
+        linkRecognition={prepared.linkRecognition}
+      />,
+    );
+  });
+  await vi.waitFor(() => {
+    expect(container.querySelector(".katex-display")).not.toBeNull();
+  });
+  await document.fonts.ready;
+
+  expect(document.getElementById("enrm-katex-styles")).not.toBeNull();
+
+  // KaTeX HTML renders the stretchy brace with a multi-size glyph taller than a single line.
+  const brace = container.querySelector(
+    ".delimsizing, .delim-size1, .delim-size2, .delim-size3, .delim-size4, .delimsizinginner",
+  );
+  const identifier = container.querySelector(".mathnormal");
+  if (!brace || !identifier) {
+    throw new Error("Expected rendered KaTeX brace and identifier");
+  }
+  expect(brace.getBoundingClientRect().height).toBeGreaterThan(
+    identifier.getBoundingClientRect().height * 1.5,
+  );
+
+  // Both columns of \begin{cases} stay left-aligned rather than centered.
+  const colAlignLeft = container.querySelectorAll(".col-align-l");
+  expect(colAlignLeft).toHaveLength(2);
+  for (const col of colAlignLeft) {
+    const rows = Array.from(col.querySelectorAll<HTMLElement>(".mord")).filter((el) =>
+      ["100", "otherwise"].includes(el.textContent?.trim() ?? ""),
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    const colLeft = col.getBoundingClientRect().left;
+    const rowLeft = rows[0]!.getBoundingClientRect().left;
+    expect(Math.abs(rowLeft - colLeft)).toBeLessThan(2);
+  }
+});
