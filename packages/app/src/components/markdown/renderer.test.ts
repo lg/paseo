@@ -1,3 +1,7 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { toNativeLinkRecognition } from "react-native-enriched-markdown/src/utils/regexParser";
 import { parseMarkdown } from "react-native-enriched-markdown/src/web/parseMarkdown";
@@ -998,6 +1002,136 @@ describe("HTML inside GFM table cells", () => {
     const body = ast.children![0]!.children!.find((node) => node.type === "TableBody")!;
     expect(body.children).toHaveLength(1);
     expect(body.children![0]!.children).toHaveLength(2);
+  });
+
+  it("keeps native C++ table AST children intact across expandTableLineBreaks and recognizeTextLinks", () => {
+    if (
+      spawnSync("cc", ["--version"]).status !== 0 ||
+      spawnSync("c++", ["--version"]).status !== 0
+    ) {
+      return;
+    }
+
+    const cppRoot = resolve(__dirname, "../../../../react-native-enriched-markdown/cpp");
+    const scratch = mkdtempSync(join(tmpdir(), "md4c-table-test-"));
+    try {
+      const driverPath = join(scratch, "driver.cpp");
+      const md4cObj = join(scratch, "md4c.o");
+      const binaryPath = join(scratch, "driver");
+      writeFileSync(
+        driverPath,
+        `#include "MD4CParser.hpp"
+#include "TextLinkRecognizer.hpp"
+#include <cassert>
+#include <string>
+#include <vector>
+
+static void assertNoNullChildren(const Markdown::MarkdownASTNode &node) {
+  for (const auto &child : node.children) {
+    assert(child != nullptr);
+    assertNoNullChildren(*child);
+  }
+}
+
+static size_t countType(const Markdown::MarkdownASTNode &node, Markdown::NodeType type) {
+  size_t count = node.type == type ? 1 : 0;
+  for (const auto &child : node.children) {
+    count += countType(*child, type);
+  }
+  return count;
+}
+
+static std::string collectText(const Markdown::MarkdownASTNode &node) {
+  std::string out = node.content;
+  for (const auto &child : node.children) {
+    out += collectText(*child);
+  }
+  return out;
+}
+
+int main() {
+  Markdown::MD4CParser parser;
+  Markdown::Md4cFlags flags;
+  flags.hardSoftBreaks = true;
+
+  Markdown::TextLinkMatchers matchers;
+  matchers.text = [](const std::vector<std::string_view> &runs) {
+    std::vector<std::vector<Markdown::TextRange>> out;
+    for (auto run : runs) {
+      std::vector<Markdown::TextRange> ranges;
+      auto pos = run.find("src/a.ts");
+      if (pos != std::string_view::npos) {
+        ranges.push_back({pos, pos + 8});
+      }
+      out.push_back(std::move(ranges));
+    }
+    return out;
+  };
+  matchers.inlineCode = [](const std::vector<std::string_view> &spans) {
+    std::vector<uint8_t> out;
+    for (auto span : spans) {
+      out.push_back(span == "src/b.ts" ? 1 : 0);
+    }
+    return out;
+  };
+
+  {
+    std::string md = "| A | B | C |\\n| --- | --- | --- |\\n| hello | **world** | \`src/b.ts\` src/a.ts |\\n";
+    auto ast = parser.parse(md, flags, true);
+    assertNoNullChildren(*ast);
+    Markdown::recognizeTextLinks(*ast, matchers);
+    assertNoNullChildren(*ast);
+    std::string text = collectText(*ast);
+    assert(text.find("hello") != std::string::npos);
+    assert(text.find("world") != std::string::npos);
+    assert(countType(*ast, Markdown::NodeType::Link) == 2);
+  }
+
+  {
+    std::string sep = "\\xE2\\x80\\xA8";
+    std::string md =
+        "| Model | Notes | Code |\\n"
+        "| --- | --- | --- |\\n"
+        "| \`plain\` | no break | **bold** |\\n"
+        "| \`split\` | line 1 " + sep + " line 2 | **a" + sep + "b** \`keep" + sep + "code\` |\\n";
+    auto ast = parser.parse(md, flags, true);
+    assertNoNullChildren(*ast);
+    Markdown::recognizeTextLinks(*ast, matchers);
+    assertNoNullChildren(*ast);
+    assert(countType(*ast, Markdown::NodeType::LineBreak) == 2);
+    std::string text = collectText(*ast);
+    assert(text.find("no break") != std::string::npos);
+    assert(text.find("bold") != std::string::npos);
+    assert(text.find("keep" + sep + "code") != std::string::npos);
+  }
+
+  return 0;
+}
+`,
+      );
+
+      execFileSync("cc", ["-c", join(cppRoot, "md4c/md4c.c"), "-o", md4cObj], {
+        stdio: "pipe",
+      });
+      execFileSync(
+        "c++",
+        [
+          "-std=c++20",
+          `-I${join(cppRoot, "parser")}`,
+          `-I${join(cppRoot, "md4c")}`,
+          driverPath,
+          join(cppRoot, "parser/MD4CParser.cpp"),
+          join(cppRoot, "parser/TextLinkRecognizer.cpp"),
+          md4cObj,
+          "-o",
+          binaryPath,
+        ],
+        { stdio: "pipe" },
+      );
+      execFileSync(binaryPath, [], { stdio: "pipe" });
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
   });
 });
 

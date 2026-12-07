@@ -814,12 +814,22 @@ void expandTableLineBreaks(MarkdownASTNode &node, bool inTableCell = false) {
   static constexpr size_t kLineSeparatorLen = 3;
 
   bool changed = false;
+  for (auto &child : node.children) {
+    if (child->type == NodeType::Text && child->content.find(kLineSeparator, 0, kLineSeparatorLen) != std::string::npos) {
+      changed = true;
+    } else {
+      expandTableLineBreaks(*child, true);
+    }
+  }
+  if (!changed) {
+    return;
+  }
+
   std::vector<std::shared_ptr<MarkdownASTNode>> nextChildren;
   nextChildren.reserve(node.children.size());
 
   for (auto &child : node.children) {
     if (child->type == NodeType::Text && child->content.find(kLineSeparator, 0, kLineSeparatorLen) != std::string::npos) {
-      changed = true;
       const std::string &text = child->content;
       size_t pos = 0;
       while (true) {
@@ -848,14 +858,11 @@ void expandTableLineBreaks(MarkdownASTNode &node, bool inTableCell = false) {
         }
       }
     } else {
-      expandTableLineBreaks(*child, true);
       nextChildren.push_back(std::move(child));
     }
   }
 
-  if (changed) {
-    node.children = std::move(nextChildren);
-  }
+  node.children = std::move(nextChildren);
 }
 
 } // anonymous namespace
