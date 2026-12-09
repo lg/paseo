@@ -6,6 +6,8 @@ export const REPLY_SUGGESTIONS_OPEN_TAG = "<paseo-replies>";
 export const REPLY_SUGGESTIONS_CLOSE_TAG = "</paseo-replies>";
 export const MAX_REPLY_SUGGESTIONS = 3;
 export const MAX_REPLY_SUGGESTION_LENGTH = 120;
+const MAX_REPLY_SUGGESTIONS_BLOCK_LENGTH = 1024;
+const MAX_NON_ARRAY_BLOCK_PROBE_LENGTH = 160;
 export const REPLY_SUGGESTIONS_LOG_FILENAME = "reply-suggestions.jsonl";
 
 export const REPLY_SUGGESTIONS_SYSTEM_PROMPT = [
@@ -79,20 +81,147 @@ export function detectReplySuggestionsMetaLeak(visibleText: string): boolean {
   );
 }
 
-function isInsideOpenCodeFence(text: string): boolean {
-  let inFence = false;
-  let lineStart = 0;
-  while (lineStart <= text.length) {
-    const nl = text.indexOf("\n", lineStart);
-    const lineEnd = nl === -1 ? text.length : nl;
-    const line = text.slice(lineStart, lineEnd).trimStart();
-    if (line.startsWith("```")) {
-      inFence = !inFence;
+interface MarkdownCodeState {
+  inCodeFence: boolean;
+  fenceLen: number;
+  atLineStart: boolean;
+  lineHasNonSpace: boolean;
+  tickRunCount: number;
+  tickRunAtLineStart: boolean;
+  closingFenceCandidate: boolean;
+  inlineCodeTicks: number;
+}
+
+function createMarkdownCodeState(): MarkdownCodeState {
+  return {
+    inCodeFence: false,
+    fenceLen: 0,
+    atLineStart: true,
+    lineHasNonSpace: false,
+    tickRunCount: 0,
+    tickRunAtLineStart: false,
+    closingFenceCandidate: false,
+    inlineCodeTicks: 0,
+  };
+}
+
+function cloneMarkdownCodeState(state: MarkdownCodeState): MarkdownCodeState {
+  return { ...state };
+}
+
+function flushPendingTickRun(state: MarkdownCodeState, nextCharIsNewline: boolean): void {
+  if (state.tickRunCount === 0) return;
+  const count = state.tickRunCount;
+  const startedAtLineStart = state.tickRunAtLineStart;
+  state.tickRunCount = 0;
+  state.tickRunAtLineStart = false;
+
+  if (state.inCodeFence) {
+    if (startedAtLineStart && count >= state.fenceLen) {
+      if (nextCharIsNewline) {
+        state.inCodeFence = false;
+        state.fenceLen = 0;
+        state.closingFenceCandidate = false;
+      } else {
+        state.closingFenceCandidate = true;
+      }
+    } else {
+      state.atLineStart = false;
     }
-    if (nl === -1) break;
-    lineStart = nl + 1;
+    return;
   }
-  return inFence;
+
+  if (startedAtLineStart && state.inlineCodeTicks === 0 && count >= 3) {
+    state.inCodeFence = true;
+    state.fenceLen = count;
+    state.atLineStart = false;
+    return;
+  }
+
+  state.atLineStart = false;
+  if (state.inlineCodeTicks === 0) {
+    state.inlineCodeTicks = count;
+  } else if (state.inlineCodeTicks === count) {
+    state.inlineCodeTicks = 0;
+  }
+}
+
+function advanceMarkdownCodeState(state: MarkdownCodeState, text: string): void {
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (ch === "`") {
+      if (state.tickRunCount === 0) {
+        state.tickRunAtLineStart = state.atLineStart && !state.closingFenceCandidate;
+      }
+      state.tickRunCount += 1;
+      state.lineHasNonSpace = true;
+      state.closingFenceCandidate = false;
+      continue;
+    }
+    if (ch === "\n") {
+      flushPendingTickRun(state, true);
+      if (state.inCodeFence && state.closingFenceCandidate) {
+        state.inCodeFence = false;
+        state.fenceLen = 0;
+      }
+      if (!state.inCodeFence && !state.lineHasNonSpace) {
+        // Blank lines end Markdown paragraphs and reset any unclosed inline backticks.
+        state.inlineCodeTicks = 0;
+      }
+      state.atLineStart = true;
+      state.lineHasNonSpace = false;
+      state.closingFenceCandidate = false;
+      continue;
+    }
+    if (ch === " " || ch === "\t" || ch === "\r") {
+      if (state.tickRunCount > 0) {
+        flushPendingTickRun(state, false);
+        state.atLineStart = false;
+      }
+      continue;
+    }
+    flushPendingTickRun(state, false);
+    state.closingFenceCandidate = false;
+    state.atLineStart = false;
+    state.lineHasNonSpace = true;
+  }
+}
+
+function isInsideCodeBeforeNonBacktick(state: MarkdownCodeState): boolean {
+  const probe = cloneMarkdownCodeState(state);
+  flushPendingTickRun(probe, false);
+  return probe.inCodeFence || probe.inlineCodeTicks > 0;
+}
+
+function closesFenceBeforeNewline(state: MarkdownCodeState): boolean {
+  return (
+    state.inCodeFence &&
+    (state.closingFenceCandidate ||
+      (state.tickRunAtLineStart && state.tickRunCount >= state.fenceLen))
+  );
+}
+
+function closeFenceBeforeNewline(state: MarkdownCodeState): void {
+  state.inCodeFence = false;
+  state.fenceLen = 0;
+  state.tickRunCount = 0;
+  state.tickRunAtLineStart = false;
+  state.closingFenceCandidate = false;
+  state.atLineStart = false;
+}
+
+function wouldEnterCodeFence(state: MarkdownCodeState, nextText: string): boolean {
+  if (state.inCodeFence) return true;
+  if (
+    state.tickRunAtLineStart &&
+    state.inlineCodeTicks === 0 &&
+    state.tickRunCount >= 3 &&
+    nextText.length > 0 &&
+    nextText[0] !== "`"
+  ) {
+    return true;
+  }
+  return false;
 }
 
 interface OpenTagMatch {
@@ -136,16 +265,28 @@ function findNextOpenTag(text: string, fromIndex: number): OpenTagMatch | null {
   return null;
 }
 
-function findLastOpenTag(text: string): OpenTagMatch | null {
-  let cursor = text.length;
-  while (cursor > 0) {
-    const idx = text.lastIndexOf(REPLY_SUGGESTIONS_OPEN_PREFIX, cursor - 1);
-    if (idx === -1) return null;
+function findLastOpenTagOutsideCode(text: string): OpenTagMatch | null {
+  const codeState = createMarkdownCodeState();
+  let scanPos = 0;
+  let lastMatch: OpenTagMatch | null = null;
+
+  while (scanPos < text.length) {
+    const idx = text.indexOf(REPLY_SUGGESTIONS_OPEN_PREFIX, scanPos);
+    if (idx === -1) break;
+    advanceMarkdownCodeState(codeState, text.slice(scanPos, idx));
+    scanPos = idx;
+
     const match = matchOpenTagAt(text, idx);
-    if (match) return match;
-    cursor = idx;
+    if (match && !isInsideCodeBeforeNonBacktick(codeState)) {
+      lastMatch = match;
+      advanceMarkdownCodeState(codeState, text.slice(idx, idx + match.length));
+      scanPos = idx + match.length;
+    } else {
+      advanceMarkdownCodeState(codeState, REPLY_SUGGESTIONS_OPEN_PREFIX);
+      scanPos = idx + REPLY_SUGGESTIONS_OPEN_PREFIX.length;
+    }
   }
-  return null;
+  return lastMatch;
 }
 
 function parseUnclosedReplySuggestions(
@@ -162,13 +303,18 @@ function parseUnclosedReplySuggestions(
   return { suggestions: [], parseError: "Unclosed <paseo-replies> tag" };
 }
 
+function looksLikeTruncatedReplyPayload(blockContent: string): boolean {
+  const trimmed = blockContent.trim();
+  return trimmed.length === 0 || trimmed.startsWith("[");
+}
+
 /**
  * Strips a trailing `<paseo-replies>...</paseo-replies>` (or `<paseo-replies=...`) block
- * outside fenced code blocks from a completed assistant message, used both for history replay
- * and final verification.
+ * outside fenced code blocks and inline code spans from a completed assistant message, used both
+ * for history replay and final verification.
  */
 export function stripReplySuggestionsFromText(text: string): ParsedReplySuggestionsResult {
-  const openMatch = findLastOpenTag(text);
+  const openMatch = findLastOpenTagOutsideCode(text);
   if (!openMatch) {
     return {
       visibleText: text,
@@ -180,21 +326,20 @@ export function stripReplySuggestionsFromText(text: string): ParsedReplySuggesti
   }
 
   const before = text.slice(0, openMatch.index);
-  if (isInsideOpenCodeFence(before)) {
-    return {
-      visibleText: text,
-      rawBlock: null,
-      suggestions: [],
-      parseError: null,
-      leakedMeta: false,
-    };
-  }
-
   const afterOpen = text.slice(openMatch.index + openMatch.length);
   const closeRelIdx = afterOpen.indexOf(REPLY_SUGGESTIONS_CLOSE_TAG);
   if (closeRelIdx === -1) {
-    const visibleText = before.trimEnd();
     const { suggestions, parseError } = parseUnclosedReplySuggestions(openMatch.openTag, afterOpen);
+    if (suggestions.length === 0 && !looksLikeTruncatedReplyPayload(afterOpen)) {
+      return {
+        visibleText: text,
+        rawBlock: null,
+        suggestions: [],
+        parseError: null,
+        leakedMeta: detectReplySuggestionsMetaLeak(text),
+      };
+    }
+    const visibleText = before.trimEnd();
     return {
       visibleText,
       rawBlock: text.slice(openMatch.index).trim(),
@@ -290,11 +435,11 @@ export interface ReplySuggestionStreamFlush {
 export class ReplySuggestionStreamFilter {
   private pending = "";
   private insideBlock = false;
+  private blockAtLineStart = false;
+  private blockLeadingWhitespace = "";
   private currentOpenTag = REPLY_SUGGESTIONS_OPEN_TAG;
   private blockContent = "";
-  private inCodeFence = false;
-  private atLineStart = true;
-  private linePrefix = "";
+  private codeState = createMarkdownCodeState();
   private visibleText = "";
   private capturedRawBlock: string | null = null;
   private capturedSuggestions: string[] = [];
@@ -303,47 +448,61 @@ export class ReplySuggestionStreamFilter {
   push(chunk: string): string {
     if (!chunk) return "";
 
+    let emit = "";
+    let combined: string;
+
     if (this.insideBlock) {
       this.blockContent += chunk;
-      return this.consumeInsideBlock();
+      const outcome = this.consumeInsideBlock();
+      emit += outcome.emit;
+      if (!outcome.reprocess) {
+        return emit;
+      }
+      combined = outcome.reprocess;
+    } else {
+      combined = this.pending + chunk;
+      this.pending = "";
     }
 
-    const combined = this.pending + chunk;
-    this.pending = "";
-
-    let emit = "";
     let cursor = 0;
 
     while (cursor < combined.length) {
       if (this.insideBlock) {
         this.blockContent += combined.slice(cursor);
-        emit += this.consumeInsideBlock();
-        return emit;
+        const outcome = this.consumeInsideBlock();
+        emit += outcome.emit;
+        if (!outcome.reprocess) {
+          return emit;
+        }
+        combined = outcome.reprocess;
+        cursor = 0;
+        continue;
       }
 
-      if (this.inCodeFence) {
+      if (this.codeState.inCodeFence) {
         const nextNl = combined.indexOf("\n", cursor);
         if (nextNl === -1) {
           const rest = combined.slice(cursor);
-          this.advanceFenceTracker(rest);
+          advanceMarkdownCodeState(this.codeState, rest);
           emit += rest;
           this.visibleText += rest;
           return emit;
         }
         const lineContent = combined.slice(cursor, nextNl);
-        this.advanceFenceTracker(lineContent);
+        advanceMarkdownCodeState(this.codeState, lineContent);
         emit += lineContent;
         this.visibleText += lineContent;
-        if (this.inCodeFence) {
+        if (closesFenceBeforeNewline(this.codeState)) {
+          // Fence just closed on this line: let the trailing newline be handled outside the fence
+          // so whitespace between the closing fence and a trailing <paseo-replies> can be trimmed.
+          closeFenceBeforeNewline(this.codeState);
+          cursor = nextNl;
+        } else {
           // Still inside the fence: emit the newline too.
-          this.advanceFenceTracker("\n");
+          advanceMarkdownCodeState(this.codeState, "\n");
           emit += "\n";
           this.visibleText += "\n";
           cursor = nextNl + 1;
-        } else {
-          // Fence just closed on this line: let the trailing newline be handled outside the fence
-          // so whitespace between the closing fence and a trailing <paseo-replies> can be trimmed.
-          cursor = nextNl;
         }
         continue;
       }
@@ -351,27 +510,30 @@ export class ReplySuggestionStreamFilter {
       const openMatch = findNextOpenTag(combined, cursor);
       if (openMatch) {
         const beforeTag = combined.slice(cursor, openMatch.index);
-        // Check whether a code fence opened inside `beforeTag`.
-        const fenceProbe = this.cloneFenceState();
-        this.advanceFenceTrackerOn(fenceProbe, beforeTag);
-        if (fenceProbe.inCodeFence) {
-          // The tag falls inside a code fence: emit up through the tag verbatim.
+        // Check whether a fenced code block or inline code span is open right before the tag.
+        const codeProbe = cloneMarkdownCodeState(this.codeState);
+        advanceMarkdownCodeState(codeProbe, beforeTag);
+        if (isInsideCodeBeforeNonBacktick(codeProbe)) {
+          // The tag falls inside code: emit up through the tag verbatim.
           const throughTag = combined.slice(cursor, openMatch.index + openMatch.length);
-          this.advanceFenceTracker(throughTag);
+          advanceMarkdownCodeState(this.codeState, throughTag);
           emit += throughTag;
           this.visibleText += throughTag;
           cursor = openMatch.index + openMatch.length;
           continue;
         }
 
-        // Genuine tag outside a code fence: trim trailing whitespace immediately before it.
+        // Potential tag outside code: hold trailing whitespace in case we need to bail out.
         const visibleBefore = beforeTag.trimEnd();
+        const leadingWhitespace = beforeTag.slice(visibleBefore.length);
         if (visibleBefore) {
-          this.advanceFenceTracker(visibleBefore);
+          advanceMarkdownCodeState(this.codeState, visibleBefore);
           emit += visibleBefore;
           this.visibleText += visibleBefore;
         }
         this.insideBlock = true;
+        this.blockAtLineStart = codeProbe.atLineStart;
+        this.blockLeadingWhitespace = leadingWhitespace;
         this.currentOpenTag = openMatch.openTag;
         this.blockContent = "";
         cursor = openMatch.index + openMatch.length;
@@ -379,7 +541,7 @@ export class ReplySuggestionStreamFilter {
       }
 
       // No complete opening tag in `combined.slice(cursor)`.
-      // Advance line-by-line until the tail that might hold a partial tag or trailing whitespace.
+      // Advance up to the tail that might hold a partial tag or trailing whitespace.
       const remaining = combined.slice(cursor);
       const split = findHoldbackSplitIndex(remaining);
       const safe = remaining.slice(0, split);
@@ -387,11 +549,11 @@ export class ReplySuggestionStreamFilter {
 
       if (safe) {
         // If `safe` opens a code fence, `held` is inside that fence and can also be emitted.
-        this.advanceFenceTracker(safe);
+        advanceMarkdownCodeState(this.codeState, safe);
         emit += safe;
         this.visibleText += safe;
-        if (this.inCodeFence && held) {
-          this.advanceFenceTracker(held);
+        if (held && wouldEnterCodeFence(this.codeState, held)) {
+          advanceMarkdownCodeState(this.codeState, held);
           emit += held;
           this.visibleText += held;
           this.pending = "";
@@ -414,15 +576,24 @@ export class ReplySuggestionStreamFilter {
 
     if (this.insideBlock) {
       // Unclosed tag at end of stream: recover valid JSON arrays (e.g. `<paseo-replies=[...]>`)
-      // or strip and record the parse error.
+      // or strip truncated JSON payloads; restore non-array prose verbatim.
       const { suggestions, parseError } = parseUnclosedReplySuggestions(
         this.currentOpenTag,
         this.blockContent,
       );
-      this.capturedRawBlock = `${this.currentOpenTag}${this.blockContent}`.trim();
-      this.capturedSuggestions = suggestions;
-      this.capturedParseError = parseError;
+      if (suggestions.length === 0 && !looksLikeTruncatedReplyPayload(this.blockContent)) {
+        trailingVisible = `${this.blockLeadingWhitespace}${this.currentOpenTag}${this.blockContent}`;
+        advanceMarkdownCodeState(this.codeState, trailingVisible);
+        this.visibleText += trailingVisible;
+      } else {
+        advanceMarkdownCodeState(this.codeState, this.blockLeadingWhitespace);
+        this.capturedRawBlock = `${this.currentOpenTag}${this.blockContent}`.trim();
+        this.capturedSuggestions = suggestions;
+        this.capturedParseError = parseError;
+      }
       this.insideBlock = false;
+      this.blockAtLineStart = false;
+      this.blockLeadingWhitespace = "";
       this.blockContent = "";
     } else if (this.pending) {
       if (this.capturedRawBlock && this.pending.trim().length === 0) {
@@ -430,7 +601,7 @@ export class ReplySuggestionStreamFilter {
         this.pending = "";
       } else {
         trailingVisible = this.pending;
-        this.advanceFenceTracker(trailingVisible);
+        advanceMarkdownCodeState(this.codeState, trailingVisible);
         this.visibleText += trailingVisible;
         this.pending = "";
       }
@@ -457,75 +628,73 @@ export class ReplySuggestionStreamFilter {
     return this.visibleText;
   }
 
-  private consumeInsideBlock(): string {
+  private bailOutFromBlock(): { emit: string; reprocess: string } {
+    const restored = `${this.blockLeadingWhitespace}${this.currentOpenTag}`;
+    const remainder = this.blockContent;
+    this.insideBlock = false;
+    this.blockAtLineStart = false;
+    this.blockLeadingWhitespace = "";
+    this.blockContent = "";
+    advanceMarkdownCodeState(this.codeState, restored);
+    this.visibleText += restored;
+    return { emit: restored, reprocess: remainder };
+  }
+
+  private consumeInsideBlock(): { emit: string; reprocess: string | null } {
     const closeIdx = this.blockContent.indexOf(REPLY_SUGGESTIONS_CLOSE_TAG);
-    if (closeIdx === -1) {
-      return "";
+    const searchRegion = closeIdx === -1 ? this.blockContent : this.blockContent.slice(0, closeIdx);
+    const trimmedStart = searchRegion.trimStart();
+
+    // A mid-line tag whose payload does not start with `[` is prose, not a JSON array block.
+    if (!this.blockAtLineStart && trimmedStart.length > 0 && !trimmedStart.startsWith("[")) {
+      return this.bailOutFromBlock();
     }
 
-    const payload = this.blockContent.slice(0, closeIdx);
+    if (closeIdx === -1) {
+      // Bail out early if an unclosed match is clearly prose rather than a JSON array block.
+      const hasSecondOpenTag = findNextOpenTag(searchRegion, 0) !== null;
+      const nonArrayProse =
+        trimmedStart.length > 0 &&
+        !trimmedStart.startsWith("[") &&
+        (searchRegion.includes("\n") || searchRegion.length > MAX_NON_ARRAY_BLOCK_PROBE_LENGTH);
+      const exceededLimit =
+        searchRegion.length > MAX_REPLY_SUGGESTIONS_BLOCK_LENGTH || searchRegion.includes("\n\n");
+      if (hasSecondOpenTag || nonArrayProse || exceededLimit) {
+        return this.bailOutFromBlock();
+      }
+      return { emit: "", reprocess: null };
+    }
+
     const trailingAfterClose = this.blockContent.slice(
       closeIdx + REPLY_SUGGESTIONS_CLOSE_TAG.length,
     );
-    const { suggestions, parseError } = parseReplySuggestionsPayload(payload);
-    this.capturedRawBlock = `${this.currentOpenTag}${payload}${REPLY_SUGGESTIONS_CLOSE_TAG}`;
+    const { suggestions, parseError } = parseReplySuggestionsPayload(searchRegion);
+    if (parseError !== null) {
+      const hasSecondOpenTag = findNextOpenTag(searchRegion, 0) !== null;
+      const clearlyNotReplyBlock =
+        hasSecondOpenTag ||
+        searchRegion.length > MAX_REPLY_SUGGESTIONS_BLOCK_LENGTH ||
+        searchRegion.includes("\n\n") ||
+        (!trimmedStart.startsWith("[") && trailingAfterClose.trim().length > 0);
+      if (clearlyNotReplyBlock) {
+        return this.bailOutFromBlock();
+      }
+    }
+
+    advanceMarkdownCodeState(this.codeState, this.blockLeadingWhitespace);
+    this.capturedRawBlock = `${this.currentOpenTag}${searchRegion}${REPLY_SUGGESTIONS_CLOSE_TAG}`;
     this.capturedSuggestions = suggestions;
     this.capturedParseError = parseError;
     this.insideBlock = false;
+    this.blockAtLineStart = false;
+    this.blockLeadingWhitespace = "";
     this.blockContent = "";
 
-    // Ignore pure whitespace after the closing tag; if real text follows unexpectedly, emit it.
+    // Ignore pure whitespace after the closing tag; if real text follows unexpectedly, reprocess it.
     if (trailingAfterClose.trim().length > 0) {
-      this.advanceFenceTracker(trailingAfterClose);
-      this.visibleText += trailingAfterClose;
-      return trailingAfterClose;
+      return { emit: "", reprocess: trailingAfterClose };
     }
-    return "";
-  }
-
-  private cloneFenceState() {
-    return {
-      inCodeFence: this.inCodeFence,
-      atLineStart: this.atLineStart,
-      linePrefix: this.linePrefix,
-    };
-  }
-
-  private advanceFenceTracker(text: string): void {
-    const state = this.cloneFenceState();
-    this.advanceFenceTrackerOn(state, text);
-    this.inCodeFence = state.inCodeFence;
-    this.atLineStart = state.atLineStart;
-    this.linePrefix = state.linePrefix;
-  }
-
-  private advanceFenceTrackerOn(
-    state: { inCodeFence: boolean; atLineStart: boolean; linePrefix: string },
-    text: string,
-  ): void {
-    for (let i = 0; i < text.length; i += 1) {
-      const ch = text[i]!;
-      if (ch === "\n") {
-        state.atLineStart = true;
-        state.linePrefix = "";
-        continue;
-      }
-      if (!state.atLineStart) continue;
-      if (ch === " " || ch === "\t" || ch === "\r") {
-        if (state.linePrefix.length === 0) continue;
-      }
-      if (ch === "`") {
-        state.linePrefix += "`";
-        if (state.linePrefix === "```") {
-          state.inCodeFence = !state.inCodeFence;
-          state.atLineStart = false;
-          state.linePrefix = "";
-        }
-      } else {
-        state.atLineStart = false;
-        state.linePrefix = "";
-      }
-    }
+    return { emit: "", reprocess: null };
   }
 }
 

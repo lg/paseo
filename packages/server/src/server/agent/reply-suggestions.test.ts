@@ -105,6 +105,55 @@ describe("stripReplySuggestionsFromText", () => {
     expect(selfClosedResult.parseError).toBeNull();
     expect(selfClosedResult.leakedMeta).toBe(false);
   });
+
+  it("ignores tags inside inline backtick code spans while still stripping a trailing real block", () => {
+    const onlyInline =
+      "- `7c1dd5342` (2:39 PM): parse Qwen-style `<paseo-replies=` tags\n\nStill visible.";
+    const onlyInlineResult = stripReplySuggestionsFromText(onlyInline);
+    expect(onlyInlineResult.visibleText).toBe(onlyInline);
+    expect(onlyInlineResult.suggestions).toEqual([]);
+    expect(onlyInlineResult.rawBlock).toBeNull();
+    expect(onlyInlineResult.parseError).toBeNull();
+
+    const withTrailing = [
+      "- `7c1dd5342` (2:39 PM): parse Qwen-style `<paseo-replies=` tags",
+      "",
+      "Also mention ``<paseo-replies>`` in double backticks.",
+      "",
+      '<paseo-replies>["The workspace title", "The turn collapse summary"]</paseo-replies>',
+    ].join("\n");
+    const withTrailingResult = stripReplySuggestionsFromText(withTrailing);
+    expect(withTrailingResult.visibleText).toBe(
+      [
+        "- `7c1dd5342` (2:39 PM): parse Qwen-style `<paseo-replies=` tags",
+        "",
+        "Also mention ``<paseo-replies>`` in double backticks.",
+      ].join("\n"),
+    );
+    expect(withTrailingResult.suggestions).toEqual([
+      "The workspace title",
+      "The turn collapse summary",
+    ]);
+    expect(withTrailingResult.parseError).toBeNull();
+  });
+
+  it("leaves unquoted prose mentions untouched when unclosed and not a JSON array", () => {
+    const raw = "Never mention <paseo-replies> in prose.";
+    const result = stripReplySuggestionsFromText(raw);
+    expect(result.visibleText).toBe(raw);
+    expect(result.suggestions).toEqual([]);
+    expect(result.rawBlock).toBeNull();
+    expect(result.parseError).toBeNull();
+  });
+
+  it("resets an unclosed inline backtick across a blank line before a trailing block", () => {
+    const raw =
+      'Stray `backtick typo.\n\nWant me to push?\n\n<paseo-replies>["Push now"]</paseo-replies>';
+    const result = stripReplySuggestionsFromText(raw);
+    expect(result.visibleText).toBe("Stray `backtick typo.\n\nWant me to push?");
+    expect(result.suggestions).toEqual(["Push now"]);
+    expect(result.parseError).toBeNull();
+  });
 });
 
 describe("ReplySuggestionStreamFilter", () => {
@@ -211,6 +260,132 @@ describe("ReplySuggestionStreamFilter", () => {
     visible += flushed.trailingVisible;
     expect(visible).toBe(raw);
     expect(flushed.suggestions).toEqual([]);
+  });
+
+  it("preserves inline backtick tags and still strips a trailing real block across chunk sizes", () => {
+    const raw = [
+      "The only two commits today were for reply suggestions:",
+      "",
+      "- `6a818474d`: auto-submit clicked reply suggestions",
+      "- `7c1dd5342`: parse Qwen-style `<paseo-replies=` tags",
+      "",
+      "Also ``<paseo-replies>`` in double backticks and `inline`.",
+      "",
+      '<paseo-replies>["Fix the truncation bug", "Look into summaries"]</paseo-replies>',
+    ].join("\n");
+    const expected = [
+      "The only two commits today were for reply suggestions:",
+      "",
+      "- `6a818474d`: auto-submit clicked reply suggestions",
+      "- `7c1dd5342`: parse Qwen-style `<paseo-replies=` tags",
+      "",
+      "Also ``<paseo-replies>`` in double backticks and `inline`.",
+    ].join("\n");
+
+    for (const chunkSize of [1, 3, 17, raw.length]) {
+      const filter = new ReplySuggestionStreamFilter();
+      let visible = "";
+      for (let i = 0; i < raw.length; i += chunkSize) {
+        visible += filter.push(raw.slice(i, i + chunkSize));
+      }
+      const flushed = filter.flush();
+      visible += flushed.trailingVisible;
+      expect(visible).toBe(expected);
+      expect(flushed.suggestions).toEqual(["Fix the truncation bug", "Look into summaries"]);
+      expect(flushed.parseError).toBeNull();
+    }
+  });
+
+  it("strips a trailing block immediately after a closed inline code span", () => {
+    const raw = 'Updated `reply-suggestions.ts`<paseo-replies>["Run tests"]</paseo-replies>';
+    for (const chunkSize of [1, 5, raw.length]) {
+      const filter = new ReplySuggestionStreamFilter();
+      let visible = "";
+      for (let i = 0; i < raw.length; i += chunkSize) {
+        visible += filter.push(raw.slice(i, i + chunkSize));
+      }
+      const flushed = filter.flush();
+      visible += flushed.trailingVisible;
+      expect(visible).toBe("Updated `reply-suggestions.ts`");
+      expect(flushed.suggestions).toEqual(["Run tests"]);
+      expect(flushed.parseError).toBeNull();
+    }
+  });
+
+  it("bails out of unquoted prose tag mentions without truncating subsequent text or trailing suggestions", () => {
+    const cases = [
+      {
+        raw: "Never mention <paseo-replies> in prose.",
+        expectedVisible: "Never mention <paseo-replies> in prose.",
+        expectedSuggestions: [],
+      },
+      {
+        raw: "Use <paseo-replies>...</paseo-replies> at the end of a message.",
+        expectedVisible: "Use <paseo-replies>...</paseo-replies> at the end of a message.",
+        expectedSuggestions: [],
+      },
+      {
+        raw: [
+          "We fixed <paseo-replies= parsing for Qwen.",
+          "",
+          "Want me to run tests?",
+          "",
+          '<paseo-replies>["Run tests"]</paseo-replies>',
+        ].join("\n"),
+        expectedVisible: [
+          "We fixed <paseo-replies= parsing for Qwen.",
+          "",
+          "Want me to run tests?",
+        ].join("\n"),
+        expectedSuggestions: ["Run tests"],
+      },
+      {
+        raw: [
+          "Stray `backtick typo.",
+          "",
+          "Want me to push?",
+          "",
+          '<paseo-replies>["Push now"]</paseo-replies>',
+        ].join("\n"),
+        expectedVisible: ["Stray `backtick typo.", "", "Want me to push?"].join("\n"),
+        expectedSuggestions: ["Push now"],
+      },
+    ];
+
+    for (const testCase of cases) {
+      for (const chunkSize of [1, 7, testCase.raw.length]) {
+        const filter = new ReplySuggestionStreamFilter();
+        let visible = "";
+        for (let i = 0; i < testCase.raw.length; i += chunkSize) {
+          visible += filter.push(testCase.raw.slice(i, i + chunkSize));
+        }
+        const flushed = filter.flush();
+        visible += flushed.trailingVisible;
+        expect(visible).toBe(testCase.expectedVisible);
+        expect(flushed.suggestions).toEqual(testCase.expectedSuggestions);
+        expect(flushed.parseError).toBeNull();
+      }
+    }
+  });
+
+  it("handles a closing code fence split before its newline followed by a trailing block", () => {
+    const chunks = [
+      "Format:\n```xml\n",
+      '<paseo-replies>["Demo"]</paseo-replies>\n',
+      "```",
+      "\n\n",
+      '<paseo-replies>["Apply"]</paseo-replies>',
+    ];
+    const filter = new ReplySuggestionStreamFilter();
+    let visible = "";
+    for (const chunk of chunks) {
+      visible += filter.push(chunk);
+    }
+    const flushed = filter.flush();
+    visible += flushed.trailingVisible;
+    expect(visible).toBe('Format:\n```xml\n<paseo-replies>["Demo"]</paseo-replies>\n```');
+    expect(flushed.suggestions).toEqual(["Apply"]);
+    expect(flushed.parseError).toBeNull();
   });
 });
 
