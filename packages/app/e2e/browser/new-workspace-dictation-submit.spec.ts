@@ -24,7 +24,13 @@ import {
 
 test.use({
   channel: "chromium",
-  launchOptions: { args: ["--enable-unsafe-swiftshader", "--use-fake-device-for-media-stream"] },
+  launchOptions: {
+    args: [
+      "--enable-unsafe-swiftshader",
+      "--disable-audio-output",
+      "--use-fake-device-for-media-stream",
+    ],
+  },
 });
 
 type WebSocketMessage = string | Buffer;

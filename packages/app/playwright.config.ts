@@ -39,9 +39,9 @@ function videoMode(): "off" | "on" | "on-first-retry" | "retain-on-failure" {
 
 const browserProjectUse = {
   ...devices["Desktop Chrome"],
-  // Headless Chromium has no WebGL on macOS without this, so the terminal would fall back
-  // to another renderer there. Linux already renders with SwiftShader.
-  launchOptions: { args: ["--enable-unsafe-swiftshader"] },
+  // Headless Chromium has no WebGL on macOS without SwiftShader, and macOS CoreAudio stalls
+  // Web Audio's clock while the screen is locked without a null audio output.
+  launchOptions: { args: ["--enable-unsafe-swiftshader", "--disable-audio-output"] },
 };
 
 // When E2E_PRIORITIZE_SLOW=1, schedule the longest and custom-workerHash specs ahead of the
