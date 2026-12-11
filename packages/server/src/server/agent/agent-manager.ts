@@ -6276,7 +6276,7 @@ export class AgentManager {
     ) {
       (agent as ActiveManagedAgent).lifecycle = "idle";
     }
-    this.finalizeTurnReplySuggestions(agent, eventTurnId);
+    this.finalizeTurnReplySuggestions(agent, eventTurnId, { emitState: !isForegroundEvent });
     void this.refreshRuntimeInfo(agent);
   }
 
@@ -6863,6 +6863,7 @@ export class AgentManager {
    */
   async flushForShutdown(): Promise<void> {
     await this.flushTasks({ includeAgentRegistrations: true });
+    await this.replySuggestionsLogger?.flush();
   }
 
   private async flushTasks(options: { includeAgentRegistrations: boolean }): Promise<void> {
@@ -7473,6 +7474,7 @@ export class AgentManager {
   private finalizeTurnReplySuggestions(
     agent: ActiveManagedAgent,
     eventTurnId: string | undefined,
+    options?: { emitState?: boolean },
   ): void {
     if (!this.shouldTrackReplySuggestions(agent)) return;
     const tracker = this.getOrCreateReplySuggestionTracker(agent.id);
@@ -7522,7 +7524,9 @@ export class AgentManager {
       leakedMeta: flushed.leakedMeta,
       durationMs,
     });
-    this.emitState(agent);
+    if (options?.emitState !== false) {
+      this.emitState(agent);
+    }
   }
 
   private clearTurnReplySuggestions(agent: ActiveManagedAgent): void {
