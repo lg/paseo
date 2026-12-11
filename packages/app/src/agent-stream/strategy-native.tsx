@@ -30,6 +30,7 @@ import { LoadingState } from "@/components/ui/loading-state";
 import { Button } from "@/components/ui/button";
 import { useRetainedPanelActive } from "@/components/retained-panel";
 import { useNativeSplashHold } from "@/native-splash";
+import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import { useTranslation } from "react-i18next";
 import { getStreamItemMessageId, type StreamItem } from "@/types/stream";
 import type { Theme } from "@/styles/theme";
@@ -147,6 +148,9 @@ const HISTORY_START_SETTLE_FRAMES = 2;
 // Rendered distance on each side of the viewport. Smaller values blank the viewport while a fling
 // crosses rows that were never measured (docs/agent-stream-disclosure.md).
 const NATIVE_STREAM_DRAW_DISTANCE = 2000;
+// Keep initial placement focused on visible rows so onReady fires quickly; InitialDrawDistanceExpansion
+// widens this to NATIVE_STREAM_DRAW_DISTANCE two frames after placement.
+const INITIAL_NATIVE_STREAM_DRAW_DISTANCE = 250;
 // Following resumes after a disclosure or a user scroll only from the end, so resuming never moves
 // the rows the user is looking at. Web resumes within the same distance (strategy-web.tsx).
 const AT_END_OFFSET_PX = 1;
@@ -211,6 +215,76 @@ function InitialDrawDistanceExpansion({ schedule }: { schedule: () => () => void
   return null;
 }
 
+const MAX_MEASURED_ROW_HEIGHT_CACHE = 512;
+const measuredRowHeightCache = new Map<string, number>();
+
+function rememberMeasuredRowHeight(agentId: string, rowId: string, size: number): void {
+  if (!Number.isFinite(size) || size <= 0) return;
+  const key = `${agentId}:${rowId}`;
+  measuredRowHeightCache.delete(key);
+  if (measuredRowHeightCache.size >= MAX_MEASURED_ROW_HEIGHT_CACHE) {
+    const oldest = measuredRowHeightCache.keys().next().value;
+    if (oldest !== undefined) measuredRowHeightCache.delete(oldest);
+  }
+  measuredRowHeightCache.set(key, size);
+}
+
+/**
+ * Fast content-based height heuristic for initial LegendList layout so large assistant messages
+ * do not default to 100px (which otherwise causes LegendList to mount 15-25 rich Markdown rows
+ * simultaneously before firing `onReady`).
+ */
+function estimateInitialStreamItemHeight(item: StreamItem): number {
+  switch (item.kind) {
+    case "assistant_message": {
+      const text = item.text;
+      const len = text.length;
+      if (len === 0) return 44;
+      let newlines = 0;
+      let fenceMarkers = 0;
+      let tableRows = 0;
+      for (let i = 0; i < len; i += 1) {
+        const ch = text.charCodeAt(i);
+        if (ch === 10) {
+          newlines += 1;
+          if (i + 1 < len && text.charCodeAt(i + 1) === 124) tableRows += 1;
+        } else if (
+          ch === 96 &&
+          i + 2 < len &&
+          text.charCodeAt(i + 1) === 96 &&
+          text.charCodeAt(i + 2) === 96
+        ) {
+          fenceMarkers += 1;
+          i += 2;
+        }
+      }
+      const wrappedLines = Math.ceil(len / 46);
+      const effectiveLines = Math.max(newlines + 1, wrappedLines);
+      const fenceBlocks = Math.floor(fenceMarkers / 2);
+      const estimate = 36 + effectiveLines * 22 + fenceBlocks * 44 + tableRows * 18;
+      return Math.max(48, Math.min(2800, estimate));
+    }
+    case "user_message": {
+      const len = item.text.length;
+      return Math.max(52, Math.min(320, 44 + Math.ceil(len / 38) * 22));
+    }
+    case "thought":
+      return 42;
+    case "tool_call":
+      return 48;
+    case "turn_summary":
+      return 36;
+    case "todo_list":
+      return 56 + Math.min(item.items.length, 6) * 24;
+    case "notification":
+      return 56;
+    case "compaction":
+      return 44;
+    case "plugin":
+      return 72;
+  }
+}
+
 function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrategy }) {
   const {
     agentId,
@@ -225,6 +299,7 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
     isAuthoritativeHistoryReady,
     isInitialHistoryLoading,
     revealInitialHistory,
+    onListPlaced,
     onNearBottomChange,
     stickyAnchors,
     stickyStore,
@@ -238,14 +313,20 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
     strategy,
   } = props;
   const isActive = useRetainedPanelActive();
-  // Keep a screenful in reserve for a fling that starts before the full buffer mounts.
+  // Mount visible rows plus a small cushion first; expand to the full fling buffer right after placement.
   const [drawDistance, setDrawDistance] = useState(() =>
-    Math.min(Dimensions.get("window").height, NATIVE_STREAM_DRAW_DISTANCE),
+    Math.min(
+      Dimensions.get("window").height,
+      INITIAL_NATIVE_STREAM_DRAW_DISTANCE,
+      NATIVE_STREAM_DRAW_DISTANCE,
+    ),
   );
   const [drawDistanceExpansion] = useState(() =>
     createInitialDrawDistanceExpansion(
       { requestFrame: requestAnimationFrame, cancelFrame: cancelAnimationFrame },
-      () => setDrawDistance(NATIVE_STREAM_DRAW_DISTANCE),
+      () => {
+        setTimeout(() => setDrawDistance(NATIVE_STREAM_DRAW_DISTANCE), 0);
+      },
     ),
   );
   const { t } = useTranslation();
@@ -294,7 +375,13 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
     newRowEstimates.noteRows(nextRows);
     return nextRows;
   }, [newRowEstimates, historyRows, liveRows]);
-  const getEstimatedItemSize = useStableEvent((item: StreamItem) => newRowEstimates.estimate(item));
+  const getEstimatedItemSize = useStableEvent((item: StreamItem) => {
+    const newEstimate = newRowEstimates.estimate(item);
+    if (newEstimate !== undefined) return newEstimate;
+    const cached = measuredRowHeightCache.get(`${agentId}:${item.id}`);
+    if (cached !== undefined) return cached;
+    return estimateInitialStreamItemHeight(item);
+  });
   const getHistoryStartPaginationInput = useStableEvent((): HistoryStartPaginationInput => {
     const metrics = streamViewportMetricsRef.current;
     const hasMeasuredViewport = isNativeStreamMeasured({
@@ -512,6 +599,7 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
   );
   const handleItemSizeChanged = useStableEvent(
     (info: { size: number; previous: number; itemKey: string; itemData: StreamItem }) => {
+      rememberMeasuredRowHeight(agentId, info.itemData.id, info.size);
       newRowEstimates.noteMeasured(info.itemData, info.size);
       disclosureHold.noteItemSizeChanged();
     },
@@ -811,6 +899,8 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
   const handleListPlaced = useStableEvent(() => {
     isListPlacedRef.current = true;
     setIsListPlaced(true);
+    onListPlaced?.();
+    getHostRuntimeStore().notifyInitialWorkspacePainted();
     streamViewportMetricsRef.current = {
       ...streamViewportMetricsRef.current,
       contentMeasuredForKey: "native-virtualized",
@@ -853,24 +943,24 @@ function NativeStreamViewport(props: StreamRenderInput & { strategy: StreamStrat
   // reply gaining its completed footer when the next prompt arrives) and keeps its row's item.
   // StreamRow's memo limits that pass to the rows whose layout item changed.
   const renderItem = useStableEvent(
-    ({ item, index }: LegendListRenderItemProps<StreamItem>): ReactElement => (
-      <RowLayoutSync rowId={item.id} registry={rowLayoutSyncRegistry}>
-        {liveRowIds.has(item.id)
-          ? renderLiveHeadRow(item, index - historyRows.length, segments.liveHead)
-          : renderHistoryMountedRow(item, index, historyItems)}
-      </RowLayoutSync>
-    ),
+    ({ item, index }: LegendListRenderItemProps<StreamItem>): ReactElement => {
+      return (
+        <RowLayoutSync rowId={item.id} registry={rowLayoutSyncRegistry}>
+          {liveRowIds.has(item.id)
+            ? renderLiveHeadRow(item, index - historyRows.length, segments.liveHead)
+            : renderHistoryMountedRow(item, index, historyItems)}
+        </RowLayoutSync>
+      );
+    },
   );
 
   const liveAuxiliaryContent = useMemo(() => {
     const liveAuxiliary = renderLiveAuxiliary();
-    if (
-      liveRows.length === 0 &&
-      !liveAuxiliary &&
-      !boundary.hasMountedHistory &&
-      !boundary.hasVirtualizedHistory
-    ) {
-      return (listEmptyComponent ?? null) as ReactElement | null;
+    if (!liveAuxiliary) {
+      if (liveRows.length === 0 && !boundary.hasMountedHistory && !boundary.hasVirtualizedHistory) {
+        return (listEmptyComponent ?? null) as ReactElement | null;
+      }
+      return null;
     }
     return <View>{liveAuxiliary}</View>;
   }, [boundary, listEmptyComponent, liveRows.length, renderLiveAuxiliary]);

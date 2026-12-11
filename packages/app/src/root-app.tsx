@@ -3,7 +3,7 @@ import { useCallback, useState, type ComponentProps } from "react";
 import { ExpoRoot } from "expo-router";
 import Head from "expo-router/head";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
 import { queryClient } from "@/data/query-client";
 import { I18nProvider } from "@/i18n/provider";
 import { installRouteLeavePopStateGuard } from "@/navigation/route-leave-guard";
@@ -34,7 +34,7 @@ export function RootRouter({ context: routes }: Pick<ComponentProps<typeof ExpoR
   return (
     <QueryClientProvider client={queryClient}>
       <I18nProvider>
-        <SafeAreaProvider>
+        <SafeAreaProvider initialMetrics={initialWindowMetrics}>
           <RootErrorBoundary key={generation} onReload={reload}>
             <Head.Provider>
               {/* Recreate the router at a safe destination before a failed route can mount. */}

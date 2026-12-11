@@ -149,6 +149,8 @@ function renderLiveAuxiliaryNode(input: {
   );
 }
 
+const EMPTY_FIND_ITEMS: StreamItem[] = [];
+
 function BottomOverlayInset({ height }: { height: number }) {
   const style = useMemo(() => ({ height }), [height]);
   return <View style={style} />;
@@ -263,6 +265,7 @@ export interface AgentStreamViewProps {
   isAuthoritativeHistoryReady?: boolean;
   isInitialHistoryLoading?: boolean;
   revealInitialHistory?: boolean;
+  onListPlaced?: () => void;
   /** Tail space required by a transparent overlay rendered at the bottom edge. */
   bottomOverlayTailClearance?: number;
   /** Bottom offset required for controls floating above that overlay. */
@@ -362,6 +365,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       isAuthoritativeHistoryReady = true,
       isInitialHistoryLoading,
       revealInitialHistory,
+      onListPlaced,
       bottomOverlayTailClearance = 0,
       bottomOverlayControlClearance,
       toast,
@@ -1208,7 +1212,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     );
 
     const findItems = useMemo(
-      () => [...effectiveStreamItems, ...(effectiveStreamHead ?? [])],
+      () => (isWeb ? [...effectiveStreamItems, ...(effectiveStreamHead ?? [])] : EMPTY_FIND_ITEMS),
       [effectiveStreamItems, effectiveStreamHead],
     );
     return (
@@ -1241,6 +1245,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
                       isAuthoritativeHistoryReady,
                       isInitialHistoryLoading,
                       revealInitialHistory,
+                      onListPlaced,
                       onNearBottomChange: nearBottom.set,
                       stickyAnchors,
                       stickyStore,

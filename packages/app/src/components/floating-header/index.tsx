@@ -30,18 +30,37 @@ interface FloatingHeaderLayoutProps {
   header: ReactNode;
   /** Float only when the content supports visual-top clearance. */
   floating: boolean;
+  /** Optional known initial header height (e.g. safe area top + compact header height) to avoid a 0 -> measured layout jump on mount. */
+  initialHeaderHeight?: number;
   children: (topOverlayInset: number) => ReactNode;
 }
+
+let lastMeasuredFloatingHeaderHeight = 0;
 
 /**
  * Stacks a header above content, or floats it over the content behind a fade. Children keep the
  * same tree position in both modes, so toggling `floating` never remounts them.
  */
-export function FloatingHeaderLayout({ header, floating, children }: FloatingHeaderLayoutProps) {
+export function FloatingHeaderLayout({
+  header,
+  floating,
+  initialHeaderHeight,
+  children,
+}: FloatingHeaderLayoutProps) {
   const overlayHostName = useId();
-  const [headerHeight, setHeaderHeight] = useState(0);
+  const [headerHeight, setHeaderHeight] = useState(() => {
+    if (!floating) return 0;
+    if (initialHeaderHeight !== undefined && initialHeaderHeight > 0) {
+      return Math.round(initialHeaderHeight);
+    }
+    return lastMeasuredFloatingHeaderHeight;
+  });
   const handleHeaderLayout = useCallback((event: LayoutChangeEvent) => {
-    setHeaderHeight(Math.round(event.nativeEvent.layout.height));
+    const measured = Math.round(event.nativeEvent.layout.height);
+    if (measured > 0) {
+      lastMeasuredFloatingHeaderHeight = measured;
+    }
+    setHeaderHeight(measured);
   }, []);
 
   const overlayClearance = floating ? headerHeight : 0;

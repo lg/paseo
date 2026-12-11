@@ -21,6 +21,7 @@ import {
   sortByNewestArchive,
 } from "@/workspace/archived-workspaces";
 import { useArchivedWorkspaceCount } from "@/workspace/use-archived-workspace-count";
+import { useRetainedPanelActive } from "@/components/retained-panel";
 
 /** How many more archived workspaces each host returns every time the end comes into view. */
 export const ARCHIVED_WORKSPACES_PAGE_SIZE = 100;
@@ -52,6 +53,7 @@ export interface ArchivedWorkspacesResult {
  * row flipper, so the flipper sees the stack change in the same render.
  */
 export function useArchivedWorkspaces(): ArchivedWorkspacesResult {
+  const isPanelActive = useRetainedPanelActive();
   const hosts = useHosts();
   const serverIds = useMemo(() => hosts.map((host) => host.serverId), [hosts]);
   const connectionStatuses = useHostRuntimeConnectionStatuses(serverIds);
@@ -108,7 +110,9 @@ export function useArchivedWorkspaces(): ArchivedWorkspacesResult {
         serverIds.map((serverId) => ({
           queryKey: archivedWorkspacesQueryKey([serverId], limit),
           enabled:
-            connectionStatuses.get(serverId) === "online" && supportsList.get(serverId) === true,
+            isPanelActive &&
+            connectionStatuses.get(serverId) === "online" &&
+            supportsList.get(serverId) === true,
           dataShape: "list" as const,
           staleTimeMs: 30_000,
           queryFn: () => {
@@ -117,7 +121,7 @@ export function useArchivedWorkspaces(): ArchivedWorkspacesResult {
             return fetchArchivedWorkspaces({ hosts: [{ serverId, client }], limit });
           },
         })),
-      [connectionStatuses, limit, serverIds, supportsList],
+      [connectionStatuses, isPanelActive, limit, serverIds, supportsList],
     ),
   );
   const listQueriesRef = useRef(listQueries);

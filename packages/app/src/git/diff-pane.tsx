@@ -1639,6 +1639,10 @@ function useDiffTabNavigation({
 /** Set by the explorer's Changes tab, whose header buttons go to the system's bar when there is one. */
 export const ChangesInExplorerContext = createContext(false);
 
+function isPrQueryEnabled(isGit: boolean, enabled: boolean | undefined): boolean {
+  return isGit && enabled !== false;
+}
+
 export function ChangesSurface({
   serverId,
   workspaceId,
@@ -1775,7 +1779,7 @@ export function ChangesSurface({
   } = useCheckoutPrStatusQuery({
     serverId,
     cwd,
-    enabled: isGit,
+    enabled: isPrQueryEnabled(isGit, enabled),
   });
   const forgeProvidersSupported = useSessionStore(
     (s) => s.sessions[serverId]?.serverInfo?.features?.forgeProviders === true,

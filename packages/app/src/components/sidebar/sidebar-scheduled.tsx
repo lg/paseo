@@ -39,6 +39,7 @@ import {
 } from "@/components/sidebar/sidebar-drawer-group";
 import { useScheduleMutations } from "@/hooks/use-schedule-mutations";
 import { useSchedules, type AggregatedSchedule } from "@/hooks/use-schedules";
+import { useRetainedPanelActive } from "@/components/retained-panel";
 import type {
   SidebarProjectEntry,
   SidebarWorkspaceEntry,
@@ -135,8 +136,9 @@ export function SidebarScheduled({
   const toggleScheduledExpanded = useSidebarCollapsedSectionsStore(
     (state) => state.toggleScheduledExpanded,
   );
+  const isPanelActive = useRetainedPanelActive();
   const { loadState } = useSchedules();
-  const sessions = useSessionStore((state) => state.sessions);
+  const sessions = useSessionStore((state) => (isPanelActive ? state.sessions : EMPTY_SESSIONS));
   const now = useMinuteNow();
   const loadedSchedules = loadState.status === "loaded" ? loadState.data : EMPTY_SCHEDULES;
   const heartbeatsByWorkspaceKey = useMemo(
@@ -739,6 +741,7 @@ function useMinuteNow(): Date {
 }
 
 const EMPTY_SCHEDULES: readonly AggregatedSchedule[] = [];
+const EMPTY_SESSIONS: ReturnType<typeof useSessionStore.getState>["sessions"] = {};
 
 const styles = StyleSheet.create({
   // Overhangs the icon's bottom-left corner, by the same amount as the status badge on live rows.

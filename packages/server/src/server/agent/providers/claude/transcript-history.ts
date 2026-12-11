@@ -59,9 +59,17 @@ async function* locatedRecords(
         await setImmediate();
         sliceStartedAt = performance.now();
       }
-      pieces.push(buffer.subarray(start, end));
-      length += end - start;
-      const entry = parseRecord(Buffer.concat(pieces, length).toString("utf8"));
+      let lineText: string;
+      if (pieces.length === 0) {
+        length = end - start;
+        lineText = buffer.toString("utf8", start, end);
+      } else {
+        pieces.push(buffer.subarray(start, end));
+        length += end - start;
+        lineText = Buffer.concat(pieces, length).toString("utf8");
+        pieces = [];
+      }
+      const entry = parseRecord(lineText);
       const location = {
         file,
         offset,
@@ -69,7 +77,6 @@ async function* locatedRecords(
         timestamp: normalizeProviderReplayTimestamp(entry?.timestamp),
       };
       offset += length + 1;
-      pieces = [];
       length = 0;
       if (entry) yield { entry, location };
       start = end + 1;

@@ -6,6 +6,14 @@ import { WEBSITE_FAVICON_URL_TEMPLATE } from "@/utils/website-favicon";
 // iOS Safari needs the prefix to override the gesture host's selection suppression.
 const WEB_CONTAINER = { userSelect: "text", WebkitUserSelect: "text" } as const;
 
+interface MarkdownStyleResult {
+  markdownStyle: MarkdownStyle;
+  selectionColor: string;
+  containerStyle?: typeof WEB_CONTAINER;
+}
+
+const styleCacheByTheme = new WeakMap<Theme, Map<string, MarkdownStyleResult>>();
+
 export function createMarkdownStyles(
   theme: Theme,
   {
@@ -13,7 +21,11 @@ export function createMarkdownStyles(
     muted = false,
     blockGap,
   }: { compact?: boolean; muted?: boolean; blockGap: number },
-): { markdownStyle: MarkdownStyle; selectionColor: string; containerStyle?: typeof WEB_CONTAINER } {
+): MarkdownStyleResult {
+  let byKey = styleCacheByTheme.get(theme);
+  const cacheKey = `${compact ? 1 : 0}:${muted ? 1 : 0}:${blockGap}`;
+  const cached = byKey?.get(cacheKey);
+  if (cached) return cached;
   const fontSize = compact ? theme.fontSize.base : theme.fontSize.content;
   // Every block is followed by the same gap; the library drops it after the last block.
   const block = { marginTop: 0, marginBottom: blockGap };
@@ -30,7 +42,7 @@ export function createMarkdownStyles(
     lineHeight: Math.round(fontSize * scale * 1.3),
     fontWeight: "bold",
   });
-  return {
+  const result: MarkdownStyleResult = {
     containerStyle: isWeb ? WEB_CONTAINER : undefined,
     selectionColor: theme.colors.terminal.selectionBackground,
     markdownStyle: {
@@ -125,4 +137,10 @@ export function createMarkdownStyles(
       thematicBreak: { ...block, color: theme.colors.border, height: 1 },
     },
   };
+  if (!byKey) {
+    byKey = new Map();
+    styleCacheByTheme.set(theme, byKey);
+  }
+  byKey.set(cacheKey, result);
+  return result;
 }

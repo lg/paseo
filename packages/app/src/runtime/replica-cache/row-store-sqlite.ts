@@ -144,20 +144,43 @@ export function createSqliteReplicaRowStore(
     }));
   }
 
+  const UPSERT_BATCH_SIZE = 80;
+  const DELETE_BATCH_SIZE = 50;
+
   async function apply(changes: ReplicaRowChanges): Promise<void> {
+    if (changes.deletes.length === 0 && changes.upserts.length === 0) return;
     await getConnection().transaction(async (transaction) => {
-      for (const key of changes.deletes) {
-        await transaction.run("DELETE FROM rows WHERE server_id = ? AND kind = ? AND id = ?", [
-          key.serverId,
-          key.kind,
-          key.id,
-        ]);
+      for (let i = 0; i < changes.deletes.length; i += DELETE_BATCH_SIZE) {
+        const chunk = changes.deletes.slice(i, i + DELETE_BATCH_SIZE);
+        if (chunk.length === 1) {
+          const key = chunk[0];
+          await transaction.run("DELETE FROM rows WHERE server_id = ? AND kind = ? AND id = ?", [
+            key.serverId,
+            key.kind,
+            key.id,
+          ]);
+        } else {
+          const conditions = chunk
+            .map(() => "(server_id = ? AND kind = ? AND id = ?)")
+            .join(" OR ");
+          const params: SqliteValue[] = [];
+          for (const key of chunk) {
+            params.push(key.serverId, key.kind, key.id);
+          }
+          await transaction.run(`DELETE FROM rows WHERE ${conditions}`, params);
+        }
       }
-      for (const row of changes.upserts) {
+      for (let i = 0; i < changes.upserts.length; i += UPSERT_BATCH_SIZE) {
+        const chunk = changes.upserts.slice(i, i + UPSERT_BATCH_SIZE);
+        const valuesSql = chunk.map(() => "(?, ?, ?, ?)").join(", ");
+        const params: SqliteValue[] = [];
+        for (const row of chunk) {
+          params.push(row.serverId, row.kind, row.id, row.payload);
+        }
         await transaction.run(
-          `INSERT INTO rows (server_id, kind, id, payload) VALUES (?, ?, ?, ?)
+          `INSERT INTO rows (server_id, kind, id, payload) VALUES ${valuesSql}
            ON CONFLICT (server_id, kind, id) DO UPDATE SET payload = excluded.payload`,
-          [row.serverId, row.kind, row.id, row.payload],
+          params,
         );
       }
     });

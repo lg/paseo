@@ -26,13 +26,22 @@ export async function migrateAppSettings(
   settings: AppSettings,
   storage: KeyValueStorage,
   stored?: PersistedAppSettings,
-  options: { native?: boolean } = {},
+  options: { native?: boolean; preloadedMigrationRaw?: string | null | undefined } = {},
 ): Promise<AppSettings> {
-  const migrationMarker = await readValidatedJson(
-    storage,
-    SETTINGS_MIGRATIONS_KEY,
-    AppliedMigrationsSchema,
-  );
+  const migrationMarker =
+    options.preloadedMigrationRaw !== undefined
+      ? (() => {
+          if (options.preloadedMigrationRaw === null) return null;
+          try {
+            const parsed = AppliedMigrationsSchema.safeParse(
+              JSON.parse(options.preloadedMigrationRaw),
+            );
+            return parsed.success ? parsed.data : null;
+          } catch {
+            return null;
+          }
+        })()
+      : await readValidatedJson(storage, SETTINGS_MIGRATIONS_KEY, AppliedMigrationsSchema);
   const applied = new Set(migrationMarker?.applied ?? []);
   let addedMigration = false;
 

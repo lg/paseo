@@ -51,7 +51,6 @@ Size EnrichedMarkdownShadowNode::measureContent(const LayoutContext &layoutConte
   const auto propsHandle = std::static_pointer_cast<const EnrichedMarkdownProps>(this->getProps());
   const auto &typedProps = *propsHandle;
   const int receivedCounter = getStateData().getHeightRecalculationCounter();
-  const EnrichedMarkdownProps *props = propsHandle.get();
   CGFloat pointScaleFactor = layoutContext.pointScaleFactor;
   NSWritingDirection resolvedLayoutDirection = layoutConstraints.layoutDirection == LayoutDirection::RightToLeft
                                                    ? NSWritingDirectionRightToLeft
@@ -61,7 +60,7 @@ Size EnrichedMarkdownShadowNode::measureContent(const LayoutContext &layoutConte
       typedProps, getStateData().getComponentViewRef(), receivedCounter, lastExactMeasurementCounter_,
       lastExactMeasurementSize_, MarkdownFlavor::GitHub, layoutContext, layoutConstraints,
       ^(EnrichedMarkdown *view, CGFloat maxWidth, CGFloat fontScale) {
-        return ENRMMeasureSegmentedMarkdownViewFree(*props, maxWidth, fontScale, pointScaleFactor,
+        return ENRMMeasureSegmentedMarkdownViewFree(propsHandle, maxWidth, fontScale, pointScaleFactor,
                                                     resolvedLayoutDirection);
       });
 }

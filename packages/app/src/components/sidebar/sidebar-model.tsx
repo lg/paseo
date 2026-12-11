@@ -85,7 +85,7 @@ export function SidebarModelProvider({
     reconcileLabelFilter(availableLabelNames);
   }, [availableLabelNames, hasAuthoritativeLabelCatalog, reconcileLabelFilter]);
   const hasActiveLabelFilter = hasActiveSidebarLabelFilter(labelFilter);
-  const workspaceEntriesByKey = useSidebarWorkspaceEntries(list.workspacePlacements, true);
+  const workspaceEntriesByKey = useSidebarWorkspaceEntries(list.workspacePlacements, modelActive);
   const filteredWorkspaceEntriesByKey = useMemo(() => {
     const filtered = filterWorkspacesByLabels({
       workspaces: [...workspaceEntriesByKey.values()].filter(

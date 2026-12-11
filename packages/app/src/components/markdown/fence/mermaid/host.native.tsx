@@ -16,7 +16,6 @@ import { HighlightedCodeBlock } from "@/components/highlighted-code-block";
 import type { Theme } from "@/styles/theme";
 import type { MarkdownFenceRendererProps } from "./types";
 import type { MermaidRenderRequest } from "./render-model";
-import { mermaidRuntimeHtml } from "./runtime/html.gen";
 import {
   parseMermaidRuntimeMessage,
   serializeMermaidRuntimeRenderMessage,
@@ -30,7 +29,17 @@ interface MermaidFenceHostImplProps extends MarkdownFenceRendererProps {
   colorScheme?: "light" | "dark";
 }
 
-const WEBVIEW_SOURCE = { html: mermaidRuntimeHtml };
+let cachedWebViewSource: { html: string } | null = null;
+function getWebViewSource(): { html: string } {
+  if (!cachedWebViewSource) {
+    // Load the multi-megabyte mermaid bundle only when a diagram actually mounts.
+    const { mermaidRuntimeHtml } = require("./runtime/html.gen") as {
+      mermaidRuntimeHtml: string;
+    };
+    cachedWebViewSource = { html: mermaidRuntimeHtml };
+  }
+  return cachedWebViewSource;
+}
 const WEBVIEW_ORIGIN_WHITELIST = ["*"];
 const MAX_PREVIEW_HEIGHT = 480;
 
@@ -117,7 +126,7 @@ function MermaidWebView({
   return (
     <WebView
       ref={webViewRef}
-      source={WEBVIEW_SOURCE}
+      source={getWebViewSource()}
       originWhitelist={WEBVIEW_ORIGIN_WHITELIST}
       style={[webViewStyles.webView, style]}
       onMessage={handleMessage}

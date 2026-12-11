@@ -3476,8 +3476,8 @@ describe("HostRuntimeStore", () => {
       await registryLoaded;
 
       expect(store.isHostRegistryLoaded()).toBe(true);
-      // Publishing the restored hosts, the registry turning ready, and the registry loading.
-      expect(hostListNotifications).toBe(3);
+      // Publishing the restored hosts, then marking the registry ready and loaded together.
+      expect(hostListNotifications).toBe(2);
     } finally {
       if (previousOverride === undefined) {
         delete process.env.EXPO_PUBLIC_LOCAL_DAEMON;

@@ -23,6 +23,7 @@ import {
 import type { MenuPageDefinition } from "./menu-surface";
 import { svgMenuIcon } from "@/vertical-bar/menu-icon";
 import { elementToSvgMarkup } from "@/vertical-bar/svg-markup";
+import { useRetainedPanelActive } from "@/components/retained-panel";
 
 /**
  * Native menus: where the platform has them (iOS), a menu draws as a UIKit menu instead of a
@@ -227,7 +228,7 @@ export function useNativeMenuRow(row: NativeMenuRow, select?: () => void): strin
   const scope = useContext(CollectorScopeContext);
   const key = useId();
   const selectRef = useRef(select);
-  const rowJson = JSON.stringify(row);
+  const rowJson = scope ? JSON.stringify(row) : "";
   useLayoutEffect(() => {
     selectRef.current = select;
   });
@@ -335,8 +336,13 @@ export function NativeMenuLayer({
   onOpen?: () => void;
   onClose?: () => void;
 }): ReactElement {
+  const isPanelActive = useRetainedPanelActive();
+  const layerActive = enabled && isPanelActive;
   const nodes = useSyncExternalStore(controller.subscribe, controller.getNodes);
-  useEffect(() => controller.addLayer(), [controller]);
+  useEffect(() => {
+    if (!layerActive) return;
+    return controller.addLayer();
+  }, [controller, layerActive]);
   return (
     <PaseoMenuView
       menu={nodes}

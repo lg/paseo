@@ -476,7 +476,15 @@ class EnrichedMarkdown(
       layoutSegments()
       val heightAfter = computeSegmentsTotalHeight()
 
-      if (forceHeight || topologyChanged || heightBefore != heightAfter) {
+      // On initial mount (heightBefore == 0) when Yoga already assigned the exact measured height,
+      // avoid invalidating MeasurementStore and triggering a redundant third JNI parse+measure.
+      val needsHeightRecalc =
+        if (height > 0 && heightBefore == 0) {
+          heightAfter != height
+        } else {
+          forceHeight || topologyChanged || heightBefore != heightAfter
+        }
+      if (needsHeightRecalc) {
         MeasurementStore.invalidate(id)
         requestLayout()
         stateWrapper?.let {

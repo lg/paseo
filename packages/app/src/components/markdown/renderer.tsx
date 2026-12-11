@@ -121,11 +121,13 @@ const MarkdownPart = memo(function MarkdownPart({
   const forgeShorthand = external ? null : workspaceForgeShorthand;
   const environmentMatchesHost =
     !imageContext.serverId || imageContext.serverId === environment.serverId;
-  const client =
-    imageContext.client ??
-    (environmentMatchesHost && environment.client?.readFile
-      ? { readFile: environment.client.readFile.bind(environment.client) }
-      : undefined);
+  const envClient = environmentMatchesHost ? environment.client : undefined;
+  const client = useMemo(
+    () =>
+      imageContext.client ??
+      (envClient?.readFile ? { readFile: envClient.readFile.bind(envClient) } : undefined),
+    [imageContext.client, envClient],
+  );
   const { markdown, imageSources, linkRecognition, linkSource } = useMarkdownSource(
     text,
     {

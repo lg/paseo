@@ -1505,3 +1505,23 @@ describe("external Markdown", () => {
     );
   });
 });
+
+describe("fast-path markdown scanners", () => {
+  it("leaves code-only generics and tags untouched while still normalizing HTML outside code", () => {
+    const codeOnly =
+      "Use `Map<string, Array<T>>` and check `<div>`.\n\n```tsx\nexport function Foo<T>() { return <section>hi</section>; }\n```\n";
+    expect(normalizeMarkdownHtml(codeOnly)).toBe(codeOnly);
+
+    const mixed = "Use `Array<T>` and <b>bold</b> text.\n\n```ts\nconst x = a < b;\n```";
+    expect(normalizeMarkdownHtml(mixed)).toBe(
+      "Use `Array<T>` and **bold** text.\n\n```ts\nconst x = a < b;\n```",
+    );
+  });
+
+  it("ignores prose mentions of mermaid when splitting mermaid fences", async () => {
+    const { splitMermaidFences } = await import("./fence/mermaid/segments");
+    const prose =
+      "The mermaid diagram parser only triggers on fenced blocks, not `mermaid` inline.";
+    expect(splitMermaidFences(prose)).toEqual([{ kind: "markdown", id: "0", source: prose }]);
+  });
+});

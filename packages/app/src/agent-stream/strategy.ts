@@ -95,6 +95,7 @@ export interface StreamRenderInput {
   isAuthoritativeHistoryReady: boolean;
   isInitialHistoryLoading?: boolean;
   revealInitialHistory?: boolean;
+  onListPlaced?: () => void;
   onNearBottomChange: (value: boolean) => void;
   // Chronological user message anchors and store driving the scroll-locked sticky prompt header.
   stickyAnchors?: readonly StickyUserMessageAnchor[];

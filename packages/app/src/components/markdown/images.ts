@@ -39,6 +39,9 @@ export interface MarkdownImageContext {
   filePath?: string;
 }
 
+const EMPTY_IMAGE_SOURCES: Readonly<Record<string, string>> = {};
+const EMPTY_QUERIES: never[] = [];
+
 export function useMarkdownSource(
   text: string,
   context: MarkdownImageContext,
@@ -60,49 +63,67 @@ export function useMarkdownSource(
       }),
     [text, context.workspaceRoot, commandNames, forgeReferencePattern, external],
   );
-  const sources = [...new Set(prepared.images.map((image) => image.source))];
-  const acquisitions = sources.map((source) => {
-    const resolved = resolveMarkdownPreviewImageSource({
-      source,
-      markdownPath: context.filePath ?? "",
-      workspaceRoot: context.workspaceRoot,
+  const hasImages = prepared.images.length > 0;
+  const sources = useMemo(
+    () => (hasImages ? [...new Set(prepared.images.map((image) => image.source))] : []),
+    [hasImages, prepared.images],
+  );
+  const acquisitions = useMemo(() => {
+    if (!hasImages) return [];
+    return sources.map((source) => {
+      const resolved = resolveMarkdownPreviewImageSource({
+        source,
+        markdownPath: context.filePath ?? "",
+        workspaceRoot: context.workspaceRoot,
+      });
+      return createAssistantImageFileAcquisition({
+        port: context.client
+          ? {
+              readFile: (cwd, path) => context.client!.readFile(cwd, path),
+              persist: persistAttachmentFromBytes,
+            }
+          : null,
+        resolution: resolved
+          ? resolveAssistantImageSource({ source: resolved, workspaceRoot: context.workspaceRoot })
+          : null,
+        serverId: context.serverId,
+        occurrenceKey,
+        unavailableMessage: "Image unavailable",
+      });
     });
-    return createAssistantImageFileAcquisition({
-      port: context.client
-        ? {
-            readFile: (cwd, path) => context.client!.readFile(cwd, path),
-            persist: persistAttachmentFromBytes,
-          }
-        : null,
-      resolution: resolved
-        ? resolveAssistantImageSource({ source: resolved, workspaceRoot: context.workspaceRoot })
-        : null,
-      serverId: context.serverId,
-      occurrenceKey,
-      unavailableMessage: "Image unavailable",
-    });
-  });
+  }, [
+    hasImages,
+    sources,
+    context.filePath,
+    context.workspaceRoot,
+    context.client,
+    context.serverId,
+    occurrenceKey,
+  ]);
   const results = useFetchQueries(
-    acquisitions.map((acquisition, index) => ({
-      queryKey: ["markdownImage", acquisition?.key ?? sources[index]],
-      // A host that hasn't connected yet has no client. Its images stay pending until it does: the
-      // key doesn't change when the client arrives, so a read that already failed would not run
-      // again. Markdown with no host has no client to wait for and falls back to its alt text.
-      enabled: acquisition !== null && (context.client != null || !context.serverId),
-      immutableWhen: () => true,
-      dataShape: "value",
-      gcTime: 0,
-      queryFn: async () => {
-        if (!acquisition) throw new Error("No image acquisition");
-        return urls.acquire(acquisition.key, async () => {
-          const { attachment, decodable } = await acquisition.locate();
-          const uri = await resolveAttachmentPreviewUrl(attachment);
-          return { attachment, uri, decodable };
-        });
-      },
-    })),
+    hasImages
+      ? acquisitions.map((acquisition, index) => ({
+          queryKey: ["markdownImage", acquisition?.key ?? sources[index]],
+          // A host that hasn't connected yet has no client. Its images stay pending until it does: the
+          // key doesn't change when the client arrives, so a read that already failed would not run
+          // again. Markdown with no host has no client to wait for and falls back to its alt text.
+          enabled: acquisition !== null && (context.client != null || !context.serverId),
+          immutableWhen: () => true,
+          dataShape: "value",
+          gcTime: 0,
+          queryFn: async () => {
+            if (!acquisition) throw new Error("No image acquisition");
+            return urls.acquire(acquisition.key, async () => {
+              const { attachment, decodable } = await acquisition.locate();
+              const uri = await resolveAttachmentPreviewUrl(attachment);
+              return { attachment, uri, decodable };
+            });
+          },
+        }))
+      : EMPTY_QUERIES,
   );
   useEffect(() => {
+    if (!hasImages) return;
     const releases = results.flatMap((result, index) => {
       const acquisition = acquisitions[index];
       if (!result.data || !acquisition) return [];
@@ -110,32 +131,49 @@ export function useMarkdownSource(
       return [urls.acquireRetained(acquisition.key, async () => value).release];
     });
     return () => releases.forEach((release) => release());
-  }, [results, acquisitions]);
-  const resolved = new Map<string, string>();
-  results.forEach((result, index) => {
-    if (result.data) resolved.set(sources[index]!, result.data.uri);
-  });
-  const displayUrls = sources.map(
-    (source) =>
-      resolved.get(source) ?? (/^(https?:|data:|blob:)/i.test(source) ? source : undefined),
-  );
+  }, [hasImages, results, acquisitions]);
+  const resolved = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!hasImages) return map;
+    results.forEach((result, index) => {
+      if (result.data) map.set(sources[index]!, result.data.uri);
+    });
+    return map;
+  }, [hasImages, results, sources]);
+  const displayUrls = hasImages
+    ? sources.map(
+        (source) =>
+          resolved.get(source) ?? (/^(https?:|data:|blob:)/i.test(source) ? source : undefined),
+      )
+    : [];
   // The fetched bytes already show common formats decode, so only other formats wait on an
   // Image.getSize probe of the cached file.
-  const decodable = results.map((result) => result.data?.decodable === true);
+  const decodable = hasImages ? results.map((result) => result.data?.decodable === true) : [];
   const decoded = useFetchQueries(
-    displayUrls.map((uri, index) => ({
-      queryKey: ["markdownImageDecode", occurrenceKey, uri ?? sources[index]],
-      refetchOnReconnect: true,
-      enabled: uri !== undefined && !decodable[index],
-      immutableWhen: () => true,
-      dataShape: "value",
-      gcTime: 0,
-      queryFn: () => {
-        if (!uri) throw new Error("No image URL to decode");
-        return decodeMarkdownImage(uri, Image.getSize);
-      },
-    })),
+    hasImages
+      ? displayUrls.map((uri, index) => ({
+          queryKey: ["markdownImageDecode", occurrenceKey, uri ?? sources[index]],
+          refetchOnReconnect: true,
+          enabled: uri !== undefined && !decodable[index],
+          immutableWhen: () => true,
+          dataShape: "value",
+          gcTime: 0,
+          queryFn: () => {
+            if (!uri) throw new Error("No image URL to decode");
+            return decodeMarkdownImage(uri, Image.getSize);
+          },
+        }))
+      : EMPTY_QUERIES,
   );
+  const plainMarkdown = useMemo(() => (hasImages ? "" : prepared.render()), [hasImages, prepared]);
+  if (!hasImages) {
+    return {
+      markdown: plainMarkdown,
+      linkRecognition: prepared.linkRecognition,
+      linkSource: prepared.linkSource,
+      imageSources: EMPTY_IMAGE_SOURCES,
+    };
+  }
   const statuses = sources.map((_source, index) =>
     getMarkdownImageStatus({
       canAcquire: acquisitions[index] !== null,

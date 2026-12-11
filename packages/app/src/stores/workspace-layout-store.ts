@@ -5,7 +5,13 @@ import { persist, type StateStorage } from "zustand/middleware";
 import type { z } from "zod";
 import { WorkspaceLayoutPersistedStateSchema } from "./workspace-layout-storage";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
-import type { WorkspaceTab, WorkspaceTabTarget } from "@/workspace-tabs/model";
+import {
+  buildWorkspaceTabPersistenceKey,
+  type WorkspaceTab,
+  type WorkspaceTabTarget,
+} from "@/workspace-tabs/model";
+import { WORKSPACE_LAYOUT_STORAGE_KEY } from "./workspace-layout-preload";
+import { createStartupKvMirroredStateStorage } from "@/storage/startup-kv";
 import {
   allocateWorkspaceTabId,
   createWorkspaceTabInstanceId,
@@ -1092,6 +1098,7 @@ function advancePanelRevision(
 export function createWorkspaceLayoutStore(
   ids: WorkspaceLayoutIdSource = defaultWorkspaceLayoutIds,
   storage: StateStorage = AsyncStorage,
+  persistOptions?: { syncRead?: boolean },
 ) {
   return create<WorkspaceLayoutStore>()(
     persist(
@@ -2324,10 +2331,11 @@ export function createWorkspaceLayoutStore(
         },
       }),
       {
-        name: "workspace-layout-state",
+        name: WORKSPACE_LAYOUT_STORAGE_KEY,
         version: WORKSPACE_LAYOUT_PERSIST_VERSION,
         storage: createValidatedPersistStorage(storage, WorkspaceLayoutPersistedStateSchema, {
           skipUnchanged: true,
+          syncRead: persistOptions?.syncRead,
         }),
         migrate: (persistedState, version) =>
           migrateWorkspaceLayoutPersistedState(persistedState, version, ids),
@@ -2391,7 +2399,43 @@ export function createWorkspaceLayoutStore(
   );
 }
 
-export const useWorkspaceLayoutStore = createWorkspaceLayoutStore();
+export const useWorkspaceLayoutStore = createWorkspaceLayoutStore(
+  defaultWorkspaceLayoutIds,
+  createStartupKvMirroredStateStorage(AsyncStorage),
+  { syncRead: true },
+);
+
+/**
+ * Returns the currently focused (or first) agent tab id for a workspace from the hydrated layout
+ * store, used to preload the agent's cached timeline before the workspace route finishes mounting.
+ */
+export function getFocusedWorkspaceAgentId(
+  serverId: string,
+  workspaceId: string,
+  store = useWorkspaceLayoutStore,
+): string | null {
+  const workspaceKey = buildWorkspaceTabPersistenceKey({ serverId, workspaceId });
+  if (!workspaceKey) return null;
+  const state = store.getState();
+  const sheets = state.sheetsByWorkspace[workspaceKey];
+  const topSheet = sheets && sheets.length > 0 ? sheets[sheets.length - 1] : undefined;
+  if (topSheet?.tab.target.kind === "agent") {
+    return topSheet.tab.target.agentId;
+  }
+  const layout = state.layoutByWorkspace[workspaceKey];
+  if (!layout) return null;
+  const focusedPane =
+    findPaneById(layout.root, layout.focusedPaneId) ?? collectAllPanes(layout.root)[0] ?? null;
+  const tabs = collectAllTabs(layout.root);
+  if (focusedPane?.focusedTabId) {
+    const focused = tabs.find((tab) => tab.tabId === focusedPane.focusedTabId);
+    if (focused?.target.kind === "agent") {
+      return focused.target.agentId;
+    }
+  }
+  const firstAgent = tabs.find((tab) => tab.target.kind === "agent");
+  return firstAgent?.target.kind === "agent" ? firstAgent.target.agentId : null;
+}
 
 /**
  * The agent tabs that exist right now, including sheet tabs, across every workspace of this host,

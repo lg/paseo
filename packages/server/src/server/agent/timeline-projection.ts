@@ -46,34 +46,25 @@ export interface ProjectedTimelinePageSelection {
   hasNewer: boolean;
 }
 
-function appendSeqToRanges(ranges: TimelineSeqRange[], seq: number): TimelineSeqRange[] {
-  if (ranges.length === 0) {
-    return [{ startSeq: seq, endSeq: seq }];
-  }
-
-  const next = [...ranges];
-  const last = next[next.length - 1];
-  if (!last) {
-    return [{ startSeq: seq, endSeq: seq }];
-  }
-
-  if (seq <= last.endSeq + 1) {
-    next[next.length - 1] = { ...last, endSeq: Math.max(last.endSeq, seq) };
-    return next;
-  }
-
-  next.push({ startSeq: seq, endSeq: seq });
-  return next;
-}
-
 function mergeSeqRanges(
   existing: TimelineSeqRange[],
   incoming: TimelineSeqRange[],
 ): TimelineSeqRange[] {
-  let merged = [...existing];
-  for (const range of incoming) {
-    for (let seq = range.startSeq; seq <= range.endSeq; seq += 1) {
-      merged = appendSeqToRanges(merged, seq);
+  if (incoming.length === 0) return existing.slice();
+  if (existing.length === 0) return incoming.slice();
+  const combined = [...existing, ...incoming].sort((a, b) =>
+    a.startSeq !== b.startSeq ? a.startSeq - b.startSeq : a.endSeq - b.endSeq,
+  );
+  const merged: TimelineSeqRange[] = [{ ...combined[0]! }];
+  for (let i = 1; i < combined.length; i += 1) {
+    const next = combined[i]!;
+    const last = merged[merged.length - 1]!;
+    if (next.startSeq <= last.endSeq + 1) {
+      if (next.endSeq > last.endSeq) {
+        last.endSeq = next.endSeq;
+      }
+    } else {
+      merged.push({ ...next });
     }
   }
   return merged;

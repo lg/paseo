@@ -16,6 +16,12 @@
 #import "StreamingMarkdownFilter.h"
 #import "StylePropsUtils.h"
 #import "TableContainerView.h"
+#include <cmath>
+#include <functional>
+#include <list>
+#include <memory>
+#include <mutex>
+#include <string>
 #include <type_traits>
 #if ENRICHED_MARKDOWN_MATH
 #import "ENRMMathContainerView.h"
@@ -232,11 +238,103 @@ static inline CGSize ENRMMeasureMarkdownViewFree(const PropsT &typedProps, CGFlo
  * pixel rounding (width capped at maxWidth) and its
  * (maxWidth × system-16 line height) fallback for empty/failed content.
  */
+/**
+ * Thread-safe bounded shadow-to-view handoff cache for rendered markdown segments.
+ *
+ * `ENRMMeasureSegmentedMarkdownViewFree` builds the exact `NSArray<ENRMRenderedSegment *>`
+ * that `EnrichedMarkdown` needs on mount. Storing it under the immutable `Props::Shared`
+ * handle lets `EnrichedMarkdown`'s `renderMarkdownContent:` consume (`take`) it once on
+ * the main thread without re-running MD4C, link regexes, or `ENRMRenderSegmentsFromAST`
+ * and without sharing mutable attachment/context objects across mounted views.
+ */
+template <typename PropsT> class ENRMRenderedSegmentsCache {
+public:
+  struct Entry {
+    size_t markdownHash;
+    std::shared_ptr<const PropsT> props;
+    CGFloat fontScale;
+    NSWritingDirection resolvedLayoutDirection;
+    NSArray<ENRMRenderedSegment *> *segments;
+  };
+
+  static ENRMRenderedSegmentsCache<PropsT> &shared()
+  {
+    static ENRMRenderedSegmentsCache<PropsT> instance;
+    return instance;
+  }
+
+  void put(const std::shared_ptr<const PropsT> &props, CGFloat fontScale,
+           NSWritingDirection resolvedLayoutDirection, NSArray<ENRMRenderedSegment *> *segments)
+  {
+    if (!props || props->markdown.empty() || segments.count == 0) {
+      return;
+    }
+    const size_t hash = std::hash<std::string>{}(props->markdown);
+    std::lock_guard<std::mutex> lock(mutex_);
+    entries_.push_front(Entry{hash, props, fontScale, resolvedLayoutDirection, segments});
+    if (entries_.size() > kMaxEntries) {
+      entries_.pop_back();
+    }
+  }
+
+  NSArray<ENRMRenderedSegment *> *take(const std::shared_ptr<const PropsT> &props, CGFloat fontScale,
+                                       NSWritingDirection resolvedLayoutDirection)
+  {
+    if (!props || props->markdown.empty()) {
+      return nil;
+    }
+    const size_t hash = std::hash<std::string>{}(props->markdown);
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (auto it = entries_.begin(); it != entries_.end(); ++it) {
+      if (it->markdownHash != hash || it->resolvedLayoutDirection != resolvedLayoutDirection ||
+          std::fabs(static_cast<double>(it->fontScale - fontScale)) > 1e-4) {
+        continue;
+      }
+      if (matchesProps(*it->props, *props)) {
+        NSArray<ENRMRenderedSegment *> *segments = it->segments;
+        entries_.erase(it);
+        return segments;
+      }
+    }
+    return nil;
+  }
+
+  void removeMatchingMarkdown(const std::string &markdown)
+  {
+    const size_t hash = std::hash<std::string>{}(markdown);
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (auto it = entries_.begin(); it != entries_.end();) {
+      if (it->markdownHash == hash && it->props->markdown == markdown) {
+        it = entries_.erase(it);
+      } else {
+        ++it;
+      }
+    }
+  }
+
+private:
+  ENRMRenderedSegmentsCache() = default;
+
+  static bool matchesProps(const PropsT &a, const PropsT &b)
+  {
+    // Fabric passes the exact same immutable Props::Shared to ShadowNode::measureContent and
+    // ComponentView::updateProps:, giving O(1) exact equality across every style, color, header,
+    // and feature prop without depending on codegen struct operator==.
+    return &a == &b;
+  }
+
+  static constexpr size_t kMaxEntries = 64;
+  std::mutex mutex_;
+  std::list<Entry> entries_;
+};
+
 template <typename PropsT>
-static inline CGSize ENRMMeasureSegmentedMarkdownViewFree(const PropsT &typedProps, CGFloat maxWidth, CGFloat fontScale,
+static inline CGSize ENRMMeasureSegmentedMarkdownViewFree(const std::shared_ptr<const PropsT> &propsHandle,
+                                                          CGFloat maxWidth, CGFloat fontScale,
                                                           CGFloat pointScaleFactor,
                                                           NSWritingDirection resolvedLayoutDirection)
 {
+  const PropsT &typedProps = *propsHandle;
   @autoreleasepool {
     CGSize fallback = CGSizeMake(maxWidth, UIFontLineHeight([UIFont systemFontOfSize:16.0]));
     if (typedProps.markdown.empty()) {
@@ -289,6 +387,10 @@ static inline CGSize ENRMMeasureSegmentedMarkdownViewFree(const PropsT &typedPro
 
     if (segments.count == 0) {
       return fallback;
+    }
+
+    if (!typedProps.streamingAnimation) {
+      ENRMRenderedSegmentsCache<PropsT>::shared().put(propsHandle, fontScale, resolvedLayoutDirection, segments);
     }
 
     CGFloat yOffset = 0.0;

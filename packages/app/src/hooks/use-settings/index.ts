@@ -2,6 +2,7 @@ import { useCallback, useMemo } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { queryClient as appQueryClient } from "@/data/query-client";
+import { readStartupKvSync, writeStartupKv } from "@/storage/startup-kv";
 import type { AppLanguage } from "@/i18n/locales";
 import {
   DEFAULT_DESKTOP_SETTINGS,
@@ -33,7 +34,6 @@ import {
   MIN_UI_BASE_FONT_SIZE,
   loadAppSettingsFromStorage as loadAppSettingsFromStoragePure,
   loadSettingsFromStorage as loadSettingsFromStoragePure,
-  normalizeAppSettings,
   parseClampedFontSize,
   parseTerminalScrollbackLines,
   resolveContentMaxWidth,
@@ -171,13 +171,14 @@ export function useAppSettings(): UseAppSettingsReturn {
     try {
       const next = { ...DEFAULT_CLIENT_SETTINGS };
       queryClient.setQueryData<AppSettings>(APP_SETTINGS_QUERY_KEY, next);
+      writeStartupKv(RESOLVED_APP_SETTINGS_STARTUP_KEY, JSON.stringify(next));
       await AsyncStorage.setItem(APP_SETTINGS_KEY, JSON.stringify(next));
     } catch (err) {
       console.error("[AppSettings] Failed to reset settings:", err);
       throw err;
     }
   }, [queryClient]);
-  const settings = useMemo(() => normalizeAppSettings(data), [data]);
+  const settings = useMemo(() => (data !== undefined ? data : DEFAULT_CLIENT_SETTINGS), [data]);
 
   return {
     settings,
@@ -256,6 +257,16 @@ export async function persistAppSettings(updates: Partial<AppSettings>): Promise
   await saveAppSettings({ queryClient: appQueryClient, updates });
 }
 
+const RESOLVED_APP_SETTINGS_STARTUP_KEY = "@paseo:app-settings-resolved:v1";
+
+function mirrorResolvedAppSettings(settings: AppSettings): void {
+  try {
+    writeStartupKv(RESOLVED_APP_SETTINGS_STARTUP_KEY, JSON.stringify(settings));
+  } catch {
+    // Non-fatal; AsyncStorage remains the source of truth.
+  }
+}
+
 export async function saveAppSettings(input: {
   queryClient: QueryClient;
   updates: AppSettingsUpdate;
@@ -266,10 +277,43 @@ export async function saveAppSettings(input: {
     updates: input.updates,
     deps: input.deps ?? productionDeps,
   });
+  if (!input.deps) {
+    const saved = input.queryClient.getQueryData<AppSettings>(APP_SETTINGS_QUERY_KEY);
+    if (saved) {
+      mirrorResolvedAppSettings(saved);
+    }
+  }
+}
+
+export function preloadAppSettings(): void {
+  const mirrored = readStartupKvSync(RESOLVED_APP_SETTINGS_STARTUP_KEY);
+  if (typeof mirrored === "string") {
+    try {
+      const parsed: unknown = JSON.parse(mirrored);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        appQueryClient.setQueryData<AppSettings>(APP_SETTINGS_QUERY_KEY, {
+          ...DEFAULT_CLIENT_SETTINGS,
+          ...(parsed as Partial<AppSettings>),
+        });
+        return;
+      }
+    } catch {
+      // Fall through to AsyncStorage load on corrupt mirror.
+    }
+  }
+  void appQueryClient.prefetchQuery({
+    queryKey: APP_SETTINGS_QUERY_KEY,
+    queryFn: () => loadAppSettingsFromStorage(),
+    staleTime: Infinity,
+  });
 }
 
 export async function loadAppSettingsFromStorage(deps?: SettingsDeps): Promise<AppSettings> {
-  return loadAppSettingsFromStoragePure(deps ?? productionDeps);
+  const settings = await loadAppSettingsFromStoragePure(deps ?? productionDeps);
+  if (!deps) {
+    mirrorResolvedAppSettings(settings);
+  }
+  return settings;
 }
 
 export async function loadSettingsFromStorage(deps?: SettingsDeps): Promise<Settings> {

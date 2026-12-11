@@ -233,7 +233,12 @@ import {
   useModifiedPanelTabIds,
 } from "@/panels/panel-instance-attributes";
 import { findAdjacentPane } from "@/utils/split-navigation";
-import { supportsDesktopPaneSplits, useIsCompactFormFactor } from "@/constants/layout";
+import {
+  HEADER_INNER_HEIGHT_MOBILE,
+  HEADER_TOP_PADDING_MOBILE,
+  supportsDesktopPaneSplits,
+  useIsCompactFormFactor,
+} from "@/constants/layout";
 import { getIsElectron, isNative, isWeb } from "@/constants/platform";
 import {
   buildHostRootRoute,
@@ -3869,22 +3874,31 @@ function WorkspaceScreenContent({
       workspaceHeaderTitle,
     ],
   );
-  const workspaceCompactHeaderTabs = {
-    tabs,
-    activeTabKey,
-    actions: {
-      closeAbove: handleCloseTabsToLeft,
-      closeBelow: handleCloseTabsToRight,
-      closeOthers: handleCloseOtherTabs,
-    },
-  };
-  const compactWorkspaceHeader = renderCompactWorkspaceHeader(workspaceCompactHeaderTabs);
+  const workspaceCompactHeaderTabs = useMemo(
+    () => ({
+      tabs,
+      activeTabKey,
+      actions: {
+        closeAbove: handleCloseTabsToLeft,
+        closeBelow: handleCloseTabsToRight,
+        closeOthers: handleCloseOtherTabs,
+      },
+    }),
+    [tabs, activeTabKey, handleCloseTabsToLeft, handleCloseTabsToRight, handleCloseOtherTabs],
+  );
+  const compactWorkspaceHeader = useMemo(
+    () => renderCompactWorkspaceHeader(workspaceCompactHeaderTabs),
+    [renderCompactWorkspaceHeader, workspaceCompactHeaderTabs],
+  );
   // SplitContainer reserves the corner around its own compact headers; this is the column's.
   const centerColumnCompactHeader = useMemo(
     () => <WindowChromeSafeArea placement="inline">{compactWorkspaceHeader}</WindowChromeSafeArea>,
     [compactWorkspaceHeader],
   );
-  const fullWorkspaceActions = renderCompactWorkspaceHeader(workspaceCompactHeaderTabs, true);
+  const fullWorkspaceActions = useMemo(
+    () => (isMobile ? null : renderCompactWorkspaceHeader(workspaceCompactHeaderTabs, true)),
+    [isMobile, renderCompactWorkspaceHeader, workspaceCompactHeaderTabs],
+  );
   const desktopSplitContent = useMemo(() => {
     if (!canRenderDesktopPaneSplits || !workspaceLayout || !persistenceKey) {
       return null;
@@ -3998,12 +4012,17 @@ function WorkspaceScreenContent({
     isMobile,
     explorerOpen: isExplorerSidebarShowing,
   });
+  const initialCompactHeaderHeight = Math.round(
+    _insets.top +
+      (hasVerticalBarRail ? 54 : HEADER_TOP_PADDING_MOBILE + HEADER_INNER_HEIGHT_MOBILE),
+  );
   // Compact sheets escape to the app overlay host, above both sidebars.
   const workspaceCenterColumn = isMobile ? (
     <View style={compactColumnStyle}>
       <FloatingHeaderLayout
         header={compactHeaderLayout.header}
         floating={compactHeaderLayout.floating}
+        initialHeaderHeight={initialCompactHeaderHeight}
       >
         {(topOverlayInset) => (
           <StreamTopOverlayProvider value={topOverlayInset}>

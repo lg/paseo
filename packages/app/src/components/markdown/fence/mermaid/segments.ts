@@ -7,9 +7,13 @@ interface Segment {
   source: string;
 }
 
+const MERMAID_FENCE_CANDIDATE = /(?:^|\n)[ \t>]*(?:`{3,}|~{3,})[ \t]*mermaid\b/i;
+
 /** Native enriched-markdown has no fenced-block override. Only diagrams leave its engine. */
 export function splitMermaidFences(markdown: string): Segment[] {
-  if (!/mermaid/i.test(markdown)) return [{ kind: "markdown", id: "0", source: markdown }];
+  if (!MERMAID_FENCE_CANDIDATE.test(markdown)) {
+    return [{ kind: "markdown", id: "0", source: markdown }];
+  }
   const segments: Segment[] = [];
   const definitions = new Map<string, Definition>();
   let cursor = 0;

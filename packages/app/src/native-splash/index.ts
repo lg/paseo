@@ -10,6 +10,19 @@ const CAP_MS = 5_000;
 
 let controller: NativeSplashController | null = null;
 let releaseLaunch: (() => void) | null = null;
+let splashHidden = false;
+const splashHiddenListeners = new Set<() => void>();
+
+export function isNativeSplashHidden(): boolean {
+  return splashHidden;
+}
+
+export function subscribeNativeSplashHidden(listener: () => void): () => void {
+  splashHiddenListeners.add(listener);
+  return () => {
+    splashHiddenListeners.delete(listener);
+  };
+}
 
 /**
  * Call once at the JS entry. The launch surface (the native splash, or on Android the
@@ -21,7 +34,13 @@ export function keepNativeSplash(): void {
   launchSurface.keep();
   controller = createNativeSplashController(
     {
-      hide: () => launchSurface.leave(),
+      hide: () => {
+        splashHidden = true;
+        for (const listener of splashHiddenListeners) {
+          listener();
+        }
+        launchSurface.leave();
+      },
       afterNextFrame: (callback) => {
         requestAnimationFrame(() => callback());
       },

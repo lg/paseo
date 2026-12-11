@@ -211,14 +211,27 @@ export function createVoiceRuntime(deps: VoiceRuntimeDeps): VoiceRuntime {
     controller: null,
     timeout: null,
   };
-  const cuePcm16 = Uint8Array.from(Buffer.from(THINKING_TONE_NATIVE_PCM_BASE64, "base64"));
-  const cueSource = {
-    size: cuePcm16.byteLength,
-    type: "audio/pcm;rate=16000;bits=16",
-    async arrayBuffer() {
-      return cuePcm16.buffer.slice(cuePcm16.byteOffset, cuePcm16.byteOffset + cuePcm16.byteLength);
-    },
-  };
+  let cueSource: {
+    size: number;
+    type: string;
+    arrayBuffer(): Promise<ArrayBuffer>;
+  } | null = null;
+  function getCueSource() {
+    if (!cueSource) {
+      const cuePcm16 = Uint8Array.from(Buffer.from(THINKING_TONE_NATIVE_PCM_BASE64, "base64"));
+      cueSource = {
+        size: cuePcm16.byteLength,
+        type: "audio/pcm;rate=16000;bits=16",
+        async arrayBuffer() {
+          return cuePcm16.buffer.slice(
+            cuePcm16.byteOffset,
+            cuePcm16.byteOffset + cuePcm16.byteLength,
+          );
+        },
+      };
+    }
+    return cueSource;
+  }
   function emit(): void {
     for (const listener of listeners) {
       listener();
@@ -468,7 +481,7 @@ export function createVoiceRuntime(deps: VoiceRuntimeDeps): VoiceRuntime {
         return;
       }
       void deps.engine
-        .play(cueSource, controller.signal)
+        .play(getCueSource(), controller.signal)
         .catch((error) => {
           if (controller.signal.aborted) {
             return;

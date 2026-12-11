@@ -704,7 +704,7 @@ const StatusWorkspaceRow = memo(function StatusWorkspaceRow({
   );
 });
 
-function StatusWorkspaceRowWithMenu({
+const StatusWorkspaceRowWithMenu = memo(function StatusWorkspaceRowWithMenu({
   workspace,
   hostBadge,
   projectName,
@@ -788,7 +788,7 @@ function StatusWorkspaceRowWithMenu({
       {renameModal}
     </Animated.View>
   );
-}
+});
 
 interface StatusWorkspaceRowInnerProps {
   workspace: SidebarWorkspaceEntry;

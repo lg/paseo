@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useNavigation } from "expo-router/react-navigation";
 import { StyleSheet, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
@@ -12,7 +20,11 @@ import { useHasHydratedWorkspaces, useWorkspaceExists } from "@/stores/session-s
 import { useDirectoryDemand } from "@/hooks/use-directory-demand";
 import type { WorkspaceTabTarget } from "@/workspace-tabs/model";
 import { WorkspaceScreen } from "@/screens/workspace/workspace-screen";
-import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
+import { getHostRuntimeStore } from "@/runtime/host-runtime";
+import {
+  getFocusedWorkspaceAgentId,
+  useWorkspaceLayoutStore,
+} from "@/stores/workspace-layout-store";
 import {
   areRetainedWorkspaceSelectionListsEqual,
   areWorkspaceSelectionsEqual,
@@ -111,10 +123,30 @@ function HostWorkspaceRouteContent() {
     ? (decodeWorkspaceIdFromPathSegment(workspaceValue) ?? "")
     : "";
   const openValue = getParamValue(params.open);
+  const preloadedRouteRef = useRef<string | null>(null);
+  const routePreloadKey = serverId && workspaceId ? `${serverId}:${workspaceId}` : null;
+  if (routePreloadKey && preloadedRouteRef.current !== routePreloadKey) {
+    preloadedRouteRef.current = routePreloadKey;
+    const preferredAgentId =
+      (openValue
+        ? (() => {
+            const intent = parseWorkspaceOpenIntent(openValue);
+            return intent?.kind === "agent" ? intent.agentId : null;
+          })()
+        : null) ?? getFocusedWorkspaceAgentId(serverId, workspaceId);
+    getHostRuntimeStore().preloadWorkspace(serverId, workspaceId, preferredAgentId);
+  }
   // A restored workspace with no open chat has nothing else demanding its host's directory on a
-  // phone, where the sidebar only demands while its panel is active. Without demand the deck
-  // waits on workspace hydration that never starts.
-  useDirectoryDemand(serverId);
+  // phone, where the sidebar only demands while its panel is active. Defer acquiring full
+  // directory demand during initial cold-start cache paint so 40+ cached workspaces do not race
+  // with the active chat's first frame.
+  const hostRuntimeStore = getHostRuntimeStore();
+  const isStartupCachePaintPending = useSyncExternalStore(
+    (listener) => hostRuntimeStore.subscribeStartupCachePaint(listener),
+    () => hostRuntimeStore.isStartupCachePaintPending(),
+    () => false,
+  );
+  useDirectoryDemand(isStartupCachePaintPending ? null : serverId);
   useEffect(() => {
     if (!serverId || !workspaceId) {
       return;
@@ -157,7 +189,15 @@ function WorkspaceDeck() {
     );
   }, []);
 
-  const reconciliationNow = Date.now();
+  const [reconciliationNow, setReconciliationNow] = useState(() => Date.now());
+  const prevActiveKeyRef = useRef<string | null>(
+    activeSelection ? getWorkspaceSelectionKey(activeSelection) : null,
+  );
+  const currentActiveKey = activeSelection ? getWorkspaceSelectionKey(activeSelection) : null;
+  if (prevActiveKeyRef.current !== currentActiveKey) {
+    prevActiveKeyRef.current = currentActiveKey;
+    setReconciliationNow(Date.now());
+  }
   const nextRetainedSelections = useMemo(
     () =>
       reconcileRetainedWorkspaceSelections({

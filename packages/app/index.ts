@@ -13,6 +13,11 @@ import "expo-router/build/fast-refresh";
 import { renderRootComponent } from "expo-router/build/renderRootComponent";
 import { startWatchdog } from "./src/watchdog";
 import { RootApp } from "./src/root-app";
+import { getHostRuntimeStore } from "./src/runtime/host-runtime";
+import { preloadAppSettings } from "./src/hooks/use-settings";
 
+const store = getHostRuntimeStore();
+store.preloadRegistry();
+preloadAppSettings();
 startWatchdog();
 renderRootComponent(RootApp);

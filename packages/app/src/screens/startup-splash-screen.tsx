@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ScrollView, Text, View } from "react-native";
 import Animated, {
   cancelAnimation,
@@ -20,7 +20,11 @@ import { Button } from "@/components/ui/button";
 import { getDesktopDaemonLogs, type DesktopDaemonLogs } from "@/desktop/daemon/desktop-daemon";
 import { TitlebarDragRegion } from "@/components/desktop/titlebar-drag-region";
 import { isNative, isWeb } from "@/constants/platform";
-import { useNativeSplashHold } from "@/native-splash";
+import {
+  isNativeSplashHidden,
+  subscribeNativeSplashHidden,
+  useNativeSplashHold,
+} from "@/native-splash";
 import { CODE_SURFACE_DATASET } from "@/styles/code-surface";
 
 interface StartupSplashScreenProps {
@@ -304,23 +308,45 @@ const styles = StyleSheet.create((theme) => ({
 }));
 
 export function StartupSplashScreen({ bootstrapState }: StartupSplashScreenProps) {
+  const isError = bootstrapState !== undefined && bootstrapState.splashError !== null;
+  useNativeSplashHold(!isError);
+  const nativeSplashHidden = useSyncExternalStore(
+    subscribeNativeSplashHidden,
+    isNativeSplashHidden,
+    isNativeSplashHidden,
+  );
+
+  if (!isError) {
+    // While the native launch splash covers the screen, skip mounting the animated SVG/MaskedView
+    // shimmer underneath it so cold-start redirects do not pay for hidden native views twice.
+    if (isNative && !nativeSplashHidden) {
+      return <View testID="startup-splash" style={styles.container} />;
+    }
+    return (
+      <View testID="startup-splash" style={styles.container}>
+        <TitlebarDragRegion />
+        <View style={styles.logo}>
+          <LogoShimmer />
+        </View>
+      </View>
+    );
+  }
+
+  return <StartupSplashErrorScreen bootstrapState={bootstrapState} />;
+}
+
+function StartupSplashErrorScreen({
+  bootstrapState,
+}: {
+  bootstrapState: NonNullable<StartupSplashScreenProps["bootstrapState"]>;
+}) {
   const { t } = useTranslation();
   const { theme } = useUnistyles();
   const [daemonLogs, setDaemonLogs] = useState<DesktopDaemonLogs | null>(null);
   const [logsError, setLogsError] = useState<string | null>(null);
   const [isLoadingLogs, setIsLoadingLogs] = useState(false);
 
-  const isError = bootstrapState !== undefined && bootstrapState.splashError !== null;
-  useNativeSplashHold(!isError);
-
   useEffect(() => {
-    if (!isError) {
-      setDaemonLogs(null);
-      setLogsError(null);
-      setIsLoadingLogs(false);
-      return;
-    }
-
     let isCancelled = false;
     setIsLoadingLogs(true);
     setLogsError(null);
@@ -350,7 +376,7 @@ export function StartupSplashScreen({ bootstrapState }: StartupSplashScreenProps
     return () => {
       isCancelled = true;
     };
-  }, [isError, t]);
+  }, [t]);
 
   const logsText = useMemo(() => {
     if (isLoadingLogs) {
@@ -388,17 +414,6 @@ export function StartupSplashScreen({ bootstrapState }: StartupSplashScreenProps
     () => <RotateCw size={16} color={theme.colors.palette.white} />,
     [theme.colors.palette.white],
   );
-
-  if (!isError) {
-    return (
-      <View testID="startup-splash" style={styles.container}>
-        <TitlebarDragRegion />
-        <View style={styles.logo}>
-          <LogoShimmer />
-        </View>
-      </View>
-    );
-  }
 
   return (
     <View style={styles.errorScreen}>

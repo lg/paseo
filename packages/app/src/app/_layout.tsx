@@ -288,7 +288,10 @@ function HostRuntimeBootstrapProvider({ children }: { children: ReactNode }) {
     return bindHostRuntimeAppState(store, AppState);
   }, []);
 
-  const [isWaitingForHost, setIsWaitingForHost] = useState(true);
+  const [isWaitingForHost, setIsWaitingForHost] = useState(() => {
+    const store = getHostRuntimeStore();
+    return !(store.getHostRegistryStatus() === "ready" && store.getHosts().length > 0);
+  });
   useEffect(() => {
     let isMounted = true;
     const store = getHostRuntimeStore();
@@ -565,7 +568,6 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
     <View style={layoutStyles.surfaceFill}>
       {workspaceChrome}
       <AddHostFlowHost />
-      <WorkspaceArchiveShortcutHandler />
       <AppearanceStyleBoundary>
         {!isCompactLayout && appChromeLayout.sidebarToggleOwner === "window" ? (
           <WindowChromeRegion corners="top-left">
@@ -579,7 +581,7 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
             </WindowChromeSafeArea>
           </WindowChromeRegion>
         ) : null}
-        <DesktopWindowControls />
+        {!isNative ? <DesktopWindowControls /> : null}
         <FloatingPanelPortalHost />
       </AppearanceStyleBoundary>
       {isCompactLayout ? (
@@ -588,33 +590,12 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
         </CompactSidebarHost>
       ) : null}
       <AppearanceStyleBoundary>
-        <DownloadToast />
-        <RosettaCalloutSource />
-        <UpdateCalloutSource />
-        <LegacyAgentSkillsMigration />
-        <WorktreeSetupCalloutSource />
-        <CommandCenterRootActions />
-        <CommandCenterWorkspaceActions />
-        <PluginCommandCenterActions />
-        <WorkspacePinShortcutHandler />
-        <WorkspaceRenameHost />
-        <ScheduleFormHost />
-        <PluginPopoverSheetHost />
-        <CommandCenter />
-        <AddProjectFlowHost />
-        <HostChooserModal />
-        <HostConfirmationSheet />
-        <ProviderSettingsHost />
-        <WorkspaceSetupDialog />
-        <KeyboardShortcutsDialog />
-        <AppDiagnosticHost />
-        <ChangelogHost />
-        <QuittingOverlay />
+        <DeferredNativeOverlays />
       </AppearanceStyleBoundary>
       {/* Setup changes the theme while it is open, so it stays out of the remount above. Its
           colors are CSS variables and themed props, which update in place, and setup changes no
           font size. */}
-      <OnboardingHost />
+      {!isNative ? <OnboardingHost /> : null}
     </View>
   );
 
@@ -625,6 +606,49 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
     >
       <SheetHostScope enabled={isCompactLayout}>{surface}</SheetHostScope>
     </AppContainerLifetime>
+  );
+}
+
+// Keep native cold-start frame 1 free of closed modal hosts, desktop callouts, and command-center
+// action registrations so inlineRequires does not evaluate those subtrees before the workspace paints.
+function DeferredNativeOverlays() {
+  const [mounted, setMounted] = useState(!isNative);
+  useEffect(() => {
+    if (mounted) return;
+    const timer = setTimeout(() => setMounted(true), 400);
+    return () => clearTimeout(timer);
+  }, [mounted]);
+
+  if (!mounted) {
+    return null;
+  }
+
+  return (
+    <>
+      <HostConfirmationSheet />
+      <DownloadToast />
+      {!isNative ? <RosettaCalloutSource /> : null}
+      {!isNative ? <UpdateCalloutSource /> : null}
+      <LegacyAgentSkillsMigration />
+      <WorktreeSetupCalloutSource />
+      <CommandCenterRootActions />
+      <CommandCenterWorkspaceActions />
+      <PluginCommandCenterActions />
+      <WorkspacePinShortcutHandler />
+      <WorkspaceArchiveShortcutHandler />
+      <WorkspaceRenameHost />
+      <ScheduleFormHost />
+      <PluginPopoverSheetHost />
+      <CommandCenter />
+      <AddProjectFlowHost />
+      <HostChooserModal />
+      <ProviderSettingsHost />
+      <WorkspaceSetupDialog />
+      <KeyboardShortcutsDialog />
+      <AppDiagnosticHost />
+      <ChangelogHost />
+      {!isNative ? <QuittingOverlay /> : null}
+    </>
   );
 }
 
@@ -689,13 +713,29 @@ function SidebarChrome({
 }) {
   const isCompactLayout = useIsCompactFormFactor();
   const isMobileActive = useIsMobilePanelActive("agent-list");
+  const isTargetAgentList = usePanelStore((state) => state.mobilePanel.target === "agent-list");
   const overlay = presentation === "overlay";
   const active = resolveSidebarActivity(
     presentation !== "hidden" && presentation !== "suspended",
     overlay,
     isMobileActive,
   );
+  // On compact mobile cold starts into a workspace, defer mounting the hidden left sidebar's
+  // full workspace list until either the user opens it or the workspace has settled on screen.
+  const shouldMountSidebar = !isCompactLayout || active || isTargetAgentList;
+  const [hasMountedSidebar, setHasMountedSidebar] = useState(shouldMountSidebar);
+  if (shouldMountSidebar && !hasMountedSidebar) {
+    setHasMountedSidebar(true);
+  }
+  useEffect(() => {
+    if (hasMountedSidebar) return;
+    const timer = setTimeout(() => setHasMountedSidebar(true), 1500);
+    return () => clearTimeout(timer);
+  }, [hasMountedSidebar]);
   const hardwareKeyboardPresent = useHardwareKeyboardPresent();
+  if (!hasMountedSidebar) {
+    return null;
+  }
   return (
     <SidebarModelProvider
       active={active}
@@ -736,10 +776,10 @@ function ProvidersWrapper({ children }: { children: ReactNode }) {
   return (
     <AppearanceProvider>
       <VoiceProvider>
-        <DesktopWindowControlsSync />
+        {!isNative ? <DesktopWindowControlsSync /> : null}
         <OfferLinkListener />
         <HostSessionManager />
-        <FaviconStatusSync />
+        {!isNative ? <FaviconStatusSync /> : null}
         {children}
       </VoiceProvider>
     </AppearanceProvider>
@@ -1001,8 +1041,8 @@ function AppShell() {
   return (
     <MobilePanelsProvider>
       <HorizontalScrollProvider>
-        <OpenProjectListener />
-        <AgentNavigationListener />
+        {!isNative ? <OpenProjectListener /> : null}
+        {!isNative ? <AgentNavigationListener /> : null}
         <AppWithSidebar>
           <WorkspaceRouteNavigationBridge />
           <RootStack />

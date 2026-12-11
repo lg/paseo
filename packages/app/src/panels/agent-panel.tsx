@@ -18,9 +18,10 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet as RNStyleSheet, Text, View } from "react-native";
+import { type LayoutChangeEvent, StyleSheet as RNStyleSheet, Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import invariant from "tiny-invariant";
+import equal from "fast-deep-equal/es6";
 import { shallow, useShallow } from "zustand/shallow";
 import { useStoreWithEqualityFn } from "zustand/traditional";
 import { useAgentStreamTail } from "@/agent-stream/use-agent-stream-tail";
@@ -162,6 +163,16 @@ function resolveChatAgentFromSession(
   if (!agentId) return null;
   const session = state.sessions[serverId];
   return session?.agents?.get(agentId) ?? session?.agentDetails?.get(agentId) ?? null;
+}
+
+function scheduleAfterTwoFrames(callback: () => void): void {
+  const scheduleFlush = () => {
+    setTimeout(callback, 0);
+  };
+  const scheduleSecondFrame = () => {
+    requestAnimationFrame(scheduleFlush);
+  };
+  requestAnimationFrame(scheduleSecondFrame);
 }
 
 function readViewedTimelineError(input: {
@@ -627,7 +638,7 @@ function AgentPanelBody({
         null
       );
     },
-    (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b),
+    (a, b) => a === b || equal(a, b),
   );
   const agentState = useSessionStore(
     useShallow((state) => selectChatAgentState(state, serverId, agentId)),
@@ -846,7 +857,7 @@ function ChatAgentContent({
         null
       );
     },
-    (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b),
+    (a, b) => a === b || equal(a, b),
   );
   const isInitializingFromMap = useSessionStore((state) =>
     agentId ? (state.sessions[serverId]?.initializingAgents?.get(agentId) ?? false) : false,
@@ -1353,6 +1364,20 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
     },
     [agentId, handleMessageSent, onAttentionPromptSend, serverId, t],
   );
+  // On native cached conversations, let LegendList finish initial placement before mounting
+  // the heavy composer subtree so composer layout does not block list placement or splash hide.
+  const [isNativeComposerReady, setIsNativeComposerReady] = useState(
+    () => !isNative || !hasCachedHistory,
+  );
+  const handleStreamListPlaced = useCallback(() => {
+    if (!isNative) return;
+    scheduleAfterTwoFrames(() => setIsNativeComposerReady(true));
+  }, []);
+  useEffect(() => {
+    if (isNativeComposerReady) return;
+    const timer = setTimeout(() => setIsNativeComposerReady(true), 400);
+    return () => clearTimeout(timer);
+  }, [isNativeComposerReady]);
   const agentComposerSection = showsComposer ? (
     <RenderProfile id={`AgentComposerSection:${agentId}`}>
       <AgentComposerSection
@@ -1369,6 +1394,7 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
         isSubmitLoading={false}
         agentInputDraft={agentInputDraft}
         editingSession={composerEditingSession}
+        deferNativeComposer={!isNativeComposerReady}
         onBeforeSwap={prepareStreamForFooterSwap}
         onAttentionInputFocus={onAttentionInputFocus}
         onAttentionPromptSend={onAttentionPromptSend}
@@ -1416,6 +1442,7 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
           revealInitialHistory={hasCachedHistory || showHistorySyncError}
           hasActiveComposer={hasActiveComposer}
           toast={toastApi}
+          onListPlaced={handleStreamListPlaced}
           onOpenWorkspaceFile={onOpenWorkspaceFile}
         />
       </RenderProfile>
@@ -1601,6 +1628,7 @@ const AgentStreamSection = memo(function AgentStreamSection({
   revealInitialHistory,
   hasActiveComposer,
   toast,
+  onListPlaced,
   onOpenWorkspaceFile,
 }: {
   streamViewRef: React.RefObject<AgentStreamViewHandle | null>;
@@ -1614,6 +1642,7 @@ const AgentStreamSection = memo(function AgentStreamSection({
   revealInitialHistory: boolean;
   hasActiveComposer: boolean;
   toast: ReturnType<typeof useToastHost>["api"];
+  onListPlaced?: () => void;
   onOpenWorkspaceFile?: (request: WorkspaceFileOpenRequest) => void;
 }) {
   const isCompactFormFactor = useIsCompactFormFactor();
@@ -1709,6 +1738,7 @@ const AgentStreamSection = memo(function AgentStreamSection({
       toast={toast}
       pendingMessageSubmissions={pendingMessageSubmissions}
       turnPresentation={turnPresentation}
+      onListPlaced={onListPlaced}
       onOpenWorkspaceFile={onOpenWorkspaceFile}
     />
   );
@@ -1766,6 +1796,7 @@ const AgentComposerSection = memo(function AgentComposerSection({
   isSubmitLoading,
   agentInputDraft,
   editingSession,
+  deferNativeComposer = false,
   onBeforeSwap,
   onAttentionInputFocus,
   onAttentionPromptSend,
@@ -1785,6 +1816,7 @@ const AgentComposerSection = memo(function AgentComposerSection({
   isSubmitLoading: boolean;
   agentInputDraft: AgentInputDraft;
   editingSession: ComposerEditingSession;
+  deferNativeComposer?: boolean;
   onBeforeSwap: () => void;
   onAttentionInputFocus: () => void;
   onAttentionPromptSend: () => void;
@@ -1831,6 +1863,7 @@ const AgentComposerSection = memo(function AgentComposerSection({
           isSubmitLoading={isSubmitLoading}
           agentInputDraft={agentInputDraft}
           editingSession={editingSession}
+          deferNativeComposer={deferNativeComposer}
           onAttentionInputFocus={onAttentionInputFocus}
           onAttentionPromptSend={onAttentionPromptSend}
           onComposerHeightChange={onComposerHeightChange}
@@ -1842,6 +1875,7 @@ const AgentComposerSection = memo(function AgentComposerSection({
       agentId,
       agentInputDraft,
       cwd,
+      deferNativeComposer,
       editingSession,
       isPaneFocused,
       isSubmitLoading,
@@ -1870,6 +1904,8 @@ const AgentComposerSection = memo(function AgentComposerSection({
   );
 });
 
+let lastMeasuredNativeComposerHeight = 92.33333333333333;
+
 function ActiveAgentComposer({
   agentId,
   serverId,
@@ -1878,6 +1914,7 @@ function ActiveAgentComposer({
   isSubmitLoading,
   agentInputDraft,
   editingSession,
+  deferNativeComposer = false,
   onAttentionInputFocus,
   onAttentionPromptSend,
   onComposerHeightChange,
@@ -1890,6 +1927,7 @@ function ActiveAgentComposer({
   isSubmitLoading: boolean;
   agentInputDraft: AgentInputDraft;
   editingSession: ComposerEditingSession;
+  deferNativeComposer?: boolean;
   onAttentionInputFocus: () => void;
   onAttentionPromptSend: () => void;
   onComposerHeightChange: (height: number) => void;
@@ -1968,8 +2006,36 @@ function ActiveAgentComposer({
     ],
   );
 
+  const composerReady = !isNative || !deferNativeComposer;
+
+  const handleInputAreaLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      onInputAreaLayout(event);
+      if (isNative && composerReady) {
+        const rawH = event.nativeEvent.layout.height;
+        if (rawH > 40) {
+          lastMeasuredNativeComposerHeight = rawH;
+        }
+      }
+    },
+    [composerReady, onInputAreaLayout],
+  );
+
+  if (!composerReady) {
+    return (
+      <View
+        style={[
+          animatedStaticStyles.inputAreaWrapper,
+          { height: lastMeasuredNativeComposerHeight },
+        ]}
+      >
+        <View style={styles.nativeComposerPlaceholder} />
+      </View>
+    );
+  }
+
   return (
-    <View style={animatedStaticStyles.inputAreaWrapper} onLayout={onInputAreaLayout}>
+    <View style={animatedStaticStyles.inputAreaWrapper} onLayout={handleInputAreaLayout}>
       <Composer
         agentId={agentId}
         serverId={serverId}
@@ -2203,5 +2269,13 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.sm,
     color: theme.colors.foregroundMuted,
     textAlign: "center",
+  },
+  nativeComposerPlaceholder: {
+    flex: 1,
+    marginHorizontal: theme.spacing[3],
+    borderRadius: theme.borderRadius.xl,
+    borderWidth: theme.borderWidth[1],
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface2,
   },
 }));

@@ -23,7 +23,9 @@ function normalizeWorkspaceSelection(input: unknown): ActiveWorkspaceSelection |
   return result.success ? result.data : null;
 }
 
-function parseStoredWorkspaceSelection(stored: string | null): ActiveWorkspaceSelection | null {
+export function parseStoredWorkspaceSelection(
+  stored: string | null,
+): ActiveWorkspaceSelection | null {
   if (!stored) {
     return null;
   }
@@ -34,12 +36,49 @@ function parseStoredWorkspaceSelection(stored: string | null): ActiveWorkspaceSe
   }
 }
 
-export function createLastWorkspaceSelectionStore(storage: LastWorkspaceSelectionStorage) {
-  let selection: ActiveWorkspaceSelection | null = null;
-  let hydrated = false;
-  let hydrationPromise: Promise<void> | null = null;
+let preloadedRawSelection: { raw: string | null } | null = null;
+const preloadedSelectionListeners = new Set<(raw: string | null) => void>();
+
+/**
+ * Feeds the raw AsyncStorage value already fetched by host-runtime boot directly into the
+ * workspace selection store so cold-start routing never waits for a second AsyncStorage read.
+ */
+export function seedLastWorkspaceSelectionFromRaw(raw: string | null): void {
+  preloadedRawSelection = { raw };
+  for (const listener of preloadedSelectionListeners) {
+    listener(raw);
+  }
+}
+
+export function createLastWorkspaceSelectionStore(
+  storage: LastWorkspaceSelectionStorage,
+  options?: { acceptPreloadedSeed?: boolean },
+) {
+  const initialPreload = options?.acceptPreloadedSeed ? preloadedRawSelection : null;
+  let selection: ActiveWorkspaceSelection | null = initialPreload
+    ? parseStoredWorkspaceSelection(initialPreload.raw)
+    : null;
+  let hydrated = initialPreload !== null;
+  let hydrationPromise: Promise<void> | null = initialPreload ? Promise.resolve() : null;
   let revision = 0;
   const listeners = new Set<() => void>();
+
+  if (options?.acceptPreloadedSeed && !hydrated) {
+    const onSeed = (raw: string | null) => {
+      preloadedSelectionListeners.delete(onSeed);
+      if (hydrated) return;
+      if (revision === 0) {
+        selection = parseStoredWorkspaceSelection(raw);
+        if (raw !== null && selection === null) {
+          void storage.clear().catch(() => {});
+        }
+      }
+      hydrated = true;
+      hydrationPromise = Promise.resolve();
+      notifyListeners();
+    };
+    preloadedSelectionListeners.add(onSeed);
+  }
 
   function notifyListeners() {
     for (const listener of listeners) {

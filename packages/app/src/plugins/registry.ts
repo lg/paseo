@@ -257,7 +257,7 @@ export const pluginRegistry = new PluginRegistry({
     },
   },
   version: resolveAppVersion(),
-  createRuntime: createPluginClientRuntime,
+  createRuntime: (...args) => createPluginClientRuntime(...args),
 });
 
 export function useInstalledPlugins(): InstalledPlugin[] {

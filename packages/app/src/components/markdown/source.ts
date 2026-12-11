@@ -63,18 +63,28 @@ const EXTERNAL_LINKS = {
   inlineCode: /^https:\/\/[^\s<>]+$/,
 };
 
+const DEFAULT_INLINE_CODE_LINK_PATTERN = /^https?:\/\/[^\s<>]+$/;
+const HTML_ENTITY_RE = /&(?:#(?:[xX][\da-fA-F]+|\d+)|[a-zA-Z][a-zA-Z\d]+);/;
+
 function linkMetadata(inlineCodePaths: ReadonlySet<string>, forgeReferencePattern?: string) {
   // The engine accepts regexes on both platforms. Classify complete code spans
   // first, then pass literal matches rather than maintaining a second path grammar.
+  if (inlineCodePaths.size === 0) {
+    return {
+      linkRecognition: {
+        text: textPattern(forgeReferencePattern),
+        inlineCode: DEFAULT_INLINE_CODE_LINK_PATTERN,
+      },
+      linkSource: markdownLinkSource,
+    };
+  }
   const alternatives = [...inlineCodePaths].map((path) =>
     path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
   );
   return {
     linkRecognition: {
       text: textPattern(forgeReferencePattern),
-      inlineCode: new RegExp(
-        String.raw`^(?:https?://[^\s<>]+${alternatives.length ? `|${alternatives.join("|")}` : ""})$`,
-      ),
+      inlineCode: new RegExp(String.raw`^(?:https?://[^\s<>]+|${alternatives.join("|")})$`),
     },
     linkSource: markdownLinkSource,
   };
@@ -150,6 +160,38 @@ function workspaceHoverTitle(link: Link, markup: string, workspaceRoot?: string)
   return link.url.slice(workspaceRoot.length + 1);
 }
 
+const MAX_PREPARED_CACHE_ENTRIES = 128;
+interface PreparedCacheEntry {
+  source: string;
+  workspaceRoot: string | undefined;
+  supportsSvg: boolean | undefined;
+  commandNames: ReadonlySet<string> | undefined;
+  forgeReferencePattern: string | undefined;
+  external: boolean;
+  result: PreparedMarkdownSource;
+}
+interface PreparedMarkdownSource {
+  images: MarkdownImage[];
+  linkRecognition: { text: RegExp; inlineCode: RegExp };
+  linkSource: typeof markdownLinkSource;
+  render: (
+    urls?: ReadonlyMap<string, string>,
+    unavailableImages?: ReadonlySet<string>,
+    pendingImages?: ReadonlySet<string>,
+  ) => string;
+}
+const preparedSourceCache = new Map<string, PreparedCacheEntry>();
+
+function preparedCacheKey(
+  source: string,
+  workspaceRoot: string | undefined,
+  supportsSvg: boolean | undefined,
+  forgeReferencePattern: string | undefined,
+  external: boolean,
+): string {
+  return `${external ? "1" : "0"}|${supportsSvg === false ? "0" : "1"}|${workspaceRoot ?? ""}|${forgeReferencePattern ?? ""}|${source}`;
+}
+
 /** Preserve source spelling; adapt workspace images, spoiler delimiters, and entity text. */
 export function prepareMarkdownSource(
   source: string,
@@ -166,7 +208,48 @@ export function prepareMarkdownSource(
      */
     external?: boolean;
   } = {},
-) {
+): PreparedMarkdownSource {
+  const external = options.external === true;
+  const cacheKey = preparedCacheKey(
+    source,
+    workspaceRoot,
+    options.supportsSvg,
+    options.forgeReferencePattern,
+    external,
+  );
+  const cached = preparedSourceCache.get(cacheKey);
+  if (cached && cached.commandNames === options.commandNames) {
+    preparedSourceCache.delete(cacheKey);
+    preparedSourceCache.set(cacheKey, cached);
+    return cached.result;
+  }
+  const result = prepareMarkdownSourceUncached(source, workspaceRoot, options);
+  if (preparedSourceCache.size >= MAX_PREPARED_CACHE_ENTRIES) {
+    const oldest = preparedSourceCache.keys().next().value;
+    if (oldest !== undefined) preparedSourceCache.delete(oldest);
+  }
+  preparedSourceCache.set(cacheKey, {
+    source,
+    workspaceRoot,
+    supportsSvg: options.supportsSvg,
+    commandNames: options.commandNames,
+    forgeReferencePattern: options.forgeReferencePattern,
+    external,
+    result,
+  });
+  return result;
+}
+
+function prepareMarkdownSourceUncached(
+  source: string,
+  workspaceRoot?: string,
+  options: {
+    supportsSvg?: boolean;
+    commandNames?: ReadonlySet<string>;
+    forgeReferencePattern?: string;
+    external?: boolean;
+  } = {},
+): PreparedMarkdownSource {
   source = normalizeMarkdownHtml(source);
   const images: MarkdownImage[] = [];
   let tree: Root | undefined;
@@ -186,12 +269,12 @@ export function prepareMarkdownSource(
   if (
     !source.includes("![") &&
     !source.includes("||") &&
-    !source.includes("&") &&
+    !HTML_ENTITY_RE.test(source) &&
     // Match content, header, and delimiter lines; quote-only lines count as blank.
     !/^[\t >]*[^\t >\r\n][^\r\n]*(?:\r\n|\r|\n)[^\r\n]+(?:\r\n|\r|\n)(?=[\t >:|-]*\|)[\t >|]*:?-[-\t :|]*$/m.test(
       source,
     ) &&
-    !(workspaceRoot && source.includes("](")) &&
+    !(workspaceRoot && source.includes(workspaceRoot) && source.includes("](")) &&
     !(external && /\]|<[a-z]+:/i.test(source))
   ) {
     return { images, ...metadata, render: () => source };

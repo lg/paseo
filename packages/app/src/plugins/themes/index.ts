@@ -27,27 +27,32 @@ import {
 import { useInstalledPlugins } from "../registry";
 import type { InstalledPlugin } from "../types";
 
-const contributionSchema: z.ZodType<PluginThemeContribution> = z.strictObject({
-  id: z.string(),
-  name: z.union([z.string().trim().min(1).max(60), z.custom<PluginMessage>(isPluginMessage)]),
-  appearance: z.enum(["light", "dark"]),
-  colors: z.strictObject({
-    background: HexColorSchema,
-    foreground: HexColorSchema,
-    raised: HexColorSchema,
-    control: HexColorSchema,
-    border: HexColorSchema,
-    accent: HexColorSchema.optional(),
-    mutedForeground: HexColorSchema,
-    ring: HexColorSchema,
-    sidebar: HexColorSchema.optional(),
-    sidebarHover: HexColorSchema.optional(),
-    sidebarSelected: HexColorSchema.optional(),
-    surface3: HexColorSchema.optional(),
-    surface4: HexColorSchema.optional(),
-    foregroundExtraMuted: HexColorSchema.optional(),
-  }),
-});
+let cachedContributionSchema: z.ZodType<PluginThemeContribution> | null = null;
+
+function getContributionSchema(): z.ZodType<PluginThemeContribution> {
+  cachedContributionSchema ??= z.strictObject({
+    id: z.string(),
+    name: z.union([z.string().trim().min(1).max(60), z.custom<PluginMessage>(isPluginMessage)]),
+    appearance: z.enum(["light", "dark"]),
+    colors: z.strictObject({
+      background: HexColorSchema,
+      foreground: HexColorSchema,
+      raised: HexColorSchema,
+      control: HexColorSchema,
+      border: HexColorSchema,
+      accent: HexColorSchema.optional(),
+      mutedForeground: HexColorSchema,
+      ring: HexColorSchema,
+      sidebar: HexColorSchema.optional(),
+      sidebarHover: HexColorSchema.optional(),
+      sidebarSelected: HexColorSchema.optional(),
+      surface3: HexColorSchema.optional(),
+      surface4: HexColorSchema.optional(),
+      foregroundExtraMuted: HexColorSchema.optional(),
+    }),
+  });
+  return cachedContributionSchema;
+}
 
 export interface PluginThemeOption {
   id: string;
@@ -64,7 +69,7 @@ interface PluginThemeTarget {
 }
 
 export function parsePluginThemeContribution(value: unknown): PluginThemeContribution {
-  return contributionSchema.parse(value);
+  return getContributionSchema().parse(value);
 }
 
 function buildDarkPluginTheme(contribution: PluginThemeContribution): Theme {
@@ -202,16 +207,21 @@ function supportedThemeHosts(support: ReadonlyMap<string, boolean>): Set<string>
   return serverIds;
 }
 
+const EMPTY_PLUGIN_THEMES: PluginThemeOption[] = [];
+
 export function usePluginThemeCatalog(): PluginThemeOption[] {
   const plugins = useInstalledPlugins();
   const serverIds = useMemo(
-    () => [...new Set(plugins.map((plugin) => plugin.serverId))],
+    () => (plugins.length === 0 ? [] : [...new Set(plugins.map((plugin) => plugin.serverId))]),
     [plugins],
   );
   // COMPAT(pluginThemes): added in v0.5.0, remove gate after 2027-08-20.
   const support = useHostFeatureMap(serverIds, "pluginThemes");
   return useMemo(
-    () => collectPluginThemes(plugins, supportedThemeHosts(support)),
+    () =>
+      plugins.length === 0
+        ? EMPTY_PLUGIN_THEMES
+        : collectPluginThemes(plugins, supportedThemeHosts(support)),
     [plugins, support],
   );
 }

@@ -46,7 +46,7 @@ import { resolveAppVersion } from "@/utils/app-version";
 import { ConnectionOfferSchema, type ConnectionOffer } from "@getpaseo/protocol/connection-offer";
 import { HostConfirmations, type HostConfirmationRequest } from "./host-confirmation";
 import { shouldUseDesktopDaemon } from "@/desktop/daemon/desktop-daemon";
-import { isWeb } from "@/constants/platform";
+import { isNative, isWeb } from "@/constants/platform";
 import { connectToDaemon, getConnectionAuthFailureReason } from "@/utils/test-daemon-connection";
 import { getOrCreateClientId } from "@/utils/client-id";
 import { z } from "zod";
@@ -64,6 +64,7 @@ import { readDesktopManagedLocalCredential } from "@/desktop/daemon/local-creden
 import { CLIENT_CAPS } from "@getpaseo/protocol/client-capabilities";
 import {
   useSessionStore,
+  selectAgentTimelineState,
   toDaemonServerInfo,
   type Agent,
   type WorkspaceDescriptor,
@@ -88,6 +89,17 @@ import { dispatchComposerAgentMessage, sendQueuedComposerMessageNow } from "@/co
 import { createMessageSubmissionWriter } from "@/composer/submission/writer";
 import { resolveComposerAttachmentSubmitFormat } from "@/composer/attachments/submit";
 import { DirectorySync, type RefreshAgentDirectoryResult } from "@/runtime/directory-sync";
+import {
+  LAST_WORKSPACE_SELECTION_STORAGE_KEY,
+  parseStoredWorkspaceSelection,
+  seedLastWorkspaceSelectionFromRaw,
+  type ActiveWorkspaceSelection,
+} from "@/stores/last-workspace-selection";
+import {
+  WORKSPACE_LAYOUT_STORAGE_KEY,
+  extractFocusedAgentIdFromPersistedLayout,
+} from "@/stores/workspace-layout-preload";
+import { readStartupKvSync, writeStartupKv } from "@/storage/startup-kv";
 import { ReplicaCache } from "@/runtime/replica-cache";
 import type { ReplicaRowStore } from "@/runtime/replica-cache/row-store";
 import { createReplicaRowStore } from "@/runtime/replica-cache/row-store-factory";
@@ -1825,10 +1837,15 @@ export interface InitialDaemonConnectionHint {
   useTls?: boolean;
 }
 
-const InitialDaemonConnectionHintSchema: z.ZodType<InitialDaemonConnectionHint> = z.object({
-  listen: z.string().trim().min(1),
-  useTls: z.boolean().optional().default(false),
-});
+let cachedInitialDaemonConnectionHintSchema: z.ZodType<InitialDaemonConnectionHint> | null = null;
+
+function getInitialDaemonConnectionHintSchema(): z.ZodType<InitialDaemonConnectionHint> {
+  cachedInitialDaemonConnectionHintSchema ??= z.object({
+    listen: z.string().trim().min(1),
+    useTls: z.boolean().optional().default(false),
+  });
+  return cachedInitialDaemonConnectionHintSchema;
+}
 
 export function readInitialDaemonConnectionHint(input?: {
   isWebRuntime?: boolean;
@@ -1837,7 +1854,7 @@ export function readInitialDaemonConnectionHint(input?: {
   if (!isWebRuntime || typeof globalThis === "undefined") {
     return null;
   }
-  const result = InitialDaemonConnectionHintSchema.safeParse(
+  const result = getInitialDaemonConnectionHintSchema().safeParse(
     Reflect.get(globalThis, INITIAL_DAEMON_CONNECTION_HINT_GLOBAL_KEY),
   );
   return result.success ? result.data : null;
@@ -1924,6 +1941,13 @@ export class HostRuntimeStore {
   private configuredOverrideBootstrapInFlight: Promise<void> | null = null;
   private bootPromise: Promise<void> | null = null;
   private registryLoad: Promise<void> | null = null;
+  private startupWorkspaceSelection: ActiveWorkspaceSelection | null = null;
+  private startupActiveAgentId: string | null = null;
+  private deferredStartupStarts: Array<{ serverId: string; controller: HostRuntimeController }> =
+    [];
+  private deferredDirectoryRestores: Array<() => void> = [];
+  private deferredStartupTimer: ReturnType<typeof setTimeout> | null = null;
+  private startupPaintListeners = new Set<() => void>();
   private readonly hostConfirmations = new HostConfirmations();
   private storage: HostRuntimeStorage;
   private replicaCache: ReplicaCache;
@@ -2003,23 +2027,73 @@ export class HostRuntimeStore {
 
     if (override) {
       this.bootstrapConfiguredOverride(override);
-    } else {
+    } else if (isWeb || this.hosts.length === 0) {
       await this.bootstrapDefaultLocalhost();
     }
   }
 
+  /** Begin reading the host registry and opening SQLite before React mounts. */
+  preloadRegistry(): void {
+    this.replicaCache.preload();
+    if (!this.registryLoad && this.tryHydrateRegistrySync()) {
+      this.registryLoad = Promise.resolve();
+      return;
+    }
+    void this.loadRegistry();
+  }
+
+  private tryHydrateRegistrySync(): boolean {
+    if (this.storage !== AsyncStorage) return false;
+    const rawRegistry = readStartupKvSync(REGISTRY_STORAGE_KEY);
+    const rawSelection = readStartupKvSync(LAST_WORKSPACE_SELECTION_STORAGE_KEY);
+    const rawLayout = readStartupKvSync(WORKSPACE_LAYOUT_STORAGE_KEY);
+    if (rawRegistry === undefined || rawSelection === undefined || rawLayout === undefined) {
+      return false;
+    }
+    let stored: unknown[] | null = null;
+    if (rawRegistry !== null) {
+      try {
+        const parsed: unknown = JSON.parse(rawRegistry);
+        if (!Array.isArray(parsed)) return false;
+        stored = parsed;
+      } catch {
+        return false;
+      }
+    }
+    this.applyLoadedStorageState(stored, rawSelection, rawLayout);
+    return true;
+  }
+
   private loadRegistry(): Promise<void> {
     if (!this.registryLoad) {
-      this.registryLoad = this.loadFromStorage().then(() => this.markHostRegistryLoaded());
+      if (this.tryHydrateRegistrySync()) {
+        this.registryLoad = Promise.resolve();
+      } else {
+        this.registryLoad = this.loadFromStorage().then(() => this.markHostRegistryLoaded());
+      }
     }
     return this.registryLoad;
   }
 
-  private async loadFromStorage(): Promise<void> {
+  private applyLoadedStorageState(
+    stored: unknown[] | null,
+    rawSelection: string | null,
+    rawLayout: string | null,
+  ): void {
     let shouldPersistHosts = false;
     let profiles: HostProfile[] = [];
     try {
-      const stored = await this.readStoredRegistry();
+      if (this.storage === AsyncStorage) {
+        seedLastWorkspaceSelectionFromRaw(rawSelection);
+      }
+      this.startupWorkspaceSelection = parseStoredWorkspaceSelection(rawSelection);
+      this.startupActiveAgentId = this.startupWorkspaceSelection
+        ? extractFocusedAgentIdFromPersistedLayout(
+            rawLayout,
+            this.startupWorkspaceSelection.serverId,
+            this.startupWorkspaceSelection.workspaceId,
+          )
+        : null;
       if (stored) {
         // An entry this build can't read skips only that host or connection, and stays stored.
         const registry = readHostRegistry(stored);
@@ -2034,12 +2108,14 @@ export class HostRuntimeStore {
         }
       }
       projectIconCache.setHosts(profiles.map((profile) => profile.serverId));
-      await projectIconCache.restore();
+      // Icons are cosmetic; hydrate them in the background without blocking startup routing.
+      void projectIconCache.restore().catch(() => undefined);
       this.setHostsAndSync(profiles);
     } catch (error) {
       console.error("[HostRuntime] Failed to load host registry from storage", error);
     } finally {
       this.hostRegistryStatus = "ready";
+      this.hostRegistryLoaded = true;
       this.emitHostList();
       if (shouldPersistHosts) {
         void this.persistHosts().catch((error) =>
@@ -2047,6 +2123,35 @@ export class HostRuntimeStore {
         );
       }
     }
+  }
+
+  private async loadFromStorage(): Promise<void> {
+    const [rawRegistry, rawSelection, rawLayout] = await Promise.all([
+      this.storage.getItem(REGISTRY_STORAGE_KEY).catch(() => null),
+      this.storage.getItem(LAST_WORKSPACE_SELECTION_STORAGE_KEY).catch(() => null),
+      this.storage.getItem(WORKSPACE_LAYOUT_STORAGE_KEY).catch(() => null),
+    ]);
+    let stored: unknown[] | null = null;
+    if (rawRegistry !== null) {
+      try {
+        const parsed: unknown = JSON.parse(rawRegistry);
+        if (Array.isArray(parsed)) {
+          stored = parsed;
+        } else {
+          await this.storage.setItem(`${REGISTRY_STORAGE_KEY}:unreadable`, rawRegistry);
+        }
+      } catch {
+        await this.storage.setItem(`${REGISTRY_STORAGE_KEY}:unreadable`, rawRegistry);
+      }
+    }
+    if (this.storage === AsyncStorage) {
+      if (rawRegistry === null || stored !== null) {
+        writeStartupKv(REGISTRY_STORAGE_KEY, rawRegistry);
+      }
+      writeStartupKv(LAST_WORKSPACE_SELECTION_STORAGE_KEY, rawSelection);
+      writeStartupKv(WORKSPACE_LAYOUT_STORAGE_KEY, rawLayout);
+    }
+    this.applyLoadedStorageState(stored, rawSelection, rawLayout);
   }
 
   private markHostRegistryLoaded(): void {
@@ -2157,7 +2262,10 @@ export class HostRuntimeStore {
    * Creates the host's directory and timeline replicas and restores its cached directory, so a
    * route waiting on the cache always gets an answer.
    */
-  private startDirectory(serverId: string, controller: HostRuntimeController): DirectorySync {
+  private startDirectory(
+    serverId: string,
+    controller: HostRuntimeController,
+  ): { directory: DirectorySync; hasPriorityStartupRestore: boolean } {
     const directory = new DirectorySync(
       serverId,
       {
@@ -2169,16 +2277,161 @@ export class HostRuntimeStore {
       this.replicaCache,
     );
     this.directorySyncByServer.set(serverId, directory);
-    this.timelineReplicaByServer.set(
+    const timelineReplica = createTimelineReplica({
       serverId,
-      createTimelineReplica({
-        serverId,
-        storage: this.replicaCache,
-        prepareAgent: (agentId) => directory.prepareAgentRoute(agentId),
-      }),
-    );
-    void directory.restoreCachedDirectory().catch(() => undefined);
-    return directory;
+      storage: this.replicaCache,
+      prepareAgent: (agentId) => directory.prepareAgentRoute(agentId),
+    });
+    this.timelineReplicaByServer.set(serverId, timelineReplica);
+    const priorityWorkspaceId =
+      this.startupWorkspaceSelection?.serverId === serverId
+        ? this.startupWorkspaceSelection.workspaceId
+        : null;
+    const priorityAgentId = priorityWorkspaceId ? this.startupActiveAgentId : null;
+    if (priorityWorkspaceId) {
+      this.startupWorkspaceSelection = null;
+      this.startupActiveAgentId = null;
+      const workspaceReady = directory.prepareWorkspaceRoute(priorityWorkspaceId);
+      if (priorityAgentId) {
+        void timelineReplica
+          .prepare(priorityAgentId)
+          .then(() => {
+            const timeline = selectAgentTimelineState(
+              useSessionStore.getState().sessions[serverId],
+              priorityAgentId,
+            );
+            if (timeline.status === "cold" || timeline.items.length === 0) {
+              this.flushDeferredStartupStarts();
+            }
+            return undefined;
+          })
+          .catch(() => this.flushDeferredStartupStarts());
+      }
+      void workspaceReady
+        .then(() => {
+          const found =
+            useSessionStore.getState().sessions[serverId]?.workspaces.has(priorityWorkspaceId) ??
+            false;
+          if (!found) {
+            this.flushDeferredStartupStarts();
+            // Remembered workspace is missing from local cache: restore the full directory
+            // immediately so startup routing can settle without holding the splash screen.
+            void directory.restoreCachedDirectory().catch(() => undefined);
+            return;
+          }
+          // Hydrate the remaining directory rows right after the initial workspace paints (or on
+          // the safety timer), instead of racing with initial LegendList placement.
+          const restoreFull = () => {
+            void directory.restoreCachedDirectory().catch(() => undefined);
+          };
+          if (this.deferredStartupStarts.length > 0) {
+            this.deferredDirectoryRestores.push(restoreFull);
+          } else {
+            restoreFull();
+          }
+          return undefined;
+        })
+        .catch(() => {
+          this.flushDeferredStartupStarts();
+          void directory.restoreCachedDirectory().catch(() => undefined);
+        });
+      return { directory, hasPriorityStartupRestore: Boolean(priorityAgentId) };
+    } else {
+      void directory.restoreCachedDirectory().catch(() => undefined);
+    }
+    return { directory, hasPriorityStartupRestore: false };
+  }
+
+  isStartupCachePaintPending(): boolean {
+    return this.deferredStartupStarts.length > 0;
+  }
+
+  subscribeStartupCachePaint(listener: () => void): () => void {
+    this.startupPaintListeners.add(listener);
+    return () => {
+      this.startupPaintListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Releases any host connections and full-directory restores deferred during cold-start cache
+   * restore once the initial cached workspace has placed its rows.
+   */
+  notifyInitialWorkspacePainted(): void {
+    if (this.deferredStartupStarts.length === 0 && this.deferredDirectoryRestores.length === 0) {
+      return;
+    }
+    // Wait two animation frames so the splash hides and the revealed workspace frame commits
+    // to the compositor before opening sockets and restoring the full directory cache.
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          setTimeout(() => {
+            this.flushDeferredStartupStarts();
+          }, 0);
+        });
+      });
+    } else {
+      setTimeout(() => this.flushDeferredStartupStarts(), 0);
+    }
+  }
+
+  private flushDeferredStartupStarts(): void {
+    if (this.deferredStartupTimer !== null) {
+      clearTimeout(this.deferredStartupTimer);
+      this.deferredStartupTimer = null;
+    }
+    const pendingStarts = this.deferredStartupStarts;
+    const pendingRestores = this.deferredDirectoryRestores;
+    if (pendingStarts.length === 0 && pendingRestores.length === 0) return;
+    this.deferredStartupStarts = [];
+    this.deferredDirectoryRestores = [];
+    for (const listener of this.startupPaintListeners) {
+      listener();
+    }
+    for (const restore of pendingRestores) {
+      restore();
+    }
+    for (const { serverId, controller } of pendingStarts) {
+      if (this.controllers.get(serverId) !== controller) continue;
+      void controller.start({}).catch((error) => {
+        const message = error instanceof Error ? error.message : String(error);
+        controller.markStartupError(message);
+      });
+    }
+  }
+
+  /**
+   * Begins reading a workspace and its focused (or most recent) agent timeline from the local
+   * replica cache ahead of route mount so navigation overlaps with SQLite I/O.
+   */
+  preloadWorkspace(serverId: string, workspaceId: string, preferredAgentId?: string | null): void {
+    const directory = this.directorySyncByServer.get(serverId);
+    const timelineReplica = this.timelineReplicaByServer.get(serverId);
+    if (!directory && !timelineReplica) return;
+    if (directory) {
+      void directory.prepareWorkspaceRoute(workspaceId).catch(() => undefined);
+    }
+    if (!timelineReplica) return;
+    let agentId = preferredAgentId ?? null;
+    if (!agentId) {
+      const session = useSessionStore.getState().sessions[serverId];
+      if (session) {
+        let latestUpdatedAt = -1;
+        for (const agent of session.agents.values()) {
+          if (agent.workspaceId !== workspaceId || agent.archivedAt) continue;
+          const updatedAt = agent.updatedAt.getTime();
+          const score = Number.isNaN(updatedAt) ? 0 : updatedAt;
+          if (score >= latestUpdatedAt) {
+            latestUpdatedAt = score;
+            agentId = agent.id;
+          }
+        }
+      }
+    }
+    if (agentId) {
+      void timelineReplica.prepare(agentId).catch(() => undefined);
+    }
   }
 
   reconcileServerId(oldServerId: string, newServerId: string): void {
@@ -2202,7 +2455,7 @@ export class HostRuntimeStore {
     this.directorySyncByServer.get(oldServerId)?.dispose();
     this.directorySyncByServer.delete(oldServerId);
     this.timelineReplicaByServer.delete(oldServerId);
-    const directory = this.startDirectory(newServerId, controller);
+    const { directory } = this.startDirectory(newServerId, controller);
     controller.adoptReconciledServerId(newServerId);
     const snapshot = controller.getSnapshot();
     this.clearHostReplica(oldServerId);
@@ -2637,27 +2890,11 @@ export class HostRuntimeStore {
   }
 
   private async persistHosts(hosts = this.hosts): Promise<void> {
-    await this.storage.setItem(
-      REGISTRY_STORAGE_KEY,
-      JSON.stringify(writeHostRegistry(hosts, this.unreadableHosts)),
-    );
-  }
-
-  /**
-   * Reads the stored registry without removing it. A value that isn't a JSON array is copied to
-   * `<key>:unreadable` first, because the next save overwrites the key.
-   */
-  private async readStoredRegistry(): Promise<unknown[] | null> {
-    const raw = await this.storage.getItem(REGISTRY_STORAGE_KEY);
-    if (raw === null) return null;
-    try {
-      const value: unknown = JSON.parse(raw);
-      if (Array.isArray(value)) return value;
-    } catch {
-      // Not JSON: copied aside below.
+    const serialized = JSON.stringify(writeHostRegistry(hosts, this.unreadableHosts));
+    if (this.storage === AsyncStorage) {
+      writeStartupKv(REGISTRY_STORAGE_KEY, serialized);
     }
-    await this.storage.setItem(`${REGISTRY_STORAGE_KEY}:unreadable`, raw);
-    return null;
+    await this.storage.setItem(REGISTRY_STORAGE_KEY, serialized);
   }
 
   private emitHostList(): void {
@@ -2720,7 +2957,7 @@ export class HostRuntimeStore {
       });
       this.controllers.set(host.serverId, controller);
       useSessionStore.getState().initializeSession(host.serverId, null);
-      this.startDirectory(host.serverId, controller);
+      const { hasPriorityStartupRestore } = this.startDirectory(host.serverId, controller);
       const initialSnapshot = controller.getSnapshot();
       this.lastConnectionStatusByServer.set(host.serverId, initialSnapshot.connectionStatus);
       if (initialSnapshot.connectionStatus === "online") {
@@ -2734,18 +2971,25 @@ export class HostRuntimeStore {
         this.syncHostDiscovery(snapshot.serverId);
         this.emit(snapshot.serverId);
       });
-      void controller
-        .start(
-          initialConnection
-            ? {
-                initialConnection,
-              }
-            : {},
-        )
-        .catch((error) => {
-          const message = error instanceof Error ? error.message : String(error);
-          controller.markStartupError(message);
-        });
+      if (isNative && hasPriorityStartupRestore && !initialConnection) {
+        // Let the cached workspace paint before opening the socket and evaluating the full
+        // outbound protocol validator on cold start.
+        this.deferredStartupStarts.push({ serverId: host.serverId, controller });
+        this.deferredStartupTimer ??= setTimeout(() => this.flushDeferredStartupStarts(), 1500);
+      } else {
+        void controller
+          .start(
+            initialConnection
+              ? {
+                  initialConnection,
+                }
+              : {},
+          )
+          .catch((error) => {
+            const message = error instanceof Error ? error.message : String(error);
+            controller.markStartupError(message);
+          });
+      }
       this.emit(host.serverId);
     }
   }

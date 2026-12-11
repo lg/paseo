@@ -126,3 +126,18 @@ it("saves the same state again after removal or rehydration clears invalid stora
   await storage.setItem("layout", value);
   expect(backing.getItem("layout")).toBe(JSON.stringify(value));
 });
+
+it("returns validated state synchronously when syncRead is enabled on synchronous backing storage", () => {
+  const backing = new MemoryStorage();
+  backing.values.set("layout", JSON.stringify({ state: { enabled: true }, version: 1 }));
+  const storage = createValidatedPersistStorage(backing, StateSchema, { syncRead: true });
+
+  expect(storage.getItem("layout")).toEqual({
+    state: { enabled: true },
+    version: 1,
+  });
+
+  backing.values.set("layout", "{");
+  expect(storage.getItem("layout")).toBeNull();
+  expect(backing.values.has("layout")).toBe(false);
+});

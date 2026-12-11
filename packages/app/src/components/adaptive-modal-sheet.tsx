@@ -704,7 +704,18 @@ function CompactSheetBody({
   );
 }
 
-export function AdaptiveModalSheet({
+export function AdaptiveModalSheet(props: AdaptiveModalSheetProps) {
+  const [hasBeenOpened, setHasBeenOpened] = useState(props.visible);
+  if (props.visible && !hasBeenOpened) {
+    setHasBeenOpened(true);
+  }
+  if (!props.visible && !hasBeenOpened) {
+    return null;
+  }
+  return <AdaptiveModalSheetInner {...props} />;
+}
+
+function AdaptiveModalSheetInner({
   header,
   showCloseButton = true,
   visible,

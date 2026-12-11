@@ -190,6 +190,11 @@ export class DirectorySync {
   private readonly abortSessionWaits = new Set<() => void>();
   private cacheLoad: Promise<void> | null = null;
   private cacheAccepted = false;
+  private lastAgentRefreshMode: "snapshot" | "changes" | null = null;
+  private lastWorkspaceRefreshModes: {
+    workspaces?: "snapshot" | "changes";
+    projects?: "snapshot" | "changes";
+  } = {};
   private revision = 0;
   private workspaceRevision = 0;
   private readonly routeDemandIds = new Set<string>();
@@ -649,6 +654,7 @@ export class DirectorySync {
         throw new DirectoryRefreshSupersededError("agent completion was superseded");
       }
       this.revision += 1;
+      this.lastAgentRefreshMode = completion.snapshot.syncMode ?? "snapshot";
       const agents = this.commitAgentSnapshot(completion.snapshot, completion.deltas);
       this.persistAgentCursors(completion.snapshot, completion.deltas);
       this.persistCheckpoint();
@@ -773,11 +779,18 @@ export class DirectorySync {
       this.refreshWorkspaces({ subscribe: true }),
     ]);
     this.flushPendingWorkspaceDeltas();
-    this.checkpoints?.replaceDirectoryBaseline?.(this.serverId, {
-      agents: this.agents.snapshot(),
-      ...this.workspaces.snapshot(),
-      checkpoint: this.cursors,
-    });
+    const allIncremental =
+      this.cacheAccepted &&
+      this.lastAgentRefreshMode === "changes" &&
+      this.lastWorkspaceRefreshModes.workspaces === "changes" &&
+      this.lastWorkspaceRefreshModes.projects === "changes";
+    if (!allIncremental) {
+      this.checkpoints?.replaceDirectoryBaseline?.(this.serverId, {
+        agents: this.agents.snapshot(),
+        ...this.workspaces.snapshot(),
+        checkpoint: this.cursors,
+      });
+    }
     if (this.getOnlineConnection()) await this.connectWorkspaceLabels();
   }
 
@@ -990,6 +1003,20 @@ export class DirectorySync {
     }
   }
 
+  private applyCompletedWorkspaceCursors(
+    snapshot: WorkspaceRefreshSnapshot,
+    deltas: readonly WorkspaceDirectoryDelta[],
+  ): void {
+    for (const [entity, cursor] of Object.entries(snapshot.syncCursors ?? {})) {
+      if (cursor) this.writeCursor(entity as "projects" | "workspaces", cursor);
+    }
+    for (const delta of deltas) {
+      if (delta.kind === "script_status") continue;
+      const entity = "projectId" in delta || "project" in delta ? "projects" : "workspaces";
+      this.noteLiveCursor(entity, delta);
+    }
+  }
+
   private completeWorkspaceRefresh(
     client: DaemonClient,
     source: DirectorySourceToken,
@@ -1004,6 +1031,10 @@ export class DirectorySync {
     }
     this.revision += 1;
     this.workspaceRevision += 1;
+    this.lastWorkspaceRefreshModes = {
+      workspaces: completion.snapshot.syncModes?.workspaces ?? "snapshot",
+      projects: completion.snapshot.syncModes?.projects ?? "snapshot",
+    };
     this.flushPendingWorkspaceDeltas();
     const previous = this.readWorkspaceState();
     const deltaMutations = this.workspaces.commitSnapshot(completion.snapshot, completion.deltas);
@@ -1021,14 +1052,7 @@ export class DirectorySync {
       if (mutation.kind === "project") projectIds.add(mutation.id);
     }
     this.persistWorkspaceChanges(previous, workspaceIds, projectIds);
-    for (const [entity, cursor] of Object.entries(completion.snapshot.syncCursors ?? {})) {
-      if (cursor) this.writeCursor(entity as "projects" | "workspaces", cursor);
-    }
-    for (const delta of completion.deltas) {
-      if (delta.kind === "script_status") continue;
-      const entity = "projectId" in delta || "project" in delta ? "projects" : "workspaces";
-      this.noteLiveCursor(entity, delta);
-    }
+    this.applyCompletedWorkspaceCursors(completion.snapshot, completion.deltas);
     this.persistCheckpoint();
   }
 

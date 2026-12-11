@@ -1,4 +1,4 @@
-import { isSyntaxThemeId, type SyntaxThemeId } from "@getpaseo/highlight";
+import { isSyntaxThemeId, type SyntaxThemeId } from "@getpaseo/highlight/themes";
 import type { ActiveTurnBehavior } from "@getpaseo/protocol/messages";
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
@@ -21,7 +21,7 @@ import {
   type ThemeMode,
 } from "@/styles/theme";
 import { z } from "zod";
-import { APP_SETTINGS_KEY, LEGACY_SETTINGS_KEY } from "./keys";
+import { APP_SETTINGS_KEY, LEGACY_SETTINGS_KEY, SETTINGS_MIGRATIONS_KEY } from "./keys";
 import { migrateAppSettings } from "./migrations";
 
 export { APP_SETTINGS_KEY } from "./keys";
@@ -36,14 +36,11 @@ export type PullRequestOpenLocation = "main" | "side" | "explorer";
 /** How much of an agent's work the chat shows between the user's message and the reply. */
 export type ChatDisplay = "full" | "collapseToolCalls" | "collapseTurns";
 
-const ThemeModeSchema = z.enum(THEME_MODES);
-const ThemeIdSchema = z.string().trim().min(1);
 // COMPAT(legacyTheme): accepts pre-split single-theme values for migration, remove after 2027-11-30.
 const LEGACY_PLUGIN_THEME_PREFERENCE = "plugin";
-const LegacyThemePreferenceSchema = z.enum([
-  ...THEME_OPTIONS.map((option) => option.name),
-  LEGACY_PLUGIN_THEME_PREFERENCE,
-]);
+type LegacyThemePreference =
+  | (typeof THEME_OPTIONS)[number]["name"]
+  | typeof LEGACY_PLUGIN_THEME_PREFERENCE;
 export { DEFAULT_DARK_THEME_ID, DEFAULT_LIGHT_THEME_ID, DEFAULT_THEME_MODE };
 export const DEFAULT_TERMINAL_SCROLLBACK_LINES = 10_000;
 export const MIN_TERMINAL_SCROLLBACK_LINES = 0;
@@ -68,9 +65,7 @@ export const MAX_CODE_FONT_SIZE = 22; // line-height 1.5×22=33 stays safe
 export const MAX_FONT_FAMILY_LENGTH = 200;
 export { DEFAULT_CONTENT_MAX_WIDTH };
 const WIDE_CONTENT_MAX_WIDTH = 1200;
-const legacyContentMaxWidthSchema = clampedNumber(600, 4000);
-const contentWidthPresetSchema = z.enum(["default", "wide", "full"]);
-export type ContentWidthPreset = z.infer<typeof contentWidthPresetSchema>;
+export type ContentWidthPreset = "default" | "wide" | "full";
 type ContentWidth = ContentWidthPreset | number;
 
 export interface AppSettings {
@@ -202,7 +197,7 @@ function resolveLegacyThemeSettings(input: {
   lightTheme: string | undefined;
   darkTheme: string | undefined;
   legacyPluginThemeId: string | null | undefined;
-  legacyTheme: z.infer<typeof LegacyThemePreferenceSchema> | undefined;
+  legacyTheme: LegacyThemePreference | undefined;
   pluginThemeId: string | null | undefined;
 }): {
   themeMode: ThemeMode;
@@ -250,135 +245,152 @@ function resolveLegacyThemeSettings(input: {
   };
 }
 
-const StoredAppSettingsSchema = z
-  .looseObject({
-    themeMode: ThemeModeSchema.optional().catch(undefined),
-    lightTheme: ThemeIdSchema.optional().catch(undefined),
-    darkTheme: ThemeIdSchema.optional().catch(undefined),
-    legacyPluginThemeId: z.string().nullable().optional().catch(undefined),
-    // COMPAT(legacyTheme): replaced by themeMode + lightTheme + darkTheme, remove after 2027-11-30.
-    theme: LegacyThemePreferenceSchema.optional().catch(undefined),
-    pluginThemeId: z.string().nullable().optional().catch(undefined),
-    language: z
-      .enum(["system", "ar", "en", "es", "fr", "ja", "ko", "pt-BR", "ru", "zh-CN"])
-      .catch("system"),
-    sendBehavior: z.enum(["interrupt", "steer", "queue"]).catch("steer"),
-    serviceUrlBehavior: z.enum(["ask", "in-app", "external"]).catch("ask"),
-    terminalScrollbackLines: clampedNumber(
-      MIN_TERMINAL_SCROLLBACK_LINES,
-      MAX_TERMINAL_SCROLLBACK_LINES,
-    ).catch(DEFAULT_TERMINAL_SCROLLBACK_LINES),
-    uiFontFamily: sanitizedFontFamily().catch(""),
-    monoFontFamily: sanitizedFontFamily().catch(""),
-    uiBaseFontSize: clampedNumber(MIN_UI_BASE_FONT_SIZE, MAX_UI_BASE_FONT_SIZE)
-      .optional()
-      .catch(undefined),
-    contentFontSize: clampedNumber(MIN_CONTENT_FONT_SIZE, MAX_CONTENT_FONT_SIZE)
-      .optional()
-      .catch(DEFAULT_CONTENT_FONT_SIZE),
-    // COMPAT(uiFontSizeScale): replaced by the literal base size in v0.4, remove after 2027-08-17.
-    uiFontSize: clampedNumber(11, 24).optional().catch(undefined),
-    codeFontSize: clampedNumber(MIN_CODE_FONT_SIZE, MAX_CODE_FONT_SIZE).catch(
-      DEFAULT_CODE_FONT_SIZE,
-    ),
-    contentWidth: contentWidthPresetSchema
-      .or(legacyContentMaxWidthSchema)
-      .optional()
-      .catch(undefined),
-    // COMPAT(contentMaxWidth): preserve the previous numeric preference.
-    contentMaxWidth: legacyContentMaxWidthSchema.nullish().catch(undefined),
-    syntaxTheme: z.string().refine(isSyntaxThemeId).catch("one"),
-    sidebarPluginRowBadgeItems: z.record(z.string(), z.boolean()).catch({}),
-    sidebarNavItems: z.array(z.object({ key: z.string(), visible: z.boolean() })).catch([]),
-    sidebarFooterItems: z.array(z.object({ key: z.string(), visible: z.boolean() })).catch([]),
-    autoExpandReasoning: z.boolean().catch(false),
-    chatDisplay: z.enum(["full", "collapseToolCalls", "collapseTurns"]).optional().catch("full"),
-    // COMPAT(toolCallDetailLevel): replaced by chatDisplay in v0.13, remove after 2027-04-24.
-    toolCallDetailLevel: z
-      .enum(["overview", "detailed"])
-      .or(z.literal("concise").transform(() => "overview" as const))
-      .optional()
-      .catch(undefined),
-    // COMPAT(compactToolCalls): migrated in v0.1.105, remove after 2027-01-12.
-    compactToolCalls: z.boolean().optional().catch(undefined),
-    chatOutlineEnabled: z.boolean().catch(true),
-    vimKeybindings: z.boolean().catch(false),
-    sendShortcut: z.enum(["enter", "mod-enter"]).catch("enter"),
-    filePanelAssociations: z.record(z.string(), z.string()).catch({}),
-    openInSidePane: z
-      .object({
-        explorerFiles: z.boolean().catch(false),
-        diffs: z.boolean().optional(),
-        // COMPAT(diffDestinationPreference): legacy split preferences, remove after 2027-02-26.
-        explorerChanges: z.boolean().optional(),
-        changesLinks: z.boolean().optional(),
-        chatFiles: z.boolean().catch(false),
-        diffFiles: z.boolean().catch(false),
-        subagents: z.boolean().catch(false),
-        // COMPAT(pullRequestOpenLocation): legacy side-pane toggle, remove after 2027-02-26.
-        pullRequests: z.boolean().optional(),
-      })
-      .transform(({ explorerChanges, changesLinks, pullRequests, ...preferences }) => ({
-        ...preferences,
-        diffs: preferences.diffs ?? explorerChanges ?? changesLinks ?? false,
-        legacyPullRequestsInSidePane: pullRequests,
-      }))
-      .catch({
-        ...DEFAULT_OPEN_IN_SIDE_PANE_PREFERENCES,
-        legacyPullRequestsInSidePane: undefined,
-      }),
-    pullRequestOpenLocation: z.enum(["main", "side", "explorer"]).optional(),
-    notifications: z
-      .unknown()
-      .transform((value) => normalizeNotificationPreferences(value))
-      .catch(DEFAULT_NOTIFICATION_PREFERENCES),
-    // COMPAT(explorerSidebarRouting): replaced by source-specific side-pane preferences in v0.6.
-    openSupportingTabsInSidePanel: z.boolean().optional().catch(undefined),
-    // COMPAT(rendererDesktopSettings): these fields used to share this renderer-owned key.
-    manageBuiltInDaemon: z.boolean().optional().catch(undefined),
-    releaseChannel: z.enum(["stable", "beta"]).optional().catch(undefined),
-  })
-  .transform(({ contentMaxWidth, theme: legacyTheme, pluginThemeId, ...stored }) => {
-    const { legacyPullRequestsInSidePane, ...openInSidePane } = stored.openInSidePane;
-    const resolvedTheme = resolveLegacyThemeSettings({
-      themeMode: stored.themeMode,
-      lightTheme: stored.lightTheme,
-      darkTheme: stored.darkTheme,
-      legacyPluginThemeId: stored.legacyPluginThemeId,
-      legacyTheme,
-      pluginThemeId,
-    });
-    const needsWrite =
-      contentMaxWidth !== undefined ||
-      legacyTheme !== undefined ||
-      pluginThemeId !== undefined ||
-      (stored.uiBaseFontSize === undefined && stored.uiFontSize !== undefined) ||
-      stored.contentFontSize === undefined;
-    const uiBaseFontSize =
-      stored.uiBaseFontSize ??
-      (stored.uiFontSize === undefined
-        ? DEFAULT_UI_BASE_FONT_SIZE
-        : Math.round((FONT_SIZE.base * stored.uiFontSize) / 16));
-    const groupsToolCalls = stored.toolCallDetailLevel
-      ? stored.toolCallDetailLevel === "overview"
-      : stored.compactToolCalls === true;
-    const chatDisplay = stored.chatDisplay ?? (groupsToolCalls ? "collapseToolCalls" : "full");
-    return {
-      ...stored,
-      ...resolvedTheme,
-      contentWidth: stored.contentWidth ?? contentMaxWidth ?? "default",
-      openInSidePane,
-      pullRequestOpenLocation:
-        stored.pullRequestOpenLocation ?? (legacyPullRequestsInSidePane ? "side" : "explorer"),
-      uiBaseFontSize,
-      contentFontSize: stored.contentFontSize ?? uiBaseFontSize,
-      chatDisplay,
-      needsWrite,
-    };
-  })
-  .catch(DEFAULT_STORED_APP_SETTINGS);
+function buildStoredAppSettingsSchema() {
+  const ThemeModeSchema = z.enum(THEME_MODES);
+  const ThemeIdSchema = z.string().trim().min(1);
+  const LegacyThemePreferenceSchema = z.enum([
+    ...THEME_OPTIONS.map((option) => option.name),
+    LEGACY_PLUGIN_THEME_PREFERENCE,
+  ]);
+  const legacyContentMaxWidthSchema = clampedNumber(600, 4000);
+  const contentWidthPresetSchema = z.enum(["default", "wide", "full"]);
 
-type StoredAppSettings = z.output<typeof StoredAppSettingsSchema>;
+  return z
+    .looseObject({
+      themeMode: ThemeModeSchema.optional().catch(undefined),
+      lightTheme: ThemeIdSchema.optional().catch(undefined),
+      darkTheme: ThemeIdSchema.optional().catch(undefined),
+      legacyPluginThemeId: z.string().nullable().optional().catch(undefined),
+      // COMPAT(legacyTheme): replaced by themeMode + lightTheme + darkTheme, remove after 2027-11-30.
+      theme: LegacyThemePreferenceSchema.optional().catch(undefined),
+      pluginThemeId: z.string().nullable().optional().catch(undefined),
+      language: z
+        .enum(["system", "ar", "en", "es", "fr", "ja", "ko", "pt-BR", "ru", "zh-CN"])
+        .catch("system"),
+      sendBehavior: z.enum(["interrupt", "steer", "queue"]).catch("steer"),
+      serviceUrlBehavior: z.enum(["ask", "in-app", "external"]).catch("ask"),
+      terminalScrollbackLines: clampedNumber(
+        MIN_TERMINAL_SCROLLBACK_LINES,
+        MAX_TERMINAL_SCROLLBACK_LINES,
+      ).catch(DEFAULT_TERMINAL_SCROLLBACK_LINES),
+      uiFontFamily: sanitizedFontFamily().catch(""),
+      monoFontFamily: sanitizedFontFamily().catch(""),
+      uiBaseFontSize: clampedNumber(MIN_UI_BASE_FONT_SIZE, MAX_UI_BASE_FONT_SIZE)
+        .optional()
+        .catch(undefined),
+      contentFontSize: clampedNumber(MIN_CONTENT_FONT_SIZE, MAX_CONTENT_FONT_SIZE)
+        .optional()
+        .catch(DEFAULT_CONTENT_FONT_SIZE),
+      // COMPAT(uiFontSizeScale): replaced by the literal base size in v0.4, remove after 2027-08-17.
+      uiFontSize: clampedNumber(11, 24).optional().catch(undefined),
+      codeFontSize: clampedNumber(MIN_CODE_FONT_SIZE, MAX_CODE_FONT_SIZE).catch(
+        DEFAULT_CODE_FONT_SIZE,
+      ),
+      contentWidth: contentWidthPresetSchema
+        .or(legacyContentMaxWidthSchema)
+        .optional()
+        .catch(undefined),
+      // COMPAT(contentMaxWidth): preserve the previous numeric preference.
+      contentMaxWidth: legacyContentMaxWidthSchema.nullish().catch(undefined),
+      syntaxTheme: z.string().refine(isSyntaxThemeId).catch("one"),
+      sidebarPluginRowBadgeItems: z.record(z.string(), z.boolean()).catch({}),
+      sidebarNavItems: z.array(z.object({ key: z.string(), visible: z.boolean() })).catch([]),
+      sidebarFooterItems: z.array(z.object({ key: z.string(), visible: z.boolean() })).catch([]),
+      autoExpandReasoning: z.boolean().catch(false),
+      chatDisplay: z.enum(["full", "collapseToolCalls", "collapseTurns"]).optional().catch("full"),
+      // COMPAT(toolCallDetailLevel): replaced by chatDisplay in v0.13, remove after 2027-04-24.
+      toolCallDetailLevel: z
+        .enum(["overview", "detailed"])
+        .or(z.literal("concise").transform(() => "overview" as const))
+        .optional()
+        .catch(undefined),
+      // COMPAT(compactToolCalls): migrated in v0.1.105, remove after 2027-01-12.
+      compactToolCalls: z.boolean().optional().catch(undefined),
+      chatOutlineEnabled: z.boolean().catch(true),
+      vimKeybindings: z.boolean().catch(false),
+      sendShortcut: z.enum(["enter", "mod-enter"]).catch("enter"),
+      filePanelAssociations: z.record(z.string(), z.string()).catch({}),
+      openInSidePane: z
+        .object({
+          explorerFiles: z.boolean().catch(false),
+          diffs: z.boolean().optional(),
+          // COMPAT(diffDestinationPreference): legacy split preferences, remove after 2027-02-26.
+          explorerChanges: z.boolean().optional(),
+          changesLinks: z.boolean().optional(),
+          chatFiles: z.boolean().catch(false),
+          diffFiles: z.boolean().catch(false),
+          subagents: z.boolean().catch(false),
+          // COMPAT(pullRequestOpenLocation): legacy side-pane toggle, remove after 2027-02-26.
+          pullRequests: z.boolean().optional(),
+        })
+        .transform(({ explorerChanges, changesLinks, pullRequests, ...preferences }) => ({
+          ...preferences,
+          diffs: preferences.diffs ?? explorerChanges ?? changesLinks ?? false,
+          legacyPullRequestsInSidePane: pullRequests,
+        }))
+        .catch({
+          ...DEFAULT_OPEN_IN_SIDE_PANE_PREFERENCES,
+          legacyPullRequestsInSidePane: undefined,
+        }),
+      pullRequestOpenLocation: z.enum(["main", "side", "explorer"]).optional(),
+      notifications: z
+        .unknown()
+        .transform((value) => normalizeNotificationPreferences(value))
+        .catch(DEFAULT_NOTIFICATION_PREFERENCES),
+      // COMPAT(explorerSidebarRouting): replaced by source-specific side-pane preferences in v0.6.
+      openSupportingTabsInSidePanel: z.boolean().optional().catch(undefined),
+      // COMPAT(rendererDesktopSettings): these fields used to share this renderer-owned key.
+      manageBuiltInDaemon: z.boolean().optional().catch(undefined),
+      releaseChannel: z.enum(["stable", "beta"]).optional().catch(undefined),
+    })
+    .transform(({ contentMaxWidth, theme: legacyTheme, pluginThemeId, ...stored }) => {
+      const { legacyPullRequestsInSidePane, ...openInSidePane } = stored.openInSidePane;
+      const resolvedTheme = resolveLegacyThemeSettings({
+        themeMode: stored.themeMode,
+        lightTheme: stored.lightTheme,
+        darkTheme: stored.darkTheme,
+        legacyPluginThemeId: stored.legacyPluginThemeId,
+        legacyTheme,
+        pluginThemeId,
+      });
+      const needsWrite =
+        contentMaxWidth !== undefined ||
+        legacyTheme !== undefined ||
+        pluginThemeId !== undefined ||
+        (stored.uiBaseFontSize === undefined && stored.uiFontSize !== undefined) ||
+        stored.contentFontSize === undefined;
+      const uiBaseFontSize =
+        stored.uiBaseFontSize ??
+        (stored.uiFontSize === undefined
+          ? DEFAULT_UI_BASE_FONT_SIZE
+          : Math.round((FONT_SIZE.base * stored.uiFontSize) / 16));
+      const groupsToolCalls = stored.toolCallDetailLevel
+        ? stored.toolCallDetailLevel === "overview"
+        : stored.compactToolCalls === true;
+      const chatDisplay = stored.chatDisplay ?? (groupsToolCalls ? "collapseToolCalls" : "full");
+      return {
+        ...stored,
+        ...resolvedTheme,
+        contentWidth: stored.contentWidth ?? contentMaxWidth ?? "default",
+        openInSidePane,
+        pullRequestOpenLocation:
+          stored.pullRequestOpenLocation ?? (legacyPullRequestsInSidePane ? "side" : "explorer"),
+        uiBaseFontSize,
+        contentFontSize: stored.contentFontSize ?? uiBaseFontSize,
+        chatDisplay,
+        needsWrite,
+      };
+    })
+    .catch(DEFAULT_STORED_APP_SETTINGS);
+}
+
+let cachedStoredAppSettingsSchema: ReturnType<typeof buildStoredAppSettingsSchema> | null = null;
+function getStoredAppSettingsSchema() {
+  cachedStoredAppSettingsSchema ??= buildStoredAppSettingsSchema();
+  return cachedStoredAppSettingsSchema;
+}
+
+type StoredAppSettings = z.output<ReturnType<typeof buildStoredAppSettingsSchema>>;
 export type PersistedAppSettings = Omit<StoredAppSettings, "needsWrite">;
 
 export interface KeyValueStorage {
@@ -416,23 +428,42 @@ export async function saveAppSettings(input: {
   await writeAppSettings(
     input.deps.storage,
     (await readSettingsObject(input.deps.storage, APP_SETTINGS_KEY)) ??
-      StoredAppSettingsSchema.parse({}),
+      getStoredAppSettingsSchema().parse({}),
     next,
   );
 }
 
 export async function loadAppSettingsFromStorage(deps: SettingsDeps): Promise<AppSettings> {
   try {
-    const read = await readAppSettings(deps);
+    const [read, preloadedMigrationRaw] = await Promise.all([
+      readAppSettings(deps),
+      deps.storage.getItem(SETTINGS_MIGRATIONS_KEY).catch(() => null),
+    ]);
     if (read.needsWrite) {
       await writeAppSettings(deps.storage, read.stored, read.settings);
     }
     const { needsWrite: _needsWrite, ...stored } = read.stored;
-    return await migrateAppSettings(read.settings, deps.storage, stored, { native: isNative });
+    return await migrateAppSettings(read.settings, deps.storage, stored, {
+      native: isNative,
+      preloadedMigrationRaw,
+    });
   } catch (error) {
     console.error("[AppSettings] Failed to load settings:", error);
     throw error;
   }
+}
+
+function stripLegacyAppSettings(stored: StoredAppSettings): AppSettings {
+  const {
+    needsWrite: _needsWrite,
+    manageBuiltInDaemon: _manageBuiltInDaemon,
+    releaseChannel: _releaseChannel,
+    compactToolCalls: _compactToolCalls,
+    toolCallDetailLevel: _toolCallDetailLevel,
+    uiFontSize: _uiFontSize,
+    ...settings
+  } = stored;
+  return settings;
 }
 
 /**
@@ -445,7 +476,7 @@ async function readAppSettings(
   const stored = await readSettingsObject(deps.storage, APP_SETTINGS_KEY);
   if (stored) {
     return {
-      settings: normalizeAppSettings(stored),
+      settings: stripLegacyAppSettings(stored),
       // COMPAT(uiFontSizeScale): persist the converted base size, remove after 2027-08-17.
       needsWrite: stored.needsWrite,
       stored,
@@ -464,7 +495,7 @@ async function readAppSettings(
     };
   }
 
-  const defaultStored = StoredAppSettingsSchema.parse({});
+  const defaultStored = getStoredAppSettingsSchema().parse({});
   return { settings: DEFAULT_CLIENT_SETTINGS, needsWrite: true, stored: defaultStored };
 }
 
@@ -503,7 +534,7 @@ export function normalizeAppSettings(value: unknown): AppSettings {
     toolCallDetailLevel: _toolCallDetailLevel,
     uiFontSize: _uiFontSize,
     ...settings
-  } = StoredAppSettingsSchema.parse(value);
+  } = getStoredAppSettingsSchema().parse(value);
   return settings;
 }
 
@@ -653,7 +684,7 @@ async function readSettingsObject(
     await storage.removeItem(key);
     return null;
   }
-  return StoredAppSettingsSchema.parse(decoded);
+  return getStoredAppSettingsSchema().parse(decoded);
 }
 
 async function writeAppSettings(

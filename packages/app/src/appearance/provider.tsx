@@ -5,7 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useState,
+  useRef,
 } from "react";
 import { UnistylesRuntime } from "react-native-unistyles";
 import { isWeb } from "@/constants/platform";
@@ -90,7 +90,8 @@ function applyThemeMode(mode: ThemeMode): void {
 
 export function AppearanceProvider({ children }: { children: ReactNode }) {
   const { settings, updateSettings, isLoading } = useAppSettings();
-  const [hasAppliedAppearance, setHasAppliedAppearance] = useState(false);
+  const hasAppliedInitialRef = useRef(false);
+  const lastAppliedKeyRef = useRef<string | null>(null);
   const pluginThemes = usePluginThemeCatalog();
 
   const lightPluginThemes = useMemo(
@@ -143,8 +144,26 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   );
 
   const contentMaxWidth = resolveContentMaxWidth(settings);
-  useEffect(() => {
-    if (isLoading) return;
+  const appearanceKey = isLoading
+    ? null
+    : [
+        settings.uiFontFamily,
+        settings.monoFontFamily,
+        settings.uiBaseFontSize,
+        settings.contentFontSize,
+        settings.codeFontSize,
+        contentMaxWidth ?? "",
+        settings.syntaxTheme,
+        effectiveMode,
+        resolvedLight.id,
+        resolvedDark.id,
+      ].join("|");
+
+  // Apply the first loaded appearance synchronously so startup mounts screens on the same commit
+  // instead of returning null for an extra effect + setState round-trip.
+  if (!hasAppliedInitialRef.current && !isLoading) {
+    hasAppliedInitialRef.current = true;
+    lastAppliedKeyRef.current = appearanceKey;
     applyAppearance({
       uiFontFamily: settings.uiFontFamily,
       monoFontFamily: settings.monoFontFamily,
@@ -158,9 +177,27 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       darkTheme: resolvedDark.theme,
     });
     applyThemeMode(effectiveMode);
-    setHasAppliedAppearance(true);
+  }
+
+  useEffect(() => {
+    if (isLoading || appearanceKey === lastAppliedKeyRef.current) return;
+    lastAppliedKeyRef.current = appearanceKey;
+    applyAppearance({
+      uiFontFamily: settings.uiFontFamily,
+      monoFontFamily: settings.monoFontFamily,
+      uiBaseFontSize: settings.uiBaseFontSize,
+      contentFontSize: settings.contentFontSize,
+      codeFontSize: settings.codeFontSize,
+      contentMaxWidth,
+      syntaxTheme: settings.syntaxTheme,
+      activeTheme: resolveActiveThemeSlot(effectiveMode),
+      lightTheme: resolvedLight.theme,
+      darkTheme: resolvedDark.theme,
+    });
+    applyThemeMode(effectiveMode);
   }, [
     isLoading,
+    appearanceKey,
     effectiveMode,
     resolvedLight.theme,
     resolvedDark.theme,
@@ -221,7 +258,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
 
   // The first settings load changes appearance keys. Mount screens only after applying it
   // so startup does not destroy and recreate an already-visible workspace.
-  if (!hasAppliedAppearance) return null;
+  if (!hasAppliedInitialRef.current) return null;
 
   return (
     <ThemeSelectionContext.Provider value={value}>

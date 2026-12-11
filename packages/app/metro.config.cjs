@@ -18,6 +18,24 @@ const customWebPlatform = (process.env.PASEO_WEB_PLATFORM ?? "")
 
 const config = getDefaultConfig(projectRoot);
 config.cacheVersion = isWatchdogBuild ? "watchdog" : "standard";
+const defaultGetTransformOptions = config.transformer?.getTransformOptions;
+config.transformer = {
+  ...config.transformer,
+  getTransformOptions: async (entryPoints, options, getDependenciesOf) => {
+    const base = defaultGetTransformOptions
+      ? await defaultGetTransformOptions(entryPoints, options, getDependenciesOf)
+      : {};
+    return {
+      ...base,
+      transform: {
+        ...base.transform,
+        // Defer evaluating cold-boot-unused modules (e.g. secondary screens and the AOT protocol
+        // bundle) on native Hermes until first use.
+        inlineRequires: options.platform !== "web",
+      },
+    };
+  },
+};
 if (!config.resolver.assetExts.includes("woff2")) {
   config.resolver.assetExts.push("woff2");
 }

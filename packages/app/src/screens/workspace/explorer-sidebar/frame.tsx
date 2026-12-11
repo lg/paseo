@@ -9,6 +9,7 @@ import { useIsMobilePanelActive } from "@/mobile-panels/provider";
 import { MobilePanelOverlay } from "@/mobile-panels/presentation";
 import { RetainedPanelActivity } from "@/components/retained-panel";
 import { resolveExplorerSidebarWidth } from "@/components/explorer-sidebar-layout";
+import { usePanelStore } from "@/stores/panel-store";
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { useExplorerGeometry } from "./geometry";
 import type { ExplorerFrameProps } from "./frame-props";
@@ -28,7 +29,14 @@ function ExplorerFrameBase({
   }, []);
   const overlay = presentation === "overlay";
   const settledOpen = useIsMobilePanelActive("file-explorer");
+  const isTargetExplorer = usePanelStore((state) => state.mobilePanel.target === "file-explorer");
   const active = isWorkspaceActive && (overlay ? settledOpen : isOpen);
+  const shouldMountContent =
+    isWorkspaceActive && (overlay ? settledOpen || isTargetExplorer : isOpen);
+  const [hasMountedContent, setHasMountedContent] = useState(shouldMountContent);
+  if (shouldMountContent && !hasMountedContent) {
+    setHasMountedContent(true);
+  }
   const resizeEnabled = isWorkspaceActive && !overlay && isOpen;
   const { gesture, gestureRef } = useCloseFileExplorerGesture(isWorkspaceActive && overlay);
   const storedWidth = useWorkspaceLayoutStore(
@@ -59,7 +67,7 @@ function ExplorerFrameBase({
         >
           <View style={styles.content}>
             {resizeEnabled ? geometry.resizeHandle : null}
-            {children}
+            {hasMountedContent ? children : null}
           </View>
         </MobilePanelOverlay>
       </FileExplorerCloseGestureContext>

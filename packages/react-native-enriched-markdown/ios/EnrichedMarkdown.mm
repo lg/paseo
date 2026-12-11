@@ -41,6 +41,7 @@
 #import "MarkdownASTNode.h"
 #import "MarkdownAccessibilityElementBuilder.h"
 #import "MarkdownExtractor.h"
+#import "ENRMViewFreeMeasurement.h"
 #import "MeasurementCache.h"
 #import "ParagraphStyleUtils.h"
 #import "RenderContext.h"
@@ -633,7 +634,7 @@ static char kENRMSegmentFadeAnimatorKey;
 {
   _state = std::static_pointer_cast<const EnrichedMarkdownShadowNode::ConcreteState>(state);
 
-  if (oldState == nullptr) {
+  if (oldState == nullptr && _streamingAnimation) {
     [self requestHeightUpdate];
   }
 }
@@ -712,7 +713,9 @@ static char kENRMSegmentFadeAnimatorKey;
 - (void)imageAttachmentDidResolveLayout
 {
   if (_renderedMarkdown.length > 0) {
-    MeasurementCache::shared().removeMatchingMarkdown(std::string(_renderedMarkdown.UTF8String));
+    std::string renderedUtf8(_renderedMarkdown.UTF8String);
+    MeasurementCache::shared().removeMatchingMarkdown(renderedUtf8);
+    ENRMRenderedSegmentsCache<EnrichedMarkdownProps>::shared().removeMatchingMarkdown(renderedUtf8);
   }
 
   CGRect contentBounds = [self contentBounds];
@@ -731,6 +734,21 @@ static char kENRMSegmentFadeAnimatorKey;
     return;
 
   _cachedMarkdown = [markdownString copy];
+
+  // Consume segments already parsed & rendered by the shadow node's view-free measurement so
+  // non-streaming mounts avoid a second MD4C/AST/TextKit render pass and an async blank frame.
+  if (!_streamingAnimation && markdownString.length > 0 && self->_props) {
+    auto propsHandle = std::static_pointer_cast<EnrichedMarkdownProps const>(self->_props);
+    NSArray<ENRMRenderedSegment *> *cachedSegments =
+        ENRMRenderedSegmentsCache<EnrichedMarkdownProps>::shared().take(
+            propsHandle, _fontScaleObserver.effectiveFontScale, _resolvedLayoutDirection);
+    if (cachedSegments != nil) {
+      [_renderCoordinator invalidate];
+      _renderedStyleFingerprint = _pendingStyleFingerprint;
+      [self applyRenderedSegments:cachedSegments renderedMarkdown:markdownString endsInsideOpenCodeFence:NO];
+      return;
+    }
+  }
 
   StyleConfig *config = [_config copy];
   ENRMMarkdownParser *parser = _parser;
@@ -913,12 +931,10 @@ static char kENRMSegmentFadeAnimatorKey;
     if (forceHeightUpdate || segmentTopologyChanged) {
       [self computeSegmentLayoutForWidth:contentBounds.size.width applyFrames:YES];
       [self layoutIfNeeded];
+    }
+    CGSize measured = [self measureSize:contentBounds.size.width];
+    if (needsHeightUpdate(measured, contentBounds) || (_streamingAnimation && segmentTopologyChanged)) {
       [self requestHeightUpdate];
-    } else {
-      CGSize measured = [self measureSize:contentBounds.size.width];
-      if (needsHeightUpdate(measured, contentBounds)) {
-        [self requestHeightUpdate];
-      }
     }
   }
 }
@@ -1319,6 +1335,8 @@ static char kENRMSegmentFadeAnimatorKey;
     [self pushWritingDirectionToTableSegments];
   }
 
+  [super updateProps:props oldProps:oldProps];
+
   if (_dirtyFlags & ENRMDirtyRender) {
     _pendingStyleFingerprint =
         computeStyleFingerprint(newViewProps.markdownStyle) ^ std::hash<bool>{}(newViewProps.allowTrailingMargin);
@@ -1326,8 +1344,6 @@ static char kENRMSegmentFadeAnimatorKey;
     [self renderMarkdownContent:markdownString];
     _dirtyFlags &= ~ENRMDirtyRender;
   }
-
-  [super updateProps:props oldProps:oldProps];
 }
 
 - (void)didMoveToWindow

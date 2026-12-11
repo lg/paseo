@@ -137,8 +137,10 @@ export function createProviderSnapshotCache(
   let index: ProviderSnapshotIndexEntry[] | null = null;
   let operationQueue = Promise.resolve();
   const bodies = new Map<string, CachedProviderSnapshot>();
+  let lastReconciledRecords: Map<string, StoredProviderSnapshot> | null = null;
 
   async function reconcileCache(): Promise<void> {
+    const freshRecords = new Map<string, StoredProviderSnapshot>();
     const allKeys = await storage.getAllKeys();
     // COMPAT(providerSnapshotCache): added in v0.7.2, remove legacy cleanup after 2027-03-06.
     const legacyKeys = allKeys.filter(
@@ -161,6 +163,7 @@ export function createProviderSnapshotCache(
           keysToRemove.push(key);
           continue;
         }
+        freshRecords.set(key, stored);
         const [serverId, kind] = decodeCacheKey(key);
         entries.push({ key, bytes: storedBytes(key, value), writtenAt: stored.generatedAt });
         if (kind === "cwd")
@@ -197,9 +200,13 @@ export function createProviderSnapshotCache(
       keysToRemove.push(evicted.key);
     }
     if (keysToRemove.length > 0) {
-      for (const removedKey of keysToRemove) bodies.delete(removedKey);
+      for (const removedKey of keysToRemove) {
+        bodies.delete(removedKey);
+        freshRecords.delete(removedKey);
+      }
       await storage.multiRemove(keysToRemove);
     }
+    lastReconciledRecords = freshRecords;
     index = retainedEntries;
   }
 
@@ -275,6 +282,7 @@ export function createProviderSnapshotCache(
       for (const removedKey of keysToRemove) bodies.delete(removedKey);
       await storage.multiRemove(keysToRemove);
     }
+    lastReconciledRecords = null;
     // Body, then reference, then in-memory index. A failed write can leave a reusable
     // orphan body; reconciliation never retains a reference without its body.
     for (const entry of admitted) {
@@ -291,7 +299,13 @@ export function createProviderSnapshotCache(
   }
 
   async function readRecord(key: string): Promise<StoredProviderSnapshot | null> {
+    const neededReconcile = index === null;
     const currentIndex = await ensureCacheIndex();
+    if (neededReconcile && lastReconciledRecords) {
+      const reconciled = lastReconciledRecords.get(key) ?? null;
+      lastReconciledRecords.delete(key);
+      return reconciled;
+    }
     const value = await storage.getItem(key);
     if (value === null) return null;
     try {
@@ -335,6 +349,7 @@ export function createProviderSnapshotCache(
     } catch (error) {
       if (!(error instanceof Error)) throw error;
       bodies.clear();
+      lastReconciledRecords = null;
       return fallback;
     }
   }
@@ -347,13 +362,25 @@ export function createProviderSnapshotCache(
         const cached = await readBody(serverId, hash);
         if (cached) return cached;
         if (!compactSnapshot) throw new ProviderSnapshotCacheMissError();
-        await writeRecord(bodyKey(serverId, hash), {
+        const recordKey = bodyKey(serverId, hash);
+        const record: StoredProviderSnapshot = {
           version: CACHE_VERSION,
           hash,
           generatedAt: snapshot.generatedAt,
           compactSnapshot,
-        });
-        return await readBody(serverId, hash);
+        };
+        await writeRecord(recordKey, record);
+        const materialized: CachedProviderSnapshot = {
+          ...record,
+          compactSnapshot,
+          entries: normalizeCatalogs(expandProviderSnapshot(compactSnapshot)),
+        };
+        // Only cache in memory if the budget admitted it into the index.
+        if (index?.some((entry) => entry.key === recordKey)) {
+          bodies.set(recordKey, materialized);
+          return materialized;
+        }
+        return null;
       }, null);
       if (!body) {
         if (!compactSnapshot) throw new ProviderSnapshotCacheMissError();

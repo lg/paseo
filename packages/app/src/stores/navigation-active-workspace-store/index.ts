@@ -3,6 +3,7 @@ import { usePanelStore } from "@/stores/panel-store";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useLocalSearchParams, usePathname } from "expo-router";
 import { useEffect, useSyncExternalStore } from "react";
+import { writeStartupKv } from "@/storage/startup-kv";
 import {
   createLastWorkspaceSelectionStore,
   LAST_WORKSPACE_SELECTION_STORAGE_KEY,
@@ -17,7 +18,11 @@ import {
   type NavigateToWorkspaceInput,
 } from "./navigation";
 import { useSessionStore } from "@/stores/session-store";
-import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
+import {
+  getFocusedWorkspaceAgentId,
+  useWorkspaceLayoutStore,
+} from "@/stores/workspace-layout-store";
+import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import { stripHostWorkspaceRouteEchoSearchFromBrowserUrlAfterCommit } from "@/utils/host-route-browser";
 import { navigateToHostWorkspaceRoute } from "@/navigation/workspace-route-navigation";
 import {
@@ -30,12 +35,19 @@ export type { NavigateToWorkspaceInput } from "./navigation";
 
 const lastWorkspaceSelectionStorage: LastWorkspaceSelectionStorage = {
   read: () => AsyncStorage.getItem(LAST_WORKSPACE_SELECTION_STORAGE_KEY),
-  write: (value) => AsyncStorage.setItem(LAST_WORKSPACE_SELECTION_STORAGE_KEY, value),
-  clear: () => AsyncStorage.removeItem(LAST_WORKSPACE_SELECTION_STORAGE_KEY),
+  write: (value) => {
+    writeStartupKv(LAST_WORKSPACE_SELECTION_STORAGE_KEY, value);
+    return AsyncStorage.setItem(LAST_WORKSPACE_SELECTION_STORAGE_KEY, value);
+  },
+  clear: () => {
+    writeStartupKv(LAST_WORKSPACE_SELECTION_STORAGE_KEY, null);
+    return AsyncStorage.removeItem(LAST_WORKSPACE_SELECTION_STORAGE_KEY);
+  },
 };
 
 const lastWorkspaceSelectionStore = createLastWorkspaceSelectionStore(
   lastWorkspaceSelectionStorage,
+  { acceptPreloadedSeed: true },
 );
 
 function navigateDeps(): NavigateToWorkspaceDeps {
@@ -77,6 +89,13 @@ export function clearLastWorkspaceSelection(expected?: ActiveWorkspaceSelection)
 
 export function navigateToWorkspace(input: NavigateToWorkspaceInput): string {
   clearPendingStartupWorkspaceRestore();
+  if (input.serverId && input.workspaceId) {
+    const targetAgentId =
+      input.target?.kind === "agent"
+        ? input.target.agentId
+        : getFocusedWorkspaceAgentId(input.serverId, input.workspaceId);
+    getHostRuntimeStore().preloadWorkspace(input.serverId, input.workspaceId, targetAgentId);
+  }
   return navigateToWorkspacePure(input, navigateDeps());
 }
 

@@ -148,11 +148,15 @@ interface ScopedPathParams {
 interface ScopedPath {
   requestedPath: string;
   resolvedPath: string;
+  canonicalRoot: string;
 }
 
 interface EntryPayloadParams {
   root: string;
   targetPath: string;
+  resolvedPath?: string;
+  canonicalRoot?: string;
+  isSymbolicLink?: boolean;
   name: string;
   kind: ExplorerEntryKind;
 }
@@ -173,11 +177,16 @@ export async function listDirectoryEntries({
   const entriesWithNulls = await Promise.all(
     dirents.map(async (dirent) => {
       const targetPath = path.join(directoryPath.requestedPath, dirent.name);
+      const resolvedChildPath = path.join(directoryPath.resolvedPath, dirent.name);
+      const isSymbolicLink = dirent.isSymbolicLink();
       const kind: ExplorerEntryKind = dirent.isDirectory() ? "directory" : "file";
       try {
         return await buildEntryPayload({
           root,
           targetPath,
+          resolvedPath: resolvedChildPath,
+          canonicalRoot: directoryPath.canonicalRoot,
+          isSymbolicLink,
           name: dirent.name,
           kind,
         });
@@ -829,17 +838,20 @@ async function isCaseOnlyRename(
 async function resolveScopedPath({
   root,
   relativePath = ".",
-}: ScopedPathParams): Promise<ScopedPath> {
+  canonicalRoot: knownCanonicalRoot,
+}: ScopedPathParams & { canonicalRoot?: string }): Promise<ScopedPath> {
   const workspacePath = expandUserPath(root);
   const requestedPath = resolvePathFromBase(workspacePath, relativePath);
   assertWithinWorkspace(workspacePath, requestedPath);
-  const canonicalRoot = await fs.realpath(workspacePath);
+  const canonicalRoot = knownCanonicalRoot ?? (await fs.realpath(workspacePath));
   try {
     const canonicalPath = await fs.realpath(requestedPath);
     assertWithinWorkspace(canonicalRoot, canonicalPath);
-    return { requestedPath, resolvedPath: canonicalPath };
+    return { requestedPath, resolvedPath: canonicalPath, canonicalRoot };
   } catch (error) {
-    if (isMissingEntryError(error)) return { requestedPath, resolvedPath: requestedPath };
+    if (isMissingEntryError(error)) {
+      return { requestedPath, resolvedPath: requestedPath, canonicalRoot };
+    }
     throw error;
   }
 }
@@ -858,14 +870,25 @@ async function openFileForRead(filePath: string): Promise<FileHandle> {
 async function buildEntryPayload({
   root,
   targetPath,
+  resolvedPath,
+  canonicalRoot,
+  isSymbolicLink,
   name,
   kind,
 }: EntryPayloadParams): Promise<FileExplorerEntry> {
-  const entryPath = await resolveScopedPath({
-    root,
-    relativePath: normalizeRelativePath({ root, targetPath }),
-  });
-  const stats = await fs.stat(entryPath.resolvedPath);
+  let effectivePath: string;
+  if (resolvedPath && canonicalRoot && isSymbolicLink === false) {
+    assertWithinWorkspace(canonicalRoot, resolvedPath);
+    effectivePath = resolvedPath;
+  } else {
+    const entryPath = await resolveScopedPath({
+      root,
+      relativePath: normalizeRelativePath({ root, targetPath }),
+      canonicalRoot,
+    });
+    effectivePath = entryPath.resolvedPath;
+  }
+  const stats = await fs.stat(effectivePath);
   return {
     name,
     path: normalizeRelativePath({ root, targetPath }),

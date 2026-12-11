@@ -36,9 +36,121 @@ const BLOCK_TAGS = new Set([
 ]);
 const EMPHASIS: Readonly<Record<string, string>> = { b: "**", strong: "**", i: "*", em: "*" };
 
+const HTML_CANDIDATE_AT_LT = /^<(?:!--|\/?[A-Za-z][A-Za-z0-9-]*(?:[\s/>]))/;
+
+function skipLeadingQuoteAndIndent(source: string, index: number): number {
+  let cursor = index;
+  while (
+    cursor < source.length &&
+    (source[cursor] === " " || source[cursor] === "\t" || source[cursor] === ">")
+  ) {
+    cursor += 1;
+  }
+  return cursor;
+}
+
+function countCharRun(source: string, index: number, char: string): number {
+  let run = 0;
+  while (index + run < source.length && source[index + run] === char) run += 1;
+  return run;
+}
+
+function isOnlyHorizontalSpace(source: string, start: number, end: number): boolean {
+  for (let i = start; i < end; i += 1) {
+    const ch = source[i];
+    if (ch !== " " && ch !== "\t" && ch !== "\r") return false;
+  }
+  return true;
+}
+
+/** If `lineStart` opens a CommonMark fenced code block, returns the index after its closing line (or EOF). */
+function skipFencedCodeBlock(source: string, lineStart: number): number {
+  const j = skipLeadingQuoteAndIndent(source, lineStart);
+  const ch = source[j];
+  if (ch !== "`" && ch !== "~") return -1;
+  const fenceLen = countCharRun(source, j, ch);
+  if (fenceLen < 3) return -1;
+  const nl = source.indexOf("\n", j + fenceLen);
+  if (nl === -1) return source.length;
+  if (ch === "`" && source.slice(j + fenceLen, nl).includes("`")) return -1;
+
+  let i = nl + 1;
+  while (i < source.length) {
+    const k = skipLeadingQuoteAndIndent(source, i);
+    const closeLen = countCharRun(source, k, ch);
+    const nextNl = source.indexOf("\n", k + closeLen);
+    const lineEnd = nextNl === -1 ? source.length : nextNl;
+    i = nextNl === -1 ? source.length : nextNl + 1;
+    if (closeLen >= fenceLen && isOnlyHorizontalSpace(source, k + closeLen, lineEnd)) {
+      return i;
+    }
+  }
+  return source.length;
+}
+
+/** Skips a matched inline backtick span starting at `start`, or advances past the opening run if unclosed. */
+function skipInlineBacktickSpan(source: string, start: number): number {
+  const tickLen = countCharRun(source, start, "`");
+  let scan = start + tickLen;
+  while (scan < source.length) {
+    if (source[scan] !== "`") {
+      scan += 1;
+      continue;
+    }
+    const run = countCharRun(source, scan, "`");
+    if (run === tickLen) return scan + run;
+    scan += run;
+  }
+  return start + tickLen;
+}
+
+/**
+ * Fast O(N) scan skipping fenced code blocks and inline backtick spans to detect whether
+ * any candidate HTML tag or comment exists outside code. Avoids two full mdast parses on
+ * code-heavy assistant messages containing TypeScript generics or comparison operators.
+ */
+function hasCandidateHtmlOutsideCode(source: string): boolean {
+  const len = source.length;
+  let i = 0;
+  let atLineStart = true;
+
+  while (i < len) {
+    if (atLineStart) {
+      const afterFence = skipFencedCodeBlock(source, i);
+      if (afterFence !== -1) {
+        i = afterFence;
+        continue;
+      }
+    }
+
+    const ch = source[i];
+    if (ch === "\n") {
+      atLineStart = true;
+      i += 1;
+      continue;
+    }
+    atLineStart = false;
+
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === "`") {
+      i = skipInlineBacktickSpan(source, i);
+      atLineStart = i > 0 && source[i - 1] === "\n";
+      continue;
+    }
+    if (ch === "<" && HTML_CANDIDATE_AT_LT.test(source.slice(i, i + 40))) {
+      return true;
+    }
+    i += 1;
+  }
+  return false;
+}
+
 /** Convert comment HTML to Markdown while preserving the original spelling of code. */
 export function normalizeMarkdownHtml(source: string, inTableCell = false): string {
-  if (!source.includes("<")) return source;
+  if (!source.includes("<") || !hasCandidateHtmlOutsideCode(source)) return source;
   const htmlRanges: { start: number; end: number; cellStart?: number; cellEnd?: number }[] = [];
   function tableCellBounds(start: number, end: number): { start: number; end: number } {
     const innerStart = source[start] === "|" ? start + 1 : start;
@@ -71,6 +183,7 @@ export function normalizeMarkdownHtml(source: string, inTableCell = false): stri
     }),
     inTableCell ? { start: 0, end: source.length } : undefined,
   );
+  if (htmlRanges.length === 0) return source;
   const codeRanges: { start: number; end: number }[] = [];
   // Disable HTML parsing so code inside <details> remains visible to the Markdown parser.
   const tree = fromMarkdown(source, {

@@ -989,4 +989,30 @@ describe("selectProjectedTimelinePage", () => {
     expect(page.entries.some((entry) => entry.item.type === "tool_call")).toBe(true);
     expect(page.endSeq).toBe(501);
   });
+
+  test("coalesces interleaved assistant chunks into sorted disjoint sourceSeqRanges", () => {
+    const rows: AgentTimelineRow[] = [];
+    for (let i = 0; i < 60; i += 1) {
+      const seq = i * 2 + 1;
+      rows.push({
+        seq,
+        timestamp: new Date(1000 + seq).toISOString(),
+        item: { type: "assistant_message", text: `c${i} `, messageId: "msg-interleaved" },
+      });
+      rows.push({
+        seq: seq + 1,
+        timestamp: new Date(1000 + seq + 1).toISOString(),
+        item: { type: "user_message", text: `steer-${i}` },
+      });
+    }
+
+    const projected = projectTimelineRows({ rows, mode: "projected" });
+    const assistant = projected.find((entry) => entry.item.type === "assistant_message");
+
+    expect(assistant?.sourceSeqRanges).toHaveLength(60);
+    expect(assistant?.sourceSeqRanges[0]).toEqual({ startSeq: 1, endSeq: 1 });
+    expect(assistant?.sourceSeqRanges.at(-1)).toEqual({ startSeq: 119, endSeq: 119 });
+    expect(assistant?.seqStart).toBe(1);
+    expect(assistant?.seqEnd).toBe(119);
+  });
 });

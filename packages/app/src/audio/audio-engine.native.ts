@@ -1,9 +1,10 @@
-import type { AudioEngine, AudioEngineCallbacks, AudioEngineOptions } from "./audio-engine-types";
-
-import { createAudioPlayer, setAudioModeAsync } from "expo-audio";
-import { File, Paths } from "expo-file-system";
-import { playFile } from "./file-playback";
-import { createNativeAudioEngine, type NativeAudioEngineDeps } from "./native-audio-engine";
+import type {
+  AudioEngine,
+  AudioEngineCallbacks,
+  AudioEngineOptions,
+  AudioPlaybackSource,
+} from "./audio-engine-types";
+import type { NativeAudioEngineDeps } from "./native-audio-engine";
 
 // AVPlayer needs a file extension to recognize local encoded audio on iOS.
 const FILE_EXTENSIONS: Record<string, string> = {
@@ -26,6 +27,13 @@ async function playEncodedAudio(
   signal: AbortSignal,
   context: { isCaptureActive(): boolean },
 ): Promise<number> {
+  // Require audio playback modules lazily so native startup never initializes expo-audio
+  // or expo-file-system until voice or audio playback is actually used.
+  const { createAudioPlayer, setAudioModeAsync } =
+    require("expo-audio") as typeof import("expo-audio");
+  const { File, Paths } = require("expo-file-system") as typeof import("expo-file-system");
+  const { playFile } = require("./file-playback") as typeof import("./file-playback");
+
   // Capture owns its audio session while active. File playback alone must not
   // initialize the microphone or the native two-way engine.
   if (!context.isCaptureActive()) {
@@ -51,10 +59,70 @@ async function playEncodedAudio(
   }
 }
 
+/**
+ * Returns a lazy native AudioEngine that defers loading `@getpaseo/expo-two-way-audio`,
+ * `expo-audio`, and registering native audio event listeners until voice or playback
+ * actually starts.
+ */
 export function createAudioEngine(
   callbacks: AudioEngineCallbacks,
   options?: AudioEngineOptions,
 ): AudioEngine {
-  const native: NativeAudioEngineDeps["native"] = require("@getpaseo/expo-two-way-audio");
-  return createNativeAudioEngine({ native, playEncodedAudio }, callbacks, options);
+  let inner: AudioEngine | null = null;
+  let muted = false;
+  let destroyed = false;
+
+  const ensureEngine = (): AudioEngine => {
+    if (inner) return inner;
+    const native: NativeAudioEngineDeps["native"] = require("@getpaseo/expo-two-way-audio");
+    const { createNativeAudioEngine } =
+      require("./native-audio-engine") as typeof import("./native-audio-engine");
+    inner = createNativeAudioEngine({ native, playEncodedAudio }, callbacks, options);
+    if (muted && !inner.isMuted()) {
+      inner.toggleMute();
+    }
+    return inner;
+  };
+
+  return {
+    initialize: async () => {
+      if (destroyed) return;
+      await ensureEngine().initialize();
+    },
+    destroy: async () => {
+      destroyed = true;
+      if (inner) {
+        await inner.destroy();
+      }
+    },
+    startCapture: async () => {
+      if (destroyed) return;
+      await ensureEngine().startCapture();
+    },
+    stopCapture: async () => {
+      if (inner) {
+        await inner.stopCapture();
+      }
+    },
+    toggleMute: () => {
+      if (inner) {
+        muted = inner.toggleMute();
+        return muted;
+      }
+      muted = !muted;
+      return muted;
+    },
+    isMuted: () => (inner ? inner.isMuted() : muted),
+    play: async (audio: AudioPlaybackSource, signal?: AbortSignal) => {
+      if (destroyed) return 0;
+      return ensureEngine().play(audio, signal);
+    },
+    stop: () => {
+      inner?.stop();
+    },
+    clearQueue: () => {
+      inner?.clearQueue();
+    },
+    isPlaying: () => (inner ? inner.isPlaying() : false),
+  };
 }
