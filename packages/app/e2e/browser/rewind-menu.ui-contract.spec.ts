@@ -389,7 +389,9 @@ test.describe("Rewind sheet", () => {
 
       const palette = await searchRewindActions(page);
       await rewindAction(palette, "Rewind conversation").click();
-      await expect(page.getByTestId("app-toast-message")).toHaveText(rewindError);
+      await expect(page.getByTestId("app-toast").getByTestId("app-toast-message")).toHaveText(
+        rewindError,
+      );
 
       await userMessage(page, firstPrompt).hover();
       await page.getByTestId("rewind-menu-trigger").first().click();
@@ -400,7 +402,9 @@ test.describe("Rewind sheet", () => {
       ).toBeVisible();
       await page.getByTestId("rewind-menu-conversation").click();
 
-      await expect(page.getByTestId("app-toast-message")).toHaveText(rewindError);
+      await expect(page.getByTestId("app-toast").getByTestId("app-toast-message")).toHaveText(
+        rewindError,
+      );
       await expect(page.getByText("Uncaught Error")).toHaveCount(0);
 
       await userMessage(page, firstPrompt).hover();
