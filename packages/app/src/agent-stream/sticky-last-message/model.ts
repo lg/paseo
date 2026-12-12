@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useSyncExternalStore } from "react";
+import { DEFAULT_RESUME_PROMPT } from "@getpaseo/protocol/restart-recovery";
 import { getStreamItemMessageId, type StreamItem } from "@/types/stream";
 
 export const STICKY_REST_TOP_PX = 4;
@@ -104,17 +105,31 @@ export interface StickyLastMessageStore {
   subscribeMountedId: (listener: (messageId: string | null) => void) => () => void;
 }
 
+function isRestartMessage(text: string, clientMessageId?: string, resumePrompt?: string): boolean {
+  const tasks = text.indexOf("\n\nThese background tasks were running and have stopped:\n- ");
+  const prompt = tasks === -1 ? text : text.slice(0, tasks);
+  // A short custom prompt like "Continue" can also be a real client submission.
+  return (
+    prompt === DEFAULT_RESUME_PROMPT ||
+    (!clientMessageId && !!resumePrompt && prompt === resumePrompt)
+  );
+}
+
 function toStickyAnchor(
-  item: Extract<StreamItem, { kind: "user_message" }>,
+  item: StreamItem,
   aboveWindow: boolean,
-): StickyUserMessageAnchor {
+  resumePrompt?: string,
+): StickyUserMessageAnchor | null {
+  if (item.kind !== "user_message" || item.sender) return null;
   const hasMedia =
     (item.images !== undefined && item.images.length > 0) ||
     (item.attachments !== undefined && item.attachments.length > 0);
+  const text = item.text.trim();
+  if (!hasMedia && isRestartMessage(text, item.clientMessageId, resumePrompt)) return null;
   return {
     id: item.id,
     messageId: getStreamItemMessageId(item),
-    text: item.text.trim(),
+    text,
     aboveWindow,
     ...(hasMedia ? { hasMedia: true } : {}),
   };
@@ -123,13 +138,13 @@ function toStickyAnchor(
 export function collectUserMessageAnchorsFromItems(
   items: readonly StreamItem[],
   historyWindowStart: number,
+  resumePrompt?: string,
 ): StickyUserMessageAnchor[] {
   const anchors: StickyUserMessageAnchor[] = [];
   for (let index = 0; index < items.length; index += 1) {
     const item = items[index];
-    if (item && item.kind === "user_message" && !item.sender) {
-      anchors.push(toStickyAnchor(item, index < historyWindowStart));
-    }
+    const anchor = item && toStickyAnchor(item, index < historyWindowStart, resumePrompt);
+    if (anchor) anchors.push(anchor);
   }
   return anchors;
 }
@@ -137,12 +152,14 @@ export function collectUserMessageAnchorsFromItems(
 export function combineStickyUserMessageAnchors(
   tailAnchors: readonly StickyUserMessageAnchor[],
   head: readonly StreamItem[],
+  resumePrompt?: string,
 ): readonly StickyUserMessageAnchor[] {
   let headAnchors: StickyUserMessageAnchor[] | null = null;
   for (const item of head) {
-    if (item.kind === "user_message" && !item.sender) {
+    const anchor = toStickyAnchor(item, false, resumePrompt);
+    if (anchor) {
       if (!headAnchors) headAnchors = [];
-      headAnchors.push(toStickyAnchor(item, false));
+      headAnchors.push(anchor);
     }
   }
   return headAnchors ? [...tailAnchors, ...headAnchors] : tailAnchors;

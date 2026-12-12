@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_RESUME_PROMPT } from "@getpaseo/protocol/restart-recovery";
 import type { StreamItem, UserMessageItem } from "@/types/stream";
 import {
   collectUserMessageAnchorsFromItems,
@@ -42,6 +43,49 @@ function boundsMap(entries: Record<string, StickyAnchorBounds>) {
 }
 
 describe("collectUserMessageAnchorsFromItems", () => {
+  it("keeps the last human prompt and jump target across restarts in history and live updates", () => {
+    const history = [
+      userMessage("first", "Review the output"),
+      userMessage("last", "Clean up the SSH host pill"),
+      userMessage("restart", DEFAULT_RESUME_PROMPT),
+    ];
+    const tail = collectUserMessageAnchorsFromItems(history, history.length);
+    const head = [
+      userMessage(
+        "restart-again",
+        `${DEFAULT_RESUME_PROMPT}\n\nThese background tasks were running and have stopped:\n- Watch tests`,
+      ),
+    ];
+    const anchors = combineStickyUserMessageAnchors(tail, head);
+    expect(anchors).toBe(tail);
+    expect(anchors.at(-1)).toEqual({
+      id: "last",
+      messageId: "last",
+      text: "Clean up the SSH host pill",
+      aboveWindow: true,
+    });
+  });
+
+  it("skips a custom recovery prompt but keeps the same words sent by the user", () => {
+    const resume = "Keep going.";
+    const tail = collectUserMessageAnchorsFromItems([userMessage("restart", resume)], 0, resume);
+    expect(tail).toEqual([]);
+    const anchors = combineStickyUserMessageAnchors(
+      tail,
+      [
+        userMessage("human", resume, { clientMessageId: "submitted" }),
+        userMessage("restart-again", resume),
+      ],
+      resume,
+    );
+    expect(anchors.map((anchor) => anchor.id)).toEqual(["human"]);
+  });
+
+  it("keeps user questions about the restart prompt", () => {
+    const text = `${DEFAULT_RESUME_PROMPT}\n\nWhy did this happen?`;
+    expect(collectUserMessageAnchorsFromItems([userMessage("question", text)], 0)).toHaveLength(1);
+  });
+
   it("collects human user messages in order, flags aboveWindow, and skips peer agent messages", () => {
     const items: StreamItem[] = [
       userMessage("u1", "First prompt"),

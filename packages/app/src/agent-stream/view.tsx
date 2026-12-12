@@ -53,6 +53,7 @@ import type {
 import type { AgentScreenAgent } from "@/hooks/use-agent-screen-state-machine";
 import { useSessionStore } from "@/stores/session-store";
 import { useRevealedText } from "@/hooks/use-revealed-text";
+import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useFileExplorerActions } from "@/hooks/use-file-explorer-actions";
 import { useLoadOlderAgentHistory } from "@/hooks/use-load-older-agent-history";
 import { resolveContentMaxWidth, useSettings } from "@/hooks/use-settings";
@@ -629,13 +630,14 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
           mountedHistoryMessageIds.has(messageId) || liveHeadMessageIds.has(messageId),
       };
     }, [baseRenderModel.segments.liveHead, mountedHistoryMessageIds]);
+    const resumePrompt = useDaemonConfig(resolvedServerId).config?.resumePrompt?.trim();
     const tailStickyAnchors = useMemo(
-      () => collectUserMessageAnchorsFromItems(presentation.tail, historyWindowStart),
-      [historyWindowStart, presentation.tail],
+      () => collectUserMessageAnchorsFromItems(presentation.tail, historyWindowStart, resumePrompt),
+      [historyWindowStart, presentation.tail, resumePrompt],
     );
     const stickyAnchors = useMemo(
-      () => combineStickyUserMessageAnchors(tailStickyAnchors, presentation.head),
-      [presentation.head, tailStickyAnchors],
+      () => combineStickyUserMessageAnchors(tailStickyAnchors, presentation.head, resumePrompt),
+      [presentation.head, tailStickyAnchors, resumePrompt],
     );
 
     const jumpToStickyMessage = useCallback(
