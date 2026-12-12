@@ -5,6 +5,21 @@ import type { NotificationOpenSource, NotificationTap } from "./source";
 
 export const WEB_NOTIFICATION_CLICK_EVENT = "paseo:web-notification-click";
 
+export function isNotificationStartupReady(input: {
+  pathname: string;
+  cachePaintPending: boolean;
+  cachedDirectoryRestored: boolean | undefined;
+}): boolean {
+  // The workspace route can commit with only its focused agent loaded. Switching then can
+  // interrupt its first paint and send a cached agent through the route that waits for the host.
+  return (
+    input.pathname !== "/" &&
+    !/^\/h\/[^/]+\/?$/.test(input.pathname) &&
+    !input.cachePaintPending &&
+    input.cachedDirectoryRestored !== false
+  );
+}
+
 export type NotificationOpenTarget =
   | { kind: "agent"; serverId: string; agentId: string }
   | { kind: "terminal"; serverId: string; workspaceId: string; terminalId: string }

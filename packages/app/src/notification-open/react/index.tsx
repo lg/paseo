@@ -1,5 +1,6 @@
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { router, usePathname, useRootNavigationState, type Href } from "expo-router";
+import { isNative } from "@/constants/platform";
 import { openPluginNotification } from "@/plugins/notification-open";
 import { pluginRegistry } from "@/plugins/registry";
 import { getHostRuntimeStore, useHostRegistryStatus } from "@/runtime/host-runtime";
@@ -7,9 +8,11 @@ import {
   navigateToWorkspace,
   useIsLastWorkspaceSelectionHydrated,
 } from "@/stores/navigation-active-workspace-store";
+import { useSessionStore } from "@/stores/session-store";
 import { useSidebarViewStore } from "@/stores/sidebar-view-store";
+import { parseHostWorkspaceRouteFromPathname } from "@/utils/host-routes";
 import { navigateToAgent } from "@/utils/navigate-to-agent";
-import { createNotificationOpenRouter } from "../model";
+import { createNotificationOpenRouter, isNotificationStartupReady } from "../model";
 import { createNotificationOpenSource } from "../source";
 
 let ready = false;
@@ -62,14 +65,22 @@ export function NotificationOpenRouter({ startupBlocked }: { startupBlocked: boo
   const pathname = usePathname();
   const registryStatus = useHostRegistryStatus();
   const selectionHydrated = useIsLastWorkspaceSelectionHydrated();
-  // Index routes redirect during startup. Let their final leaf commit before dispatching a tap.
-  const atStartupIndex = pathname === "/" || /^\/h\/[^/]+\/?$/.test(pathname);
+  const store = getHostRuntimeStore();
+  const cachePaintPending = useSyncExternalStore(
+    (listener) => store.subscribeStartupCachePaint(listener),
+    () => store.isStartupCachePaintPending(),
+    () => false,
+  );
+  const serverId = isNative ? parseHostWorkspaceRouteFromPathname(pathname)?.serverId : null;
+  const cachedDirectoryRestored = useSessionStore((state) =>
+    serverId ? state.sessions[serverId]?.hasRestoredCachedDirectory : undefined,
+  );
   const canNavigate = Boolean(
     root?.key &&
     registryStatus === "ready" &&
     selectionHydrated &&
     !startupBlocked &&
-    !atStartupIndex,
+    isNotificationStartupReady({ pathname, cachePaintPending, cachedDirectoryRestored }),
   );
   useEffect(() => {
     ready = canNavigate;

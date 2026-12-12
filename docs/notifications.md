@@ -68,8 +68,13 @@ Native clients have no DOM events, so presence comes from `@/hooks/native-user-a
 ## Startup and verification
 
 Wait for the root navigator, host registry, remembered selection, and startup
-redirects before handing off a tap. A compact agent route must demand the host's
-directory itself; its sidebar can be closed for the entire cold launch.
+redirects before handing off a tap. On native, the restored workspace can mount
+with only its focused chat in memory. Let that chat paint and the local directory
+read finish first. Otherwise a tap for another cached agent can take the lookup
+route and wait for an offline host.
+
+A compact agent route must demand the host's directory itself because its
+sidebar can stay closed for the entire cold launch.
 
 Verify warm and cold taps, stale and missing workspace hints, two distinct taps,
 and Android Back followed by launcher reopen or a different notification tap. Check the focused tab and every

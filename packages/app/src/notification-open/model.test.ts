@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createNotificationOpenRouter, parseNotificationOpenTarget } from "./model";
+import {
+  createNotificationOpenRouter,
+  isNotificationStartupReady,
+  parseNotificationOpenTarget,
+} from "./model";
 import type { NotificationOpenSource, NotificationTap } from "./source";
 
 class FakeSource implements NotificationOpenSource {
@@ -33,6 +37,31 @@ async function flush() {
 }
 
 describe("notification open", () => {
+  it("lets the restored chat paint and the cached directory settle before switching agents", () => {
+    const startup = {
+      pathname: "/h/host/workspace/previous",
+      cachePaintPending: true,
+      cachedDirectoryRestored: false,
+    };
+    expect(isNotificationStartupReady(startup)).toBe(false);
+    expect(isNotificationStartupReady({ ...startup, cachedDirectoryRestored: true })).toBe(false);
+    expect(isNotificationStartupReady({ ...startup, cachePaintPending: false })).toBe(false);
+    expect(
+      isNotificationStartupReady({
+        ...startup,
+        cachePaintPending: false,
+        cachedDirectoryRestored: true,
+      }),
+    ).toBe(true);
+  });
+
+  it("waits for startup redirects but does not require a saved host", () => {
+    const startup = { cachePaintPending: false, cachedDirectoryRestored: undefined };
+    expect(isNotificationStartupReady({ ...startup, pathname: "/" })).toBe(false);
+    expect(isNotificationStartupReady({ ...startup, pathname: "/h/host" })).toBe(false);
+    expect(isNotificationStartupReady({ ...startup, pathname: "/open-project" })).toBe(true);
+  });
+
   it.each([
     [undefined, null],
     [null, null],
