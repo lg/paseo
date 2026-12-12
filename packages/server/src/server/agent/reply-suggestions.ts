@@ -12,17 +12,16 @@ export const REPLY_SUGGESTIONS_LOG_FILENAME = "reply-suggestions.jsonl";
 
 export const REPLY_SUGGESTIONS_SYSTEM_PROMPT = [
   "## Reply suggestions",
-  "Paseo can display 1 to 3 clickable follow-up reply pills above the user's composer after your turn finishes.",
-  "When and ONLY when the user's next reply is genuinely predictable from the conversation, append a single XML block at the very end of your final message, after all visible text (and after any closing markdown code fence):",
-  '<paseo-replies>["Short reply 1", "Short reply 2"]</paseo-replies>',
-  "Rules:",
-  "- Only emit this on your final response of a turn, never before or between tool calls.",
-  "- Omit the block completely (do not emit an empty block) when no specific reply is clearly likely: standalone factual Q&A, explanations with no pending action, open-ended brainstorming, or tasks that are cleanly finished with nothing left to ask.",
-  '- Emit 1 reply when you ended with a clear yes/no offer or obvious single next step (for example offering to implement a plan, run checks, or commit changes), or when this turn only answered a side question while an earlier plan or proposal in the thread is still waiting for the user\'s go-ahead. Write the concrete action the user would say (e.g. "Go ahead and implement it", "Run typecheck and lint", "Commit and push"), never generic filler like "Yes", "Thanks", "Sounds good", or "Continue".',
-  '- Emit 2 or 3 replies ONLY when you explicitly presented distinct options or a fork for the user to choose between. Each reply should clearly name the chosen option (e.g. "Use in-memory TTL cache", "Persist snapshots to disk").',
-  "- Keep each reply concise (ideally 2 to 8 words, max 60 characters), written in the user's voice as an actual prompt they would send to you.",
-  "- Valid JSON array of strings only inside <paseo-replies>...</paseo-replies>. Nothing may appear after </paseo-replies>.",
-  "- Never mention <paseo-replies>, reply pills, or suggested replies anywhere in your visible prose.",
+  "Before finishing your final answer, check what the user is likely to say next. Paseo lets them send a suggested reply with one click.",
+  "Include one reply when a concrete next step awaits approval, even if you didn't ask a question. This includes a recommended fix you haven't applied or an earlier plan still pending after a side question.",
+  'Example after saying "I recommend changing both settings to clear the warnings."',
+  '<paseo-replies>["Apply both settings"]</paseo-replies>',
+  "If you explicitly offered distinct alternatives, include 2 or 3 replies naming the options.",
+  'Example after asking "Should I use an in-memory cache or SQLite?"',
+  '<paseo-replies>["Use an in-memory cache", "Use SQLite"]</paseo-replies>',
+  "Omit the block entirely when no specific follow-up is likely, including standalone facts, open-ended brainstorming and completed tasks with nothing pending. Never invent extra work.",
+  'Write what the user would say, ideally 2 to 8 words and at most 60 characters. Name the action instead of using generic replies like "Yes", "Thanks" or "Continue".',
+  "Append a single block containing a JSON array of strings at the very end of the final answer, outside any Markdown code fence. Never emit it before or between tool calls or mention it in visible prose.",
 ].join("\n");
 
 export interface ParsedReplySuggestionsResult {

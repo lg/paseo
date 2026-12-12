@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   classifyReplySuggestionOutcome,
+  REPLY_SUGGESTIONS_SYSTEM_PROMPT,
   ReplySuggestionsLogger,
   ReplySuggestionStreamFilter,
   stripReplySuggestionsFromText,
@@ -157,6 +158,21 @@ describe("stripReplySuggestionsFromText", () => {
 });
 
 describe("ReplySuggestionStreamFilter", () => {
+  it("extracts the single action and the alternatives shown in the system prompt", () => {
+    const examples = REPLY_SUGGESTIONS_SYSTEM_PROMPT.split("\n").filter((line) =>
+      line.startsWith("<paseo-replies>"),
+    );
+    const counts = examples.map((example) => {
+      const filter = new ReplySuggestionStreamFilter();
+      expect(filter.push(example)).toBe("");
+      const flushed = filter.flush();
+      expect(flushed.trailingVisible).toBe("");
+      expect(flushed.parseError).toBeNull();
+      return flushed.suggestions.length;
+    });
+    expect(counts).toEqual([1, 2]);
+  });
+
   it("strips the tag cleanly even when streamed one character at a time", () => {
     const raw =
       'Which approach do you prefer?\n\n<paseo-replies>["Use in-memory TTL cache", "Use SQLite"]</paseo-replies>\n';
