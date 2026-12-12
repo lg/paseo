@@ -381,6 +381,53 @@ describe("summarizeShellCommand", () => {
     });
   });
 
+  const helpers = `K=~/.ssh/lg-rsa4096
+benchvm() { /usr/bin/ssh -a -J gateway admin@bench-vm.local "$@"; }
+llmhost() { /usr/bin/ssh -a -i "$K" -o ConnectTimeout=6 -o BatchMode=yes lg@lg-llm.taile65d0.ts.net "$@"; }`;
+
+  it.each([
+    `${helpers}\nllmhost 'bash -s' <<'LGSHELL'\ncd ~/q4; head -20 download.log; du -sh stock\nLGSHELL`,
+    `'${helpers}\nllmhost '"'bash -s' <<'LGSHELL'\ncd ~/q4; head -20 download.log; du -sh stock\nLGSHELL"`,
+    `'${helpers}\nllmhost '\\''bash -s'\\'' <<'\\''LGSHELL'\\''\ncd ~/q4; head -20 download.log; du -sh stock\nLGSHELL'`,
+  ])("shows the invoked SSH helper and its remote script for %j", (command) => {
+    expect(summarizeShellCommand(command, cwd)).toEqual({
+      hops: [{ kind: "ssh", label: "lg-llm" }],
+      target: "lg-llm",
+      command: "head -20 download.log; du -sh stock",
+    });
+  });
+
+  it("keeps the jump host and container of the selected SSH helper", () => {
+    expect(summarizeShellCommand(`${helpers}\nbenchvm 'docker exec app uptime'`, cwd)).toEqual({
+      hops: [
+        { kind: "jump", label: "gateway" },
+        { kind: "ssh", label: "bench-vm" },
+        { kind: "container", label: "app" },
+      ],
+      target: "gateway › bench-vm › app",
+      command: "uptime",
+    });
+  });
+
+  it("does not treat input to a non-shell command as a remote script", () => {
+    expect(
+      summarizeShellCommand(`${helpers}\nllmhost cat <<EOF\nssh other uptime\nEOF`, cwd),
+    ).toEqual({
+      hops: [{ kind: "ssh", label: "lg-llm" }],
+      target: "lg-llm",
+      command: "cat",
+    });
+  });
+
+  it.each([
+    "",
+    "echo 'benchvm uptime'",
+    "cat <<EOF\nllmhost uptime\nEOF",
+    "benchvm uptime\nllmhost whoami",
+  ])("does not infer a single host from unused or mixed SSH helpers followed by %j", (suffix) => {
+    expect(summarizeShellCommand(`${helpers}\n${suffix}`, cwd).target).toBeUndefined();
+  });
+
   it("ignores ssh and docker exec that only appear inside a heredoc body", () => {
     const script =
       "python3 - <<'EOF'\ns = \"like `scp … && ssh host '…'`\"\nprint(\"docker exec x ls\")\nEOF";

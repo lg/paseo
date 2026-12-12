@@ -417,6 +417,44 @@ function parseSsh(command: string): ParsedSsh | null {
   return HOST_NAME.test(host) && inner ? { jumpHosts: parsedFlags.jumpHosts, host, inner } : null;
 }
 
+// Agents often define several SSH shortcuts before calling one. Only trust a simple
+// forwarding function and a single invocation, never a host from an unused definition.
+function parseSshFunctionCall(command: string): ParsedSsh | null {
+  if (!command.includes('"$@"')) return null;
+  let script = command.trimEnd();
+  // A shell wrapper can leave the whole script quoted, or switch from single
+  // to double quotes immediately before the first quoted argument.
+  if (script.startsWith("'") && script.endsWith('"')) {
+    script = script.slice(1, -1).replace(/'"(?=')/, "");
+  } else if (script.startsWith("'") && script.endsWith("'")) {
+    script = script.slice(1, -1).replaceAll(`'\\''`, "'").replaceAll(`'"'"'`, "'");
+  }
+
+  const definitions = new Map<string, string>();
+  let rest = stripRepeatedly(script, LEADING_NOISE);
+  const definition =
+    /^([A-Za-z_][\w-]*)\s*\(\s*\)\s*\{\s*(\S[^;\n&|]*"\$@")\s*;\s*\}[ \t]*(?:;|\n)/;
+  for (let match = definition.exec(rest); match; match = definition.exec(rest)) {
+    definitions.set(match[1], match[2]);
+    rest = stripRepeatedly(rest.slice(match[0].length), LEADING_NOISE);
+  }
+  if (definitions.size === 0) return null;
+  const name = readWord(rest, 0);
+  const body = definitions.get(name.value);
+  if (!body) return null;
+  const ssh = parseSsh(body);
+  if (ssh?.inner !== "$@") return null;
+
+  const args = rest.slice(name.end).trim();
+  const inner = readInnerCommand(args);
+  if (!inner || /[;&|\n]/.test(maskQuotedForSearch(withoutHeredocBodies(args)))) return null;
+  if (/^(?:ba|z|da)?sh -s$/.test(inner)) {
+    const heredoc = /<<-?[ \t]*(['"]?)(\w+)\1[ \t]*\n([\s\S]+)\n\2$/.exec(args);
+    if (heredoc) return { ...ssh, inner: heredoc[3] };
+  }
+  return { ...ssh, inner };
+}
+
 function parseMosh(command: string): { host: string; inner: string } | null {
   const prefix = MOSH_PREFIX.exec(command);
   if (!prefix) return null;
@@ -883,7 +921,7 @@ function unwrapRemoteHostHops(
   let nextDir = dir;
   let laterScope = withoutHeredocBodies(current);
 
-  let ssh = parseSsh(current);
+  let ssh = parseSsh(current) ?? parseSshFunctionCall(current);
   if (ssh) {
     for (let depth = 0; ssh && depth < MAX_SSH_NESTING; depth++) {
       const prev = hops.at(-1);
