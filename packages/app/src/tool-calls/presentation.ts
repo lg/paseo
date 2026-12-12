@@ -75,9 +75,13 @@ export function buildToolCallPresentation(
     error: input.error,
   });
   const hasDetails = Boolean(input.error) || hasMeaningfulToolCallDetail(detail);
+  // Terminal interactions repeat the original shell command in their plain-text label.
+  const isCommand =
+    (detail?.type === "shell" && displayModel.summary === detail.command) ||
+    (detail?.type === "plain_text" && input.toolName.trim().toLowerCase() === "terminal");
   const shell =
-    detail?.type === "shell" && displayModel.summary === detail.command
-      ? summarizeShellCommand(detail.command, input.cwd)
+    isCommand && displayModel.summary
+      ? summarizeShellCommand(displayModel.summary, input.cwd)
       : undefined;
 
   return {

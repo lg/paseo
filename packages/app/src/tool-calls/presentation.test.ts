@@ -172,3 +172,20 @@ it("shows a remote shell command without its ssh wrapper and names the host", ()
     summary: "grep -n kv_unified server.cpp",
   });
 });
+
+it("shows the SSH destination on terminal interaction rows and keeps the original details", () => {
+  const label = "emit() { ssh user@node.local \"$@\"; }\ncat data | emit 'python3 -u -'";
+  const presentation = buildToolCallPresentation({
+    toolName: "terminal",
+    status: "completed",
+    error: null,
+    detail: { type: "plain_text", icon: "square_terminal", label, text: "" },
+    resolveIcon: fakeResolveIcon,
+  });
+  expect(presentation).toMatchObject({
+    displayName: "Terminal",
+    shellTargetHops: [{ kind: "ssh", label: "node" }],
+    summary: "python3 -u -",
+    detail: { label },
+  });
+});

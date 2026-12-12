@@ -1,3 +1,4 @@
+import { getParserForFile } from "@getpaseo/highlight";
 import { stripCwdPrefix } from "@getpaseo/protocol/path-utils";
 import type { ResolvedShellHost } from "@getpaseo/protocol/messages";
 
@@ -11,7 +12,7 @@ export interface ShellTargetHop {
 export interface ShellCommandSummary {
   /** Structured hops the command walks through when it isn't running directly on this machine. */
   hops?: ShellTargetHop[];
-  /** Joined hop labels (`a › b`) when `hops` is non-empty. */
+  /** A route uses chevrons. Independent SSH destinations use commas. */
   target?: string;
   /** The command a reader cares about, on one line. */
   command: string;
@@ -417,42 +418,146 @@ function parseSsh(command: string): ParsedSsh | null {
   return HOST_NAME.test(host) && inner ? { jumpHosts: parsedFlags.jumpHosts, host, inner } : null;
 }
 
-// Agents often define several SSH shortcuts before calling one. Only trust a simple
-// forwarding function and a single invocation, never a host from an unused definition.
-function parseSshFunctionCall(command: string): ParsedSsh | null {
-  if (!command.includes('"$@"')) return null;
-  let script = command.trimEnd();
-  // A shell wrapper can leave the whole script quoted, or switch from single
-  // to double quotes immediately before the first quoted argument.
-  if (script.startsWith("'") && script.endsWith('"')) {
-    script = script.slice(1, -1).replace(/'"(?=')/, "");
-  } else if (script.startsWith("'") && script.endsWith("'")) {
-    script = script.slice(1, -1).replaceAll(`'\\''`, "'").replaceAll(`'"'"'`, "'");
+// A transcript can quote a whole script, switching quote styles mid-word.
+function unwrapScript(command: string): string {
+  const script = command.trimEnd();
+  if (script.startsWith("'") && script.endsWith("'") && script.includes("'\\''")) {
+    return script.slice(1, -1).replaceAll("'\\''", "'");
+  }
+  if (script.startsWith("'") && /['"]$/.test(script)) {
+    const word = readWord(script, 0);
+    if (word.end === script.length) return word.value;
+  }
+  // Some providers strip the matching outer double quotes but keep the
+  // switch to single quotes around variable expansions.
+  if (script.includes("\"'$") && script.includes("'\"'")) {
+    const word = readWord('"' + script + '"', 0);
+    if (word.end === script.length + 2) return word.value;
+  }
+  return script;
+}
+
+const SCRIPT_COMMAND = new RegExp(
+  COMMAND_START + "(" + BIN_PATH + "ssh|[a-zA-Z_][\\w-]*)(?=[(\\s])",
+  "g",
+);
+const FORWARDING_FUNCTION = /^[a-zA-Z_][\w-]*\s*\(\s*\)\s*\{\s*(\S[^;\n&|]*"\$@")\s*;\s*\}/;
+
+// Definitions only supply the SSH options. Look for the actual invocations,
+// including commands on the receiving end of a pipeline.
+function scriptSshCalls(script: string): ParsedSsh[] {
+  const definitions = new Map<string, ParsedSsh>();
+  const calls: ParsedSsh[] = [];
+  const scope = withoutHeredocBodies(script);
+  for (const match of maskQuotedForSearch(scope).matchAll(SCRIPT_COMMAND)) {
+    const name = match[1];
+    const end = match.index + match[0].length;
+    const statement = scope.slice(end - name.length);
+    const definition = FORWARDING_FUNCTION.exec(statement);
+    if (definition) {
+      const ssh = parseSsh(definition[1]);
+      if (ssh?.inner === "$@") definitions.set(name, ssh);
+      continue;
+    }
+    const helper = definitions.get(name);
+    if (helper) {
+      const inner = readInnerCommand(scope.slice(end));
+      if (inner) calls.push({ ...helper, inner });
+    } else if (name.endsWith("ssh")) {
+      const ssh = parseSsh(statement);
+      if (ssh) calls.push(ssh);
+    }
+  }
+  const [call] = calls;
+  if (calls.length === 1 && /^(?:ba|z|da)?sh -s$/.test(call.inner)) {
+    const heredoc =
+      /(?:ba|z|da)?sh -s['"]?[ \t]*<<-?[ \t]*(['"]?)(\w+)\1[ \t]*\n([\s\S]+)\n\2$/.exec(script);
+    if (heredoc) call.inner = heredoc[3];
+  }
+  return calls;
+}
+
+// Only inspect subprocess argv lists in Python stdin scripts. In particular,
+// examples in comments, quoted code and unrelated heredocs must stay local.
+function pythonSshHosts(script: string): string[] {
+  const heredoc = /^python3? -[ \t]*<<[ \t]*(['"]?)(\w+)\1[ \t]*\n([\s\S]+)\n\2$/.exec(script);
+  if (!heredoc) return [];
+  const body = heredoc[3];
+  const source = body.includes('\\"ssh\\"') ? body.replace(/\\(["\\$])/g, "$1") : body;
+  const tree = getParserForFile("stdin.py")?.parse(source);
+  if (!tree) return [];
+  type Node = typeof tree.topNode;
+  const text = (node: Node) => source.slice(node.from, node.to);
+  const hosts = new Set<string>();
+  const helpers = new Set<string>();
+
+  function addHost(destination: string) {
+    const host = shortHost(destination);
+    if (HOST_NAME.test(host)) hosts.add(host);
   }
 
-  const definitions = new Map<string, string>();
-  let rest = stripRepeatedly(script, LEADING_NOISE);
-  const definition =
-    /^([A-Za-z_][\w-]*)\s*\(\s*\)\s*\{\s*(\S[^;\n&|]*"\$@")\s*;\s*\}[ \t]*(?:;|\n)/;
-  for (let match = definition.exec(rest); match; match = definition.exec(rest)) {
-    definitions.set(match[1], match[2]);
-    rest = stripRepeatedly(rest.slice(match[0].length), LEADING_NOISE);
+  // Preserve the destination node so a variable can't become a literal hostname.
+  function destinationOf(array: Node): Node | undefined {
+    const binary = array.firstChild?.nextSibling;
+    if (binary?.name !== "String" || !SSH_PREFIX.test(text(binary).slice(1, -1) + " ")) return;
+    const args = new Map<number, Node>();
+    let argv = "";
+    for (let arg = binary.nextSibling; arg; arg = arg.nextSibling) {
+      if (arg.name === ",") continue;
+      if (arg.name !== "String" && arg.name !== "VariableName") break;
+      args.set(argv.length, arg);
+      const raw = text(arg);
+      argv += (/^['"]-/.test(raw) ? raw.slice(1, -1) : raw) + " ";
+    }
+    const flags = parseSshFlags(argv, 0, 0, SSH_NON_EXEC_FLAGS);
+    return flags ? args.get(flags.end) : undefined;
   }
-  if (definitions.size === 0) return null;
-  const name = readWord(rest, 0);
-  const body = definitions.get(name.value);
-  if (!body) return null;
-  const ssh = parseSsh(body);
-  if (ssh?.inner !== "$@") return null;
 
-  const args = rest.slice(name.end).trim();
-  const inner = readInnerCommand(args);
-  if (!inner || /[;&|\n]/.test(maskQuotedForSearch(withoutHeredocBodies(args)))) return null;
-  if (/^(?:ba|z|da)?sh -s$/.test(inner)) {
-    const heredoc = /<<-?[ \t]*(['"]?)(\w+)\1[ \t]*\n([\s\S]+)\n\2$/.exec(args);
-    if (heredoc) return { ...ssh, inner: heredoc[3] };
+  function recordSubprocess(array: Node, fn: Node | null) {
+    const destination = destinationOf(array);
+    if (!destination) return;
+    if (!fn && destination.name === "String") {
+      addHost(text(destination).slice(1, -1));
+    } else if (fn && destination.name === "VariableName") {
+      const param = fn.getChild("ParamList")?.firstChild?.nextSibling;
+      const name = fn.getChild("VariableName");
+      if (param && name && text(param) === text(destination)) helpers.add(text(name));
+    }
   }
-  return { ...ssh, inner };
+
+  tree.iterate({
+    enter({ node }) {
+      if (node.name !== "CallExpression" || !node.firstChild) return;
+      const first = node.getChild("ArgList")?.firstChild?.nextSibling;
+      if (!first) return;
+      const callee = text(node.firstChild);
+      let fn = node.parent;
+      while (fn && fn.name !== "FunctionDefinition") fn = fn.parent;
+      if (!fn && helpers.has(callee) && first.name === "String") {
+        addHost(text(first).slice(1, -1));
+      } else if (
+        first.name === "ArrayExpression" &&
+        /^subprocess\.(?:run|check_output|check_call|call|Popen)$/.test(callee)
+      ) {
+        recordSubprocess(first, fn);
+      }
+    },
+  });
+  return [...hosts];
+}
+
+function parseScriptSsh(command: string): ParsedSsh[] {
+  if (!command.includes("ssh")) return [];
+  const script = unwrapScript(command);
+  if (script.includes("subprocess.")) {
+    const python = stripRepeatedly(script, [...LEADING_NOISE, FORWARDING_FUNCTION]);
+    const hosts = pythonSshHosts(python);
+    if (hosts.length) {
+      const inner = readInnerCommand(python);
+      return hosts.map((host) => ({ host, inner, jumpHosts: [] }));
+    }
+  }
+  return script !== command.trimEnd() || script.includes('"$@"') ? scriptSshCalls(script) : [];
 }
 
 function parseMosh(command: string): { host: string; inner: string } | null {
@@ -921,7 +1026,17 @@ function unwrapRemoteHostHops(
   let nextDir = dir;
   let laterScope = withoutHeredocBodies(current);
 
-  let ssh = parseSsh(current) ?? parseSshFunctionCall(current);
+  let ssh = parseSsh(current);
+  if (!ssh) {
+    const calls = parseScriptSsh(current);
+    if (calls.length > 1) {
+      const hosts = new Set(calls.map((call) => call.host));
+      const commands = new Set(calls.map((call) => call.inner.split("\n")[0]));
+      for (const label of hosts) hops.push({ kind: "ssh", label });
+      return { current: [...commands].join("; "), dir: undefined, laterScope: "" };
+    }
+    ssh = calls[0] ?? null;
+  }
   if (ssh) {
     for (let depth = 0; ssh && depth < MAX_SSH_NESTING; depth++) {
       const prev = hops.at(-1);
@@ -982,6 +1097,12 @@ function unwrapRuntimeHops(current: string, laterScope: string, hops: ShellTarge
   return current;
 }
 
+// A nested SSH connection always converts the preceding host to a jump.
+// Multiple SSH destinations left at the same level are independent.
+function hasPeerHosts(hops: readonly ShellTargetHop[]): boolean {
+  return hops.length > 1 && hops.every((hop) => hop.kind === "ssh");
+}
+
 export function summarizeShellCommand(command: string, cwd?: string): ShellCommandSummary {
   let current = stripRepeatedly(command, LEADING_NOISE);
   const cd = splitLeadingCd(current);
@@ -992,7 +1113,8 @@ export function summarizeShellCommand(command: string, cwd?: string): ShellComma
   // like `scp … && ssh host '…'` still names the target when every such call goes to the same place.
   const remote = unwrapRemoteHostHops(current, dir, hops);
   dir = remote.dir;
-  current = unwrapRuntimeHops(remote.current, remote.laterScope, hops);
+  const peers = hasPeerHosts(hops);
+  current = peers ? remote.current : unwrapRuntimeHops(remote.current, remote.laterScope, hops);
 
   // A row shows one line, so a heredoc body or later script lines would only be cut off.
   let line = stripRepeatedly(current.split("\n")[0], TRAILING_NOISE).replace(/\s+/g, " ").trim();
@@ -1000,7 +1122,7 @@ export function summarizeShellCommand(command: string, cwd?: string): ShellComma
   if (shownDir !== ".") line = `cd ${shownDir} && ${line}`;
   const summary = line || command.trim().split("\n")[0];
   return hops.length > 0
-    ? { hops, target: hops.map((hop) => hop.label).join(" › "), command: summary }
+    ? { hops, target: hops.map((hop) => hop.label).join(peers ? ", " : " › "), command: summary }
     : { command: summary };
 }
 
@@ -1032,6 +1154,7 @@ export function resolveShellTargetHops(
     return paseoHostLabels[key] ?? paseoHostLabels[key.toLowerCase()];
   };
 
+  const peers = hasPeerHosts(hops);
   const result: ShellTargetHop[] = [];
   const pushJump = (label: string) => {
     const prev = result.at(-1);
@@ -1046,7 +1169,7 @@ export function resolveShellTargetHops(
     }
 
     const entry = daemonResolved[hop.label];
-    if (entry?.jumpHosts) {
+    if (!peers && entry?.jumpHosts) {
       for (const implicitJump of entry.jumpHosts) {
         const jumpLabel = lookupPaseoLabel(implicitJump) ?? implicitJump;
         pushJump(jumpLabel);
@@ -1064,5 +1187,8 @@ export function resolveShellTargetHops(
     }
   }
 
+  if (peers) {
+    return [{ kind: "ssh", label: [...new Set(result.map((hop) => hop.label))].join(", ") }];
+  }
   return result;
 }

@@ -420,12 +420,89 @@ llmhost() { /usr/bin/ssh -a -i "$K" -o ConnectTimeout=6 -o BatchMode=yes lg@lg-l
   });
 
   it.each([
-    "",
-    "echo 'benchvm uptime'",
-    "cat <<EOF\nllmhost uptime\nEOF",
-    "benchvm uptime\nllmhost whoami",
-  ])("does not infer a single host from unused or mixed SSH helpers followed by %j", (suffix) => {
-    expect(summarizeShellCommand(`${helpers}\n${suffix}`, cwd).target).toBeUndefined();
+    ["llmhost", "lg-llm"],
+    ["ssh -a -o BatchMode=yes gpurig", "gpurig"],
+  ])("finds the receiver of a script piped to %s", (receiver, host) => {
+    const command = `'${helpers}
+{ python3 - <<'"'PY'
+print(1)
+PY
+cat <<'SCRIPT'
+benchvm uptime
+SCRIPT
+} | ${receiver} 'python3 -u -'"`;
+    expect(summarizeShellCommand(command)).toEqual({
+      hops: [{ kind: "ssh", label: host }],
+      target: host,
+      command: "python3 -u -",
+    });
+  });
+
+  it("finds a helper after a local script and before local cleanup", () => {
+    const command = `python3 - <<'PY'\nprint(1)\nPY\n${helpers}\nllmhost 'uptime'\ngit status`;
+    expect(summarizeShellCommand(command)).toMatchObject({ target: "lg-llm", command: "uptime" });
+  });
+
+  it("reads a script with only the outer double quotes removed", () => {
+    const command = `pwd
+remote() { ssh -o UserKnownHostsFile="'$HOME/.ssh/known_hosts node "$@"; }
+remote '"'uptime'`;
+    expect(summarizeShellCommand(command)).toMatchObject({ target: "node", command: "uptime" });
+  });
+
+  it.each(["", "echo 'benchvm uptime'", "cat <<EOF\nllmhost uptime\nEOF", "# llmhost uptime"])(
+    "ignores unused SSH helpers followed by %j",
+    (suffix) => {
+      expect(summarizeShellCommand(`${helpers}\n${suffix}`, cwd).target).toBeUndefined();
+    },
+  );
+
+  it("shows distinct helper destinations as peers without implying an SSH jump", () => {
+    expect(summarizeShellCommand(`${helpers}\nbenchvm uptime\nllmhost whoami`).target).toBe(
+      "bench-vm, lg-llm",
+    );
+  });
+
+  const python = `import subprocess
+def call(host, script):
+    return subprocess.check_output(["ssh", "-a", "-o", "BatchMode=yes", host, "python3 -"], input=script)
+a = call("lg@lg-llm.example.ts.net", "print(1)")
+b = call("gpurig", "print(2)")
+subprocess.run(["ssh", "gpurig", "uptime"])`;
+
+  it.each([python, python.replaceAll('"', '\\"')])(
+    "lists Python SSH destinations once in call order for %j",
+    (body) => {
+      const summary = summarizeShellCommand(`python3 - <<'PY'\n${body}\nPY`);
+      expect(summary.command).toBe("python3 -");
+      expect(summary.target).toBe("lg-llm, gpurig");
+      expect(extractResolvableHosts(summary.hops)).toEqual(["lg-llm", "gpurig"]);
+      expect(
+        resolveShellTargetHops(summary.hops, { gpurig: { name: "gpu", jumpHosts: ["gateway"] } }),
+      ).toEqual([{ kind: "ssh", label: "lg-llm, gpu" }]);
+    },
+  );
+
+  it("ignores sample code, unused Python functions and unknown destinations", () => {
+    const script = `python3 - <<'PY'
+# subprocess.run(["ssh", "fake", "ls"])
+sample = 'subprocess.run(["ssh", "fake", "ls"])'
+def unused():
+    subprocess.run(["ssh", "example", "ls"])
+subprocess.run(["ssh", target, "ls"])
+PY`;
+    expect(summarizeShellCommand(script).target).toBeUndefined();
+  });
+
+  it("uses the Python subprocess target even when SSH helpers are defined but unused", () => {
+    const command = `${helpers}
+python3 - <<'PY'
+subprocess.run(["/usr/bin/ssh", "-i", key, "user@gpurig.local", "uptime"])
+PY`;
+    expect(summarizeShellCommand(command)).toMatchObject({
+      target: "gpurig",
+      command: "python3 -",
+    });
   });
 
   it("ignores ssh and docker exec that only appear inside a heredoc body", () => {
